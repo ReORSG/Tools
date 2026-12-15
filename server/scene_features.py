@@ -158,6 +158,8 @@ def validate_interactions(document: dict) -> list[dict]:
     scroll_refs = (visual_index or {}).get('records')
     if visual_index is not None and 'invalid_layer' in visual_index:
         _issue(issues, f"追加表示の layer={visual_index['invalid_layer']} が重複しているか、描画順の範囲外です。")
+    if visual_index is not None and 'invalid_show' in visual_index:
+        _issue(issues, f"{visual_index['invalid_show']}: 追加表示のアセット参照、layer、または読み込み設定が不正です。")
     if scroll_refs is None:
         # Keep per-event diagnostics for drafts whose shared layout is incomplete.
         scroll_refs = _scroll_reference_index(refs, issues)

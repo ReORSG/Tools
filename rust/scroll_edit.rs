@@ -16,6 +16,9 @@ pub fn visual_index(input: &str) -> Result<String, String> {
         Err(DocumentLayoutError::Layout(LayoutError::InvalidLayer(layer))) => {
             return Ok(json!({"invalid_layer": layer}).to_string());
         }
+        Err(DocumentLayoutError::InvalidShow(owner)) => {
+            return Ok(json!({"invalid_show": owner.as_str()}).to_string());
+        }
         Err(_) => return Ok("null".into()),
     };
     let records: serde_json::Map<String, Value> = layout
