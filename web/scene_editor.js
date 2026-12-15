@@ -1273,23 +1273,44 @@ const SceneStudio=(()=>{
    selector.onchange=()=>void update();void update();
   }
  }
- function duplicateAsset(){const entry=normalized().find(e=>e.key===selected);if(!entry)return;
-  const current=entry.name;askText('要素を複製','新しい名前',current+'_copy',name=>{
-   if(!/^[\p{L}\p{N}_.-]{1,128}$/u.test(name)||groupData(state.doc.data,entry.group)[name]){notice('名前が重複しているか使用できない文字を含みます。',true);return false;}
-   const copy=clone(entry.item);
-   if(!syncIsoFromWorld(copy,value(entry,'px')+32,value(entry,'py')-32)){
-    notice('等角座標の範囲外です。',true);return false;
+ async function planDuplicate(doc,entry,name,children){
+  const assets=clone(doc.assets);
+  const projection={version:doc.version,scene:doc.scene,assets,
+   asset_order:readEntries(doc).map(item=>item.ref),critical:doc.critical??[],prefetch:doc.prefetch??[]};
+  const source=groupData(projection,entry.group)[entry.name];
+  for(const key of ['px','py','sx','sy','rotate'])
+   source[key]=value(entry,key,key==='sx'||key==='sy'?1:0);
+  for(const kind of ['bgm','se','background','animation'])assets[kind]??={};
+  for(const kind of ['image','button','toggle button','window'])(assets.ui??={})[kind]??={};
+  return api('/api/scene/duplicate-root',{document:projection,source:entry.ref,name,children},{quiet:true});
+ }
+ function duplicateAsset(){
+  const entries=normalized(),entry=entries.find(e=>e.key===selected);if(!entry)return;
+  const doc=state.doc,baseline=JSON.stringify(doc.data);
+  const children=drawnEntries(entries).filter(child=>child.eventChild&&child.key.startsWith(entry.key+':show:'));
+  const submit=async(name,names)=>{
+   if(state.doc!==doc||JSON.stringify(doc.data)!==baseline)return false;
+   if(![name,...names].every(value=>/^[\p{L}\p{N}_.-]{1,128}$/u.test(value))){
+    notice('使用できない名前が含まれています。',true);return false;
    }
+   const childNames=Object.fromEntries(children.map((child,index)=>[child.ref,names[index]]));
+   const copy=await planDuplicate(doc.data,entry,name,childNames);
+   if(state.doc!==doc||JSON.stringify(doc.data)!==baseline)return false;
+   const ref=(entry.group==='animation'?'animation.':'ui.'+entry.group+'.')+name;
    mutate(d=>{
-    if(entry.group==='toggle button')delete copy.group;
+    d.asset_order=readEntries(d).map(item=>item.ref).concat(ref);
     groupData(d,entry.group)[name]=copy;
-    const ref=(entry.group==='animation'?'animation.':'ui.'+entry.group+'.')+name;
-    d.asset_order=(d.asset_order||[]).concat(ref);
-    const parent=parentScrollGroup(entry.ref);
-    if(parent&&d.scroll_groups?.[parent[0]])d.scroll_groups[parent[0]].members.push(ref);
-   });
-   selected=entry.group+'/'+name;render();return true;
-  });}
+    for(const group of Object.values(d.scroll_groups??{}))
+     if(group.members?.includes(entry.ref))group.members.push(ref);
+   },{full:false});
+   focusSelection(entry.group+'/'+name);return true;
+  };
+  if(!children.length){askText('要素を複製','新しい名前',entry.name+'_copy',name=>submit(name,[]));return;}
+  const fields=children.map((child,index)=>field('duplicate-child-'+index,child.ref,child.name+'_copy')).join('');
+  modal('要素を複製',field('duplicate-root','新しい名前',entry.name+'_copy','text','autofocus')+fields,host=>
+   submit($('#duplicate-root',host).value.trim(),
+    children.map((_,index)=>$('#duplicate-child-'+index,host).value.trim())),'複製');
+ }
  function copyAsset(){
   const entries=normalized().filter(x=>selectedKeys.has(x.key));
   if(!entries.length){notice('コピーする配置要素を選択してください。',true);return false;}

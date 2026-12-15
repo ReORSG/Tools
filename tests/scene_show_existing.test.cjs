@@ -10,7 +10,7 @@ const source=fs.readFileSync(path.join(__dirname,'../web/scene_editor.js'),'utf8
 const marker='return {render,reset,readEntries,';
 assert.ok(source.includes(marker));
 const instrumented=source.replace(marker,
- 'return {previewSnapshot,switchPreviewToggle,rewriteAssetReferences,rewriteTargetEvents,renameDocument,planDeletion,planRootOrder,rewriteScrollEventReferences,normalized,render,reset,readEntries,');
+ 'return {previewSnapshot,switchPreviewToggle,rewriteAssetReferences,rewriteTargetEvents,renameDocument,planDeletion,planDuplicate,planRootOrder,rewriteScrollEventReferences,normalized,render,reset,readEntries,');
 const show=target=>({type:'show_existing',target});
 const hide=target=>({type:'hide',target});
 const image=name=>({file:'./assets/'+name+'.png',px:12,py:34,sx:1,sy:1,rotate:0});
@@ -46,6 +46,29 @@ test('root layer moves retain absolute slots for nested embedded layers',async()
  assert.deepEqual(Array.from(order,entry=>entry.ref),
   [ref('b'),ref('child','toggle button'),ref('owner','toggle button'),ref('nested'),
    ref('action','button'),ref('a'),'animation.effect']);
+ assert.equal(JSON.stringify(doc),before);
+});
+test('duplicate assigns new embedded names and rewrites only internal targets',async()=>{
+ const child={group:'image',name:'panel',layer:1,critical:false,prefetch:false,data:image('panel')};
+ const owner={...image('owner'),...toggle(true,[{type:'show',asset:child},hide(ref('panel')),show(ref('a'))],'tabs'),
+  texts:[{text:'label'}]};
+ const doc={...root({owner},['a','b']),version:2,scene:'home'};
+ const before=JSON.stringify(doc);
+ const {editor}=setup(doc,{clone:structuredClone,api:(operation,request)=>{
+  assert.equal(operation,'/api/scene/duplicate-root');
+  return JSON.parse(execFileSync('cargo',['run','--quiet','--offline','--locked','--','duplicate-root'],{
+   cwd:path.join(__dirname,'..'),input:JSON.stringify(request),encoding:'utf8'
+  }));
+ }});
+ const entry=editor.readEntries().find(item=>item.name==='owner');
+ const copy=await editor.planDuplicate(doc,entry,'owner_copy',{[ref('panel')]:'panel_copy'});
+ assert.equal(copy.group,undefined);
+ assert.deepEqual([copy.px,copy.py],[44,2]);
+ assert.equal(copy.events[0].asset.name,'panel_copy');
+ assert.equal(copy.events[0].asset.layer,doc.asset_order.length+1);
+ assert.equal(copy.events[1].target,ref('panel_copy'));
+ assert.equal(copy.events[2].target,ref('a'));
+ assert.deepEqual(copy.texts,owner.texts);
  assert.equal(JSON.stringify(doc),before);
 });
 test('exclusive tabs show existing roots once, with initial state and press switching',()=>{

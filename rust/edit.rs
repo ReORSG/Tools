@@ -1,5 +1,42 @@
+use scene_logic::document::SceneDocument;
 use scene_logic::edit::{Asset, AssetRef, Document, EditError, Kind};
+use scene_logic::transition::SceneName;
 use std::collections::{BTreeMap, BTreeSet};
+
+pub fn duplicate_root(input: &str) -> Result<String, String> {
+    let request = scene_logic::json::parse_value(input)?;
+    let source = request["source"]
+        .as_str()
+        .and_then(AssetRef::parse)
+        .ok_or("Invalid duplication source")?;
+    let name = request["name"].as_str().ok_or("Invalid duplication name")?;
+    let destination = AssetRef::new(source.parts().0, name).ok_or("Invalid duplication name")?;
+    let child_names = request["children"]
+        .as_object()
+        .ok_or("Invalid duplication child names")?
+        .iter()
+        .map(|(reference, name)| {
+            Ok((
+                AssetRef::parse(reference).ok_or("Invalid duplication child")?,
+                name.as_str()
+                    .ok_or("Invalid duplication child name")?
+                    .to_owned(),
+            ))
+        })
+        .collect::<Result<BTreeMap<_, _>, &str>>()?;
+    let raw = &request["document"];
+    let scene = raw["scene"]
+        .as_str()
+        .and_then(SceneName::new)
+        .ok_or("Invalid Scene name")?;
+    let scene = SceneDocument::parse(&raw.to_string(), scene)?;
+    let duplicate = scene
+        .duplicate_asset(&source, name, &child_names)
+        .map_err(|error| format!("{error:?}"))?;
+    let layout = duplicate.layout().map_err(|error| format!("{error:?}"))?;
+    let copy = layout.nodes.get(&destination).ok_or("Missing duplicate")?;
+    Ok(copy.data.to_string())
+}
 
 pub fn reorder_roots(input: &str) -> Result<String, String> {
     let request = scene_logic::json::parse_value(input)?;
