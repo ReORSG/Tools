@@ -646,33 +646,24 @@ const SceneStudio=(()=>{
  // Existing assets remain in the normal layer list. Their visibility is
  // gated by references, not by a copied event-owned asset.
  function previewSnapshot(entries=normalized()){
-  const ordered=drawnEntries(entries),byKey=new Map(ordered.map(entry=>[entry.key,entry]));
+  const ordered=drawnEntries(entries),indexByKey=new Map(ordered.map((entry,index)=>[entry.key,index]));
   const rootByRef=new Map(entries.map(entry=>[entry.ref,entry.key]));
   const scroll=scrollGroups(),groupNames=Object.keys(scroll);
   const toggles=ordered.filter(entry=>entry.group==='toggle button');
-  const gated=new Set(),links=new Map();
-  const link=(owner,key)=>{
-   if(!links.has(owner))links.set(owner,new Set());
-   links.get(owner).add(key);
-  };
-  for(const child of ordered)if(child.eventChild)link(child.ownerKey,child.key);
+  const core=clock();
+  core.reach_start();
+  for(const entry of ordered)core.reach_node(entry.eventChild?indexByKey.get(entry.ownerKey):-1,
+   Number(entry.group==='toggle button'),Number(toggleIsOn(entry)));
   for(const owner of toggles)for(const event of owner.item.events||[]){
    if(event.type!=='show_existing')continue;
    const target=rootByRef.get(event.target);
    if(!target||target===owner.key)continue;
-   gated.add(target);link(owner.key,target);
+   core.reach_link(indexByKey.get(owner.key),indexByKey.get(target));
   }
-  // OR semantics for shared targets; reachable from an ungated root only.
-  // A worklist avoids order dependence and terminates even for reference cycles.
   const reachable=blocked=>{
-   const shown=new Set(),pending=[];
-   const add=key=>{if(!blocked.has(key)&&!shown.has(key)){shown.add(key);pending.push(key);}};
-   for(const entry of entries)if(!gated.has(entry.key))add(entry.key);
-   while(pending.length){
-    const owner=byKey.get(pending.pop());
-    if(owner?.group==='toggle button'&&toggleIsOn(owner))for(const key of links.get(owner.key)||[])add(key);
-   }
-   return shown;
+   for(const key of blocked)core.reach_block(indexByKey.get(key));
+   if(!core.reach_run())throw Error('Scene ??????????????');
+   return new Set(ordered.filter((_,index)=>core.reach_visible(index)).map(entry=>entry.key));
   };
   const shown=reachable(new Set()),hiddenRefs=new Set();
   // Preserve legacy hide precedence: active hide events are evaluated on the
