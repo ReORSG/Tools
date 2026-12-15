@@ -240,6 +240,15 @@ def files(root: Path, kind: object) -> dict:
     return {'files': found}
 
 
+def _validate_editor_rows(kind: str, rows: object, root: Path | None) -> dict:
+    from . import tools_core
+
+    binary = tools_core.selected_binary() if kind == OFFLINE_ITEM_KIND else None
+    if binary is None:
+        return validate_rows(kind, rows, root=root)
+    return tools_core.call('masters.validate', {'kind': kind, 'rows': rows}, binary)
+
+
 def open_master(root: Path, kind: object, path: object) -> dict:
     kind = _kind(kind)
     if kind == OFFLINE_ITEM_KIND and path != OFFLINE_ITEM_PATH:
@@ -250,7 +259,7 @@ def open_master(root: Path, kind: object, path: object) -> dict:
     issues = []
     warnings = []
     try:
-        checked = validate_rows(kind, rows, root=root)
+        checked = _validate_editor_rows(kind, rows, root)
         warnings = checked['warnings']
     except ValueError as exc:
         # An invalid input record should still be editable, so structural
@@ -261,7 +270,7 @@ def open_master(root: Path, kind: object, path: object) -> dict:
 
 
 def inspect(kind: object, rows: object, *, root: Path | None = None) -> dict:
-    checked = validate_rows(kind, rows, root=root)
+    checked = _validate_editor_rows(_kind(kind), rows, root)
     return {key:value for key,value in checked.items() if key != 'rows'} | {'valid': True}
 
 
@@ -275,6 +284,13 @@ def save_master(root: Path, kind: object, request: object) -> dict:
     expected = request['expected_sha256']
     if expected is not None and (not isinstance(expected, str) or not HASH.fullmatch(expected)):
         raise ValueError('保存競合チェックの情報が不正です。')
-    content = csv_bytes(kind, request['rows'], root=root)
+    from . import tools_core
+
+    binary = tools_core.selected_binary() if kind == OFFLINE_ITEM_KIND else None
+    if binary is None:
+        content = csv_bytes(kind, request['rows'], root=root)
+    else:
+        result = tools_core.call('masters.encode', {'kind': kind, 'rows': request['rows']}, binary)
+        content = result['csv'].encode('utf-8')
     return atomic_write(root, relative, content, expected_hash=expected,
                         overwrite=expected is not None)
