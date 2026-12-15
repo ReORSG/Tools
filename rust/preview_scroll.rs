@@ -234,6 +234,18 @@ pub extern "C" fn scroll_frame(index: usize) -> f64 {
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn scroll_clip(index: usize) -> f64 {
+    let clip = active_viewport().and_then(|group| {
+        Viewport::show_all([SCENE_WIDTH, SCENE_HEIGHT], [0.0; 4])?.surface_clip(Some(group.rect))
+    });
+    clip.map_or(0.0, |clip| {
+        let [left, top] = clip.origin;
+        let [width, height] = clip.size;
+        [left, top, width, height][index]
+    })
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn scroll_render_offset(x: f64, y: f64, axis: usize) -> f64 {
     let Some(position) = active_viewport().and_then(|view| view.position([-x, y])) else {
         return 0.0;

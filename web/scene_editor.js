@@ -705,7 +705,7 @@ const SceneStudio=(()=>{
  function groupViewport(ctx,name,record){
   const core=scrollGeometry(scrollDrawRecord(name,record));
   ctx.beginPath();
-  if(core)ctx.rect(core.scroll_frame(0),core.scroll_frame(1),core.scroll_frame(2),core.scroll_frame(3));
+  if(core)ctx.rect(core.scroll_clip(0),core.scroll_clip(1),core.scroll_clip(2),core.scroll_clip(3));
   ctx.clip();
   if(!core)return;
   const offset=groupOffsets.get(name)||{x:0,y:0};
