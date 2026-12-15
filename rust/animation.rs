@@ -148,7 +148,7 @@ pub fn raster_frames(input: &str) -> Result<String, String> {
     Ok(format!("{frames:?}"))
 }
 
-pub fn bone_matrices(input: &str) -> Result<String, String> {
+pub fn bone_draws(input: &str) -> Result<String, String> {
     let request = scene_logic::json::parse_value(input)?;
     let parents = request["parents"]
         .as_array()
@@ -161,7 +161,7 @@ pub fn bone_matrices(input: &str) -> Result<String, String> {
         .as_array()
         .filter(|frames| (1..=12).contains(&frames.len()))
         .ok_or("Invalid pose batch")?;
-    let matrices = frames
+    let draws = frames
         .iter()
         .enumerate()
         .map(|(index, frame)| {
@@ -197,14 +197,25 @@ pub fn bone_matrices(input: &str) -> Result<String, String> {
                 })
                 .collect::<Result<Vec<_>, String>>()?;
             let evaluated = pose(&bones, frame).map_err(|error| format!("{error:?}"))?;
-            let matrices: Vec<_> = evaluated.into_iter().map(|bone| bone.matrix.0).collect();
-            if matrices.iter().flatten().any(|value| !value.is_finite()) {
-                return Err("Non-finite bone matrix".into());
-            }
-            Ok(matrices)
+            evaluated
+                .into_iter()
+                .zip(&bones)
+                .map(|(bone, input)| {
+                    if bone.matrix.0.iter().any(|value| !value.is_finite()) {
+                        return Err("Non-finite bone matrix".to_owned());
+                    }
+                    // Quantize interpolated 8-bit channels using the Python ties-to-even rule.
+                    let color = input.timeline.sample(frame).map_or([255; 4], |sample| {
+                        sample
+                            .color
+                            .map(|channel| channel.round_ties_even().clamp(0.0, 255.0) as u8)
+                    });
+                    Ok((bone.matrix.0, color))
+                })
+                .collect::<Result<Vec<_>, _>>()
         })
         .collect::<Result<Vec<_>, String>>()?;
-    Ok(format!("{matrices:?}"))
+    serde_json::to_string(&draws).map_err(|error| error.to_string())
 }
 
 fn bone_transform(components: &serde_json::Value) -> Result<Transform, &'static str> {
@@ -221,17 +232,22 @@ fn bone_segment(
     index: usize,
     frame: u32,
 ) -> Result<Vec<Keyframe>, &'static str> {
-    let key = |frame, transform, tween| Keyframe {
+    let key = |frame, transform, tween, color| Keyframe {
         frame,
         transform,
         tween,
-        color: [1.0; 4],
+        color,
         display: None,
         draw: Default::default(),
     };
     if let Some(samples) = track["legacy_samples"].as_array() {
         let components = samples.get(index).ok_or("Missing legacy bone sample")?;
-        return Ok(vec![key(0.0, bone_transform(components)?, None)]);
+        return Ok(vec![key(
+            0.0,
+            bone_transform(&components["transform"])?,
+            None,
+            bone_color(components)?,
+        )]);
     }
     let keys = track["keys"].as_array().ok_or("Invalid bone keys")?;
     // At duplicate times use the last current key and the first following key.
@@ -248,7 +264,16 @@ fn bone_segment(
                 entry["frame"].as_f64().ok_or("Invalid bone key time")?,
                 bone_transform(&entry["transform"])?,
                 entry["tween"].as_f64(),
+                bone_color(entry)?,
             ))
         })
         .collect()
+}
+
+fn bone_color(key: &serde_json::Value) -> Result<[f64; 4], &'static str> {
+    let mut color = [0.0; 4];
+    for (index, channel) in color.iter_mut().enumerate() {
+        *channel = key["color"][index].as_f64().ok_or("Invalid bone color")?;
+    }
+    Ok(color)
 }

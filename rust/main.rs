@@ -116,7 +116,7 @@ fn run() -> io::Result<()> {
         Some("read-exportjson") => animation::read_exportjson(&input, false),
         Some("read-exportjson-kind") => animation::read_exportjson(&input, true),
         Some("resolve-animation-dependencies") => animation::dependencies(&input),
-        Some("animation-bone-matrices") => animation::bone_matrices(&input),
+        Some("animation-bone-draws") => animation::bone_draws(&input),
         Some("animation-widget-matrices") => widget::matrices(&input),
         Some("text-raster-bounds") => text::raster_bounds(&input),
         Some("validate-text-labels") => text::validate_labels(&input),

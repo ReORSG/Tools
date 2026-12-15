@@ -1311,13 +1311,15 @@ def armature_raster_tracks(bones: list[BoneDef], movement: MovementDef,
         rest = components(bone.rest)
         if timeline and _numeric(timeline[0], 'fi') < 0:
             # The pinned shared timeline accepts only nonnegative key times.
-            tracks.append({'rest': rest, 'legacy_samples': [
-                components(frame_state(timeline, frame) or {}) for frame in frames
-            ]})
+            samples = [frame_state(timeline, frame) for frame in frames]
+            tracks.append({'rest': rest, 'legacy_samples': [{
+                'transform': components(sample or {}), 'color': _color_for_state(sample),
+            } for sample in samples]})
             continue
         tracks.append({'rest': rest, 'keys': [{
             'frame': _numeric(key, 'fi'),
             'transform': components(key),
+            'color': _color_for_state(key),
             'tween': int(key.get('twE', 0)) if key.get('tweenFrame', True) else None,
         } for key in timeline]})
     return tracks
@@ -1553,7 +1555,7 @@ def validate_skin_overrides(model: ArmatureModel, values: Mapping[str, str]) -> 
 def _compose_pose_uncached(model: ArmatureModel, movement: MovementDef, frame: float,
                            hidden: frozenset[str] = frozenset(),
                            hair_layer: str = 'original', *,
-                           bone_matrices: Mapping[str, tuple[float, ...]] | None = None) -> list[PlacedSprite]:
+                           bone_draws: Mapping[str, tuple[tuple[float, ...], tuple[int, int, int, int]]] | None = None) -> list[PlacedSprite]:
     """Compute the original pose. Used during precomputation and for subframes."""
     by_name = {bone.name: bone for bone in model.bones}
     world: dict[str, CocosBoneWorld] = {}
@@ -1576,8 +1578,17 @@ def _compose_pose_uncached(model: ArmatureModel, movement: MovementDef, frame: f
         return resolved
 
     for bone in model.bones:
-        transform = resolve(bone).matrix if bone_matrices is None else bone_matrices[bone.name]
-        state = frame_state(movement.timelines.get(bone.name, ()), frame)
+        timeline = movement.timelines.get(bone.name, ())
+        if bone_draws is None:
+            transform = resolve(bone).matrix
+            state = frame_state(timeline, frame)
+            frame_color = _color_for_state(state)
+        else:
+            transform, frame_color = bone_draws[bone.name]
+            # Display, depth and blend use the current key without interpolation.
+            positions = [_numeric(key, 'fi') for key in timeline]
+            index = bisect.bisect_right(positions, frame)
+            state = timeline[max(0, index - 1)] if timeline else None
         display_index = int(state.get('dI', bone.display_index)) if state else bone.display_index
         if display_index < 0 or display_index >= len(bone.displays) or bone.name in hidden:
             continue
@@ -1590,7 +1601,6 @@ def _compose_pose_uncached(model: ArmatureModel, movement: MovementDef, frame: f
                 if start is not None:
                     z = bone.z + _numeric(state, 'z') if state else bone.z
                     particles = particle_placements(bone, effect, transform, frame, start, z)
-                    frame_color = _color_for_state(state)
                     for particle in particles:
                         placed.append(PlacedSprite(
                             particle.bone_name, particle.image_name, particle.texture,
@@ -1610,7 +1620,7 @@ def _compose_pose_uncached(model: ArmatureModel, movement: MovementDef, frame: f
         final = matrix_mul(transform, skin_matrix)
         placed.append(PlacedSprite(bone.name, name, texture, image,
                                    final, bone.z + _numeric(state, 'z') if state else bone.z,
-                                   _blend_for_state(state), _color_for_state(state)))
+                                   _blend_for_state(state), frame_color))
     placed.sort(key=lambda item: item.z)
     return adjust_hair_layer(placed, model.bones, hair_layer)
 
@@ -1916,7 +1926,7 @@ def render_armature(model: ArmatureModel, movement: MovementDef, frame: float,
                     flip_uv_x: bool = False,
                     hair_layer: str = 'original',
                     opaque_background: bool = False, *,
-                    bone_matrices: Mapping[str, tuple[float, ...]] | None = None) -> tuple[Image.Image,list[tuple[str,list[tuple[float,float]]]]]:
+                    bone_draws: Mapping[str, tuple[tuple[float, ...], tuple[int, int, int, int]]] | None = None) -> tuple[Image.Image,list[tuple[str,list[tuple[float,float]]]]]:
     if width<=0 or height<=0 or width*height>RENDER_PIXEL_LIMIT:
         raise ValueError('描画領域のサイズが上限を超えています')
     # Opaque GUI output matches the GPU framebuffer for additive sprites.
@@ -1924,8 +1934,8 @@ def render_armature(model: ArmatureModel, movement: MovementDef, frame: float,
     bg = CANVAS_BACKGROUND + (255,) if opaque_background else (0,0,0,0)
     output = Image.new('RGBA', (width,height), bg)
     placed = (compose_pose(model, movement, frame, hidden, hair_layer)
-              if bone_matrices is None else _compose_pose_uncached(
-                  model, movement, frame, hidden, hair_layer, bone_matrices=bone_matrices))
+              if bone_draws is None else _compose_pose_uncached(
+                  model, movement, frame, hidden, hair_layer, bone_draws=bone_draws))
     polys = []
     for item in placed:
         _draw_affine_sprite(output,item,scale,camera,

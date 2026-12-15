@@ -287,11 +287,11 @@ def animation_raster_frames(prepared: dict, start: int, count: int) -> list[int]
         prepared['widget_nodes'] = nodes
         prepared['widget_poses'] = dict(zip(unique_frames, poses))
     else:
-        prepared['bone_matrices'] = _animation_bone_matrices(prepared, frames)
+        prepared['bone_draws'] = _animation_bone_draws(prepared, frames)
     return frames
 
 
-def _animation_bone_matrices(prepared: dict, frames: list[int]) -> dict:
+def _animation_bone_draws(prepared: dict, frames: list[int]) -> dict:
     from engines.motion.animation import viewer_core
     bones = {bone.name: bone for bone in prepared['model'].bones}
     parents = {name: (bone.parent,) if bone.parent in bones else ()
@@ -301,13 +301,13 @@ def _animation_bone_matrices(prepared: dict, frames: list[int]) -> dict:
     unique_frames = list(dict.fromkeys(frames))
     tracks = viewer_core.armature_raster_tracks(
         [bones[name] for name in names], prepared['movement'], unique_frames)
-    matrices = scene_logic.call('animation-bone-matrices', {
+    draws = scene_logic.call('animation-bone-draws', {
         'parents': [indices[parents[name][0]] if parents[name] else None for name in names],
         'tracks': tracks,
         'frames': unique_frames,
     })
-    return {frame: dict(zip(names, (tuple(matrix) for matrix in pose)))
-            for frame, pose in zip(unique_frames, matrices)}
+    return {frame: dict(zip(names, ((tuple(matrix), tuple(color)) for matrix, color in pose)))
+            for frame, pose in zip(unique_frames, draws)}
 
 
 def render_animation_raster(prepared: dict, frame: int) -> Image.Image:
@@ -323,7 +323,7 @@ def render_animation_raster(prepared: dict, frame: int) -> Image.Image:
             model, prepared['widget_nodes'], prepared['widget_poses'][frame], *args[3:])
     else:
         frame_image, _ = viewer_core.render_armature(
-            *args, opaque_background=False, bone_matrices=prepared['bone_matrices'][frame])
+            *args, opaque_background=False, bone_draws=prepared['bone_draws'][frame])
     return frame_image
 
 def scene_image(root: Path, group: str, record: object, state: str = 'normal', frame: int = 0, *, animation_max_side: int | None = None, require_native: bool = False) -> dict[str, object]:
