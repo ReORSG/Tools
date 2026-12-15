@@ -17,11 +17,21 @@ pub extern "C" fn toggle_member(on: u32) {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn toggle_propose(selected: usize, exclusive: u32) -> u32 {
+pub extern "C" fn toggle_propose(selected: i32, exclusive: u32) -> u32 {
     MEMBERS.with_borrow_mut(|members| {
-        if selected >= members.len() {
-            return 0;
+        let selected = usize::try_from(selected)
+            .ok()
+            .filter(|&index| index < members.len());
+        if exclusive != 0 && (members.len() < 2 || selected.is_none()) {
+            // Preserve editor interaction while an exclusive group's membership is incomplete.
+            for (index, on) in members.iter_mut().enumerate() {
+                *on = selected == Some(index);
+            }
+            return 1;
         }
+        let Some(selected) = selected else {
+            return 0;
+        };
         let names: Vec<_> = (0..members.len()).map(|index| index.to_string()).collect();
         let on: BTreeSet<_> = names
             .iter()
