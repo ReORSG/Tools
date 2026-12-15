@@ -31,9 +31,13 @@ fn main() -> ExitCode {
 fn run() -> io::Result<()> {
     let mut input = String::new();
     let operation = std::env::args().nth(1);
-    if operation.as_deref() == Some("decode-binary-plist") {
-        let document = plist::decode(io::stdin().lock())?;
-        return serde_json::to_writer(io::stdout().lock(), &document).map_err(io::Error::other);
+    let plist = match operation.as_deref() {
+        Some("decode-binary-plist") => Some(plist::decode_binary(io::stdin().lock())),
+        Some("decode-xml-plist") => Some(plist::decode_xml(io::stdin().lock())),
+        _ => None,
+    };
+    if let Some(document) = plist {
+        return serde_json::to_writer(io::stdout().lock(), &document?).map_err(io::Error::other);
     }
     let limit = if operation.as_deref() == Some("classify-buttons") {
         64 * 1024 * 1024
