@@ -17,7 +17,7 @@ from PIL import Image
 
 from .paths import checked_path
 from .storage import StorageError
-from . import bridge
+from . import bridge, scene_logic
 
 MAX_SOURCE_PIXELS = 40_000_000
 MAX_OUTPUT_PIXELS = 16_777_216
@@ -279,14 +279,19 @@ def prepare_animation_raster(root: Path, record: dict) -> dict:
             'camera': ((x0+x1)/2, (y0+y1)/2)}
 
 
+def animation_raster_frames(prepared: dict, start: int, count: int) -> list[int]:
+    return scene_logic.call('animation-raster-frames', {
+        'start': start, 'count': count, 'duration': prepared['movement'].duration,
+    })
+
+
 def render_animation_raster(prepared: dict, frame: int) -> Image.Image:
     """Return an uncompressed native-resolution RGBA frame (caller closes it)."""
     if type(frame) is not int or not 0 <= frame <= 50000:
         raise ValueError('AnimationのFrameが不正です。')
     from engines.motion.animation import viewer_core
     model, movement = prepared['model'], prepared['movement']
-    actual = min(frame, movement.duration - 1)
-    args = (model, movement, actual, prepared['raster_width'],
+    args = (model, movement, frame, prepared['raster_width'],
             prepared['raster_height'], 1.0, prepared['camera'])
     if prepared['is_ui']:
         frame_image, _ = viewer_core.render_ui_export(*args)
@@ -324,7 +329,7 @@ def scene_image(root: Path, group: str, record: object, state: str = 'normal', f
             image=compose_repeat(image, _source_image(root, selected['repeat']), record['repeat_width'], layout, right_edge)
     elif group=='animation':
         prepared = prepare_animation_raster(root, record)
-        image = render_animation_raster(prepared, frame)
+        image = render_animation_raster(prepared, animation_raster_frames(prepared, frame, 1)[0])
         world_width, world_height = prepared['width'], prepared['height']
         bounds = prepared['bounds']
 

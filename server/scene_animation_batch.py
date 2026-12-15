@@ -22,7 +22,7 @@ from threading import RLock
 
 from PIL import Image
 
-from .scene_render import (_asset_path, prepare_animation_raster,
+from .scene_render import (_asset_path, animation_raster_frames, prepare_animation_raster,
                            render_animation_raster, animation_source_signature)
 
 BATCH_FRAMES = 12
@@ -186,9 +186,9 @@ def _raster_sheet(root: Path, entry: dict, start: int, count: int) -> dict:
         width, height = prepared['raster_width'], prepared['raster_height']
         world_width, world_height = prepared['width'], prepared['height']
         bounds = list(prepared['bounds'])
-        for frame in range(start, start + count):
+        for frame, actual in enumerate(animation_raster_frames(prepared, start, count), start):
             # Avoid PNG encode/base64/decode and source-model lookup per frame.
-            cell = render_animation_raster(prepared, frame)
+            cell = render_animation_raster(prepared, actual)
             if cell.mode != 'RGBA' or cell.size != (width, height):
                 converted = cell.convert('RGBA')
                 cell.close()

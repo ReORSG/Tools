@@ -103,6 +103,7 @@ def test_browser_shows_all_directories_inside_assets_image(tmp_path):
 
 @pytest.mark.integration
 def test_animation_frame_sheet_uses_native_pixels_without_thumbnail(monkeypatch,tmp_path):
+    from types import SimpleNamespace
     from server import scene_animation_batch
     width,height=513,385  # Both exceed the former 384px ceiling.
     raster=Image.new('RGBA',(width,height))
@@ -114,14 +115,18 @@ def test_animation_frame_sheet_uses_native_pixels_without_thumbnail(monkeypatch,
         calls['prepare']+=1
         assert record['key']=='run'
         return {'raster_width':width,'raster_height':height,
-                'width':width,'height':height,'bounds':[0,0,width,height]}
+                'width':width,'height':height,'bounds':[0,0,width,height],
+                'movement':SimpleNamespace(duration=3)}
+    frames=[]
     def fake_render(prepared,frame):
         calls['render']+=1
+        frames.append(frame)
         return raster.copy()
     monkeypatch.setattr(scene_animation_batch,'prepare_animation_raster',fake_prepare)
     monkeypatch.setattr(scene_animation_batch,'render_animation_raster',fake_render)
     sheet=_raster_sheet(tmp_path,{'key':'run'},0,8)
     assert calls=={'prepare':1,'render':8}
+    assert frames==[0,1,2,2,2,2,2,2]
     assert sheet['tile_width']==width and sheet['tile_height']==height
     parts=sheet.get('pages',[sheet])
     for part in parts:
