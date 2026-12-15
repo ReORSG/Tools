@@ -1075,11 +1075,11 @@ def resolve_armature_images(model: ArmatureModel,
     loaded_plists: list[Path] = []
     loaded_images: list[Path] = []
     loaded_particles: list[Path] = []
+    particle_image = image_paths[0] if explicit_image is not None else None
     for plist_path in particle_paths:
         sheet, _ = sheets[plist_path]
-        match = next((p for p in image_paths if p.stem.casefold() == plist_path.stem.casefold()), None)
         try:
-            effect = load_particle_definition(plist_path, sheet, match, observed_files=model.observed_files)
+            effect = load_particle_definition(plist_path, sheet, particle_image, observed_files=model.observed_files)
             model.particle_effects[plist_path.name.casefold()] = effect
             loaded_particles.append(plist_path)
             if effect.texture_path is not None and effect.texture_path not in loaded_images:
