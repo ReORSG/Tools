@@ -239,17 +239,17 @@ def _candidates(root: Path, wanted: set):
             data, _ = decoded
             if not isinstance(data, dict) or 'frames' not in data:
                 continue
-            frame_entries, frame_warnings, _ = bridge.viewer_core._frame_entries(data['frames'])
-            warnings.extend(f'{relative}: {message}' for message in frame_warnings)
+            geometry = bridge.viewer_core.prepare_atlas_geometry(data['frames'])
+            warnings.extend(f'{relative}: {message}' for message in geometry.warnings)
             relevant = bool(legacy_ids)
-            for name, frame in bridge.viewer_core.parse_frames(frame_entries):
+            for name, frame in geometry.parsed:
                 if isinstance(frame, Exception):
                     warnings.append(f'{relative} / {name}: {frame}')
                 else:
                     relevant |= (frame.source_width, frame.source_height) in sizes
             if not relevant:
                 continue
-            atlas = _load_source_atlas(root, path, decoded=decoded)
+            atlas = _load_source_atlas(root, path, decoded=decoded, geometry=geometry)
             for frame in atlas.frames:
                 if not legacy_ids and (frame.source_width, frame.source_height) not in sizes:
                     continue

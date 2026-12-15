@@ -39,13 +39,13 @@ def _asset_path(root: Path, raw: Any, *, suffixes: tuple[str, ...] | None = None
     return target
 
 
-def _load_source_atlas(root: Path, plist: Path, *, decoded=None):
+def _load_source_atlas(root: Path, plist: Path, *, decoded=None, geometry=None):
     """Use only original, in-root atlas/texture dependencies."""
     from .storage import safe_relative
     from .scene_source_migration import is_generated_path
     relative = plist.relative_to(root.resolve()).as_posix()
     _asset_path(root, './' + relative, suffixes=('.plist',))
-    atlas = bridge.viewer_core.load_atlas(plist, decoded=decoded)
+    atlas = bridge.viewer_core.load_atlas(plist, decoded=decoded, geometry=geometry)
     try:
         texture = atlas.texture_path.relative_to(root.resolve()).as_posix()
     except ValueError as exc:

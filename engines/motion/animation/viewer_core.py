@@ -8,7 +8,6 @@ Cocos coordinate Y points upward; Pillow image Y points downward.
 from __future__ import annotations
 
 import argparse
-import base64
 import io
 import zlib
 import math
@@ -88,6 +87,13 @@ class Atlas:
     frames: tuple[Frame, ...]
     image: Image.Image
     warnings: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class AtlasGeometry:
+    parsed: tuple[tuple[str, Frame | Exception], ...]
+    warnings: tuple[str, ...]
+    page_names: tuple[str, ...]
 
 
 def _as_int(value: Any, field: str) -> int:
@@ -378,9 +384,15 @@ def _decode_atlas_image(value: bytes) -> Image.Image:
         return decoded.convert("RGBA")
 
 
+def prepare_atlas_geometry(raw_frames: Any) -> AtlasGeometry:
+    entries, warnings, page_names = _frame_entries(raw_frames)
+    return AtlasGeometry(tuple(parse_frames(entries)), tuple(warnings), tuple(page_names))
+
+
 def load_atlas(
     plist_path: Path, image_path: Optional[Path] = None, *, decoded: Optional[tuple[object, bytes | None]] = None,
     observed_files: Optional[set[Path]] = None,
+    geometry: Optional[AtlasGeometry] = None,
 ) -> Atlas:
     plist_path = plist_path.expanduser().resolve()
     if decoded is None:
@@ -402,7 +414,11 @@ def load_atlas(
     metadata = root.get("metadata", {})
     if not isinstance(metadata, dict):
         raise ValueError("metadata は辞書である必要があります")
-    entries, warnings, image_names = _frame_entries(raw_frames)
+    if geometry is None:
+        entries, warnings, image_names = _frame_entries(raw_frames)
+    else:
+        warnings = list(geometry.warnings)
+        image_names = geometry.page_names
     # Embedded pixels take priority over a coincidentally matching external PNG.
     image = _decode_atlas_image(embedded_bytes) if embedded_bytes is not None else None
     if image is not None:
@@ -419,7 +435,7 @@ def load_atlas(
     from server.scene_atlas import restoration_plans
 
     parsed: list[Frame] = []
-    for _, frame in parse_frames(entries):
+    for _, frame in geometry.parsed if geometry is not None else parse_frames(entries):
         if isinstance(frame, Exception):
             warnings.append(str(frame))
         else:
