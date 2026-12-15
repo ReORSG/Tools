@@ -61,6 +61,7 @@ def test_lossless_sheet_matches_individual_renderer(tmp_path):
             assert part.tint == reference.tint
             assert part.image_name == reference.image_name
             assert part.z == reference.z
+            assert part.blend == reference.blend
 
     sheet = batch._raster_sheet(tmp_path, entry, 0, 12)
     for index in range(12):

@@ -148,6 +148,10 @@ pub fn raster_frames(input: &str) -> Result<String, String> {
     Ok(format!("{frames:?}"))
 }
 
+// OpenGL blend factors occupy 0, 1 and 768 through 776. This sentinel
+// lets the rasterizer defer validation errors until a sprite uses the key.
+const INVALID_BONE_BLEND: [u16; 2] = [u16::MAX; 2];
+
 pub fn bone_draws(input: &str) -> Result<String, String> {
     let request = scene_logic::json::parse_value(input)?;
     let parents = request["parents"]
@@ -210,7 +214,8 @@ pub fn bone_draws(input: &str) -> Result<String, String> {
                             .color
                             .map(|channel| channel.round_ties_even().clamp(0.0, 255.0) as u8)
                     });
-                    Ok((bone.matrix.0, color, bone.display, bone.draw.z))
+                    let blend = (bone.draw.blend != INVALID_BONE_BLEND).then_some(bone.draw.blend);
+                    Ok((bone.matrix.0, color, bone.display, bone.draw.z, blend))
                 })
                 .collect::<Result<Vec<_>, _>>()
         })
@@ -241,7 +246,7 @@ fn bone_segment(
             display: Some(bone_display(entry)?),
             draw: DrawProperties {
                 z: entry["z"].as_f64().ok_or("Invalid bone depth")?,
-                ..DrawProperties::default()
+                blend: bone_blend(entry)?,
             },
         })
     };
@@ -282,4 +287,18 @@ fn bone_display(entry: &serde_json::Value) -> Result<i32, &'static str> {
         .as_i64()
         .and_then(|index| i32::try_from(index).ok())
         .ok_or("Invalid bone display")
+}
+
+fn bone_blend(entry: &serde_json::Value) -> Result<[u16; 2], &'static str> {
+    let blend = &entry["blend"];
+    if blend.is_null() {
+        return Ok(INVALID_BONE_BLEND);
+    }
+    let factor = |index: usize| {
+        blend[index]
+            .as_u64()
+            .and_then(|value| u16::try_from(value).ok())
+            .ok_or("Invalid bone blend factor")
+    };
+    Ok([factor(0)?, factor(1)?])
 }

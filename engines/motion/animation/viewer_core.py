@@ -1310,7 +1310,13 @@ def armature_raster_tracks(bones: list[BoneDef], movement: MovementDef,
         return index if 0 <= index < len(bone.displays) else -1
 
     def draw_fields(bone: BoneDef, state: Mapping[str, Any]) -> dict:
+        try:
+            blend = _blend_for_state(state)
+        except (ValueError, TypeError, OverflowError):
+            # Defer the original error until a sprite actually uses these factors.
+            blend = None
         return {
+            'blend': blend,
             'transform': components(state),
             'color': _color_for_state(state),
             'display': display(bone, state),
@@ -1563,7 +1569,9 @@ def validate_skin_overrides(model: ArmatureModel, values: Mapping[str, str]) -> 
     return result
 
 
-ArmatureRasterDraw = tuple[tuple[float, ...], tuple[int, int, int, int], Optional[int], float]
+ArmatureRasterDraw = tuple[
+    tuple[float, ...], tuple[int, int, int, int], Optional[int], float, Optional[tuple[int, int]],
+]
 
 
 def _compose_pose_uncached(model: ArmatureModel, movement: MovementDef, frame: float,
@@ -1599,15 +1607,12 @@ def _compose_pose_uncached(model: ArmatureModel, movement: MovementDef, frame: f
             frame_color = _color_for_state(state)
             display_index = int(state.get('dI', bone.display_index)) if state else bone.display_index
             z = bone.z + _numeric(state, 'z') if state else bone.z
+            blend = None
         else:
-            transform, frame_color, display_index, depth_offset = bone_draws[bone.name]
+            transform, frame_color, display_index, depth_offset, blend = bone_draws[bone.name]
             if display_index is None:
                 continue
             z = bone.z + depth_offset
-            # Blend factors are interpreted only when the rasterizer draws the selected sprite.
-            positions = [_numeric(key, 'fi') for key in timeline]
-            index = bisect.bisect_right(positions, frame)
-            state = timeline[max(0, index - 1)] if timeline else None
         if display_index < 0 or display_index >= len(bone.displays) or bone.name in hidden:
             continue
         display = bone.displays[display_index]
@@ -1635,9 +1640,14 @@ def _compose_pose_uncached(model: ArmatureModel, movement: MovementDef, frame: f
             texture = TextureDef(name, image.width, image.height, .5, .5)
         skin_matrix = skin_matrix_for_display(model, bone, display_index)
         final = matrix_mul(transform, skin_matrix)
+        if blend is None:
+            if bone_draws is not None:
+                positions = [_numeric(key, 'fi') for key in timeline]
+                index = bisect.bisect_right(positions, frame)
+                state = timeline[max(0, index - 1)] if timeline else None
+            blend = _blend_for_state(state)
         placed.append(PlacedSprite(bone.name, name, texture, image,
-                                   final, z,
-                                   _blend_for_state(state), frame_color))
+                                   final, z, blend, frame_color))
     placed.sort(key=lambda item: item.z)
     return adjust_hair_layer(placed, model.bones, hair_layer)
 
