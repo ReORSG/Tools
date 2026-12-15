@@ -888,7 +888,7 @@ const SceneStudio=(()=>{
  function returnToEditedPreview(){
   previewNavigation++;setPreviewDocument(null);
  }
- function previewHit(event){
+ function previewHit(event,followPress=false){
   const p=toCanvas(event,false),{entries,assignments}=previewSnapshot();
   const candidates=entries.map(ent=>{
    const parent=assignments.get(ent.key);
@@ -906,7 +906,14 @@ const SceneStudio=(()=>{
   });
   const core=clock();
   writePreviewLayoutInput(core,JSON.stringify(candidates));
-  return entries[core.preview_sprite_pick(p.x,p.y)]??null;
+  const hit=core.preview_sprite_pick(p.x,p.y);
+  if(followPress&&hit>=0){
+   for(const sample of event.getCoalescedEvents?.()??[]){
+    const point=toCanvas(sample,false,event.currentTarget);
+    if(core.preview_sprite_pick(point.x,point.y)!==hit)return null;
+   }
+  }
+  return entries[hit]??null;
  }
  function previewScrollGroupAt(event){
   const p=toCanvas(event,false),groups=Object.entries(previewScrollGroups());
@@ -1014,8 +1021,8 @@ const SceneStudio=(()=>{
   core.editor_camera(editor?zoom:1,editor?pan.x:0,editor?pan.y:0);
   return core;
  }
- function toCanvas(e,editor=true){
-  const r=e.currentTarget.getBoundingClientRect(),core=setupEditorCamera(editor);
+ function toCanvas(e,editor=true,canvas=e.currentTarget){
+  const r=canvas.getBoundingClientRect(),core=setupEditorCamera(editor);
   // Convert CSS pixels to backing Canvas pixels before applying the Scene inverse transform.
   core.editor_pointer((e.clientX-r.left)*W/r.width,(e.clientY-r.top)*H/r.height);
   const [x,y,wx,wy]=Array.from({length:4},(_,index)=>core.editor_pointer_value(index));
@@ -3648,7 +3655,7 @@ const SceneStudio=(()=>{
   // unscaled hit area, even if the same pointer later re-enters it.
   el('preview').addEventListener('pointermove',e=>{
    const press=previewPress;if(!press||press.id!==e.pointerId||press.group!=='button')return;
-   const hit=el('preview-interact').checked?previewHit(e):null,core=clock();
+   const hit=el('preview-interact').checked?previewHit(e,true):null,core=clock();
    writePreviewLayoutInput(core,hit?.key??'');
    if(core.preview_input_move(e.pointerId,version)){clearPreviewPress();drawSoon();}
   });
@@ -3659,7 +3666,7 @@ const SceneStudio=(()=>{
    const press=previewPress;
    if(!press||press.id!==e.pointerId)return;
    const enabled=el('preview-interact').checked;
-   const hit=enabled?previewHit(e):null;
+   const hit=enabled?previewHit(e,press.group==='button'):null;
    const core=clock();
    writePreviewLayoutInput(core,hit?.key??'');
    const activate=core.preview_input_release(e.pointerId,version,Number(!enabled));
