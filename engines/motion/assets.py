@@ -119,9 +119,11 @@ def parse_exportjson(path: Path) -> dict:
             'bone_count': sum(len(_list(a.get('bone_data'))) for a in armatures)}
 
 
-def classify_plist(data: dict) -> str:
+def classify_plist(data: object) -> str:
+    if not isinstance(data, dict):
+        return 'unknown'
     frames = data.get('frames')
-    if isinstance(frames, dict) and frames:
+    if isinstance(frames, (dict, list)) and frames:
         return 'atlas'
     if any(key in data for key in ('particleLifespan', 'emitterType', 'maxParticles')):
         return 'particle'
