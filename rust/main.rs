@@ -110,6 +110,7 @@ fn run() -> io::Result<()> {
         Some("generated-scene-references") => migration::generated_references(&input),
         Some("generated-source-identity") => migration::generated_identity(&input),
         Some("select-generated-source") => migration::select_generated_source(&input),
+        Some("select-generated-sources") => migration::select_generated_sources(&input),
         Some("animation-raster-frames") => animation::raster_frames(&input),
         Some("ambiguous-animation-sprites") => animation::ambiguous_sprites(&input),
         Some("classify-exportjson") => animation::classify_exportjson(&input),

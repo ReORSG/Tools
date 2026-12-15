@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from PIL import Image
+from engines.json_encoding import compact_json_bytes
 from engines.motion.plist import load_atlas_document
 
 from . import scene_logic
@@ -23,6 +24,35 @@ from .storage import MAX_READ, StorageError, atomic_write, read_bytes, safe_rela
 GENERATED_NAMES = frozenset({'scene_generated', '.scene_generated'})
 MAX_PIXELS = 16_777_216
 LEGACY_ID_LENGTH = 32
+SELECTION_REQUEST_LIMIT = 8_000_000
+
+
+def _select_sources(requests):
+    """Keep each request within the native bridge's duplicate-free JSON limit."""
+    def send(payload):
+        try:
+            return scene_logic.call('select-generated-sources', b'[' + b','.join(payload) + b']')
+        except ValueError as error:
+            return [{'error': str(error)} for _ in payload]
+
+    batch = []
+    size = 2
+    for request in requests:
+        encoded = compact_json_bytes(request)
+        if batch and size + len(encoded) + 1 > SELECTION_REQUEST_LIMIT:
+            yield from send(batch)
+            batch = []
+            size = 2
+        if len(encoded) + 2 > SELECTION_REQUEST_LIMIT:
+            try:
+                yield {'source': scene_logic.call('select-generated-source', encoded)}
+            except ValueError as error:
+                yield {'error': str(error)}
+            continue
+        size += len(encoded) + bool(batch)
+        batch.append(encoded)
+    if batch:
+        yield from send(batch)
 
 
 def _source_key(reference: str, record: dict, decoded=None):
@@ -311,20 +341,26 @@ def build_plan(root: Path, choices: dict | None = None) -> tuple[dict, list]:
     writes = []
     for relative, raw, doc, refs, errors in scenes:
         replacements = {}
+        selections = []
         for entry, pointer, key in refs:
             if key is None:
-                errors.append(f'{entry["label"]}: {entry["error"]}')
+                selections.append((entry, pointer, None))
                 continue
             matches = candidates[key]
             entry['candidates'] = [match['source'] for match in matches]
             # Mapping is keyed by old file reference; same pixels can have multiple identities.
             entry['choice_key'] = json.dumps([relative, entry['label']], ensure_ascii=False, separators=(',', ':'))
             choice = choices.get(entry['choice_key'], choices.get(entry['file']))
-            try:
-                selected = scene_logic.call('select-generated-source', {
-                    'key': key, 'candidates': matches, 'choice': choice,
-                })
-            except ValueError as error:
+            selections.append((entry, pointer, {'key': key, 'candidates': matches, 'choice': choice}))
+        results = iter(_select_sources(request for _, _, request in selections if request is not None))
+        for entry, pointer, request in selections:
+            if request is None:
+                errors.append(f'{entry["label"]}: {entry["error"]}')
+                continue
+            result = next(results)
+            if 'error' in result:
+                error = result['error']
+                key, matches = request['key'], request['candidates']
                 if str(error) in ('NoCandidate', 'InvalidChoice') and not matches:
                     entry['error'] = '旧ファイル名のSHA-256に一致する元素材なし' if key[0] is None else '一致候補なし'
                 elif str(error) in ('AmbiguousCandidate', 'InvalidChoice'):
@@ -333,6 +369,7 @@ def build_plan(root: Path, choices: dict | None = None) -> tuple[dict, list]:
                     entry['error'] = str(error)
                 errors.append(f'{entry["label"]}: {entry["error"]}')
                 continue
+            selected = result['source']
             entry['selected'] = selected
             replacements[pointer] = {'file': entry['file'], 'source': selected}
         if not errors:

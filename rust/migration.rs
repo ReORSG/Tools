@@ -83,6 +83,25 @@ fn hex(bytes: &[u8]) -> String {
 
 pub fn select_generated_source(input: &str) -> Result<String, String> {
     let request = scene_logic::json::parse_value(input)?;
+    Ok(select_source(&request)?.to_string())
+}
+
+pub fn select_generated_sources(input: &str) -> Result<String, String> {
+    let requests = scene_logic::json::parse_value(input)?;
+    let requests = requests
+        .as_array()
+        .ok_or("Invalid migration selection batch")?;
+    let results: Vec<_> = requests
+        .iter()
+        .map(|request| match select_source(request) {
+            Ok(source) => json!({"source": source}),
+            Err(error) => json!({"error": error}),
+        })
+        .collect();
+    serde_json::to_string(&results).map_err(|error| error.to_string())
+}
+
+fn select_source(request: &Value) -> Result<&Value, String> {
     let key = &request["key"];
     let identity = if key[0].is_null() {
         Identity::LegacyFilename(legacy_id(&key[1])?)
@@ -110,7 +129,7 @@ pub fn select_generated_source(input: &str) -> Result<String, String> {
         .iter()
         .position(|candidate| candidate.source == selected)
         .ok_or("Selected source is missing")?;
-    Ok(entries[index]["source"].to_string())
+    Ok(&entries[index]["source"])
 }
 
 fn image_size(value: &Value) -> Result<TextureSize, &'static str> {
