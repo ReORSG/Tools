@@ -52,6 +52,15 @@ class TestAssetText(unittest.TestCase):
         ui['toggle button']['owner']['events'][0]['asset']['data']['texts'][0]['font_size'] = 20
         self.assertEqual(document_text_errors(scene), [])
 
+    def test_non_visual_registries_reject_attached_text_even_when_empty(self):
+        for group in ('background', 'bgm', 'se'):
+            with self.subTest(group=group):
+                scene = make_scene(make_label())
+                scene['assets'][group] = {'example': {'texts': []}}
+                findings = document_text_errors(scene)
+                self.assertEqual(len(findings), 1)
+                self.assertIn(f'{group}.example.texts', findings[0])
+
     def test_real_font_preview_and_font_directory(self):
         font = find_font()
         if font is None:

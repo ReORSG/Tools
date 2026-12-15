@@ -20,6 +20,7 @@ from .storage import MAX_READ, read_bytes
 
 TEXT_FIELDS = frozenset({'text', 'offset_x', 'offset_y', 'font', 'font_size', 'color'})
 TEXT_OWNER_GROUPS = ('image', 'button', 'toggle button', 'window', 'animation')
+NON_TEXT_REGISTRIES = ('background', 'bgm', 'se')
 MAX_OWNER_TEXTS = 32
 MAX_SCENE_TEXTS = 4096
 MAX_SCENE_TEXT_PIXELS = 67_108_864
@@ -100,6 +101,14 @@ def _validate_document_text(document) -> tuple[list[str], list]:
     issues = []
     valid = []
     count = 0
+    assets = document.get('assets') if isinstance(document, dict) else None
+    if isinstance(assets, dict):
+        for group in NON_TEXT_REGISTRIES:
+            entries = assets.get(group)
+            if isinstance(entries, dict):
+                for name, record in entries.items():
+                    if isinstance(record, dict) and 'texts' in record:
+                        issues.append(f'{group}.{name}.texts: このアセットにはテキストを設定できません。')
     for ref, record in iter_text_owners(document):
         if 'texts' not in record:
             continue
