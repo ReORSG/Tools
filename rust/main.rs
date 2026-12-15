@@ -125,6 +125,7 @@ fn run() -> io::Result<()> {
         Some("resolve-atlas-texture") => atlas::resolve_texture(&input),
         Some("scene-asset-path") => load_plan::scene_asset_path(&input),
         Some("scene-asset-path-errors") => load_plan::scene_asset_path_errors(&input),
+        Some("scene-image-source-errors") => load_plan::scene_image_source_errors(&input),
         Some("retain-bgm") => audio::retain_bgm(&input),
         Some("select-bgm") => audio::select_registration(&input),
         Some("pose-cache-preimage") => fingerprint::pose_preimage(&input),

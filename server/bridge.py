@@ -306,35 +306,26 @@ def validate_scene(document: dict) -> list[dict]:
     keys: list[str] = []
     kinds = {'image', 'button', 'toggle button', 'window', 'animation'}
     path_checks = []
-    def image_ref(item: dict, name: str) -> None:
-        source = item.get('source')
-        if source is not None:
-            if (not isinstance(source, dict) or source.get('type') != 'plist_sprite'
-                or not isinstance(source.get('plist'), str)
-                or not isinstance(source.get('sprite'), str)
-                or not source['sprite']):
-                report('error', f'{name}: plist Spriteの参照形式が不正です。')
-                return
-            if source.get('texture') is not None and source['texture'] not in ('embedded', 'external'):
-                report('error', f'{name}: plistのテクスチャ格納方式が不正です。')
-            if 'file' in item or 'uv' in item:
-                report('error', f'{name}: plist sourceとfile/uvは併用できません。')
-            path = source['plist']
-        else:
-            path = item.get('file')
+    image_checks = []
+
+    def original_path(path, name):
         if not isinstance(path, str) or not path.startswith('./assets/') or len(path) > 4096:
             report('error', f'{name}: 素材は ./assets/ 配下を指定してください。')
+            return False
+        return True
+
+    def image_ref(item: dict, name: str) -> None:
+        source = item.get('source')
+        path = source.get('plist') if isinstance(source, dict) else item.get('file')
+        if not original_path(path, name):
+            return
+        image = {key: item[key] for key in ('file', 'source', 'uv') if key in item}
+        try:
+            compact_json_bytes(image)
+        except (ValueError, RecursionError):
+            report('error', f'{name}: 画像設定をJSONで表現できません。')
         else:
-            path_checks.append((name, path))
-        uv = item.get('uv')
-        if uv is not None:
-            if not isinstance(uv, dict) or set(uv) != {'u0', 'v0', 'u1', 'v1'}:
-                report('error', f'{name}: UVの形式が不正です。')
-            elif any(type(uv[k]) not in (float, int) or not math.isfinite(uv[k])
-                     or uv[k] < 0 or uv[k] > 1 for k in uv):
-                report('error', f'{name}: UVは0〜1の数値で指定してください。')
-            elif uv['u0'] >= uv['u1'] or uv['v0'] >= uv['v1']:
-                report('error', f'{name}: UVの開始と終了を確認してください。')
+            image_checks.append((name, image))
 
     for group in kinds:
         entries = assets.get('animation') if group == 'animation' else ui.get(group, {})
@@ -374,8 +365,11 @@ def validate_scene(document: dict) -> list[dict]:
                     for key in required:
                         image_ref(states[key], f'{ref}.{key}')
             elif group == 'animation':
-                # Animation has motion information, not raster UVs.
-                image_ref(record, ref)
+                path = record.get('file')
+                if original_path(path, ref):
+                    path_checks.append((ref, path))
+                if 'source' in record:
+                    report('error', f'{ref}: アニメーション素材はfileで指定してください。')
                 if not isinstance(record.get('key'), str) or not record['key']:
                     report('error', f'{ref}: Motion名が指定されていません。')
             else:
@@ -453,6 +447,16 @@ def validate_scene(document: dict) -> list[dict]:
         from . import scene_logic
         for label, reason in scene_logic.call('button-appearance-issues', extended_buttons):
             report('error', f'{label}: ボタンの画像設定が不正です。({reason})')
+    if image_checks:
+        from . import scene_logic
+        for start in range(0, len(image_checks), 256):
+            batch = image_checks[start:start + 256]
+            errors = scene_logic.call('scene-image-source-errors', [item for _, item in batch])
+            if len(errors) != len(batch):
+                raise ValueError('画像設定の検証結果の件数が一致しません。')
+            for (name, _), error in zip(batch, errors):
+                if error:
+                    report('error', f'{name}: 画像設定が不正です。({error})')
     from .paths import scene_asset_path_errors
     path_errors = scene_asset_path_errors(path for _, path in path_checks)
     for label, path in path_checks:

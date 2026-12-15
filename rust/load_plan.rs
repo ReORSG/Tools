@@ -1,12 +1,14 @@
 use scene_logic::{
     asset::{AssetPath, PathError, PathUse},
     audio::BgmSelection,
-    document::{AudioBindings, AudioSelection, SceneDocument, button_transitions},
+    document::{
+        AudioBindings, AudioSelection, SceneDocument, VisualError, button_transitions, image_source,
+    },
     loading::{Priority, Stage, Usage},
     migration::CURRENT_SCENE_VERSION,
     transition::{Controller, Identity, SceneName},
 };
-use serde_json::json;
+use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub fn scene_asset_path(input: &str) -> Result<String, String> {
@@ -33,6 +35,20 @@ pub fn scene_asset_path_errors(input: &str) -> Result<String, String> {
 
 fn checked_asset_path(path: &str) -> Result<AssetPath<'_>, PathError> {
     AssetPath::new(path, PathUse::Authoring)
+}
+
+pub fn scene_image_source_errors(input: &str) -> Result<String, String> {
+    let sources: Vec<Value> = scene_logic::json::parse(input)?;
+    let errors: Vec<_> = sources
+        .iter()
+        .map(|source| {
+            image_source(source, PathUse::Authoring, false)
+                .err()
+                .filter(|error| !matches!(error, VisualError::Path(PathError::Generated)))
+                .map(|error| format!("{error:?}"))
+        })
+        .collect();
+    serde_json::to_string(&errors).map_err(|error| error.to_string())
 }
 
 pub fn diagnostics(input: &str) -> Result<String, String> {
