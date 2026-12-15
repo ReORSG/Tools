@@ -1,6 +1,28 @@
+use crate::edit::{asset_edit_response, editable_scene};
 use crate::scroll_policy::command_changes;
-use scene_logic::document::{SceneDocument, scroll_commands};
+use scene_logic::document::{DocumentEditError, SceneDocument, scroll_commands};
 use serde_json::{Value, json};
+
+pub fn edit_group(input: &str) -> Result<String, String> {
+    let request = scene_logic::json::parse_value(input)?;
+    let raw = &request["document"];
+    let Some(document) = editable_scene(raw) else {
+        return Ok("null".into());
+    };
+    let previous = request["previous"].as_str().ok_or("InvalidScrollGroup")?;
+    let result = match (&request["replacement"], &request["settings"]) {
+        (Value::String(name), settings @ Value::Object(_)) => {
+            document.set_scroll_group(Some(previous), name, settings.clone())
+        }
+        (Value::Null, Value::Null) => document.remove_scroll_group(previous),
+        _ => return Err("InvalidScrollGroup".into()),
+    };
+    // Drafts still permit the editor's existing layout and membership repair flow.
+    if matches!(&result, Err(DocumentEditError::Group(_))) {
+        return Ok("null".into());
+    }
+    asset_edit_response(raw, result)
+}
 
 pub fn action_issues(input: &str) -> Result<String, String> {
     type Button = (String, Option<String>, Value);

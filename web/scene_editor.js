@@ -3426,6 +3426,17 @@ const SceneStudio=(()=>{
   if(newName){for(const event of targets)event.group=newName;}
   else for(const record of records)record.events=record.events.filter(event=>!targets.has(event));
  }
+ async function planScrollGroupEdit(doc,previous,replacement,settings){
+  if(doc.version===2){
+   const updated=await api('/api/scene/edit-scroll-group',{document:doc,previous,replacement,settings},{quiet:true});
+   if(updated)return preserveSceneRegistryOrder(doc,updated);
+  }
+  const next=clone(doc);
+  await rewriteScrollEventReferences(next,previous,replacement);
+  delete next.scroll_groups[previous];
+  if(replacement!==null)next.scroll_groups[replacement]=settings;
+  return next;
+ }
  async function editScrollGroups(initialName=''){
   const doc=state.doc,baseline=JSON.stringify(doc.data);
   const groups=scrollGroups(),names=Object.keys(groups),entries=drawnEntries(normalized());
@@ -3441,14 +3452,13 @@ const SceneStudio=(()=>{
    if(values.width<=0||values.height<=0)throw Error('幅と高さは正の値にしてください。');
    values.scroll_x=host.querySelector('#group-x').checked;values.scroll_y=host.querySelector('#group-y').checked;
    values.members=[...host.querySelectorAll('[data-member]:checked')].map(x=>x.dataset.member);
-   const next=clone(doc.data),dialogSelect=host.querySelector('#group-select');
-   if(original&&name!==original)await rewriteScrollEventReferences(next,original,name);
+   const renamed=Boolean(original&&name!==original),dialogSelect=host.querySelector('#group-select');
+   const next=renamed?await planScrollGroupEdit(doc.data,original,name,values):clone(doc.data);
    if(!dialogSelect.isConnected||state.doc!==doc||JSON.stringify(doc.data)!==baseline)throw Error('編集中のシーンが変更されました。設定を開き直してください。');
    const map=next.scroll_groups??={};
-   if(original&&name!==original)delete map[original];
-   map[name]=values;
+   if(!renamed)map[name]=values;
    mutate(d=>{d.assets=next.assets;d.scroll_groups=map;});
-   if(original&&name!==original){
+   if(renamed){
     if(expandedScrollGroups.delete(original))expandedScrollGroups.add(name);
     if(groupVisibility.has(original)){groupVisibility.set(name,groupVisibility.get(original));groupVisibility.delete(original)}
     if(groupOffsets.has(original)){groupOffsets.set(name,groupOffsets.get(original));groupOffsets.delete(original)}
@@ -3463,11 +3473,10 @@ const SceneStudio=(()=>{
   select.onchange=sync;select.value=selectedName;sync();
   const remove=host.querySelector('[data-action=group-remove]');
   remove.onclick=()=>attempt(async()=>{if(!select.value||remove.disabled)return;const name=select.value;
-   const next=clone(doc.data);
+   let next;
    remove.disabled=true;
-   try{await rewriteScrollEventReferences(next,name,null);}finally{remove.disabled=false;}
+   try{next=await planScrollGroupEdit(doc.data,name,null,null);}finally{remove.disabled=false;}
    if(!select.isConnected||state.doc!==doc||JSON.stringify(doc.data)!==baseline)throw Error('編集中のシーンが変更されました。設定を開き直してください。');
-   delete next.scroll_groups[name];
    mutate(d=>{d.assets=next.assets;if(Object.keys(next.scroll_groups).length)d.scroll_groups=next.scroll_groups;else delete d.scroll_groups;});
    groupVisibility.delete(name);groupOffsets.delete(name);expandedScrollGroups.delete(name);
    closeDialog();});

@@ -34,6 +34,7 @@ WRITE_OPERATIONS = frozenset({
     '/api/scene/convert-root',
     '/api/scene/duplicate-root',
     '/api/scene/delete-assets',
+    '/api/scene/edit-scroll-group',
     '/api/scene/paste-roots',
     '/api/scene/reorder-roots',
     '/api/scene/bgm-preview',
@@ -152,7 +153,7 @@ class NativeBridge:
             except (TypeError, ValueError, OverflowError):
                 return {'ok': False, 'detail': '入力データの形式が不正です。'}
             if len(encoded) > MAX_BRIDGE_REQUEST:
-                if operation in ('/api/scene/rename-asset', '/api/scene/delete-assets'):
+                if operation in ('/api/scene/rename-asset', '/api/scene/delete-assets', '/api/scene/edit-scroll-group'):
                     # Large drafts can still submit a smaller reference plan.
                     return {'ok': True, 'data': None}
                 return {'ok': False, 'detail': '入力データが大きすぎます。'}
@@ -797,6 +798,11 @@ class NativeBridge:
             obj = _obj(data)
             _require(set(obj) == {'toggles', 'members', 'group', 'initial'}, '排他トグル設定の入力項目が不正です。')
             return scene_logic.call('configure-toggle-group', obj)
+        if operation == '/api/scene/edit-scroll-group':
+            from . import scene_logic
+            obj = _obj(data)
+            _require(set(obj) == {'document', 'previous', 'replacement', 'settings'}, 'スクロール設定の入力項目が不正です。')
+            return scene_logic.call('edit-scroll-group', obj)
         if operation == '/api/scene/scroll-event-plan':
             from . import scene_logic
             obj = _obj(data)

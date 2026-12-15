@@ -265,12 +265,12 @@ pub fn delete_scene_assets(input: &str) -> Result<String, String> {
     asset_edit_response(raw, document.delete_assets(&selected, &initial_choices))
 }
 
-fn editable_scene(raw: &serde_json::Value) -> Option<SceneDocument> {
+pub(crate) fn editable_scene(raw: &serde_json::Value) -> Option<SceneDocument> {
     let name = SceneName::new(raw["scene"].as_str()?)?;
     SceneDocument::parse(&raw.to_string(), name).ok()
 }
 
-fn asset_edit_response(
+pub(crate) fn asset_edit_response(
     raw: &serde_json::Value,
     result: Result<SceneDocument, DocumentEditError>,
 ) -> Result<String, String> {
