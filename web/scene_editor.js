@@ -905,15 +905,15 @@ const SceneStudio=(()=>{
    return [[px,py,sx,sy,r],[flipX,flipY],bounds,scroll];
   });
   const core=clock();
-  writePreviewLayoutInput(core,JSON.stringify(candidates));
-  const hit=core.preview_sprite_pick(p.x,p.y);
-  if(followPress&&hit>=0){
+  const points=[[p.x,p.y]];
+  if(followPress){
    for(const sample of event.getCoalescedEvents?.()??[]){
     const point=toCanvas(sample,false,event.currentTarget);
-    if(core.preview_sprite_pick(point.x,point.y)!==hit)return null;
+    points.push([point.x,point.y]);
    }
   }
-  return entries[hit]??null;
+  writePreviewLayoutInput(core,JSON.stringify([candidates,points]));
+  return entries[core.preview_sprite_pick_path()]??null;
  }
  function previewScrollGroupAt(event){
   const p=toCanvas(event,false),groups=Object.entries(previewScrollGroups());

@@ -123,31 +123,52 @@ type ScrollHit = ([f64; 2], [f64; 2], [bool; 2], [f64; 2]);
 type SpriteHit = ([f64; 5], [bool; 2], [f64; 4], Option<ScrollHit>);
 
 #[unsafe(no_mangle)]
-pub extern "C" fn preview_sprite_pick(x: f64, y: f64) -> i32 {
+pub extern "C" fn preview_sprite_pick_path() -> i32 {
     let Some(view) = Viewport::show_all([SCENE_WIDTH, SCENE_HEIGHT], [0.0; 4]) else {
         return -1;
     };
     super::preview_layout::with_input(|bytes| {
-        let Ok(nodes) = serde_json::from_slice::<Vec<Option<SpriteHit>>>(bytes) else {
+        let Ok((nodes, points)) =
+            serde_json::from_slice::<(Vec<Option<SpriteHit>>, Vec<[f64; 2]>)>(bytes)
+        else {
             return -1;
         };
-        nodes
-            .iter()
-            .rposition(|node| {
-                let Some(([px, py, sx, sy, angle], flip, bounds, scroll)) = node else {
-                    return false;
-                };
-                let matrix = Affine::placement([*px, *py], [*sx, *sy], *angle, *flip);
-                let mut placement = hit_placement(matrix, *bounds);
-                let in_scroll = scroll.is_none_or(|(center, size, axes, offset)| {
-                    ScrollViewport::new(center, size, axes)
-                        .is_some_and(|group| apply_scroll(&mut placement, group, offset))
-                });
-                in_scroll && placement.hit(view, [x, y])
+        let placements: Vec<_> = nodes
+            .into_iter()
+            .map(|node| node.and_then(sprite_placement))
+            .collect();
+        let pick = |point| {
+            placements.iter().rposition(|placement| {
+                placement
+                    .as_ref()
+                    .is_some_and(|placement| placement.hit(view, point))
             })
-            .and_then(|index| i32::try_from(index).ok())
-            .unwrap_or(-1)
+        };
+        let Some((first, remaining)) = points.split_first() else {
+            return -1;
+        };
+        let Some(hit) = pick(*first) else {
+            return -1;
+        };
+        if remaining.iter().any(|&point| pick(point) != Some(hit)) {
+            return -1;
+        }
+        i32::try_from(hit).unwrap_or(-1)
     })
+}
+
+fn sprite_placement(
+    ([px, py, sx, sy, angle], flip, bounds, scroll): SpriteHit,
+) -> Option<Placement> {
+    let matrix = Affine::placement([px, py], [sx, sy], angle, flip);
+    let mut placement = hit_placement(matrix, bounds);
+    if let Some((center, size, axes, offset)) = scroll {
+        let group = ScrollViewport::new(center, size, axes)?;
+        if !apply_scroll(&mut placement, group, offset) {
+            return None;
+        }
+    }
+    Some(placement)
 }
 
 fn apply_scroll(placement: &mut Placement, group: ScrollViewport, [x, y]: [f64; 2]) -> bool {
