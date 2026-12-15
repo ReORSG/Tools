@@ -54,10 +54,11 @@ def test_lossless_sheet_matches_individual_renderer(tmp_path):
         model, movement = prepared['model'], prepared['movement']
         original = viewer_core._compose_pose_uncached(model, movement, index)
         shared = viewer_core._compose_pose_uncached(
-            model, movement, index, bone_matrices=prepared['bone_matrices'][index])
+            model, movement, index, bone_draws=prepared['bone_draws'][index])
         assert [part.bone_name for part in shared] == [part.bone_name for part in original]
         for part, reference in zip(shared, original):
             assert part.matrix == pytest.approx(reference.matrix)
+            assert part.tint == reference.tint
 
     sheet = batch._raster_sheet(tmp_path, entry, 0, 12)
     for index in range(12):
