@@ -528,6 +528,7 @@ class ParticleDef:
     settings: Mapping[str, Any]
     image: Image.Image
     texture_source: str = 'external'
+    texture_path: Optional[Path] = None
 
 
 @dataclass(frozen=True)
@@ -697,19 +698,16 @@ def load_particle_definition(plist_path: Path, sheet: Mapping[str, Any],
     """Load particle parameters and an external or embedded texture image."""
     if classify_plist(sheet) != 'particle':
         raise ValueError('パーティクル設定ファイルではありません')
-    texture_source = "external"
     if isinstance(sheet.get('textureImageData'), (str, bytes)) and sheet['textureImageData']:
         image = decode_particle_embedded_image(sheet['textureImageData'])
-        texture_source = "embedded"
-    elif external_png is not None and external_png.is_file():
-        image = _load_limited_image(external_png)
-    else:
+        return ParticleDef(plist_path, sheet, image, "embedded")
+    texture_path = external_png
+    if texture_path is None or not texture_path.is_file():
         reference = sheet.get('textureFileName')
-        png = _relative_texture_path(plist_path, reference) if isinstance(reference, str) else None
-        if png is None:
-            raise FileNotFoundError('パーティクル画像がありません (textureFileName / textureImageData)')
-        image = _load_limited_image(png)
-    return ParticleDef(plist_path, sheet, image, texture_source)
+        texture_path = _relative_texture_path(plist_path, reference) if isinstance(reference, str) else None
+    if texture_path is None:
+        raise FileNotFoundError('パーティクル画像がありません (textureFileName / textureImageData)')
+    return ParticleDef(plist_path, sheet, _load_limited_image(texture_path), texture_path=texture_path)
 
 
 def _particle_number(settings: Mapping[str, Any], key: str, default: float = 0.0) -> float:
@@ -1127,9 +1125,8 @@ def resolve_armature_images(model: ArmatureModel,
             effect = load_particle_definition(plist_path, sheet, match)
             model.particle_effects[plist_path.name.casefold()] = effect
             loaded_particles.append(plist_path)
-            if (effect.texture_source == 'external' and match is not None
-                    and match.is_file() and match not in loaded_images):
-                loaded_images.append(match)
+            if effect.texture_path is not None and effect.texture_path not in loaded_images:
+                loaded_images.append(effect.texture_path)
         except (OSError, ValueError, TypeError, UnidentifiedImageError) as exc:
             model.warnings.append(f'パーティクル: {plist_path.name}: {exc}')
     model.loaded_particle_plists = tuple(loaded_particles)

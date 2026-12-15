@@ -5,6 +5,7 @@ from browser_support import chromium_path
 
 import base64
 import json
+import plistlib
 import shutil
 import time
 from pathlib import Path
@@ -53,6 +54,31 @@ def test_sprite_sheet_invalidates_when_only_texture_changes(tmp_path):
     assert after != before, 'A modified texture must not reuse the old raster sheet'
     assert after.startswith('data:image/png;base64,')
     assert base64.b64decode(after.split(',', 1)[1]).startswith(b'\x89PNG')
+
+
+@pytest.mark.integration
+def test_particle_texture_filename_is_in_armature_signature(tmp_path):
+    assets = tmp_path / 'assets'
+    assets.mkdir()
+    source = assets / 'model.ExportJson'
+    source.write_text(json.dumps({
+        'armature_data': [{'name': 'model', 'bone_data': [{'name': 'puff', 'display_data': [
+            {'displayType': 2, 'plist': 'emitter.plist'},
+        ]}]}],
+        'config_file_path': ['emitter.plist'],
+    }), encoding='utf-8')
+    texture = assets / 'sprite.png'
+    (assets / 'emitter.plist').write_bytes(plistlib.dumps({
+        'emitterType': 0, 'maxParticles': 1, 'particleLifespan': 1.0,
+        'textureFileName': texture.name,
+    }))
+    with Image.new('RGBA', (4, 4), 'white') as image:
+        image.save(texture)
+    before = animation_source_signature(tmp_path, source)
+    assert str(texture) in {path for path, _, _ in before}
+    with Image.new('RGBA', (8, 4), 'red') as image:
+        image.save(texture)
+    assert animation_source_signature(tmp_path, source) != before
 
 
 @pytest.mark.integration
