@@ -1,6 +1,6 @@
 use scene_logic::{
     audio::BgmSelection,
-    document::{AudioBindings, AudioSelection, SceneDocument},
+    document::{AudioBindings, AudioSelection, SceneDocument, button_transitions},
     loading::{Priority, Stage, Usage},
     migration::CURRENT_SCENE_VERSION,
     transition::{Controller, Identity, SceneName},
@@ -14,6 +14,9 @@ pub fn diagnostics(input: &str) -> Result<String, String> {
         .filter(|_| document.version == CURRENT_SCENE_VERSION)
         .ok_or("Invalid runtime Scene name")?;
     let layout = document.layout().map_err(|error| format!("{error:?}"))?;
+    let transition_issue = button_transitions(&layout)
+        .err()
+        .map(|(reference, error)| json!({"reference": reference.as_str(), "reason": format!("{error:?}")}));
     let graph = document
         .visibility_graph(&layout)
         .map_err(|error| format!("{error:?}"))?;
@@ -57,5 +60,5 @@ pub fn diagnostics(input: &str) -> Result<String, String> {
             Some(json!({"path": path, "required": priority == Priority::Required, "references": references}))
         })
         .collect();
-    Ok(json!(checks).to_string())
+    Ok(json!({"resources": checks, "transition_issue": transition_issue}).to_string())
 }

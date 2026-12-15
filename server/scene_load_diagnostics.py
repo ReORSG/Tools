@@ -7,12 +7,17 @@ from .storage import safe_relative
 
 def resource_findings(root: Path, document: dict) -> list[dict[str, str]]:
     try:
-        checks = call('scene-load-checks', document)
+        diagnostics = call('scene-load-checks', document)
     except ValueError as error:
         return [{'severity': 'warning', 'message': f'ゲーム用の素材ロード計画を作成できませんでした。 {error}'}]
 
     findings = []
-    for check in checks:
+    if issue := diagnostics['transition_issue']:
+        findings.append({
+            'severity': 'warning',
+            'message': f"ゲーム用の遷移設定を検証できませんでした。{issue['reference']}: {issue['reason']}",
+        })
+    for check in diagnostics['resources']:
         relative = f"assets/{check['path']}"
         try:
             safe_relative(root, relative, must_exist=True)
