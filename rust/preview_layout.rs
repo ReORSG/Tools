@@ -2,6 +2,7 @@ use scene_logic::{
     edit::{AssetRef, Kind},
     layout::{Definition, LoadingFlags, SceneLayout, Show},
 };
+use serde_json::Value;
 use std::cell::RefCell;
 
 #[derive(Clone, PartialEq, Eq)]
@@ -21,6 +22,80 @@ struct PreviewLayout {
 
 thread_local! {
     static LAYOUT: RefCell<PreviewLayout> = RefCell::new(PreviewLayout::default());
+    static EVENTS: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+    static CHILDREN: RefCell<Vec<[usize; 2]>> = const { RefCell::new(Vec::new()) };
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn preview_events_buffer(length: usize) -> *mut u8 {
+    if length > scene_logic::json::MAX_JSON_BYTES {
+        return std::ptr::null_mut();
+    }
+    EVENTS.with_borrow_mut(|buffer| {
+        buffer.resize(length, 0);
+        buffer.as_mut_ptr()
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn preview_events_read() -> i32 {
+    EVENTS.with_borrow(|buffer| {
+        let Ok(roots) = serde_json::from_slice::<Vec<Value>>(buffer) else {
+            return -1;
+        };
+        CHILDREN.with_borrow_mut(|children| {
+            children.clear();
+            for (owner, events) in roots.iter().enumerate() {
+                append_children(events, owner, roots.len(), 0, children);
+            }
+            i32::try_from(children.len()).unwrap_or(-1)
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn preview_event_child(index: usize, field: usize) -> usize {
+    CHILDREN.with_borrow(|children| children[index][field])
+}
+
+fn append_children(
+    events: &Value,
+    owner: usize,
+    root_count: usize,
+    depth: usize,
+    children: &mut Vec<[usize; 2]>,
+) {
+    const MAX_PREVIEW_DEPTH: usize = 8;
+    if depth >= MAX_PREVIEW_DEPTH {
+        return;
+    }
+    let Some(events) = events.as_array() else {
+        return;
+    };
+    for (index, event) in events.iter().enumerate() {
+        let asset = &event["asset"];
+        let group = asset["group"].as_str().unwrap_or_default();
+        if event["type"] != "show"
+            || !matches!(
+                group,
+                "image" | "button" | "toggle button" | "window" | "animation"
+            )
+            || !asset["data"].is_object()
+        {
+            continue;
+        }
+        let child = root_count + children.len();
+        children.push([owner, index]);
+        if group == "toggle button" {
+            append_children(
+                &asset["data"]["events"],
+                child,
+                root_count,
+                depth + 1,
+                children,
+            );
+        }
+    }
 }
 
 #[unsafe(no_mangle)]

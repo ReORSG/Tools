@@ -621,28 +621,32 @@ const SceneStudio=(()=>{
  // states. A hide event is not a permanent command, and initial ON toggles
  // must affect the first preview frame. Event children can contain toggles.
  function toggleIsOn(entry){return toggleStates.has(entry.key)?toggleStates.get(entry.key):entry.item.default==='on'}
+ let previewEventTree='',previewEventChildren=[];
  function drawnEntries(entries){
-  const extra=[];
-  function appendChildren(owner,depth){
-   if(depth>=8||owner.group!=='toggle button')return;
-   for(const [index,event] of (owner.item.events||[]).entries()){
-    if(event.type!=='show'||!event.asset||!event.asset.data)continue;
-    const asset=event.asset;
-    if(!groups.includes(asset.group))continue;
-    const child={group:asset.group,item:asset.data,name:asset.name||'追加表示',
+  const core=clock();
+  const tree=JSON.stringify(entries.map(entry=>entry.group==='toggle button'?entry.item.events:null),
+   ['type','asset','group','data','events']);
+  if(tree!==previewEventTree){
+   const bytes=new TextEncoder().encode(tree);
+   const ptr=core.preview_events_buffer(bytes.length);
+   if(!ptr)throw Error('Scene preview event tree exceeds the size limit');
+   new Uint8Array(core.memory.buffer,ptr,bytes.length).set(bytes);
+   const count=core.preview_events_read();
+   if(count<0)throw Error('Invalid Scene preview event tree');
+   previewEventChildren=Array.from({length:count},(_,i)=>[core.preview_event_child(i,0),core.preview_event_child(i,1)]);
+   previewEventTree=tree;
+  }
+  const all=[...entries];
+  for(const [ownerIndex,index] of previewEventChildren){
+   const owner=all[ownerIndex],asset=owner.item.events[index].asset;
+   all.push({group:asset.group,item:asset.data,name:asset.name||'追加表示',
      key:owner.key+':show:'+index,
      // Scene v2 scroll_groups.members stores the child's canonical asset ref,
      // not its event-tree location. Match the original Tk editor's full_key.
      ref:(asset.group==='animation'?'animation.':'ui.'+asset.group+'.')+asset.name,
-     eventChild:true,ownerKey:owner.key,layer:Number(asset.layer),eventAsset:asset};
-    extra.push(child);
-    appendChildren(child,depth+1);
-   }
+     eventChild:true,ownerKey:owner.key,layer:Number(asset.layer),eventAsset:asset});
   }
-  for(const entry of entries)appendChildren(entry,0);
-  const all=entries.concat(extra);
   const indices=new Map(all.map((entry,index)=>[entry.key,index]));
-  const core=clock();
   core.preview_layout_start();
   all.forEach(entry=>{
    const layer=Number.isSafeInteger(entry.layer)&&entry.layer>=0&&entry.layer<all.length?entry.layer:-1;
