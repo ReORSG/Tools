@@ -5,7 +5,6 @@
  */
 const SceneStudio=(()=>{
  const W=1280,H=720,ROOT='assets/';
- const ISO={maxCoordinate:100000,maxTile:4096};
  function updateIsometric(record,iso,fromWorld,px=record.px,py=record.py){
   if(!iso){record.px=px;record.py=py;return true;}
   const core=clock();
@@ -2848,12 +2847,11 @@ const SceneStudio=(()=>{
     },{full:false});
     Object.keys(r.isometric).filter(k=>el('iso-'+k)).forEach(k=>el('iso-'+k).onchange=x=>{
      const raw=x.target.value.trim(),n=Number(raw);
-     const max=k.startsWith('tile_')?ISO.maxTile:ISO.maxCoordinate;
-     const min=k.startsWith('tile_')?1:-ISO.maxCoordinate;
-     if(!raw||!Number.isFinite(n)||n<min||n>max){notice(`等角座標の${k}は${min}～${max}で指定してください。`,true);drawInspector();return;}
-     mutate(d=>{const item=groupData(d,e.group)[e.name];
-      if(!updateIsometric(item,{...item.isometric,[k]:n},false))throw Error('等角座標の範囲外です。');
-     },{full:false});
+     const next={};
+     if(!raw||!updateIsometric(next,{...r.isometric,[k]:n},false)){
+      notice(`等角座標の${k}が範囲外です。`,true);drawInspector();return;
+     }
+     mutate(d=>Object.assign(groupData(d,e.group)[e.name],next),{full:false});
     });
    }
   }

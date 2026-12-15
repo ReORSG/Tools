@@ -1,4 +1,5 @@
-use scene_logic::isometric::{DEFAULT_TILE, Isometric};
+use super::isometric::project_coordinates;
+use scene_logic::isometric::DEFAULT_TILE;
 use std::cell::Cell;
 
 thread_local! {
@@ -22,15 +23,10 @@ pub extern "C" fn iso_calculate(
     px: f64,
     py: f64,
 ) -> u32 {
-    let snap = snap != 0;
-    let result = Isometric::new([x, y, z], [width, height], snap).and_then(|isometric| {
-        if from_world != 0 {
-            isometric.update_from_world([px, py])
-        } else {
-            isometric.set_snap(snap, isometric.world())
-        }
-    });
-    let Ok((isometric, [px, py])) = result else {
+    let world = (from_world != 0).then_some([px, py]);
+    let Ok((isometric, [px, py])) =
+        project_coordinates([x, y, z], [width, height], snap != 0, world)
+    else {
         return 0;
     };
     let [x, y, z] = isometric.grid();

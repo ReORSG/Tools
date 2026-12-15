@@ -14,7 +14,7 @@ const source=fs.readFileSync(path.join(__dirname,'../web/scene_editor.js'),'utf8
 const marker='return {render,reset,readEntries,';
 assert.ok(source.includes(marker));
 const instrumented=source.replace(marker,
- 'return {previewSnapshot,switchPreviewToggle,applyInteraction,rewriteAssetReferences,rewriteTargetEvents,renameDocument,planDeletion,planDuplicate,planRootOrder,rewriteScrollEventReferences,normalized,render,reset,readEntries,');
+ 'return {updateIsometric,previewSnapshot,switchPreviewToggle,applyInteraction,rewriteAssetReferences,rewriteTargetEvents,renameDocument,planDeletion,planDuplicate,planRootOrder,rewriteScrollEventReferences,normalized,render,reset,readEntries,');
 const show=target=>({type:'show_existing',target});
 const hide=target=>({type:'hide',target});
 const image=name=>({file:'./assets/'+name+'.png',px:12,py:34,sx:1,sy:1,rotate:0});
@@ -36,6 +36,15 @@ const setup=(doc,globals={})=>{
  const click=name=>editor.switchPreviewToggle(editor.normalized().find(e=>e.group==='toggle button'&&e.name===name));
  return {editor,visible,click};
 };
+test('isometric edits apply the projected state only when valid',()=>{
+ const {editor}=setup(root({}));
+ const iso={x:-2.5,y:7.5,z:2,tile_width:128,tile_height:64,snap:true};
+ const record={px:13,py:29,isometric:iso};
+ assert.equal(editor.updateIsometric(record,{...iso,tile_width:0},false),false);
+ assert.deepEqual(record,{px:13,py:29,isometric:iso});
+ assert.equal(editor.updateIsometric(record,iso,false),true);
+ assert.deepEqual([record.isometric.x,record.isometric.y,record.px,record.py],[-2,8,-640,-64]);
+});
 test('button preview reports valid routes and Client-incompatible destinations',()=>{
  const doc=root({});
  const button=doc.assets.ui.button.action;
