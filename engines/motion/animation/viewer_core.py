@@ -1059,7 +1059,7 @@ def resolve_armature_images(model: ArmatureModel,
     particle_paths: list[Path] = []
     packed_sprite_names: set[str] = set()
     inspected_plists = 0
-    for candidate in plist_paths:
+    for candidate in dict.fromkeys(plist_paths):
         try:
             with candidate.open('rb') as stream:
                 sheet = load_plist(stream)
@@ -2133,6 +2133,7 @@ class UIAnimationModel:
     sprites: dict[str, Image.Image]
     warnings: list[str] = field(default_factory=list)
     missing_sprite_names: set[str] = field(default_factory=set)
+    ambiguous_atlas_names: set[str] = field(default_factory=set)
     loaded_plists: tuple[Path, ...] = ()
     loaded_images: tuple[Path, ...] = ()
 
@@ -2224,6 +2225,8 @@ def _load_ui_textures(model: UIAnimationModel, root: dict[str, Any]) -> None:
     atlas_loaded = False
     loaded_plists: list[Path] = []
     loaded_images: list[Path] = []
+    sprite_pages: list[list[str]] = []
+    seen_plists: set[Path] = set()
     for name in sources:
         if not isinstance(name, str) or not name.casefold().endswith('.plist'):
             continue
@@ -2231,12 +2234,17 @@ def _load_ui_textures(model: UIAnimationModel, root: dict[str, Any]) -> None:
         if path is None:
             model.warnings.append(f'参照 plist がありません: {name}')
             continue
+        if path in seen_plists:
+            continue
+        seen_plists.add(path)
         loaded_plists.append(path)
+        page_names: list[str] = []
         try:
             atlas = load_atlas(path)
             loaded_images.append(atlas.texture_path)
             atlas_loaded = True
             model.warnings.extend(atlas.warnings[:20])
+            page_names = [_normal_name(frame.name) for frame in atlas.frames]
             for frame in atlas.frames:
                 image = extract_sprite(atlas.image, frame)
                 model.sprites.setdefault(frame.name.casefold(), image)
@@ -2248,6 +2256,8 @@ def _load_ui_textures(model: UIAnimationModel, root: dict[str, Any]) -> None:
                 with path.open('rb') as handle:
                     plist_root = load_plist(handle)
                 entries, _warnings, _images = _frame_entries(plist_root.get('frames', {}))
+                if not page_names:
+                    page_names = [_normal_name(sprite_name) for sprite_name, _ in entries]
                 for sprite_name, desc in entries:
                     frame = parse_frame(sprite_name, desc)
                     # Keep placeholders bounded even for unusually large atlases.
@@ -2258,6 +2268,10 @@ def _load_ui_textures(model: UIAnimationModel, root: dict[str, Any]) -> None:
                         model.sprites.setdefault(Path(sprite_name).stem.casefold(), image)
             except (OSError, ValueError, TypeError, plistlib.InvalidFileException) as inner:
                 model.warnings.append(f'{name} のフレーム情報を解析できません: {inner}')
+        sprite_pages.append(page_names)
+    model.ambiguous_atlas_names = ambiguous_sprite_names(sprite_pages)
+    for name in sorted(model.ambiguous_atlas_names):
+        model.warnings.append(f'アトラス: スプライト名が一意ではありません: {name}')
     if not atlas_loaded:
         pngs = root.get('texturesPng', [])
         if isinstance(pngs, list):
@@ -2306,6 +2320,8 @@ def _ui_image(model: UIAnimationModel, opts: dict[str, Any]) -> Optional[Image.I
         if not isinstance(name, str) or not name or name == 'None':
             continue
         norm = name.replace('\\', '/').casefold()
+        if _normal_name(name) in model.ambiguous_atlas_names:
+            return None
         if norm in model.missing_sprite_names:
             continue
         image = model.sprites.get(norm) or model.sprites.get(Path(norm).name) or model.sprites.get(Path(norm).stem)

@@ -5,6 +5,7 @@ from browser_support import chromium_path
 
 import base64
 import io
+import plistlib
 import shutil
 from pathlib import Path
 
@@ -93,6 +94,29 @@ def test_widget_raster_uses_inherited_pose_and_stepped_visibility(tmp_path):
             assert first.getchannel('A').getbbox()
         with render_animation_raster(prepared, 1) as second:
             assert second.getchannel('A').getbbox() is None
+
+
+@pytest.mark.integration
+def test_widget_rejects_ambiguous_atlas_sprites_and_keeps_unique_images(tmp_path):
+    from engines.motion.animation import viewer_core
+
+    for page, sprites in [('left', ['shared.png', 'unique.png']), ('right', ['shared.jpg'])]:
+        frames = {sprite: {'frame': f'{{{index},0,1,1}}'}
+                  for index, sprite in enumerate(sprites)}
+        (tmp_path / f'{page}.plist').write_bytes(plistlib.dumps({'frames': frames}))
+        with Image.new('RGBA', (len(sprites), 1), 'white') as image:
+            image.save(tmp_path / f'{page}.png')
+    with Image.new('RGBA', (1, 1), 'red') as loose:
+        loose.save(tmp_path / 'shared.png')
+
+    model = viewer_core.parse_ui_export(tmp_path / 'widget.ExportJson', {
+        'widgetTree': {'classname': 'Panel'},
+        'textures': ['left.plist', 'left.plist', 'right.plist'],
+    })
+    assert model.ambiguous_atlas_names == {'shared'}
+    assert viewer_core._ui_image(model, {'texture': 'shared.png'}) is None
+    assert viewer_core._ui_image(model, {'texture': 'unique.png'}) is not None
+    assert 'shared.png' not in {path.name for path in model.loaded_images}
 
 
 @pytest.mark.integration
