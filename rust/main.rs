@@ -51,6 +51,7 @@ fn run() -> io::Result<()> {
         Some("scroll-event-plan") => scroll_edit::event_plan(&input),
         Some("atlas-restore") => atlas::restore(&input),
         Some("retain-bgm") => audio::retain_bgm(&input),
+        Some("select-bgm") => audio::select_registration(&input),
         Some("animation-raster-frames") => animation::raster_frames(&input),
         Some("animation-bone-matrices") => animation::bone_matrices(&input),
         Some("animation-widget-matrices") => widget::matrices(&input),

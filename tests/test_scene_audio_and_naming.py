@@ -34,6 +34,25 @@ def request(bridge,endpoint,data):
 
 
 @pytest.mark.integration
+def test_scene_bgm_selection_keeps_multiple_registrations_unselected(tmp_path):
+    bridge=NativeBridge(tmp_path)
+    try:
+        audio_fixture(tmp_path)
+        record={'file':'./assets/click.wav'}
+        endpoint='/api/scene/bgm-preview'
+        assert request(bridge,endpoint,{'bgm':{}}) is None
+        registry={'first':record,'second':record}
+        assert request(bridge,endpoint,{'bgm':registry}) is None
+        automatic=request(bridge,endpoint,{'bgm':{'first':record}})
+        selected=request(bridge,endpoint,{'bgm':registry,'name':'second',
+                                          'playing':automatic['sha256']})
+        assert selected['retain_bgm'] is True
+        assert not bridge.request(endpoint,{'bgm':registry,'name':'unknown'})['ok']
+    finally:
+        bridge._close()
+
+
+@pytest.mark.integration
 def test_large_audio_preview_without_document_size_cap(tmp_path):
     import base64
     import hashlib

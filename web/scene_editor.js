@@ -121,20 +121,17 @@ const SceneStudio=(()=>{
   const reference=Object.hasOwn(records,name)?records[name]:null;
   return typeof reference?.file==='string'?reference.file.replace(/^\.\//,''):'';
  }
- function audioPreviewData(source,fresh=false,playingBgm=''){
+ function audioPreviewData(source){
   if(!source)return Promise.reject(Error('音源が未設定です。'));
   if(source.toLowerCase().endsWith('.hca')&&!allowHcaDecoder)
    return Promise.reject(Error('HCA試聴は「音声素材」で外部デコーダーを許可してください。'));
   const key=source+'|'+(allowHcaDecoder?'hca':'native');
   const cached=audioCache.get(key);
-  if(cached&&!fresh)return cached;
-  const query='/api/audio/preview?path='+encodeURIComponent(source)+(allowHcaDecoder?'&allow_hca=1':'')+
-   (playingBgm?'&playing_bgm='+encodeURIComponent(playingBgm):'');
+  if(cached)return cached;
+  const query='/api/audio/preview?path='+encodeURIComponent(source)+(allowHcaDecoder?'&allow_hca=1':'');
   const pending=api(query,undefined,{quiet:true}).catch(error=>{if(audioCache.get(key)===pending)audioCache.delete(key);throw error});
-  if(!playingBgm){
-   if(audioCache.size>=4)audioCache.delete(audioCache.keys().next().value);
-   audioCache.set(key,pending);
-  }
+  if(audioCache.size>=4)audioCache.delete(audioCache.keys().next().value);
+  audioCache.set(key,pending);
   return pending;
  }
  function audioPreviewUri(source){return audioPreviewData(source).then(result=>result.uri);}
@@ -172,8 +169,11 @@ const SceneStudio=(()=>{
   let player=null;
   try{
    const existing=type==='bgm'&&[...playingAudio].find(([p,entry])=>entry.type==='bgm'&&entry.sha256&&!p.paused);
-   const result=await audioPreviewData(source,type==='bgm',existing?.[1].sha256);
+   const result=type==='bgm'?await api('/api/scene/bgm-preview',{
+    bgm:current.data.assets.bgm,name,playing:existing?.[1].sha256,allow_hca:allowHcaDecoder,
+   },{quiet:true}):await audioPreviewData(source);
    if(!stillCurrent())return;
+   if(!result)return;
    if(result.retain_bgm&&existing&&playingAudio.get(existing[0])===existing[1]&&!existing[0].paused){
     existing[1].name=name;existing[1].source=source;activeBgmName=name;activeBgmSource=source;return;
    }
@@ -223,11 +223,12 @@ const SceneStudio=(()=>{
  function updateAudioControls(){
   const select=el('preview-bgm');if(!select)return;
   const names=Object.keys(state.doc?.data?.assets?.bgm||{});
-  if(!names.includes(previewBgmName))previewBgmName=names[0]||'';
-  if(JSON.stringify([...select.options].map(o=>o.value))!==JSON.stringify(names.length?names:['']))
-   select.replaceChildren(...(names.length?names:['']).map(name=>new Option(name||'未登録',name)));
+  if(!names.includes(previewBgmName))previewBgmName=names.length===1?names[0]:'';
+  const choices=names.length===1?names:['',...names];
+  if(JSON.stringify([...select.options].map(o=>o.value))!==JSON.stringify(choices))
+   select.replaceChildren(...choices.map(name=>new Option(name||(names.length?'選択してください':'未登録'),name)));
   select.value=previewBgmName;select.disabled=!names.length;
-  el('bgm-play').disabled=!names.length;
+  el('bgm-play').disabled=!previewBgmName;
   el('bgm-stop').disabled=!activeBgmName&&!pendingBgm;
   el('bgm-status').textContent=pendingBgm?`準備中: ${pendingBgm.name}${activeBgmName?' / 再生中: '+activeBgmName:''}`:activeBgmName?`BGM: ${activeBgmName}`:'';
   el('bgm-status').title=activeBgmName?`再生・読み込み中: ${activeBgmName}`:'';
@@ -3401,7 +3402,7 @@ const SceneStudio=(()=>{
     const ref=type+'.'+name;
     for(const [key,enabled] of [['critical',critical],['prefetch',prefetch]]){const refs=new Set(d[key]||[]);enabled?refs.add(ref):refs.delete(ref);d[key]=[...refs];}
    },{full:false});
-   if(type==='bgm'&&(previewBgmName===oldName||oldName===null))previewBgmName=name;
+   if(type==='bgm'&&previewBgmName===oldName)previewBgmName=name;
    updateAudioControls();selectRegistration(name);dialog.querySelector('.dialog-error').hidden=true;dismissNotice();status.textContent=`${type}.${name} を反映しました。シーンの保存で確定します。`;
   });
   dialog.addEventListener('keydown',event=>{if(!event.isComposing&&(event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='s'){event.preventDefault();event.stopPropagation();if(!get('scene-audio-apply').disabled)get('scene-audio-apply').click();}});
@@ -3548,7 +3549,7 @@ const SceneStudio=(()=>{
   host.querySelector('[data-action=scene-scroll]').onclick=()=>attempt(editScrollGroups);
   host.querySelector('[data-action=scene-audio]').onclick=()=>attempt(editSceneAudio);
   host.querySelector('[data-action=scene-background-action]').onclick=()=>attempt(editBackgroundAction);
-  el('preview-bgm').onchange=event=>{previewBgmName=event.target.value;};
+  el('preview-bgm').onchange=event=>{previewBgmName=event.target.value;updateAudioControls();};
   el('bgm-play').onclick=()=>playSceneSound(previewBgmName,'bgm');
   el('bgm-stop').onclick=()=>stopSceneAudio('bgm');
   for(const kind of ['bgm','se'])el(kind+'-volume').oninput=event=>{updateAudioVolume(kind,Number(event.target.value));el(kind+'-volume-value').textContent=event.target.value+'%';};

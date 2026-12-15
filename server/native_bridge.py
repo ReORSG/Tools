@@ -29,6 +29,7 @@ READ_OPERATIONS = frozenset({
     '/api/demo/quest', '/api/demo/motion', '/api/gacha/list', '/api/gacha/master-files', '/api/character-master/files',
 })
 WRITE_OPERATIONS = frozenset({
+    '/api/scene/bgm-preview',
     '/api/quest-routes/import', '/api/quest-routes/validate', '/api/quest-routes/save', '/api/dictionary/preview', '/api/dictionary/generate', '/api/public-data/export',
     '/api/document/open', '/api/document/validate', '/api/document/save', '/api/quest/json-check',
     '/api/draft/save', '/api/draft/remove', '/api/motion/edit',
@@ -577,10 +578,26 @@ class NativeBridge:
             path = _q(query, 'path')
             source = self._checked('audio', path, must_exist=True)
             from .audio_preview import audio_preview
-            result = audio_preview(root, path, source, allow_hca=_q(query, 'allow_hca') == '1')
-            playing = _q(query, 'playing_bgm')
+            return audio_preview(root, path, source, allow_hca=_q(query, 'allow_hca') == '1')
+
+        if operation == '/api/scene/bgm-preview':
+            from . import scene_logic
+            from .audio_preview import audio_preview
+            obj = _obj(data)
+            registry = _obj(obj.get('bgm'))
+            names = list(registry)
+            index = scene_logic.call('select-bgm', {'names': names, 'name': obj.get('name')})
+            if index is None:
+                return None
+            entry = _obj(registry[names[index]])
+            file = entry.get('file')
+            _require(isinstance(file, str) and file.startswith('./assets/'),
+                     'シーンBGMの素材パスが不正です。')
+            path = file[2:]
+            result = audio_preview(root, path, self._checked('audio', path, must_exist=True),
+                                   allow_hca=obj.get('allow_hca') is True)
+            playing = obj.get('playing')
             if playing:
-                from . import scene_logic
                 retain = scene_logic.call('retain-bgm', {
                     'playing': playing, 'candidate': result['sha256'],
                 })
