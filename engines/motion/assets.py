@@ -8,12 +8,11 @@ import base64
 import io
 import json
 from pathlib import Path
-import re
 import zlib
 
 from .core import _depth, sha256_file, uid
 from .exportjson import read_motion_exportjson, resolve_dependencies
-from .plist import MAX_PLIST_BYTES, load as load_plist
+from .plist import MAX_PLIST_BYTES, choose_atlas_texture, frame_entries, load as load_plist, load_atlas_document
 
 MAX_EXPORT_BYTES = 24 * 1024 * 1024
 MAX_IMAGE_BYTES = 40 * 1024 * 1024
@@ -129,16 +128,13 @@ def classify_plist(data: dict) -> str:
     return 'unknown'
 
 
-def _collect_plist_sources(root: Path, plist_path: Path, metadata: dict) -> list[Path]:
-    found = []
-    for key in ('textureFileName', 'realTextureFileName'):
-        value = metadata.get(key)
-        if isinstance(value, str) and value:
-            candidate = resolve_child(root, (plist_path.parent / value).relative_to(root).as_posix())
-            found.append(candidate)
-    if not found:
-        found.append(resolve_child(root, (plist_path.parent / (plist_path.stem + '.png')).relative_to(root).as_posix()))
-    return list(dict.fromkeys(found))
+def _atlas_dependency(root: Path, plist_path: Path, document: dict) -> Path:
+    _, _, pages = frame_entries(document['frames'])
+    metadata = document.get('metadata', {})
+    if not isinstance(metadata, dict):
+        raise ValueError('plist の metadata は辞書を指定してください。')
+    texture = choose_atlas_texture(plist_path, metadata, None, pages)
+    return resolve_child(root, texture.relative_to(root).as_posix())
 
 
 def load_asset(path: Path, root: Path | None = None) -> tuple[str, dict, list[str]]:
@@ -166,23 +162,20 @@ def load_asset(path: Path, root: Path | None = None) -> tuple[str, dict, list[st
         typ = 'plist' if reference.suffix.lower() == '.plist' else 'image'
         if typ == 'plist':
             try:
-                plist = read_plist(reference)
+                with reference.open('rb') as stream:
+                    plist, embedded = load_atlas_document(stream)
+                if not isinstance(plist, dict):
+                    raise ValueError('plist のルートは辞書を指定してください。')
                 plist_type = classify_plist(plist)
                 typ = f'plist_{plist_type}'
-                if plist_type == 'atlas':
-                    embedded = plist.get('metadata', {}).get('textureImageData')
-                    if not embedded:
-                        for source in _collect_plist_sources(root, reference, plist.get('metadata', {})):
-                            if not source.is_file():
-                                rel = source.relative_to(root).as_posix()
-                                unresolved.append(rel)
-                                warnings.append(f'アトラス画像がありません: {rel}')
-                            elif source not in seen:
-                                if source.stat().st_size > MAX_IMAGE_BYTES:
-                                    raise ValueError('画像容量の上限を超えています。')
-                                seen.add(source)
-                                dependencies.append({'type': 'image', 'relative_path': source.relative_to(root).as_posix(),
-                                                     'local_path': str(source), 'sha256': sha256_file(source)})
+                if plist_type == 'atlas' and embedded is None:
+                    source = _atlas_dependency(root, reference, plist)
+                    if source not in seen:
+                        if source.stat().st_size > MAX_IMAGE_BYTES:
+                            raise ValueError('アトラス画像が容量上限を超えています。')
+                        seen.add(source)
+                        dependencies.append({'type': 'image', 'relative_path': source.relative_to(root).as_posix(),
+                                             'local_path': str(source), 'sha256': sha256_file(source)})
             except Exception as exc:
                 unresolved.append(name)
                 warnings.append(f'{name}: plist解析失敗: {exc}')
@@ -200,21 +193,11 @@ def load_asset(path: Path, root: Path | None = None) -> tuple[str, dict, list[st
     return asset_id, asset, warnings
 
 
-def _numbers(value, count):
-    if isinstance(value, str):
-        values = [float(p) for p in re.findall(r'[-+]?(?:\d+\.?\d*|\.\d+)', value)]
-    elif isinstance(value, (tuple, list)):
-        values = [float(x) for x in value]
-    else:
-        raise ValueError('Frame座標形式が未対応です。')
-    if len(values) != count:
-        raise ValueError('Frame座標の要素数が一致しません。')
-    return values
-
-
 def extract_diagnostic_sprite(plist_path: Path, name: str):
     """Best-effort RGBA image for inspection; orientation requires Viewer regression."""
     from PIL import Image
+    from .animation.viewer_core import extract_sprite, parse_frames
+
     Image.MAX_IMAGE_PIXELS = MAX_PIXELS
     plist_path = Path(plist_path).resolve(strict=True)
     root = plist_path.parent
@@ -246,10 +229,7 @@ def extract_diagnostic_sprite(plist_path: Path, name: str):
             raise ValueError('埋込画像が容量上限を超えています。')
         image = Image.open(io.BytesIO(embedded))
     else:
-        paths = _collect_plist_sources(root, plist_path, plist.get('metadata', {}))
-        file = next((p for p in paths if p.is_file()), None)
-        if file is None:
-            raise ValueError('アトラス画像がありません。')
+        file = _atlas_dependency(root, plist_path, plist)
         if file.stat().st_size > MAX_IMAGE_BYTES:
             raise ValueError('アトラス画像が容量上限を超えています。')
         image = Image.open(file)
@@ -258,24 +238,9 @@ def extract_diagnostic_sprite(plist_path: Path, name: str):
             raise ValueError('画像のピクセル数が上限を超えています。')
         image.load()
         atlas = image.convert('RGBA')
-    rect = frame.get('frame', frame.get('textureRect'))
-    if rect is None and all(k in frame for k in ('x','y','width','height')):
-        rect = [frame['x'], frame['y'], frame['width'], frame['height']]
-    x, y, w, h = (int(v) for v in _numbers(rect, 4))
-    if min(x, y, w, h) < 0 or not w or not h or x + w > atlas.width or y + h > atlas.height:
-        raise ValueError('Frame矩形が画像範囲外です。')
-    cropped = atlas.crop((x, y, x + w, y + h))
-    if frame.get('rotated', frame.get('textureRotated', False)):
-        cropped = cropped.transpose(Image.Transpose.ROTATE_90)
-    source_size = frame.get('sourceSize', frame.get('spriteSourceSize'))
-    offset = frame.get('offset', frame.get('spriteOffset'))
-    if source_size is not None and offset is not None:
-        sw, sh = (int(v) for v in _numbers(source_size, 2))
-        ox, oy = _numbers(offset, 2)
-        if sw > 0 and sh > 0 and sw * sh <= MAX_PIXELS:
-            expanded = Image.new('RGBA', (sw, sh))
-            px = round((sw - cropped.width) / 2 + ox)
-            py = round((sh - cropped.height) / 2 - oy)
-            expanded.paste(cropped, (px, py))
-            return expanded
-    return cropped
+    (_, geometry), = parse_frames([(name, frame)])
+    if isinstance(geometry, Exception):
+        raise geometry
+    if geometry.source_width * geometry.source_height > MAX_PIXELS:
+        raise ValueError('復元後のスプライトが画素数の上限を超えています。')
+    return extract_sprite(atlas, geometry)
