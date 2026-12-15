@@ -235,43 +235,40 @@ fn resolve(preview: &Preview) -> Result<(Vec<bool>, Vec<bool>), ()> {
                 .collect()
         })
         .collect();
-    let graph = |hidden: &BTreeSet<usize>| {
-        let nodes = preview
-            .entries
-            .iter()
-            .zip(&events)
-            .enumerate()
-            .map(|(index, (entry, events))| {
-                (
-                    identities[index].as_str(),
-                    Node {
-                        owner: entry.owner.map(|owner| identities[owner].as_str()),
-                        scroll_group: if hidden.contains(&index) {
-                            Some(BLOCKED_GROUP)
-                        } else {
-                            entry.group.map(|group| groups[group].as_str())
-                        },
-                        toggle: entry.toggle.then_some(Toggle {
-                            initial_on: entry.on,
-                            exclusive_group: None,
-                            events,
-                        }),
-                        background: false,
-                    },
-                )
-            })
-            .collect();
-        Graph::new(
-            nodes,
-            groups
+    let strict_events: Vec<_> = events
+        .iter()
+        .zip(&preview.entries)
+        .map(|(shown, entry)| {
+            shown
                 .iter()
-                .map(String::as_str)
-                .chain([BLOCKED_GROUP])
-                .collect(),
-        )
-        .map_err(|_| ())
-    };
-    let structural = graph(&BTreeSet::new())?;
+                .copied()
+                .chain(
+                    entry
+                        .hides
+                        .iter()
+                        .map(|&target| ToggleEvent::Hide(&identities[target])),
+                )
+                .collect()
+        })
+        .collect();
+    if let Ok(strict) = preview_graph(
+        preview,
+        &identities,
+        &groups,
+        &strict_events,
+        &BTreeSet::new(),
+    ) {
+        return Ok(resolve_groups(
+            preview,
+            &strict,
+            &strict.initial_on(),
+            &identities,
+            &groups,
+        ));
+    }
+
+    // Drafts may temporarily target an embedded asset or themselves.
+    let structural = preview_graph(preview, &identities, &groups, &events, &BTreeSet::new())?;
     let on = structural.initial_on();
     let shown = structural.visibility(&on, &BTreeMap::new());
     // Hide effects from structurally reachable toggles take precedence over
@@ -283,7 +280,7 @@ fn resolve(preview: &Preview) -> Result<(Vec<bool>, Vec<bool>), ()> {
         .filter(|(index, entry)| entry.on && shown.nodes.contains(identities[*index].as_str()))
         .flat_map(|(_, entry)| entry.hides.iter().copied())
         .collect();
-    let visible_graph = graph(&hidden)?;
+    let visible_graph = preview_graph(preview, &identities, &groups, &events, &hidden)?;
     Ok(resolve_groups(
         preview,
         &visible_graph,
@@ -291,6 +288,49 @@ fn resolve(preview: &Preview) -> Result<(Vec<bool>, Vec<bool>), ()> {
         &identities,
         &groups,
     ))
+}
+
+fn preview_graph<'a>(
+    preview: &Preview,
+    identities: &'a [String],
+    groups: &'a [String],
+    events: &'a [Vec<ToggleEvent<'a>>],
+    hidden: &BTreeSet<usize>,
+) -> Result<Graph<'a>, ()> {
+    let nodes = preview
+        .entries
+        .iter()
+        .zip(events)
+        .enumerate()
+        .map(|(index, (entry, events))| {
+            (
+                identities[index].as_str(),
+                Node {
+                    owner: entry.owner.map(|owner| identities[owner].as_str()),
+                    scroll_group: if hidden.contains(&index) {
+                        Some(BLOCKED_GROUP)
+                    } else {
+                        entry.group.map(|group| groups[group].as_str())
+                    },
+                    toggle: entry.toggle.then_some(Toggle {
+                        initial_on: entry.on,
+                        exclusive_group: None,
+                        events,
+                    }),
+                    background: false,
+                },
+            )
+        })
+        .collect();
+    Graph::new(
+        nodes,
+        groups
+            .iter()
+            .map(String::as_str)
+            .chain([BLOCKED_GROUP])
+            .collect(),
+    )
+    .map_err(|_| ())
 }
 
 fn resolve_groups(
