@@ -1,4 +1,4 @@
-use scene_logic::document::SceneDocument;
+use scene_logic::document::{SceneDocument, button_transitions};
 use scene_logic::migration::{
     Candidate, Identity, MigrationError, Source, choose_source, generated_path,
     rewrite_generated_sources, source_identity, upgrade_document_with_limit,
@@ -13,7 +13,9 @@ pub fn preview_document(input: &str, limit: usize) -> Result<String, String> {
         upgrade_document_with_limit(input, limit).map_err(|error| format!("{error:?}"))?;
     let scene: SceneDocument =
         serde_json::from_value(document.clone()).map_err(|error| error.to_string())?;
-    scene.layout().map_err(|error| format!("{error:?}"))?;
+    let layout = scene.layout().map_err(|error| format!("{error:?}"))?;
+    button_transitions(&layout)
+        .map_err(|(reference, error)| format!("{}: {error:?}", reference.as_str()))?;
     Ok(document.to_string())
 }
 
