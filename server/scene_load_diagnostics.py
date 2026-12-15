@@ -77,8 +77,8 @@ def _validate_structured_resource(root: Path, path: Path) -> None:
                 relative = scene_asset_path('./' + texture.relative_to(root.resolve()).as_posix())
                 safe_relative(root, relative, must_exist=True)
             return
-        if 'frames' not in document:
-            return
+        if kind != 'atlas':
+            raise ValueError('plist の構造をアトラスまたはパーティクルとして認識できません。')
         _, _, pages = frame_entries(document['frames'])
         if embedded is None:
             metadata = document.get('metadata', {})
