@@ -20,6 +20,9 @@ mod preview_scroll;
 mod preview_toggle;
 
 #[cfg(target_arch = "wasm32")]
+mod preview_transition;
+
+#[cfg(target_arch = "wasm32")]
 mod preview_visibility;
 
 #[cfg(target_arch = "wasm32")]

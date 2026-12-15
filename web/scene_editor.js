@@ -813,8 +813,19 @@ const SceneStudio=(()=>{
    }
   }
   if(owner.item.se)playSceneSound(owner.item.se);
-  if(owner.item.transition)notice('シーン遷移要求：'+JSON.stringify(owner.item.transition));
+  if(owner.item.transition)notice(previewTransitionNotice(owner.item.transition));
   drawSoon();
+ }
+ function previewTransitionNotice(transition){
+  const core=clock(),input=JSON.stringify(transition);
+  writePreviewLayoutInput(core,input);
+  switch(core.preview_transition_validate()){
+   case 0:return 'シーン遷移要求：'+input;
+   case 2:return 'ゲーム用の遷移先シーン名が不正です。';
+   case 3:return 'ゲーム用の遷移条件名が不正または重複しています。';
+   case 4:return 'ゲーム用の遷移条件の件数が不正です。';
+   default:return 'ゲーム用の遷移設定の形式が不正です。';
+  }
  }
  function paintedPreviewEntries(entries){return previewSnapshot(entries).entries}
  function previewViewportContains(name,x,y){

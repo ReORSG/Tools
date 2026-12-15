@@ -36,6 +36,19 @@ const setup=(doc,globals={})=>{
  const click=name=>editor.switchPreviewToggle(editor.normalized().find(e=>e.group==='toggle button'&&e.name===name));
  return {editor,visible,click};
 };
+test('button preview reports valid routes and Client-incompatible destinations',()=>{
+ const doc=root({});
+ const button=doc.assets.ui.button.action;
+ const notices=[];
+ const {editor}=setup(doc,{notice:message=>notices.push(message)});
+ const click=()=>editor.applyInteraction(editor.readEntries().find(entry=>entry.name==='action'));
+ button.transition={mode:'normal',scene:'another_scene'};
+ click();
+ assert.match(notices.at(-1),/シーン遷移要求.*another_scene/);
+ button.transition={mode:'normal',scene:'a'.repeat(121)};
+ click();
+ assert.equal(notices.at(-1),'ゲーム用の遷移先シーン名が不正です。');
+});
 test('draft root order retains unlisted registries in source order',()=>{
  const doc=root({},['zebra','alpha','middle']);
  doc.asset_order=[ref('zebra'),ref('middle'),ref('zebra'),ref('missing')];
