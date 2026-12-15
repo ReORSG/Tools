@@ -49,11 +49,23 @@ test('button preview reports valid routes and Client-incompatible destinations',
  const doc=root({});
  const button=doc.assets.ui.button.action;
  const notices=[];
- const {editor}=setup(doc,{notice:message=>notices.push(message)});
+ const field={value:''};
+ const {editor}=setup(doc,{notice:message=>notices.push(message),
+  document:{addEventListener(){},getElementById:id=>id==='scene-preview-condition'?field:null}});
  const click=()=>editor.applyInteraction(editor.readEntries().find(entry=>entry.name==='action'));
  button.transition={mode:'normal',scene:'another_scene'};
  click();
  assert.match(notices.at(-1),/シーン遷移要求.*another_scene/);
+ button.transition={mode:'conditional',routes:[{condition:'First',scene:'first_scene'},
+  {condition:'Second',scene:'another_scene'}]};
+ click();
+ assert.match(notices.at(-1),/一致する遷移先がありません/);
+ field.value='Second';
+ click();
+ assert.equal(notices.at(-1),'シーン遷移要求：another_scene');
+ field.value='second';
+ click();
+ assert.match(notices.at(-1),/一致する遷移先がありません/);
  button.transition={mode:'normal',scene:'a'.repeat(121)};
  click();
  assert.equal(notices.at(-1),'ゲーム用の遷移先シーン名が不正です。');

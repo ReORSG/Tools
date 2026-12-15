@@ -828,7 +828,15 @@ const SceneStudio=(()=>{
   const core=clock(),input=JSON.stringify(transition);
   writePreviewLayoutInput(core,input);
   switch(core.preview_transition_validate()){
-   case 0:return 'シーン遷移要求：'+input;
+   case 0:{
+    const condition=document.getElementById?.(id('preview-condition'))?.value||null;
+    writePreviewLayoutInput(core,JSON.stringify([transition,condition]));
+    const length=core.preview_transition_resolve();
+    if(length===0)return '選択した試験条件に一致する遷移先がありません。';
+    if(length<0)return 'ゲーム用の遷移設定が不正です。';
+    const bytes=new Uint8Array(core.memory.buffer,core.preview_transition_destination(),length);
+    return 'シーン遷移要求：'+String.fromCharCode(...bytes);
+   }
    case 2:return 'ゲーム用の遷移先シーン名が不正です。';
    case 3:return 'ゲーム用の遷移条件名が不正または重複しています。';
    case 4:return 'ゲーム用の遷移条件の件数が不正です。';
@@ -3540,6 +3548,7 @@ const SceneStudio=(()=>{
       <div class="scene-pane-bar scene-selection-bar"><span id="scene-selection-count" aria-live="polite"></span><button id="scene-select-listed" class="btn ghost mini" type="button">全要素を選択</button><button id="scene-clear-selection" class="btn ghost mini" type="button">選択解除</button><button id="scene-rename-selected" class="btn secondary mini" type="button">名前変更</button><button id="scene-copy-names" class="btn ghost mini" type="button">名前をコピー</button><button id="scene-bulk-delete" class="btn danger mini" type="button">選択を削除</button></div><div id="scene-layers" class="scene-layers"></div></div>
      <div class="scene-work-right"><div class="scene-pane-bar"><strong>プレビュー</strong><button class="btn ghost mini" id="scene-preview-apply" title="現在のプレビュー表示状態を編集画面の表示フィルターに反映します">表示状態を編集側へ反映</button><span class="scene-render-status" id="scene-render-status" role="status" aria-live="polite"></span><button class="btn ghost mini" id="scene-preview-animation-toggle" type="button">アニメ停止</button><label><input id="scene-preview-interact" type="checkbox" checked> ボタン操作</label></div>
        <div class="scene-preview-audio"><label for="scene-preview-bgm">BGM</label><select id="scene-preview-bgm" aria-label="試聴するBGM"></select><button class="btn mini secondary" id="scene-bgm-play" type="button">再生</button><button class="btn mini ghost" id="scene-bgm-stop" type="button">停止</button><span id="scene-bgm-status" class="muted" role="status"></span><label for="scene-bgm-volume">BGM音量 <output id="scene-bgm-volume-value">${Math.round(audioVolume.bgm*100)}%</output></label><input id="scene-bgm-volume" type="range" min="0" max="100" value="${Math.round(audioVolume.bgm*100)}"><label for="scene-se-volume">SE音量 <output id="scene-se-volume-value">${Math.round(audioVolume.se*100)}%</output></label><input id="scene-se-volume" type="range" min="0" max="100" value="${Math.round(audioVolume.se*100)}"></div>
+       <div class="scene-pane-bar"><label for="scene-preview-condition">試験用の遷移条件</label><input id="scene-preview-condition" type="text" maxlength="128" autocomplete="off" spellcheck="false"></div>
        <div class="scene-canvas-wrap scene-preview-wrap"><canvas width="${W}" height="${H}" id="scene-preview" aria-label="シーンプレビュー" tabindex="0"></canvas></div>
        <div class="scene-pane-bar"><strong>選択要素の設定</strong></div><div id="scene-inspector" class="scene-inspector"></div>
      </div></div><div class="scene-message" id="scene-message"></div></div>`;
