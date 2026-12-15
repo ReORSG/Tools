@@ -281,8 +281,8 @@ def animation_raster_frames(prepared: dict, start: int, count: int) -> list[int]
         poses = scene_logic.call('animation-widget-matrices', {
             'layout': [prepared['model'].width, prepared['model'].height],
             'geometry': [node.geometry for node in nodes],
-            'poses': [viewer_core.widget_raster_states(nodes, prepared['movement'], frame)
-                      for frame in unique_frames],
+            'tracks': viewer_core.widget_raster_tracks(nodes, prepared['movement']),
+            'frames': unique_frames,
         })
         prepared['widget_nodes'] = nodes
         prepared['widget_poses'] = dict(zip(unique_frames, poses))

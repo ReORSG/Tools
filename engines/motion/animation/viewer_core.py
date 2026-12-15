@@ -2402,45 +2402,33 @@ def _ui_image(model: UIAnimationModel, opts: dict[str, Any]) -> Optional[Image.I
     return None
 
 
-def _ui_track_pose(opts: dict[str, Any], movement: UIAction,
-                   frame: float) -> dict[str, Any]:
+def _widget_raster_track(opts: dict[str, Any], movement: UIAction) -> dict:
     name = str(opts.get('name', ''))
     tag = str(opts.get('actiontag', ''))
-    track = movement.tracks.get(name) or movement.tracks.get('tag:' + tag)
-    state: dict[str, Any] = {
-        'x': _ui_value(opts.get('x')), 'y': _ui_value(opts.get('y')),
-        'sx': _ui_value(opts.get('scaleX'), 1), 'sy': _ui_value(opts.get('scaleY'), 1),
-        'rotation': _ui_value(opts.get('rotation')),
-        'opacity': _ui_value(opts.get('opacity'), 255),
-        'visible': str(opts.get('visible', 'True')).lower() not in ('false', '0'),
+    track = movement.tracks.get(name) or movement.tracks.get('tag:' + tag) or []
+    fields = ('positionx', 'positiony', 'scalex', 'scaley', 'rotation', 'opacity')
+    defaults = (0, 0, 1, 1, 0, 255)
+    options = ('x', 'y', 'scaleX', 'scaleY', 'rotation', 'opacity')
+
+    def visible(value: Any) -> bool:
+        return str(value).lower() not in ('false', '0')
+
+    def key(item: dict[str, Any]) -> dict:
+        values = [_ui_value(item.get(field), float('nan')) for field in fields]
+        return {
+            'frame': item['frameid'],
+            'values': [value if math.isfinite(value) else None for value in values],
+            'present': [field in item for field in fields],
+            'visible': visible(item['visible']) if 'visible' in item else None,
+            'linear': _ui_value(item.get('tweenType')) == 0,
+        }
+
+    return {
+        'base': [_ui_value(opts.get(field), default)
+                 for field, default in zip(options, defaults)],
+        'visible': visible(opts.get('visible', True)),
+        'keys': [key(item) for item in track],
     }
-    if not track:
-        return state
-    before = track[0]
-    after = track[-1]
-    for ix, item in enumerate(track):
-        if frame >= item['frameid']:
-            before = item
-            after = track[min(ix + 1, len(track) - 1)]
-        else:
-            after = item
-            break
-    span = after['frameid'] - before['frameid']
-    # Cocos action timeline tweenType == 0 denotes the default linear interpolation.
-    weight = max(0.0, min(1.0, (frame - before['frameid']) / span)) if span > 0 else 0.0
-    if _ui_value(before.get('tweenType'), 0.0) != 0:
-        weight = 0.0  # Nonlinear easing is conservatively held rather than guessed.
-    keys = {'positionx': 'x', 'positiony': 'y', 'scalex': 'sx', 'scaley': 'sy',
-            'rotation': 'rotation', 'opacity': 'opacity'}
-    for source, target in keys.items():
-        if source in before:
-            a = _ui_value(before[source], state[target])
-            b = _ui_value(after.get(source, a), a)
-            state[target] = a + (b - a) * weight
-    # Treat visibility as stepped (non-interpolated).
-    if 'visible' in before:
-        state['visible'] = str(before['visible']).lower() not in ('false', '0')
-    return state
 
 
 def _ui_font(font_size: int) -> Any:
@@ -2497,19 +2485,8 @@ def widget_raster_nodes(model: UIAnimationModel) -> list[WidgetRasterNode]:
     return nodes
 
 
-def widget_raster_states(nodes: list[WidgetRasterNode], movement: UIAction,
-                         frame: int) -> list[dict]:
-    states = []
-    for node in nodes:
-        state = _ui_track_pose(node.options, movement, frame)
-        states.append({
-            'position': [state['x'], state['y']],
-            'scale': [state['sx'], state['sy']],
-            'rotation': state['rotation'],
-            'opacity': max(0, min(255, state['opacity'])),
-            'visible': state['visible'] and abs(state['sx'] * state['sy']) >= .000001,
-        })
-    return states
+def widget_raster_tracks(nodes: list[WidgetRasterNode], movement: UIAction) -> list[dict]:
+    return [_widget_raster_track(node.options, movement) for node in nodes]
 
 
 def _widget_raster_image(model: UIAnimationModel, node: WidgetRasterNode) -> Image.Image | None:
