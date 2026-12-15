@@ -333,9 +333,11 @@ class NativeBridge:
                     raise ValueError(f'{pointer}: nullではなくJSON整数または有効なSkill参照が必要です。')
             return {'valid': True}
         if operation == '/api/scene/preview-open':
+            from .scene_load_diagnostics import resource_findings
             from .scene_migration import read_preview_scene
 
-            return {'data': read_preview_scene(root, _obj(data).get('name'))}
+            scene = read_preview_scene(root, _obj(data).get('name'))
+            return {'data': scene, 'findings': resource_findings(root, scene)}
         if operation == '/api/document/open':
             obj = _obj(data)
             tool, path = obj.get('tool'), obj.get('path')

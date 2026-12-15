@@ -26,7 +26,7 @@ const SceneStudio=(()=>{
  let imageCache=new Map(),visible=new Set(),toggleStates=new Map(),pressedButtons=new Set(),selected='',selectedKeys=new Set(),marquee=null,pan={x:0,y:0},zoom=1,
      groupVisibility=new Map(),groupOffsets=new Map(),animationFrame=0,animationTimer=null,
      showGrid=false,snap=true,snapAlign=true,snapGap=true,snapStep=1,snapGuides=[],drag=null,panDrag=null,previewPress=null,skipClick=false,renderPending=false,drawEditorPending=false,version=0,searchText='',animationInfo=new Map(),previewAnimationTimer=null,previewAnimationPlaying=true,playingAudio=new Map(),audioCache=new Map(),pausedAnimations=new Set(),animationEpoch=new Map(),allowHcaDecoder=false,sceneContextMenu=null,assetClipboard=null,pasteCount=0,layerDragKey=null,expandedScrollGroups=new Set(),editorPreviewSync=false;
- let previewClock, previewClockLifecycle, previewDocument=null;
+ let previewClock, previewClockLifecycle, previewDocument=null,previewFindings=[];
  const previewData=()=>previewDocument??state.doc?.data;
  function previewRoots(){return previewDocument?readEntries(previewDocument):normalized();}
  function previewScrollGroups(){return scrollGroups(previewData());}
@@ -918,7 +918,7 @@ const SceneStudio=(()=>{
    default:return {message:'ゲーム用の遷移設定の形式が不正です。'};
   }
  }
- function setPreviewDocument(data,bgmReady=false){
+ function setPreviewDocument(data,bgmReady=false,findings=[]){
   const entries=drawnEntries(readEntries(data??state.doc?.data));
   if(data){
    stopSceneAudio('se');
@@ -927,7 +927,7 @@ const SceneStudio=(()=>{
     for(const entry of playingAudio.values())if(entry.type==='bgm')entry.carried=true;
    }
   }else stopSceneAudio();
-  previewDocument=data;previewBgmName='';
+  previewDocument=data;previewFindings=findings;previewBgmName='';
   clearPreviewPress();version++;
   toggleStates.clear();togglePreviewConfig.clear();
   groupVisibility.clear();groupOffsets.clear();
@@ -947,7 +947,7 @@ const SceneStudio=(()=>{
   if(request===0n)return;
   const current=()=>state.doc===editor&&state.route==='scene'&&core.preview_route_pending(request);
   try{
-   const {data}=await api('/api/scene/preview-open',{name},{quiet:true});
+   const {data,findings=[]}=await api('/api/scene/preview-open',{name},{quiet:true});
    if(!current())return;
    if(data?.scene!==name)throw Error('シーン名と遷移先が一致しません。');
    const bgm=automaticPreviewBgm(Object.keys(data.assets?.bgm??{}));
@@ -956,7 +956,9 @@ const SceneStudio=(()=>{
     if(!current())return;
     writePreviewLayoutInput(core,data.scene);
     if(!core.preview_route_commit(request))return;
-    setPreviewDocument(data,bgmReady);notice('プレビュー：'+name);
+    setPreviewDocument(data,bgmReady,findings);
+    const warning=findings.length?`（ゲーム用の素材・設定に警告 ${findings.length} 件。診断の詳細を確認してください）`:'';
+    notice('プレビュー：'+name+warning);
    };
    if(bgm&&(allowHcaDecoder||!source.toLowerCase().endsWith('.hca'))){
     await playSceneSound(bgm,'bgm',data,{current,commit:()=>commit(true)});
@@ -3757,8 +3759,11 @@ const SceneStudio=(()=>{
   el('preview-apply').disabled=Boolean(previewDocument);
   el('draft-review').onclick=showSceneDraftReview;
   el('diagnostic').onclick=()=>{
-   const findings=state.doc?.findings||[],errors=[...imageCache.entries(),...textRasterCache.entries()].filter(([,item])=>item.status==='error');
-   modal('シーンの診断',`<p class="muted">最後の検証結果と現在の画像・テキストキャッシュのエラーを表示します。最新の検証は「検証」から実行できます。</p>${findingsHTML(findings)}${errors.length?`<div class="panel"><h3>画像・テキストエラー（${errors.length}件）</h3><div class="validation-findings">${errors.map(([key,item])=>`<p>${esc(item.reason)}<br><code>${esc(key)}</code></p>`).join('')}</div></div>`:''}${!findings.length&&!errors.length?'<p>記録された診断はありません。</p>':''}`,null,'閉じる');
+   const findings=previewDocument?previewFindings:state.doc?.findings||[];
+   const errors=[...imageCache.entries(),...textRasterCache.entries()].filter(([,item])=>item.status==='error');
+   const intro=previewDocument?`プレビュー中のシーン：${previewDocument.scene}`:
+    '最後の検証結果と現在の画像・テキストキャッシュのエラーを表示します。最新の検証は「検証」から実行できます。';
+   modal('シーンの診断',`<p class="muted">${esc(intro)}</p>${findingsHTML(findings)}${errors.length?`<div class="panel"><h3>画像・テキストエラー（${errors.length}件）</h3><div class="validation-findings">${errors.map(([key,item])=>`<p>${esc(item.reason)}<br><code>${esc(key)}</code></p>`).join('')}</div></div>`:''}${!findings.length&&!errors.length?'<p>記録された診断はありません。</p>':''}`,null,'閉じる');
   };
   $('#scene-name').onchange=e=>{const value=e.target.value.trim();if(!validSceneFilename(value)){notice('シーン名は半角英小文字で始まる英小文字・数字・_（1～128文字、scene_indexは予約名）で指定してください。',true);e.target.value=state.doc.data.scene;return}mutate(d=>d.scene=value,{full:false})};
   el('scroll-move').checked=scrollMoveEnabled;el('scroll-move').onchange=e=>{scrollMoveEnabled=e.target.checked;cancelScrollDrag();el('edit').style.cursor='crosshair';drawSoon();};
@@ -3870,6 +3875,6 @@ const SceneStudio=(()=>{
   const finding=state.doc.findings||[];const significant=finding.filter(x=>x.severity==='error');
   if(significant.length)el('message').textContent='検証エラー: '+significant.slice(0,2).map(x=>x.message).join(' / ');
  }
- function reset(){previewDocument=null;previewClock?.preview_route_cancel();textEditorView=null;for(const job of textRasterQueue){job.status='cancelled';job.complete(job);}textRasterQueue=[];textRasterCache.clear();cancelScrollDrag();scrollMoveEnabled=false;endNudge();layerSelectionAnchor=null;selectionInitialized=false;renderedDoc=null;previewBgmName='';searchText='';closeSceneContextMenu();audioCache.clear();allowHcaDecoder=false;stopSceneAnimation();stopSceneAudio();animationInfo.clear();animationSheets.clear();lastAnimationImage.clear();previewAnimationPlaying=true;snapGuides=[];if(animationTimer){clearInterval(animationTimer);animationTimer=null;}animationFrame=0;groupVisibility.clear();groupOffsets.clear();expandedScrollGroups.clear();editorPreviewSync=false;visible.clear();toggleStates.clear();togglePreviewConfig.clear();clearPreviewPress();selected='';selectedKeys.clear();marquee=null;drag=null;panDrag=null;assetClipboard=null;pasteCount=0;layerDragKey=null;pausedAnimations.clear();animationEpoch.clear();zoom=1;pan={x:0,y:0};version++;imageCache.clear();}
+ function reset(){previewDocument=null;previewFindings=[];previewClock?.preview_route_cancel();textEditorView=null;for(const job of textRasterQueue){job.status='cancelled';job.complete(job);}textRasterQueue=[];textRasterCache.clear();cancelScrollDrag();scrollMoveEnabled=false;endNudge();layerSelectionAnchor=null;selectionInitialized=false;renderedDoc=null;previewBgmName='';searchText='';closeSceneContextMenu();audioCache.clear();allowHcaDecoder=false;stopSceneAnimation();stopSceneAudio();animationInfo.clear();animationSheets.clear();lastAnimationImage.clear();previewAnimationPlaying=true;snapGuides=[];if(animationTimer){clearInterval(animationTimer);animationTimer=null;}animationFrame=0;groupVisibility.clear();groupOffsets.clear();expandedScrollGroups.clear();editorPreviewSync=false;visible.clear();toggleStates.clear();togglePreviewConfig.clear();clearPreviewPress();selected='';selectedKeys.clear();marquee=null;drag=null;panDrag=null;assetClipboard=null;pasteCount=0;layerDragKey=null;pausedAnimations.clear();animationEpoch.clear();zoom=1;pan={x:0,y:0};version++;imageCache.clear();}
  return {render,reset,readEntries,keyboard,scrollLimits,updateDraftStatus,updateToolbar,refreshFindings:()=>drawSoon(),selection:()=>[...selectedKeys],previewOrder:()=>previewSnapshot().entries.map(e=>e.ref),previewState:()=>({toggles:Object.fromEntries(toggleStates),visible:previewSnapshot().entries.map(e=>e.ref),visibleGroups:[...previewSnapshot().visibleGroups],scroll:Object.fromEntries([...groupOffsets].map(([k,v])=>[k,{...v}])),playing:previewAnimationPlaying,animationFrame,pausedAnimations:[...pausedAnimations]})};
 })();

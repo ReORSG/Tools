@@ -191,7 +191,7 @@ test('button preview resolves conditions and loads only the preview Scene',async
    requests.push([path,data.name]);
    if(data.name==='first_scene')return new Promise(resolve=>{finishFirst=resolve;});
    if(data.name==='missing_scene')throw Error('destination unavailable');
-   return {data:destination};
+   return {data:destination,findings:[{severity:'warning',message:'ゲーム用の素材が不足しています。'}]};
   },
   document:{addEventListener(){},getElementById:id=>id==='scene-preview-condition'?field:null}});
  const click=navigate=>editor.applyInteraction(editor.readEntries().find(entry=>entry.name==='action'),navigate);
@@ -214,7 +214,7 @@ test('button preview resolves conditions and loads only the preview Scene',async
  const old=click(true);
  field.value='Second';
  await click(true);
- finishFirst({data:root({},['stale'])});
+ finishFirst({data:root({},['stale']),findings:[{severity:'warning',message:'古い要求'}]});
  await old;
  assert.deepEqual(requests,[['/api/scene/preview-open','first_scene'],['/api/scene/preview-open','another_scene']]);
  assert.ok(Array.from(editor.previewSnapshot().entries,entry=>entry.ref).includes(ref('destination')));
@@ -225,7 +225,7 @@ test('button preview resolves conditions and loads only the preview Scene',async
  assert.deepEqual(state,before);
  await editor.applyInteraction({group:'background',item:{transition:{mode:'normal',scene:'another_scene'}}},true);
  assert.deepEqual(requests.at(-1),['/api/scene/preview-open','another_scene']);
- assert.equal(notices.at(-1),'プレビュー：another_scene');
+ assert.match(notices.at(-1),/^プレビュー：another_scene.*警告 1 件/);
  await editor.applyInteraction({group:'background',item:{transition:{mode:'normal',scene:'missing_scene'}}},true);
  assert.equal(notices.at(-1),'destination unavailable');
  assert.ok(editor.previewOrder().includes(ref('destination')));
