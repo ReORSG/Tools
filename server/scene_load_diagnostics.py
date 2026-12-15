@@ -1,6 +1,9 @@
 """Check local files identified by the shared Scene load plan."""
 from pathlib import Path
 
+from engines.motion.exportjson import exportjson_family
+from engines.motion.plist import load as load_plist
+
 from .scene_logic import call
 from .storage import safe_relative
 
@@ -19,13 +22,31 @@ def resource_findings(root: Path, document: dict) -> list[dict[str, str]]:
         })
     for check in diagnostics['resources']:
         relative = f"assets/{check['path']}"
+        purpose = '初期表示' if check['required'] else '先読み'
+        references = ', '.join(check['references'])
         try:
-            safe_relative(root, relative, must_exist=True)
+            path = safe_relative(root, relative, must_exist=True)
         except (ValueError, OSError) as error:
-            purpose = '初期表示' if check['required'] else '先読み'
-            references = ', '.join(check['references'])
             findings.append({
                 'severity': 'warning',
                 'message': f'ゲームの{purpose}に使う素材を確認できませんでした。 {relative} ({references}) {error}',
             })
+            continue
+        try:
+            _validate_structured_resource(path)
+        except (ValueError, OSError) as error:
+            findings.append({
+                'severity': 'warning',
+                'message': f'ゲームの{purpose}に使う素材の形式が不正です。 {relative} ({references}) {error}',
+            })
     return findings
+
+
+def _validate_structured_resource(path: Path) -> None:
+    suffix = path.suffix.lower()
+    if suffix == '.exportjson':
+        exportjson_family(path)
+    elif suffix == '.plist':
+        with path.open('rb') as source:
+            if not isinstance(load_plist(source), dict):
+                raise ValueError('Scene の plist は辞書をルートに指定してください。')
