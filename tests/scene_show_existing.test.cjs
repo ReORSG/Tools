@@ -141,6 +141,7 @@ test('an explicit play resumes only the current preview BGM after permission den
   document:{addEventListener(){},getElementById(){return null;}},state:{route:'scene',doc:{data:doc}},
   api:async (operation,request)=>{
    if(operation==='/api/scene/preview-open'){
+    if(request.name==='missing')throw Error('destination unavailable');
     const result=root({},[request.name]);
     result.assets.bgm={[request.name]:{file:`./assets/${request.name}.wav`}};
     return {data:result};
@@ -155,6 +156,8 @@ test('an explicit play resumes only the current preview BGM after permission den
  assert.ok(editor.previewOrder().includes(ref('next')));
  assert.equal(players[0].paused,false);
  assert.equal(players[1].paused,true);
+ await editor.applyInteraction({group:'background',item:{transition:{mode:'normal',scene:'missing'}}},true);
+ assert.ok(editor.previewOrder().includes(ref('next')));
  allowPlayback=true;
  await editor.playSelectedPreviewBgm('next');
  assert.equal(reads,2);

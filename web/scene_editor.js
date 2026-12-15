@@ -202,6 +202,7 @@ const SceneStudio=(()=>{
   if(!name)return;
   const current=state.doc,source=audioSource(name,type,data);
   let preview=previewData();
+  let navigation=transition;
   if(!source){notice(`音声「${name}」は登録されていません。`,true);return;}
   const request={name,source,player:null,cancel:null,effect:0};
   if(type==='bgm'){
@@ -214,8 +215,11 @@ const SceneStudio=(()=>{
   }
   const generation=audioGeneration[type];
   const stillCurrent=()=>state.route==='scene'&&state.doc===current&&previewData()===preview&&
-   generation===audioGeneration[type]&&audioSource(name,type,data)===source&&(!transition||transition.current());
-  const commit=()=>{if(transition){transition.commit();preview=previewData();}};
+   generation===audioGeneration[type]&&audioSource(name,type,data)===source&&(!navigation||navigation.current());
+  const commit=()=>{
+   if(!navigation)return;
+   navigation.commit();preview=previewData();navigation=null;
+  };
   let player=null;
   try{
    const result=type==='bgm'?await api('/api/scene/bgm-preview',{
