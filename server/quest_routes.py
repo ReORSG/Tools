@@ -24,7 +24,6 @@ SCENE_PATH = 'out/scene/quest_select.json'
 MAX_ID = 2**32 - 1
 MAX_ROWS = 50_000
 MAX_BYTES = 5 * 1024 * 1024
-MAX_SHOW_DEPTH = 8
 ID_PATTERN = re.compile(r'0|[1-9][0-9]{0,9}')
 CSV_HEADER = ['button_key', 'quest_id']
 STORY_RANGES = (
@@ -124,45 +123,11 @@ def scene_buttons(raw: bytes) -> tuple[list[str], list[str]]:
 
     if len(raw) > MAX_READ:
         raise StorageError('Sceneの容量が上限を超えています。')
-    doc = json.loads(raw.decode('utf-8-sig'), object_pairs_hook=unique_pairs,
-                     parse_float=Decimal, parse_constant=reject_constant)
-    if type(doc) is not dict or type(doc.get('version')) is not int or doc['version'] != 2 or doc.get('scene') != 'quest_select':
-        raise StorageError('quest_selectのScene v2原本が必要です。')
-    assets = doc.get('assets')
-    ui = assets.get('ui') if type(assets) is dict else None
-    if type(ui) is not dict or type(ui.get('button')) is not dict or type(ui.get('toggle button', {})) is not dict:
-        raise StorageError('quest_selectのボタン定義が不正です。')
-    occurrences = []
-
-    def add(name, record):
-        if type(name) is not str or not name.strip() or type(record) is not dict:
-            raise StorageError('Sceneのボタン名・定義が不正です。')
-        occurrences.append(name)
-
-    for name, record in ui['button'].items():
-        add(name, record)
-    pending = [(record, 0) for record in ui.get('toggle button', {}).values()]
-    while pending:
-        record, depth = pending.pop()
-        if type(record) is not dict or type(record.get('events', [])) is not list:
-            raise StorageError('Sceneのトグルイベントが不正です。')
-        for event in record.get('events', []):
-            if type(event) is not dict:
-                raise StorageError('Sceneのイベントが不正です。')
-            if event.get('type') != 'show':
-                continue
-            spec = event.get('asset')
-            if type(spec) is not dict or depth >= MAX_SHOW_DEPTH:
-                raise StorageError('Sceneの追加表示イベントが不正です。')
-            group, name, data = spec.get('group'), spec.get('name'), spec.get('data')
-            if group == 'button':
-                add(name, data)
-            elif group == 'toggle button':
-                pending.append((data, depth + 1))
-    if not occurrences:
-        return [], []
+    source = raw.decode('utf-8-sig')
+    json.loads(source, object_pairs_hook=unique_pairs,
+               parse_float=Decimal, parse_constant=reject_constant)
     try:
-        unique, ambiguous = scene_logic.call('classify-buttons', occurrences)
+        unique, ambiguous = scene_logic.call('quest-scene-buttons', source.encode('utf-8'))
     except ValueError as error:
         raise StorageError(f'Sceneのボタン参照を検証できませんでした: {error}') from error
     return unique, ambiguous

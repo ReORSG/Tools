@@ -1,5 +1,53 @@
 use scene_logic::bindings::{BindingError, Control, Controls, InteractiveKind};
-use std::collections::BTreeSet;
+use scene_logic::document::{Assets, SceneDocument, Ui};
+use serde_json::Value;
+use std::collections::{BTreeMap, BTreeSet};
+
+pub fn quest_scene_buttons(input: &str) -> Result<String, String> {
+    let mut document: Value = serde_json::from_str(input).map_err(|error| error.to_string())?;
+    if document["version"].as_u64() != Some(2) || document["scene"] != "quest_select" {
+        return Err("quest_selectのScene v2原本が必要です。".into());
+    }
+    let ui = document["assets"]["ui"]
+        .as_object_mut()
+        .ok_or("quest_selectのボタン定義が不正です。")?;
+    let button = serde_json::from_value(
+        ui.remove("button")
+            .ok_or("quest_selectのボタン定義が不正です。")?,
+    )
+    .map_err(|error| error.to_string())?;
+    let toggle = ui
+        .remove("toggle button")
+        .map(serde_json::from_value)
+        .transpose()
+        .map_err(|error| error.to_string())?
+        .unwrap_or_default();
+    let scene = SceneDocument {
+        version: 2,
+        scene: "quest_select".to_owned(),
+        assets: Assets {
+            bgm: BTreeMap::new(),
+            se: BTreeMap::new(),
+            background: BTreeMap::new(),
+            animation: BTreeMap::new(),
+            ui: Ui {
+                image: BTreeMap::new(),
+                button,
+                toggle,
+                window: BTreeMap::new(),
+            },
+        },
+        asset_order: Vec::new(),
+        critical: Vec::new(),
+        prefetch: Vec::new(),
+        scroll_groups: BTreeMap::new(),
+    };
+    let controls = scene
+        .control_index()
+        .map_err(|error| format!("{error:?}"))?;
+    let names = controls.button_names();
+    serde_json::to_string(&[names.unique, names.ambiguous]).map_err(|error| error.to_string())
+}
 
 pub fn classify_buttons(input: &str) -> Result<String, String> {
     let identifiers: Vec<String> =

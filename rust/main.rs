@@ -51,7 +51,10 @@ fn run() -> io::Result<()> {
     }
     let limit = if operation.as_deref() == Some("classify-buttons") {
         64 * 1024 * 1024
-    } else if operation.as_deref() == Some("validate-quest-routes") {
+    } else if matches!(
+        operation.as_deref(),
+        Some("validate-quest-routes" | "quest-scene-buttons")
+    ) {
         // A saved route key may occur once in the rows and twice in the ambiguous button list.
         32 * 1024 * 1024
     } else {
@@ -72,6 +75,7 @@ fn run() -> io::Result<()> {
         Some("window-conversion-defaults") => window::conversion_defaults(&input),
         Some("uv-convert") => uv::convert(&input),
         Some("classify-buttons") => controls::classify_buttons(&input),
+        Some("quest-scene-buttons") => controls::quest_scene_buttons(&input),
         Some("validate-quest-routes") => controls::validate_routes(&input),
         Some("scene-load-checks") => load_plan::diagnostics(&input),
         Some("validate-scene-ids") => scene_index::validate_ids(&input),
