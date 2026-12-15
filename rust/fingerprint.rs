@@ -44,7 +44,7 @@ pub fn pose_preimage(input: &str) -> Result<String, String> {
     Ok(format!("\"{hex}\""))
 }
 
-fn digest(value: &str) -> Result<Digest, &'static str> {
+pub(crate) fn digest(value: &str) -> Result<Digest, &'static str> {
     if value.len() != 64 || !value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Err("Invalid SHA-256 digest");
     }

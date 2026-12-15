@@ -11,18 +11,44 @@ import hashlib
 import json
 import os
 import plistlib
-import re
 from pathlib import Path
 from typing import Any
 
 from PIL import Image
 
+from . import scene_logic
 from .storage import MAX_READ, StorageError, atomic_write, read_bytes, safe_relative, sha256
 
 GENERATED_NAMES = frozenset({'scene_generated', '.scene_generated'})
 MAX_PIXELS = 16_777_216
 LEGACY_ID_LENGTH = 32
-LEGACY_FILENAME = re.compile(r"([0-9a-f]{32})\.png", re.ASCII | re.IGNORECASE)
+
+
+def _source_key(reference: str, record: dict, decoded=None):
+    uv = None
+    if 'uv' in record:
+        raw = record['uv']
+        keys = ('u0', 'v0', 'u1', 'v1')
+        if not isinstance(raw, dict) or raw.keys() != set(keys) or any(
+            type(raw[key]) not in (int, float, str) for key in keys
+        ):
+            raise ValueError('生成PNGのUVにはu0、v0、u1、v1の数値が必要です。')
+        try:
+            uv = {key: float(raw[key]) for key in keys}
+        except (ValueError, OverflowError) as error:
+            raise ValueError('生成PNGのUVの値が不正です。') from error
+    try:
+        size, digest = scene_logic.call('generated-source-identity', {
+            'file': reference, 'uv': uv, 'decoded': decoded,
+        })
+    except ValueError as error:
+        messages = {
+            'PartialUv': '部分UVを持つ生成PNGは手動で元素材を指定してください。',
+            'MissingLegacyIdentifier': '旧生成PNGがなく、旧SHA-256形式のファイル名でもありません。元plistとキーを手動指定してください。',
+            'NotGeneratedPng': '生成PNG以外は自動変換できません。',
+        }
+        raise ValueError(messages.get(str(error), str(error))) from error
+    return tuple(size) if size is not None else None, digest
 
 
 def is_generated_path(value: object) -> bool:
@@ -119,12 +145,8 @@ def _old_image(root: Path, reference: str, record: dict):
     with Image.open(path) as decoded:
         if decoded.width * decoded.height > MAX_PIXELS:
             raise ValueError('生成PNGが大きすぎます。')
-        if 'uv' in record:
-            from .scene_uv import uv_json_to_rect
-            rect = uv_json_to_rect(record['uv'], decoded.size)
-            if rect != (0, 0, *decoded.size):
-                raise ValueError('部分UVを持つ生成PNGは手動で元素材を指定してください。')
-        return _pixel_key(decoded)
+        size, digest = _pixel_key(decoded)
+        return _source_key(reference, record, {'size': size, 'sha256': digest})
 
 
 def _missing_image_key(reference: str, record: dict):
@@ -133,18 +155,7 @@ def _missing_image_key(reference: str, record: dict):
     No arbitrary filename or approximate match is accepted. Without the old
     image we conservatively require an explicitly full UV (or no UV).
     """
-    name = reference.replace('\\', '/').rsplit('/', 1)[-1]
-    match = LEGACY_FILENAME.fullmatch(name)
-    if match is None:
-        raise ValueError('旧生成PNGがなく、旧SHA-256形式のファイル名でもありません。元plistとキーを手動指定してください。')
-    if 'uv' in record:
-        from .scene_uv import uv_json_to_rect
-        uv = record['uv']
-        uv_json_to_rect(uv, (1024, 1024))
-        if any(float(uv[k]) != value for k, value in
-               (('u0', 0), ('v0', 0), ('u1', 1), ('v1', 1))):
-            raise ValueError('旧生成PNGがなく、全体UVではありません。部分UVは自動変換できません。')
-    return None, match.group(1).lower()
+    return _source_key(reference, record)
 
 
 def _legacy_identifier(image: Image.Image) -> str:
@@ -225,7 +236,7 @@ def _candidates(root: Path, wanted: set):
 
 def build_plan(root: Path, choices: dict | None = None) -> tuple[dict, list]:
     """Preview all top-level authored scene files; return report and private writes."""
-    from . import bridge, scene_logic
+    from . import bridge
     from .scene_migration import upgrade_scene
     from .scene_uv import document_uv_errors
     from .native_bridge import _json_bytes
