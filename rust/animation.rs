@@ -238,22 +238,20 @@ pub fn bone_draws(input: &str) -> Result<String, String> {
         .ok_or("Invalid pose batch")?;
     let draws = frames
         .iter()
-        .enumerate()
-        .map(|(index, frame)| {
+        .map(|frame| {
             let authored_frame = frame
                 .as_f64()
-                .filter(|frame| (0.0..=f64::from(u32::MAX)).contains(frame))
+                .filter(|frame| frame.is_finite())
                 .ok_or("Invalid bone frame")?;
-            let frame = authored_frame.ceil() as u32;
-            let segments = tracks
+            let samples = tracks
                 .iter()
-                .map(|track| bone_segment(track, index, authored_frame, frame))
+                .map(|track| bone_sample(track, authored_frame))
                 .collect::<Result<Vec<_>, _>>()?;
             let bones = parents
                 .iter()
                 .zip(tracks)
-                .zip(&segments)
-                .map(|((parent, track), segment)| {
+                .zip(&samples)
+                .map(|((parent, track), sample)| {
                     let parent = if parent.is_null() {
                         None
                     } else {
@@ -268,11 +266,12 @@ pub fn bone_draws(input: &str) -> Result<String, String> {
                         parent,
                         rest: bone_transform(&track["rest"])?,
                         display: bone_display(track)?,
-                        timeline: Timeline::new(segment).map_err(|error| format!("{error:?}"))?,
+                        timeline: Timeline::new(sample.as_slice())
+                            .map_err(|error| format!("{error:?}"))?,
                     })
                 })
                 .collect::<Result<Vec<_>, String>>()?;
-            let evaluated = pose(&bones, frame).map_err(|error| format!("{error:?}"))?;
+            let evaluated = pose(&bones, 0).map_err(|error| format!("{error:?}"))?;
             evaluated
                 .into_iter()
                 .zip(&bones)
@@ -282,7 +281,7 @@ pub fn bone_draws(input: &str) -> Result<String, String> {
                         return Err("Non-finite bone matrix".to_owned());
                     }
                     // Quantize interpolated 8-bit channels using the Python ties-to-even rule.
-                    let color = input.timeline.sample(frame).map_or([255; 4], |sample| {
+                    let color = input.timeline.sample(0).map_or([255; 4], |sample| {
                         sample
                             .color
                             .map(|channel| channel.round_ties_even().clamp(0.0, 255.0) as u8)
@@ -323,12 +322,10 @@ fn bone_transform(components: &serde_json::Value) -> Result<Transform, &'static 
     })
 }
 
-fn bone_segment(
+fn bone_sample(
     track: &serde_json::Value,
-    index: usize,
     authored_frame: f64,
-    frame: u32,
-) -> Result<Vec<Keyframe>, &'static str> {
+) -> Result<Option<Keyframe>, &'static str> {
     let key = |entry: &serde_json::Value, frame, tween| {
         Ok(Keyframe {
             frame,
@@ -342,28 +339,39 @@ fn bone_segment(
             },
         })
     };
-    if let Some(samples) = track["legacy_samples"].as_array() {
-        let components = samples.get(index).ok_or("Missing legacy bone sample")?;
-        return Ok(vec![key(components, 0.0, None)?]);
-    }
     let keys = track["keys"].as_array().ok_or("Invalid bone keys")?;
-    // Move both keys by the same amount as the sample to preserve
-    // (sample - start) / (end - start) with the integer-only pose interface.
-    let offset = f64::from(frame) - authored_frame;
     // At duplicate times use the last current key and the first following key.
     let next =
         keys.partition_point(|key| key["frame"].as_f64().is_some_and(|at| at <= authored_frame));
-    keys.iter()
-        .skip(next.saturating_sub(1))
-        .take(if next == 0 { 1 } else { 2 })
-        .map(|entry| {
-            key(
-                entry,
-                entry["frame"].as_f64().ok_or("Invalid bone key time")? + offset,
-                entry["tween"].as_f64(),
-            )
-        })
-        .collect()
+    let Some(current) = keys.get(next.saturating_sub(1)) else {
+        return Ok(None);
+    };
+    let tween = current["tween"].as_f64();
+    let current_key = key(current, 0.0, tween)?;
+    let (Some(_), Some(following)) = (tween, keys.get(next).filter(|_| next > 0)) else {
+        return Ok(Some(current_key));
+    };
+    let start = current["frame"].as_f64().ok_or("Invalid bone key time")?;
+    let end = following["frame"].as_f64().ok_or("Invalid bone key time")?;
+    // Sample at 1 with keys at 0 and (end - start) / (sample - start).
+    // This preserves progress without putting negative times in the pinned timeline.
+    let end_time = (end - start) / (authored_frame - start);
+    if end_time.is_nan() || end <= start {
+        return Err("Invalid bone timeline");
+    }
+    if end_time.is_infinite() && end_time.is_sign_positive() {
+        return Ok(Some(current_key));
+    }
+    // Only the interpolated channels may reach the end before the authored key.
+    let mut following_key = key(following, end_time.max(1.0), None)?;
+    following_key.display = current_key.display;
+    following_key.draw = current_key.draw;
+    let segment = [current_key, following_key];
+    let timeline = Timeline::new(&segment).map_err(|_| "Invalid bone timeline")?;
+    Ok(timeline.sample(1).map(|sample| Keyframe {
+        frame: 0.0,
+        ..sample
+    }))
 }
 
 fn bone_color(key: &serde_json::Value) -> Result<[f64; 4], &'static str> {

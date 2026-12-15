@@ -1237,8 +1237,7 @@ def frame_state(frames: tuple[Mapping[str, Any], ...], index: float) -> Optional
     return result
 
 
-def armature_raster_tracks(model: ArmatureModel, bones: list[BoneDef], movement: MovementDef,
-                          frames: Sequence[int | float]) -> list[dict]:
+def armature_raster_tracks(model: ArmatureModel, bones: list[BoneDef], movement: MovementDef) -> list[dict]:
     def components(node: Mapping[str, Any]) -> list[float]:
         return [_numeric(node, field, default) for field, default in
                 (('x', 0), ('y', 0), ('cX', 1), ('cY', 1), ('kX', 0), ('kY', 0))]
@@ -1284,17 +1283,11 @@ def armature_raster_tracks(model: ArmatureModel, bones: list[BoneDef], movement:
             'display': display(bone, {}),
             'skins': [skin(bone, index) for index in range(len(bone.displays))],
         }
-        if timeline and _numeric(timeline[0], 'fi') < 0:
-            # The pinned shared timeline accepts only nonnegative key times.
-            track['legacy_samples'] = [
-                draw_fields(bone, frame_state(timeline, frame) or {}) for frame in frames
-            ]
-        else:
-            track['keys'] = [{
-                **draw_fields(bone, key),
-                'frame': _numeric(key, 'fi'),
-                'tween': int(key.get('twE', 0)) if key.get('tweenFrame', True) else None,
-            } for key in timeline]
+        track['keys'] = [{
+            **draw_fields(bone, key),
+            'frame': _numeric(key, 'fi'),
+            'tween': int(key.get('twE', 0)) if key.get('tweenFrame', True) else None,
+        } for key in timeline]
         tracks.append(track)
     return tracks
 
@@ -1546,7 +1539,7 @@ def armature_bone_draws(model: ArmatureModel, movement: MovementDef,
     names = list(TopologicalSorter(parents).static_order())
     indices = {name: index for index, name in enumerate(names)}
     unique_frames = list(dict.fromkeys(frames))
-    tracks = armature_raster_tracks(model, [bones[name] for name in names], movement, unique_frames)
+    tracks = armature_raster_tracks(model, [bones[name] for name in names], movement)
     draws = scene_logic.call('animation-bone-draws', {
         'parents': [indices[parents[name][0]] if parents[name] else None for name in names],
         'tracks': tracks,
@@ -1699,7 +1692,7 @@ def compose_pose(model: ArmatureModel, movement: MovementDef, frame: float,
     frame_map = model.pose_cache.get(id(movement))
     # Use the same key as the animation frames (no quantization drift).
     base = None
-    if isinstance(frame, (int, float)) and 0 <= frame <= 0xffffffff:
+    if isinstance(frame, (int, float)) and math.isfinite(frame):
         if frame_map is not None and frame == int(frame):
             base = frame_map.get(int(frame))
         if base is None:
