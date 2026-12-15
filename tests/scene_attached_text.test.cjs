@@ -21,7 +21,7 @@ const data=(overrides={})=>({px:100,py:-50,sx:2,sy:3,rotate:Math.PI/2,flip_x:tru
 const raster={status:'ready',width:40,height:10,image:'text-raster'};
 const sprite={status:'ready',width:60,height:40,image:'parent-raster'};
 const setup=(doc={assets:{ui:{image:{item:data()}}}},globals={})=>{
- const context=vm.createContext({state:{doc:{data:doc}},TextEncoder,requestAnimationFrame:()=>{},
+ const context=vm.createContext({state:{doc:{data:doc}},TextEncoder,TextDecoder,requestAnimationFrame:()=>{},
   window:{__SCENE_PREVIEW_WASM_B64__:wasm,addEventListener:()=>{}},atob,
   document:{addEventListener:()=>{}},clone:structuredClone,...globals});
  vm.runInContext(instrumented,context);
@@ -85,6 +85,8 @@ test('label appearance cache ignores offset; text validation handles RGBA, font 
  const editor=setup();
  assert.equal(editor.textLabelError(label()),'');
  assert.equal(editor.textRasterKey(label()),editor.textRasterKey(label({offset_x:200,offset_y:-300})));
+ assert.equal(editor.textRasterKey(label()),editor.textRasterKey(label({color:'#ff9933dd'})));
+ assert.equal(editor.textRasterKey(label({color:'#ffffff'})),null);
  assert.notEqual(editor.textRasterKey(label()),editor.textRasterKey(label({font_size:25})));
  assert.equal(editor.textLabelError(label({text:'日本語\n😀'})),'');
  for(const bad of [{text:''},{text:'   '},{text:'x\t'},{text:'\uD800'},{color:'#112233'},{font:'./assets/../out/font.ttf'},

@@ -4,7 +4,7 @@ use scene_logic::drawing::Rect;
 use scene_logic::geometry::Affine;
 use scene_logic::text::TextPlacement;
 use serde_json::Value;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 #[derive(Clone, Copy)]
 struct LabelGeometry {
@@ -14,6 +14,37 @@ struct LabelGeometry {
 
 thread_local! {
     static LABEL: Cell<Option<LabelGeometry>> = const { Cell::new(None) };
+    static RASTER_KEY: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn preview_text_raster_key() -> usize {
+    super::preview_layout::with_input(|bytes| {
+        let Ok(value) = serde_json::from_slice::<Value>(bytes) else {
+            return 0;
+        };
+        if !super::text_label::has_label_fields(&value) {
+            return 0;
+        }
+        let Ok(label) = super::text_label::label(&value) else {
+            return 0;
+        };
+        RASTER_KEY.with_borrow_mut(|key| {
+            key.clear();
+            let fields = (
+                label.text(),
+                label.font().path(),
+                label.font_size(),
+                label.rgba(),
+            );
+            serde_json::to_writer(&mut *key, &fields).map_or(0, |()| key.len())
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn preview_text_raster_key_data() -> *const u8 {
+    RASTER_KEY.with_borrow(|key| key.as_ptr())
 }
 
 #[unsafe(no_mangle)]

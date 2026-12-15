@@ -600,10 +600,16 @@ const SceneStudio=(()=>{
    default:return 'テキストの設定が不正です。';
   }
  }
- function textRasterKey(label){return JSON.stringify([label.text,label.font,label.font_size,label.color.toUpperCase()]);}
+ function textRasterKey(label){
+  const core=clock();
+  writePreviewLayoutInput(core,JSON.stringify(label));
+  const length=core.preview_text_raster_key();
+  return length?new TextDecoder().decode(new Uint8Array(core.memory.buffer,core.preview_text_raster_key_data(),length)):null;
+ }
  function textRasterFor(label){
-  if(textLabelError(label))return null;
-  const key=textRasterKey(label),cached=textRasterCache.get(key);
+  const key=textRasterKey(label);
+  if(key===null)return null;
+  const cached=textRasterCache.get(key);
   if(cached)return cached;
   const job={status:'queued',key,label:{text:label.text,font:label.font,font_size:label.font_size,color:label.color,offset_x:0,offset_y:0}};
   job.promise=new Promise(resolve=>{job.complete=resolve;});
@@ -630,7 +636,7 @@ const SceneStudio=(()=>{
  }
  function pruneTextRasters(){
   const used=new Set();
-  const add=labels=>{for(const label of labels)if(!textLabelError(label))used.add(textRasterKey(label));};
+  const add=labels=>{for(const label of labels){const key=textRasterKey(label);if(key!==null)used.add(key);}};
   for(const entry of drawnEntries(readEntries()))add(attachedTexts(entry));
   if(previewDocument)for(const entry of previewLayers)add(attachedTexts(entry));
   if(textEditorView&&!textEditorView.canvas.isConnected)textEditorView=null;
