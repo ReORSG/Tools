@@ -1,5 +1,38 @@
 use scene_logic::animation::{Bone, Timeline, Transform, frame_at, pose};
-use scene_logic::export::{ExportError, Kind, classify};
+use scene_logic::asset::{AssetPath, PathUse};
+use scene_logic::export::{ExportError, Kind, Sprite, SpriteIndex, classify};
+use std::collections::BTreeSet;
+
+pub fn ambiguous_sprites(input: &str) -> Result<String, String> {
+    let request = scene_logic::json::parse_value(input)?;
+    let pages = request.as_array().ok_or("Invalid sprite pages")?;
+    let identities: Vec<_> = (0..pages.len())
+        .map(|index| format!("./assets/{index}.plist"))
+        .collect();
+    let mut names = BTreeSet::new();
+    let mut sprites = Vec::new();
+    for (page, identity) in pages.iter().zip(&identities) {
+        let atlas =
+            AssetPath::new(identity, PathUse::Runtime).map_err(|_| "Invalid atlas identity")?;
+        for name in page.as_array().ok_or("Invalid sprite page")? {
+            // Tools supplies the preview's normalized names with a synthetic
+            // extension so an authored dot within a name remains significant.
+            let frame = name
+                .as_str()
+                .filter(|name| name.ends_with(".png") && name.len() > 4)
+                .ok_or("Invalid sprite name")?;
+            names.insert(frame);
+            sprites.push(Sprite { atlas, frame });
+        }
+    }
+    let index = SpriteIndex::new(sprites);
+    let ambiguous: Vec<_> = names
+        .into_iter()
+        .filter(|name| index.resolve(name, None) == Err(ExportError::AmbiguousSprite))
+        .map(|name| name.strip_suffix(".png").expect("validated sprite suffix"))
+        .collect();
+    serde_json::to_string(&ambiguous).map_err(|error| error.to_string())
+}
 
 pub fn classify_exportjson(input: &str) -> Result<String, String> {
     let request = scene_logic::json::parse_value(input)?;

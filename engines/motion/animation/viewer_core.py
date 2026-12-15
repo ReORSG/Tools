@@ -22,7 +22,7 @@ from typing import Any, Mapping, Optional, Sequence
 
 from PIL import Image, UnidentifiedImageError
 
-from ..exportjson import JSON_SIZE_LIMIT, classify_document
+from ..exportjson import JSON_SIZE_LIMIT, ambiguous_sprite_names, classify_document
 from ..plist import load as load_plist
 from ..plist import choose_atlas_texture, load_atlas_document
 
@@ -1103,6 +1103,7 @@ def resolve_armature_images(model: ArmatureModel,
         except (OSError, ValueError, TypeError, UnidentifiedImageError) as exc:
             model.warnings.append(f'パーティクル: {plist_path.name}: {exc}')
     model.loaded_particle_plists = tuple(loaded_particles)
+    sprite_pages = []
     for plist_path in atlas_paths:
         # The corresponding page image uses the same stem as the plist.
         match = next((p for p in image_paths if p.stem.casefold() == plist_path.stem.casefold()), None)
@@ -1120,16 +1121,24 @@ def resolve_armature_images(model: ArmatureModel,
         if atlas.texture_path not in loaded_images:
             loaded_images.append(atlas.texture_path)
         model.warnings.extend(f'アトラス: {w}' for w in atlas.warnings[:20])
-        for f in atlas.frames:
-            key = _normal_name(f.name)
+        names = [_normal_name(frame.name) for frame in atlas.frames]
+        sprite_pages.append(names)
+        for key, frame in zip(names, atlas.frames):
             if key not in model.sprites:
                 try:
-                    model.sprites[key] = extract_sprite(atlas.image, f, rotation)
+                    model.sprites[key] = extract_sprite(atlas.image, frame, rotation)
                 except ValueError as exc:
                     model.warnings.append(f'アトラス: {exc}')
 
+    ambiguous = ambiguous_sprite_names(sprite_pages)
+    for name in sorted(ambiguous):
+        sprite = model.sprites.pop(name, None)
+        if sprite is not None:
+            sprite.close()
+        model.warnings.append(f'アトラス: スプライト名が一意ではありません: {name}')
+
     for tex_name in _armature_sprite_names(model):
-        if tex_name in model.sprites:
+        if tex_name in model.sprites or tex_name in ambiguous:
             continue
         match = next((p for filename in (f'{tex_name}.png', f'{tex_name}.webp', f'{tex_name}.jpg')
                       if (p := _find_export_asset(base, filename, allowed_root)) is not None), None)
