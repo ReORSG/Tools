@@ -1,6 +1,8 @@
 """Decode Scene and motion plist sources."""
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
+from pathlib import Path
 from typing import BinaryIO
 from xml.parsers import expat
 
@@ -16,6 +18,36 @@ def load_atlas_document(source: BinaryIO) -> tuple[object, bytes | None]:
     result = _read(source, binary='read-binary-atlas', xml='read-xml-atlas')
     embedded = result['embedded']
     return _decode(result['document']), None if embedded is None else bytes.fromhex(embedded)
+
+
+def choose_atlas_texture(
+    plist_path: Path, metadata: Mapping[str, object], explicit: Path | None, pages: Sequence[str]
+) -> Path:
+    if explicit is not None:
+        chosen = explicit.expanduser().resolve()
+        if not chosen.is_file():
+            raise FileNotFoundError(f'テクスチャ画像がありません: {chosen}')
+        return chosen
+
+    from server.scene_logic import call
+    tiers = call('atlas-texture-candidates', {
+        'filename': plist_path.name,
+        'metadata': {key: metadata[key] for key in ('realTextureFileName', 'textureFileName')
+                     if isinstance(metadata.get(key), str)},
+        'pages': list(pages),
+    })
+    root = plist_path.parent.resolve()
+    for tier in tiers:
+        matches = set()
+        for name in tier:
+            path = (root / name).resolve()
+            if root in path.parents and path.is_file():
+                matches.add(path)
+        if len(matches) > 1:
+            raise ValueError('候補のテクスチャ画像が複数あります。使用する画像を指定してください。')
+        if matches:
+            return matches.pop()
+    raise FileNotFoundError('テクスチャ画像がありません。使用する画像を指定してください。')
 
 
 def _read(source: BinaryIO, *, binary: str, xml: str):

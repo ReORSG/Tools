@@ -23,7 +23,7 @@ from typing import Any, Mapping, Optional, Sequence
 from PIL import Image, UnidentifiedImageError
 
 from ..plist import load as load_plist
-from ..plist import load_atlas_document
+from ..plist import choose_atlas_texture, load_atlas_document
 
 
 APP_TITLE = "PLIST / ExportJson テクスチャビューアー"
@@ -338,32 +338,6 @@ def _frame_entries(raw_frames: Any) -> tuple[list[tuple[str, Mapping[str, Any]]]
     return entries, warnings, image_names
 
 
-def choose_texture(plist_path: Path, metadata: Mapping[str, Any],
-                   explicit: Optional[Path] = None,
-                   image_names: Sequence[str] = ()) -> Path:
-    if explicit is not None:
-        chosen = explicit.expanduser().resolve()
-        if not chosen.is_file():
-            raise FileNotFoundError(f"テクスチャ画像がありません: {chosen}")
-        return chosen
-    for key in ("realTextureFileName", "textureFileName"):
-        value = metadata.get(key)
-        if isinstance(value, str):
-            found = _relative_texture_path(plist_path, value)
-            if found is not None:
-                return found
-    for suffix in (".png", ".webp", ".jpg", ".jpeg"):
-        candidate = plist_path.with_suffix(suffix)
-        if candidate.is_file():
-            return candidate.resolve()
-    # Some nonstandard sheets use their image's filename as a frames grouping key.
-    for name in image_names:
-        found = _relative_texture_path(plist_path, name)
-        if found is not None:
-            return found
-    raise FileNotFoundError("テクスチャ画像がありません。--image で画像を指定してください")
-
-
 def _decode_atlas_image(value: bytes) -> Image.Image:
     if len(value) > PARTICLE_EMBEDDED_MAX_BYTES:
         raise ValueError("埋め込み画像が大きすぎます")
@@ -408,7 +382,7 @@ def load_atlas(plist_path: Path, image_path: Optional[Path] = None) -> Atlas:
         texture_path = plist_path
         width, height = image.size
     else:
-        texture_path = choose_texture(plist_path, metadata, image_path, image_names)
+        texture_path = choose_atlas_texture(plist_path, metadata, image_path, image_names)
         with Image.open(texture_path) as source:
             width, height = source.size
             if width * height > MAX_TEXTURE_PIXELS:

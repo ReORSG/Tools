@@ -1,5 +1,82 @@
-use scene_logic::atlas::{Frame, Rotation, Trim};
+use scene_logic::asset::{AssetPath, PathUse, TextureStorage};
+use scene_logic::atlas::{AtlasTexture, Frame, Rotation, Trim, plist_texture};
+use scene_logic::plist::Value as Plist;
 use scene_logic::uv::{PixelRect, TextureSize, UvRect};
+use std::collections::BTreeMap;
+use std::rc::Rc;
+
+pub fn texture_candidates(input: &str) -> Result<String, String> {
+    let request = scene_logic::json::parse_value(input)?;
+    let filename = request["filename"]
+        .as_str()
+        .ok_or("Invalid atlas filename")?;
+    let logical = format!("./assets/{filename}");
+    let path =
+        AssetPath::new(&logical, PathUse::Authoring).map_err(|_| "Invalid atlas filename")?;
+    let metadata = Plist::Object(
+        ["realTextureFileName", "textureFileName"]
+            .into_iter()
+            .filter_map(|key| {
+                request["metadata"][key]
+                    .as_str()
+                    .filter(|filename| !filename.is_empty())
+                    .map(|name| (key.to_owned(), Rc::new(Plist::String(name.to_owned()))))
+            })
+            .collect(),
+    );
+    let document = Plist::Object(BTreeMap::from([("metadata".to_owned(), Rc::new(metadata))]));
+    let mut tiers = external_tiers(&document, path, None)?;
+    let pages = request["pages"]
+        .as_array()
+        .ok_or("Invalid atlas page names")?;
+    let empty = Plist::Object(BTreeMap::new());
+    let page_candidates = pages
+        .iter()
+        .map(|page| {
+            let name = page.as_str().ok_or("Invalid atlas page name")?;
+            external_tiers(&empty, path, Some(name))?
+                .into_iter()
+                .next()
+                .and_then(|tier| tier.into_iter().next())
+                .ok_or_else(|| "Invalid atlas page name".to_owned())
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    if !page_candidates.is_empty() {
+        tiers.push(page_candidates);
+    }
+    serde_json::to_string(&tiers).map_err(|error| error.to_string())
+}
+
+fn external_tiers(
+    document: &Plist,
+    path: AssetPath<'_>,
+    explicit: Option<&str>,
+) -> Result<Vec<Vec<String>>, String> {
+    let AtlasTexture::External(candidates) = plist_texture(
+        document,
+        path,
+        Some(TextureStorage::External),
+        explicit,
+        None,
+    )
+    .map_err(|error| format!("Invalid external atlas texture: {error:?}"))?
+    else {
+        return Err("Invalid external atlas texture".into());
+    };
+    candidates
+        .tiers()
+        .iter()
+        .map(|tier| {
+            tier.iter()
+                .map(|file| {
+                    file.strip_prefix("./assets/")
+                        .map(str::to_owned)
+                        .ok_or_else(|| "Invalid external atlas path".to_owned())
+                })
+                .collect()
+        })
+        .collect()
+}
 
 pub fn restore(input: &str) -> Result<String, String> {
     let frame = scene_logic::json::parse_value(input)?;
