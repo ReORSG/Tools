@@ -105,6 +105,8 @@ def frame_entries(raw_frames: Any) -> tuple[list[tuple[str, Mapping[str, Any]]],
         visit(raw_frames, "", 0)
     elif isinstance(raw_frames, list):
         # plist's array-based frame collections are not the standard cocos2d format.
+        if len(raw_frames) > MAX_FRAMES:
+            raise ValueError(f"配置情報が多すぎます (上限: {MAX_FRAMES:,} 件)")
         for index, item in enumerate(raw_frames):
             if not isinstance(item, Mapping):
                 warnings.append(f"frames[{index}]: スプライトの辞書データではありません")
