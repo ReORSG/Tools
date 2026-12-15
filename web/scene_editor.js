@@ -964,11 +964,13 @@ const SceneStudio=(()=>{
   updateAudioControls();drawSoon();
  }
  async function navigatePreview(name){
-  const editor=state.doc,core=clock();
+  const editor=state.doc,sourceDocument=previewData(),sourceRevision=editor?.editRevision;
+  const fromSavedScene=Boolean(previewDocument),core=clock();
   writePreviewLayoutInput(core,name);
   const request=core.preview_route_begin();
   if(request===0n)return;
-  const current=()=>state.doc===editor&&state.route==='scene'&&core.preview_route_pending(request);
+  const current=()=>state.doc===editor&&state.route==='scene'&&previewData()===sourceDocument&&
+   (fromSavedScene||editor?.editRevision===sourceRevision)&&core.preview_route_pending(request);
   try{
    const {data,layers,findings=[]}=await api('/api/scene/preview-open',{name},{quiet:true});
    if(!current())return;

@@ -294,6 +294,34 @@ test('button preview resolves conditions and loads only the preview Scene',async
  click();
  assert.equal(notices.at(-1),'ゲーム用の遷移先シーン名が不正です。');
 });
+test('a pending preview route cannot publish after the source draft changes',async()=>{
+ const doc=root({});
+ const state={route:'scene',doc:{data:doc}};
+ const destination={...root({},['destination']),scene:'destination'};
+ let finish;
+ const {editor}=setup(doc,{state,notice(){},
+  document:{addEventListener(){},getElementById(){return null;}},
+  api:()=>new Promise(resolve=>{finish=resolve;}),
+ });
+ const open=()=>editor.applyInteraction({group:'background',
+  item:{transition:{mode:'normal',scene:'destination'}}},true);
+ const response={data:destination,layers:destination.asset_order};
+ const changed=open();
+ state.doc.data.assets.ui.button.action.px=42;
+ state.doc.editRevision=1;
+ finish(response);
+ await changed;
+ assert.ok(!editor.previewOrder().includes(ref('destination')));
+ const undone=open();
+ state.doc.data=structuredClone(doc);
+ finish(response);
+ await undone;
+ assert.ok(!editor.previewOrder().includes(ref('destination')));
+ const current=open();
+ finish(response);
+ await current;
+ assert.ok(editor.previewOrder().includes(ref('destination')));
+});
 test('a pending preview route redraws scroll commands even if the destination cannot open',async()=>{
  const doc=root({owner:toggle(true,[{type:'show_scroll_group',group:'panel'}])});
  const button=doc.assets.ui.button.action;

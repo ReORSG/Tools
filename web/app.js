@@ -545,6 +545,7 @@ function changeDoc(fn,{coalesceWith=null}={}){
   state.history.push(before);
   if(state.history.length>60)state.history.shift();
  }
+ if(state.docType==='scene')state.doc.editRevision=(state.doc.editRevision??0)+1;
  state.future=[];state.dirty=!state.doc.hash||JSON.stringify(state.doc.data)!==JSON.stringify(state.doc.original);if(state.dirty)scheduleDraft();
  // Update status without replacing an active editor input.
  if(state.docType==='quest')updateDocStatus();
