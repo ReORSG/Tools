@@ -320,6 +320,26 @@ def test_cap_layout_after_uv_and_roundtrip(tmp_path):
 
 
 @pytest.mark.integration
+def test_embedded_window_save_validation_checks_cropped_source(tmp_path):
+    assets = tmp_path / 'assets'
+    assets.mkdir()
+    with Image.new('RGBA', (12, 12)) as source:
+        source.save(assets / 'window.png')
+    window = {
+        'file': './assets/window.png', 'size': {'width': 20, 'height': 20},
+        'slice': {'left': 2, 'right': 2, 'top': 2, 'bottom': 2},
+        'uv': {'u0': 0, 'v0': 0, 'u1': 1, 'v1': 1},
+    }
+    owner = {'events': [{'type': 'show', 'asset': {'group': 'window', 'data': window}}]}
+    doc = {'assets': {'ui': {'toggle button': {'owner': owner}}}}
+    assert document_uv_errors(tmp_path, doc) == []
+    window['uv']['u1'] = 0.25
+    errors = document_uv_errors(tmp_path, doc)
+    assert len(errors) == 1
+    assert 'ui.toggle button.owner.events[0].asset.data' in errors[0]
+
+
+@pytest.mark.integration
 def test_cap_layout_plist_restored_width(tmp_path):
     doc,button=repeat_button(tmp_path)
     source_dir=Path(__file__).parent/'fixtures'/'motion'

@@ -119,6 +119,37 @@ def uv_action(root: Path, payload: dict) -> dict:
     return result
 
 
+def _record_uv_errors(root, group, reference, item, issues):
+    variants = (item.get('state', {}) if group in ('button', 'toggle button')
+                else {'single': item})
+    if not isinstance(variants, dict):
+        return
+    for variant_name, record in variants.items():
+        if group == 'window' or not isinstance(record, dict) or 'uv' not in record:
+            continue
+        label = f'{reference}.{variant_name}'
+        try:
+            path = _asset_path(root, record.get('file'),
+                               suffixes=('.png', '.jpg', '.jpeg', '.webp'))
+            with Image.open(path) as source:
+                uv_json_to_rect(record['uv'], source.size)
+        except (OSError, ValueError, TypeError, Image.DecompressionBombError) as error:
+            issues.append(f'{label}: {error}')
+    if group == 'window':
+        try:
+            source = _asset_path(root, item.get('file'),
+                                 suffixes=('.png', '.jpg', '.jpeg', '.webp'))
+            with Image.open(source) as image:
+                source_size = image.size
+                if item.get('uv') is not None and image.width * image.height > MAX_SOURCE_PIXELS:
+                    raise ValueError('元画像の画素数が上限を超えています。')
+            uv = normalized_uv(item['uv']) if item.get('uv') is not None else None
+            window_plan(source_size, item, max_side=MAX_IMAGE_SIDE,
+                        max_pixels=MAX_OUTPUT_PIXELS, uv=uv)
+        except (OSError, ValueError, TypeError, Image.DecompressionBombError) as error:
+            issues.append(f'{reference}: {error}')
+
+
 def document_uv_errors(root: Path, document: dict) -> list[str]:
     """Validate file-aware Scene numbers before any document replacement.
 
@@ -140,34 +171,11 @@ def document_uv_errors(root: Path, document: dict) -> list[str]:
         for name, item in entries.items():
             if not isinstance(item, dict):
                 continue
-            variants = (item.get('state', {}) if group in ('button', 'toggle button')
-                        else {'single': item})
-            if not isinstance(variants, dict):
-                continue
-            for variant_name, record in variants.items():
-                if group == 'window' or not isinstance(record, dict) or 'uv' not in record:
-                    continue
-                label = f'{group}.{name}.{variant_name}'
-                try:
-                    path = _asset_path(root, record.get('file'),
-                                       suffixes=('.png', '.jpg', '.jpeg', '.webp'))
-                    with Image.open(path) as source:
-                        uv_json_to_rect(record['uv'], source.size)
-                except (OSError, ValueError, TypeError, Image.DecompressionBombError) as error:
-                    issues.append(f'{label}: {error}')
-            if group == 'window':
-                try:
-                    source = _asset_path(root, item.get('file'),
-                                         suffixes=('.png', '.jpg', '.jpeg', '.webp'))
-                    with Image.open(source) as image:
-                        source_size = image.size
-                        if item.get('uv') is not None and image.width * image.height > MAX_SOURCE_PIXELS:
-                            raise ValueError('元画像の画素数が上限を超えています。')
-                    uv = normalized_uv(item['uv']) if item.get('uv') is not None else None
-                    window_plan(source_size, item, max_side=MAX_IMAGE_SIDE,
-                                max_pixels=MAX_OUTPUT_PIXELS, uv=uv)
-                except (OSError, ValueError, TypeError, Image.DecompressionBombError) as error:
-                    issues.append(f'window.{name}: {error}')
+            _record_uv_errors(root, group, f'{group}.{name}', item, issues)
+    from .scene_features import iter_scene_widgets
+    for reference, group, item, depth in iter_scene_widgets(document):
+        if depth and group != 'animation':
+            _record_uv_errors(root, group, reference, item, issues)
     # Check both new state references and geometries, including event-added buttons.
     from .scene_buttons import iter_buttons, repeat_geometry, appearance_errors, STATE_KEYS
     from .scene_render import _source_image

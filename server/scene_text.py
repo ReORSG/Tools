@@ -15,17 +15,16 @@ from PIL import Image, ImageDraw, ImageFont
 from engines.json_encoding import compact_json_bytes
 
 from . import scene_logic
+from .scene_features import iter_scene_widgets
 from .paths import checked_path
 from .storage import MAX_READ, read_bytes
 
 TEXT_FIELDS = frozenset({'text', 'offset_x', 'offset_y', 'font', 'font_size', 'color'})
-TEXT_OWNER_GROUPS = ('image', 'button', 'toggle button', 'window', 'animation')
 NON_TEXT_REGISTRIES = ('background', 'bgm', 'se')
 MAX_OWNER_TEXTS = 32
 MAX_SCENE_TEXTS = 4096
 MAX_SCENE_TEXT_PIXELS = 67_108_864
 MAX_FONT_BYTES = MAX_READ
-MAX_SHOW_DEPTH = 8
 TEXT_VALIDATION_ERRORS = {
     1: 'テキストの設定項目が不足または過剰です。',
     2: '文字列は空白のみを除く2048文字・32行以下にしてください。',
@@ -64,39 +63,6 @@ def validate_text_batch(labels: list) -> tuple[list[list[str]], list]:
     return findings, styles
 
 
-def iter_text_owners(document):
-    if not isinstance(document, dict):
-        return
-    assets = document.get('assets')
-    if not isinstance(assets, dict):
-        return
-    ui = assets.get('ui')
-    if not isinstance(ui, dict):
-        return
-    pending = []
-    for group in TEXT_OWNER_GROUPS:
-        entries = assets.get('animation', {}) if group == 'animation' else ui.get(group, {})
-        if isinstance(entries, dict):
-            for name, record in entries.items():
-                if isinstance(record, dict):
-                    ref = f'animation.{name}' if group == 'animation' else f'ui.{group}.{name}'
-                    pending.append((ref, group, record, 0))
-    while pending:
-        ref, group, record, depth = pending.pop()
-        yield ref, record
-        if group != 'toggle button' or depth >= MAX_SHOW_DEPTH:
-            continue
-        events = record.get('events')
-        if not isinstance(events, list):
-            continue
-        for index, event in enumerate(events):
-            if not isinstance(event, dict) or event.get('type') != 'show':
-                continue
-            spec = event.get('asset')
-            if isinstance(spec, dict) and spec.get('group') in TEXT_OWNER_GROUPS and isinstance(spec.get('data'), dict):
-                pending.append((f'{ref}.events[{index}].asset.data', spec['group'], spec['data'], depth+1))
-
-
 def _validate_draft_text(document) -> tuple[list[str], list]:
     issues = []
     valid = []
@@ -109,7 +75,7 @@ def _validate_draft_text(document) -> tuple[list[str], list]:
                 for name, record in entries.items():
                     if isinstance(record, dict) and 'texts' in record:
                         issues.append(f'{group}.{name}.texts: このアセットにはテキストを設定できません。')
-    for ref, record in iter_text_owners(document):
+    for ref, _, record, _ in iter_scene_widgets(document):
         if 'texts' not in record:
             continue
         labels = record['texts']

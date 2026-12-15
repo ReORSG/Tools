@@ -16,6 +16,7 @@ CONDITION_NAME = re.compile(r"^[A-Za-z_]{1,128}$")
 SHOW_EXISTING_EVENT = 'show_existing'
 SCROLL_EVENTS = frozenset({'show_scroll_group', 'hide_scroll_group', 'toggle_scroll_group'})
 VALID_WIDGETS = ('image', 'button', 'toggle button', 'window')
+WIDGET_RECORD_GROUPS = ('image', 'button', 'toggle button', 'window', 'animation')
 MAX_EVENTS = 500
 MAX_SHOW_DEPTH = 8
 MAX_SCROLL_GROUPS = 128
@@ -108,6 +109,40 @@ def validate_transition(value: Any, label: str, issues: list[dict]) -> None:
                 _issue(issues, f'{label}.routes[{i}]: シーン名が不正です。')
     else:
         _issue(issues, f'{label}: 遷移モードはnormal/conditionalのいずれかにしてください。')
+
+
+def iter_scene_widgets(document):
+    """Yield authored widgets and show children with their diagnostic paths."""
+    if not isinstance(document, dict):
+        return
+    assets = document.get('assets')
+    if not isinstance(assets, dict):
+        return
+    ui = assets.get('ui')
+    if not isinstance(ui, dict):
+        return
+    pending = []
+    for group in WIDGET_RECORD_GROUPS:
+        entries = assets.get('animation', {}) if group == 'animation' else ui.get(group, {})
+        if isinstance(entries, dict):
+            for name, record in entries.items():
+                if isinstance(record, dict):
+                    ref = f'animation.{name}' if group == 'animation' else f'ui.{group}.{name}'
+                    pending.append((ref, group, record, 0))
+    while pending:
+        ref, group, record, depth = pending.pop()
+        yield ref, group, record, depth
+        if group != 'toggle button' or depth >= MAX_SHOW_DEPTH:
+            continue
+        events = record.get('events')
+        if not isinstance(events, list):
+            continue
+        for index, event in enumerate(events):
+            if not isinstance(event, dict) or event.get('type') != 'show':
+                continue
+            spec = event.get('asset')
+            if isinstance(spec, dict) and spec.get('group') in WIDGET_RECORD_GROUPS and isinstance(spec.get('data'), dict):
+                pending.append((f'{ref}.events[{index}].asset.data', spec['group'], spec['data'], depth+1))
 
 
 def validate_interactions(document: dict) -> list[dict]:
