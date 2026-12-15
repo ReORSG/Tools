@@ -59,6 +59,8 @@ def test_lossless_sheet_matches_individual_renderer(tmp_path):
         for part, reference in zip(shared, original):
             assert part.matrix == pytest.approx(reference.matrix)
             assert part.tint == reference.tint
+            assert part.image_name == reference.image_name
+            assert part.z == reference.z
 
     sheet = batch._raster_sheet(tmp_path, entry, 0, 12)
     for index in range(12):

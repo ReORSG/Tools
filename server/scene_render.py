@@ -306,7 +306,8 @@ def _animation_bone_draws(prepared: dict, frames: list[int]) -> dict:
         'tracks': tracks,
         'frames': unique_frames,
     })
-    return {frame: dict(zip(names, ((tuple(matrix), tuple(color)) for matrix, color in pose)))
+    return {frame: dict(zip(names, ((tuple(matrix), tuple(color), display, z)
+                                   for matrix, color, display, z in pose)))
             for frame, pose in zip(unique_frames, draws)}
 
 

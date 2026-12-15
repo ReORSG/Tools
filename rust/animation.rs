@@ -1,4 +1,4 @@
-use scene_logic::animation::{Bone, Keyframe, Timeline, Transform, frame_at, pose};
+use scene_logic::animation::{Bone, DrawProperties, Keyframe, Timeline, Transform, frame_at, pose};
 use scene_logic::asset::{AssetPath, PathUse};
 use scene_logic::export::{
     Catalog, ExportDocument, ExportError, Kind, Sprite, SpriteIndex, classify,
@@ -191,7 +191,7 @@ pub fn bone_draws(input: &str) -> Result<String, String> {
                     Ok(Bone {
                         parent,
                         rest: bone_transform(&track["rest"])?,
-                        display: -1,
+                        display: bone_display(track)?,
                         timeline: Timeline::new(segment).map_err(|error| format!("{error:?}"))?,
                     })
                 })
@@ -210,7 +210,7 @@ pub fn bone_draws(input: &str) -> Result<String, String> {
                             .color
                             .map(|channel| channel.round_ties_even().clamp(0.0, 255.0) as u8)
                     });
-                    Ok((bone.matrix.0, color))
+                    Ok((bone.matrix.0, color, bone.display, bone.draw.z))
                 })
                 .collect::<Result<Vec<_>, _>>()
         })
@@ -232,22 +232,22 @@ fn bone_segment(
     index: usize,
     frame: u32,
 ) -> Result<Vec<Keyframe>, &'static str> {
-    let key = |frame, transform, tween, color| Keyframe {
-        frame,
-        transform,
-        tween,
-        color,
-        display: None,
-        draw: Default::default(),
+    let key = |entry: &serde_json::Value, frame, tween| {
+        Ok(Keyframe {
+            frame,
+            transform: bone_transform(&entry["transform"])?,
+            tween,
+            color: bone_color(entry)?,
+            display: Some(bone_display(entry)?),
+            draw: DrawProperties {
+                z: entry["z"].as_f64().ok_or("Invalid bone depth")?,
+                ..DrawProperties::default()
+            },
+        })
     };
     if let Some(samples) = track["legacy_samples"].as_array() {
         let components = samples.get(index).ok_or("Missing legacy bone sample")?;
-        return Ok(vec![key(
-            0.0,
-            bone_transform(&components["transform"])?,
-            None,
-            bone_color(components)?,
-        )]);
+        return Ok(vec![key(components, 0.0, None)?]);
     }
     let keys = track["keys"].as_array().ok_or("Invalid bone keys")?;
     // At duplicate times use the last current key and the first following key.
@@ -260,12 +260,11 @@ fn bone_segment(
         .skip(next.saturating_sub(1))
         .take(if next == 0 { 1 } else { 2 })
         .map(|entry| {
-            Ok(key(
+            key(
+                entry,
                 entry["frame"].as_f64().ok_or("Invalid bone key time")?,
-                bone_transform(&entry["transform"])?,
                 entry["tween"].as_f64(),
-                bone_color(entry)?,
-            ))
+            )
         })
         .collect()
 }
@@ -276,4 +275,11 @@ fn bone_color(key: &serde_json::Value) -> Result<[f64; 4], &'static str> {
         *channel = key["color"][index].as_f64().ok_or("Invalid bone color")?;
     }
     Ok(color)
+}
+
+fn bone_display(entry: &serde_json::Value) -> Result<i32, &'static str> {
+    entry["display"]
+        .as_i64()
+        .and_then(|index| i32::try_from(index).ok())
+        .ok_or("Invalid bone display")
 }

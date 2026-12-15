@@ -1305,23 +1305,34 @@ def armature_raster_tracks(bones: list[BoneDef], movement: MovementDef,
         return [_numeric(node, field, default) for field, default in
                 (('x', 0), ('y', 0), ('cX', 1), ('cY', 1), ('kX', 0), ('kY', 0))]
 
+    def display(bone: BoneDef, state: Mapping[str, Any]) -> int:
+        index = int(state.get('dI', bone.display_index))
+        return index if 0 <= index < len(bone.displays) else -1
+
+    def draw_fields(bone: BoneDef, state: Mapping[str, Any]) -> dict:
+        return {
+            'transform': components(state),
+            'color': _color_for_state(state),
+            'display': display(bone, state),
+            'z': _numeric(state, 'z'),
+        }
+
     tracks = []
     for bone in bones:
         timeline = movement.timelines.get(bone.name, ())
-        rest = components(bone.rest)
+        track = {'rest': components(bone.rest), 'display': display(bone, {})}
         if timeline and _numeric(timeline[0], 'fi') < 0:
             # The pinned shared timeline accepts only nonnegative key times.
-            samples = [frame_state(timeline, frame) for frame in frames]
-            tracks.append({'rest': rest, 'legacy_samples': [{
-                'transform': components(sample or {}), 'color': _color_for_state(sample),
-            } for sample in samples]})
-            continue
-        tracks.append({'rest': rest, 'keys': [{
-            'frame': _numeric(key, 'fi'),
-            'transform': components(key),
-            'color': _color_for_state(key),
-            'tween': int(key.get('twE', 0)) if key.get('tweenFrame', True) else None,
-        } for key in timeline]})
+            track['legacy_samples'] = [
+                draw_fields(bone, frame_state(timeline, frame) or {}) for frame in frames
+            ]
+        else:
+            track['keys'] = [{
+                **draw_fields(bone, key),
+                'frame': _numeric(key, 'fi'),
+                'tween': int(key.get('twE', 0)) if key.get('tweenFrame', True) else None,
+            } for key in timeline]
+        tracks.append(track)
     return tracks
 
 
@@ -1552,10 +1563,13 @@ def validate_skin_overrides(model: ArmatureModel, values: Mapping[str, str]) -> 
     return result
 
 
+ArmatureRasterDraw = tuple[tuple[float, ...], tuple[int, int, int, int], Optional[int], float]
+
+
 def _compose_pose_uncached(model: ArmatureModel, movement: MovementDef, frame: float,
                            hidden: frozenset[str] = frozenset(),
                            hair_layer: str = 'original', *,
-                           bone_draws: Mapping[str, tuple[tuple[float, ...], tuple[int, int, int, int]]] | None = None) -> list[PlacedSprite]:
+                           bone_draws: Mapping[str, ArmatureRasterDraw] | None = None) -> list[PlacedSprite]:
     """Compute the original pose. Used during precomputation and for subframes."""
     by_name = {bone.name: bone for bone in model.bones}
     world: dict[str, CocosBoneWorld] = {}
@@ -1583,13 +1597,17 @@ def _compose_pose_uncached(model: ArmatureModel, movement: MovementDef, frame: f
             transform = resolve(bone).matrix
             state = frame_state(timeline, frame)
             frame_color = _color_for_state(state)
+            display_index = int(state.get('dI', bone.display_index)) if state else bone.display_index
+            z = bone.z + _numeric(state, 'z') if state else bone.z
         else:
-            transform, frame_color = bone_draws[bone.name]
-            # Display, depth and blend use the current key without interpolation.
+            transform, frame_color, display_index, depth_offset = bone_draws[bone.name]
+            if display_index is None:
+                continue
+            z = bone.z + depth_offset
+            # Blend factors are interpreted only when the rasterizer draws the selected sprite.
             positions = [_numeric(key, 'fi') for key in timeline]
             index = bisect.bisect_right(positions, frame)
             state = timeline[max(0, index - 1)] if timeline else None
-        display_index = int(state.get('dI', bone.display_index)) if state else bone.display_index
         if display_index < 0 or display_index >= len(bone.displays) or bone.name in hidden:
             continue
         display = bone.displays[display_index]
@@ -1599,7 +1617,6 @@ def _compose_pose_uncached(model: ArmatureModel, movement: MovementDef, frame: f
                 start = _particle_emission_start(movement.timelines.get(bone.name, ()),
                                                  frame, bone.display_index)
                 if start is not None:
-                    z = bone.z + _numeric(state, 'z') if state else bone.z
                     particles = particle_placements(bone, effect, transform, frame, start, z)
                     for particle in particles:
                         placed.append(PlacedSprite(
@@ -1619,7 +1636,7 @@ def _compose_pose_uncached(model: ArmatureModel, movement: MovementDef, frame: f
         skin_matrix = skin_matrix_for_display(model, bone, display_index)
         final = matrix_mul(transform, skin_matrix)
         placed.append(PlacedSprite(bone.name, name, texture, image,
-                                   final, bone.z + _numeric(state, 'z') if state else bone.z,
+                                   final, z,
                                    _blend_for_state(state), frame_color))
     placed.sort(key=lambda item: item.z)
     return adjust_hair_layer(placed, model.bones, hair_layer)
@@ -1926,7 +1943,7 @@ def render_armature(model: ArmatureModel, movement: MovementDef, frame: float,
                     flip_uv_x: bool = False,
                     hair_layer: str = 'original',
                     opaque_background: bool = False, *,
-                    bone_draws: Mapping[str, tuple[tuple[float, ...], tuple[int, int, int, int]]] | None = None) -> tuple[Image.Image,list[tuple[str,list[tuple[float,float]]]]]:
+                    bone_draws: Mapping[str, ArmatureRasterDraw] | None = None) -> tuple[Image.Image,list[tuple[str,list[tuple[float,float]]]]]:
     if width<=0 or height<=0 or width*height>RENDER_PIXEL_LIMIT:
         raise ValueError('描画領域のサイズが上限を超えています')
     # Opaque GUI output matches the GPU framebuffer for additive sprites.
