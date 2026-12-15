@@ -1,7 +1,9 @@
 use scene_logic::migration::{
-    Identity, MigrationError, Source, rewrite_generated_sources, source_identity,
+    Candidate, Identity, MigrationError, Source, choose_source, rewrite_generated_sources,
+    source_identity,
 };
 use scene_logic::uv::{TextureSize, UvRect};
+use serde_json::Value;
 use serde_json::json;
 use std::fmt::Write;
 
@@ -48,7 +50,9 @@ pub fn generated_identity(input: &str) -> Result<String, String> {
     };
     let identity = source_identity(file, uv, decoded).map_err(|error| format!("{error:?}"))?;
     let result = match identity {
-        Identity::Rgba { size, sha256 } => json!([size.extent(), hex(&sha256)]),
+        Identity::Rgba { size, sha256 } => {
+            json!([size.extent().map(|axis| axis as u32), hex(&sha256)])
+        }
         Identity::LegacyFilename(id) => json!([null, hex(&id)]),
     };
     Ok(result.to_string())
@@ -60,6 +64,94 @@ fn hex(bytes: &[u8]) -> String {
         write!(text, "{byte:02x}").expect("writing to String");
     }
     text
+}
+
+pub fn select_generated_source(input: &str) -> Result<String, String> {
+    let request = scene_logic::json::parse_value(input)?;
+    let key = &request["key"];
+    let identity = if key[0].is_null() {
+        Identity::LegacyFilename(legacy_id(&key[1])?)
+    } else {
+        Identity::Rgba {
+            size: image_size(&key[0])?,
+            sha256: digest(&key[1])?,
+        }
+    };
+    let entries = request["candidates"]
+        .as_array()
+        .ok_or("Invalid migration candidates")?;
+    let candidates = entries
+        .iter()
+        .map(candidate)
+        .collect::<Result<Vec<_>, _>>()?;
+    let explicit = if request["choice"].is_null() {
+        None
+    } else {
+        Some(source(&request["choice"]).map_err(|_| "InvalidChoice")?)
+    };
+    let selected =
+        choose_source(identity, &candidates, explicit).map_err(|error| format!("{error:?}"))?;
+    let index = candidates
+        .iter()
+        .position(|candidate| candidate.source == selected)
+        .ok_or("Selected source is missing")?;
+    Ok(entries[index]["source"].to_string())
+}
+
+fn image_size(value: &Value) -> Result<TextureSize, &'static str> {
+    let axis = |index: usize| {
+        value[index]
+            .as_u64()
+            .and_then(|number| u32::try_from(number).ok())
+            .ok_or("Invalid generated image size")
+    };
+    TextureSize::new(axis(0)?, axis(1)?).ok_or("Invalid generated image size")
+}
+
+fn digest(value: &Value) -> Result<[u8; 32], &'static str> {
+    super::fingerprint::digest(value.as_str().ok_or("Invalid generated image digest")?)
+}
+
+fn legacy_id(value: &Value) -> Result<[u8; 16], &'static str> {
+    let text = value
+        .as_str()
+        .filter(|text| text.len() == 32 && text.bytes().all(|b| b.is_ascii_hexdigit()))
+        .ok_or("Invalid legacy image identifier")?;
+    let mut bytes = [0; 16];
+    for (index, byte) in bytes.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&text[2 * index..2 * index + 2], 16)
+            .map_err(|_| "Invalid legacy image identifier")?;
+    }
+    Ok(bytes)
+}
+
+fn source(value: &Value) -> Result<Source<'_>, &'static str> {
+    if value.as_object().is_none_or(|fields| fields.len() != 4) || value["type"] != "plist_sprite" {
+        return Err("Invalid migration source");
+    }
+    let embedded = match value["texture"].as_str() {
+        Some("embedded") => true,
+        Some("external") => false,
+        _ => return Err("Invalid migration texture"),
+    };
+    Ok(Source {
+        plist: value["plist"].as_str().ok_or("Invalid migration plist")?,
+        sprite: value["sprite"].as_str().ok_or("Invalid migration sprite")?,
+        embedded,
+    })
+}
+
+fn candidate(value: &Value) -> Result<Candidate<'_>, &'static str> {
+    Ok(Candidate {
+        source: source(&value["source"])?,
+        restored_size: image_size(&value["size"])?,
+        rgba_sha256: digest(&value["sha256"])?,
+        legacy_identifier: if value["legacy"].is_null() {
+            [0; 16]
+        } else {
+            legacy_id(&value["legacy"])?
+        },
+    })
 }
 
 pub fn rewrite_sources(input: &str) -> Result<String, String> {

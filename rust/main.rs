@@ -90,6 +90,7 @@ fn run() -> io::Result<()> {
         Some("pose-cache-preimage") => fingerprint::pose_preimage(&input),
         Some("rewrite-generated-sources") => migration::rewrite_sources(&input),
         Some("generated-source-identity") => migration::generated_identity(&input),
+        Some("select-generated-source") => migration::select_generated_source(&input),
         Some("animation-raster-frames") => animation::raster_frames(&input),
         Some("ambiguous-animation-sprites") => animation::ambiguous_sprites(&input),
         Some("classify-exportjson") => animation::classify_exportjson(&input),

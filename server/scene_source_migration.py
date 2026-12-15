@@ -223,9 +223,13 @@ def _candidates(root: Path, wanted: set):
                     continue
                 for candidate_key in (key, legacy_key):
                     if candidate_key in by_key:
-                        by_key[candidate_key].append({'type': 'plist_sprite', 'plist': './' + relative,
-                                                     'sprite': frame.name,
-                                                     'texture': 'embedded' if atlas.texture_path == atlas.plist_path else 'external'})
+                        by_key[candidate_key].append({
+                            'source': {'type': 'plist_sprite', 'plist': './' + relative,
+                                       'sprite': frame.name,
+                                       'texture': 'embedded' if atlas.texture_path == atlas.plist_path else 'external'},
+                            'size': key[0], 'sha256': key[1],
+                            'legacy': legacy_key[1] if legacy_key is not None else None,
+                        })
             # A malformed frame may have been dropped by the loader.
             if atlas.warnings:
                 warnings.extend(f'{relative}: {message}' for message in atlas.warnings if f'{relative}: {message}' not in warnings)
@@ -300,20 +304,25 @@ def build_plan(root: Path, choices: dict | None = None) -> tuple[dict, list]:
                 errors.append(f'{entry["label"]}: {entry["error"]}')
                 continue
             matches = candidates[key]
-            entry['candidates'] = matches
+            entry['candidates'] = [match['source'] for match in matches]
             # Mapping is keyed by old file reference; same pixels can have multiple identities.
             entry['choice_key'] = json.dumps([relative, entry['label']], ensure_ascii=False, separators=(',', ':'))
             choice = choices.get(entry['choice_key'], choices.get(entry['file']))
-            if choice is not None:
-                matching = [m for m in matches if m == choice]
-            else:
-                matching = matches if len(matches) == 1 else []
-            if len(matching) != 1:
-                entry['error'] = ('旧ファイル名のSHA-256に一致する元素材なし' if key[0] is None else '一致候補なし') if not matches else '一致候補が複数または選択が不正です。元plistとキーを明示してください。'
+            try:
+                selected = scene_logic.call('select-generated-source', {
+                    'key': key, 'candidates': matches, 'choice': choice,
+                })
+            except ValueError as error:
+                if str(error) in ('NoCandidate', 'InvalidChoice') and not matches:
+                    entry['error'] = '旧ファイル名のSHA-256に一致する元素材なし' if key[0] is None else '一致候補なし'
+                elif str(error) in ('AmbiguousCandidate', 'InvalidChoice'):
+                    entry['error'] = '一致候補が複数または選択が不正です。元plistとキーを明示してください。'
+                else:
+                    entry['error'] = str(error)
                 errors.append(f'{entry["label"]}: {entry["error"]}')
                 continue
-            entry['selected'] = matching[0]
-            replacements[pointer] = {'file': entry['file'], 'source': matching[0]}
+            entry['selected'] = selected
+            replacements[pointer] = {'file': entry['file'], 'source': selected}
         if not errors:
             try:
                 doc = scene_logic.call('rewrite-generated-sources', {
