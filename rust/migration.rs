@@ -1,11 +1,26 @@
 use scene_logic::migration::{
-    Candidate, Identity, MigrationError, Source, choose_source, rewrite_generated_sources,
-    source_identity,
+    Candidate, Identity, MigrationError, Source, choose_source, generated_path,
+    rewrite_generated_sources, source_identity,
 };
 use scene_logic::uv::{TextureSize, UvRect};
 use serde_json::Value;
 use serde_json::json;
 use std::fmt::Write;
+
+pub fn generated_references(input: &str) -> Result<String, String> {
+    let paths: Vec<Option<String>> =
+        serde_json::from_str(input).map_err(|error| error.to_string())?;
+    let indices: Vec<_> = paths
+        .iter()
+        .enumerate()
+        .filter_map(|(index, path)| {
+            path.as_deref()
+                .filter(|path| generated_path(path))
+                .map(|_| index)
+        })
+        .collect();
+    serde_json::to_string(&indices).map_err(|error| error.to_string())
+}
 
 pub fn generated_identity(input: &str) -> Result<String, String> {
     let request = scene_logic::json::parse_value(input)?;

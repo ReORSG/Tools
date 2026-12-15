@@ -59,15 +59,25 @@ def is_generated_path(value: object) -> bool:
 
 def generated_references(value: Any, label: str = '$'):
     """Find material references including nested show events and extension fields."""
+    references = list(_material_references(value, label))
+    for index in _generated_indices([path for _, path in references]):
+        yield references[index]
+
+
+def _generated_indices(paths: list[str | None]) -> list[int]:
+    return scene_logic.call('generated-scene-references', paths) if paths else []
+
+
+def _material_references(value: Any, label: str):
     if isinstance(value, dict):
         for key, child in value.items():
             location = f'{label}[{json.dumps(key, ensure_ascii=False)}]'
-            if key in ('file', 'plist') and is_generated_path(child):
+            if key in ('file', 'plist') and isinstance(child, str):
                 yield location, child
-            yield from generated_references(child, location)
+            yield from _material_references(child, location)
     elif isinstance(value, list):
         for index, child in enumerate(value):
-            yield from generated_references(child, f'{label}[{index}]')
+            yield from _material_references(child, f'{label}[{index}]')
 
 
 def _image_records(doc: dict):
@@ -268,9 +278,10 @@ def build_plan(root: Path, choices: dict | None = None) -> tuple[dict, list]:
             upgraded, _ = upgrade_scene(copy.deepcopy(doc))
             refs = []
             errors = []
-            for label, pointer, record in _image_records(upgraded):
-                if not is_generated_path(record.get('file')):
-                    continue
+            records = list(_image_records(upgraded))
+            paths = [record.get('file') for _, _, record in records]
+            for index in _generated_indices([path if isinstance(path, str) else None for path in paths]):
+                label, pointer, record = records[index]
                 reference = record['file']
                 entry = {'label': label, 'file': reference, 'candidates': []}
                 try:
