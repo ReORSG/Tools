@@ -1,4 +1,4 @@
-use scene_logic::audio::{EffectCommand, OwnedAudio, Token, Volume};
+use scene_logic::audio::{BgmCommand, EffectCommand, OwnedAudio, OwnedTrack, Token, Volume};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
@@ -27,6 +27,64 @@ struct EffectSlots {
 
 thread_local! {
     static EFFECTS: RefCell<EffectSlots> = RefCell::new(EffectSlots::default());
+    static MUSIC: RefCell<(OwnedAudio, Option<Token>)> = RefCell::new((OwnedAudio::default(), None));
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn prepare_preview_bgm() -> u32 {
+    super::preview_layout::with_input(|bytes| {
+        let Ok(hash) = std::str::from_utf8(bytes) else {
+            return 0;
+        };
+        if hash.len() != 64 || !hash.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return 0;
+        }
+        MUSIC.with_borrow_mut(|(audio, pending)| {
+            let track = OwnedTrack {
+                content_id: hash.to_owned(),
+                looped: true,
+                volume: Volume::percent(100).expect("valid volume"),
+            };
+            let Ok(token) = audio.prepare_bgm(track) else {
+                return 0;
+            };
+            *pending = Some(token);
+            u32::try_from(token.sequence()).unwrap_or(0)
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn finish_preview_bgm(sequence: u32) -> u32 {
+    MUSIC.with_borrow_mut(|(audio, pending)| {
+        let Some(token) = pending.filter(|token| token.sequence() == u64::from(sequence)) else {
+            return 0;
+        };
+        *pending = None;
+        match audio.finish_bgm(token, true) {
+            Ok(BgmCommand::Keep) => 1,
+            Ok(BgmCommand::Start(_)) => 2,
+            _ => 0,
+        }
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cancel_preview_bgm() {
+    MUSIC.with_borrow_mut(|(audio, pending)| {
+        *pending = None;
+        if audio.begin_scene().is_err() {
+            audio.silence();
+        }
+    });
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn stop_preview_bgm() {
+    MUSIC.with_borrow_mut(|(audio, pending)| {
+        *pending = None;
+        audio.silence();
+    });
 }
 
 #[unsafe(no_mangle)]

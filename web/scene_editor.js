@@ -163,7 +163,7 @@ const SceneStudio=(()=>{
   for(const [player,entry] of playingAudio)if(entry.type===type)player.volume=audioVolume[type];
  }
  function cancelPendingBgm(){
-  if(pendingBgm){const request=pendingBgm;pendingBgm=null;request.cancel?.();if(request.player)releasePlayer(request.player);}
+  if(pendingBgm){const request=pendingBgm;pendingBgm=null;clock().cancel_preview_bgm();request.cancel?.();if(request.player)releasePlayer(request.player);}
  }
  function prepareAudio(player,request){
   return new Promise((resolve,reject)=>{
@@ -199,13 +199,22 @@ const SceneStudio=(()=>{
    },{quiet:true}):await audioPreviewData(source);
    if(!stillCurrent())return;
    if(!result)return;
-   if(result.retain_bgm&&existing&&playingAudio.get(existing[0])===existing[1]&&!existing[0].paused){
-    existing[1].name=name;existing[1].source=source;activeBgmName=name;activeBgmSource=source;return;
+   let musicTicket=0;
+   if(type==='bgm'){
+    const core=clock();writePreviewLayoutInput(core,result.sha256);
+    musicTicket=core.prepare_preview_bgm();
+    if(!musicTicket)throw Error('BGMの再生要求を準備できません。');
+    if(result.retain_bgm&&existing&&playingAudio.get(existing[0])===existing[1]&&!existing[0].paused){
+     if(!core.finish_preview_bgm(musicTicket))return;
+     existing[1].name=name;existing[1].source=source;activeBgmName=name;activeBgmSource=source;return;
+    }
    }
    player=new Audio(result.uri);request.player=player;player.volume=audioVolume[type];
    if(type==='bgm'){
     player.loop=true;await prepareAudio(player,request);
     if(!stillCurrent())return;
+    await player.play();
+    if(!stillCurrent()||!clock().finish_preview_bgm(musicTicket))return;
     for(const [old,entry] of playingAudio)if(entry.type==='bgm'){playingAudio.delete(old);releasePlayer(old);}
     activeBgmName=name;activeBgmSource=source;
     if(pendingBgm===request)pendingBgm=null;
@@ -215,7 +224,7 @@ const SceneStudio=(()=>{
    request.effect=0;
    const release=()=>{if(!untrackScenePlayer(player))return;if(type==='bgm'){activeBgmName='';activeBgmSource='';updateAudioControls();}};
    player.addEventListener('ended',release,{once:true});player.addEventListener('error',release,{once:true});
-   await player.play();
+   if(type!=='bgm')await player.play();
    if(!stillCurrent()&&!playingAudio.has(player))releasePlayer(player);
   }catch(error){
    if(player){if(untrackScenePlayer(player)&&type==='bgm'){activeBgmName='';activeBgmSource='';}releasePlayer(player);}
@@ -223,7 +232,7 @@ const SceneStudio=(()=>{
   }finally{
    if(request.effect)clock().release_effect(request.effect);
    if(player&&!playingAudio.has(player))releasePlayer(player);
-   if(pendingBgm===request)pendingBgm=null;
+   if(pendingBgm===request){pendingBgm=null;clock().cancel_preview_bgm();}
    updateAudioControls();
   }
  }
@@ -241,7 +250,7 @@ const SceneStudio=(()=>{
  }
  function stopSceneAudio(type){
   for(const kind of ['bgm','se'])if(!type||kind===type)audioGeneration[kind]++;
-  if(!type||type==='bgm')cancelPendingBgm();
+  if(!type||type==='bgm'){cancelPendingBgm();previewClock?.stop_preview_bgm();}
   if((!type||type==='se')&&previewClock)previewClock.clear_effects();
   for(const [player,entry] of playingAudio)if(!type||entry.type===type){untrackScenePlayer(player);releasePlayer(player);}
   if(!type||type==='bgm'){activeBgmName='';activeBgmSource='';updateAudioControls();}
