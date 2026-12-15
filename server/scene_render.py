@@ -298,19 +298,13 @@ def _animation_bone_matrices(prepared: dict, frames: list[int]) -> dict:
                for name, bone in bones.items()}
     names = list(TopologicalSorter(parents).static_order())
     indices = {name: index for index, name in enumerate(names)}
-    timelines = prepared['movement'].timelines
-    poses = []
     unique_frames = list(dict.fromkeys(frames))
-    for frame in unique_frames:
-        transforms = []
-        for name in names:
-            state = viewer_core.frame_state(timelines.get(name, ()), frame)
-            local = viewer_core.combined_bone_components(bones[name].rest, state)
-            transforms.append([local[key] for key in ('x', 'y', 'cX', 'cY', 'kX', 'kY')])
-        poses.append(transforms)
+    tracks = viewer_core.armature_raster_tracks(
+        [bones[name] for name in names], prepared['movement'], unique_frames)
     matrices = scene_logic.call('animation-bone-matrices', {
         'parents': [indices[parents[name][0]] if parents[name] else None for name in names],
-        'poses': poses,
+        'tracks': tracks,
+        'frames': unique_frames,
     })
     return {frame: dict(zip(names, (tuple(matrix) for matrix in pose)))
             for frame, pose in zip(unique_frames, matrices)}

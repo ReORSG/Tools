@@ -1299,6 +1299,30 @@ def frame_state(frames: tuple[Mapping[str, Any], ...], index: float) -> Optional
     return result
 
 
+def armature_raster_tracks(bones: list[BoneDef], movement: MovementDef,
+                          frames: list[int]) -> list[dict]:
+    def components(node: Mapping[str, Any]) -> list[float]:
+        return [_numeric(node, field, default) for field, default in
+                (('x', 0), ('y', 0), ('cX', 1), ('cY', 1), ('kX', 0), ('kY', 0))]
+
+    tracks = []
+    for bone in bones:
+        timeline = movement.timelines.get(bone.name, ())
+        rest = components(bone.rest)
+        if timeline and _numeric(timeline[0], 'fi') < 0:
+            # The pinned shared timeline accepts only nonnegative key times.
+            tracks.append({'rest': rest, 'legacy_samples': [
+                components(frame_state(timeline, frame) or {}) for frame in frames
+            ]})
+            continue
+        tracks.append({'rest': rest, 'keys': [{
+            'frame': _numeric(key, 'fi'),
+            'transform': components(key),
+            'tween': int(key.get('twE', 0)) if key.get('tweenFrame', True) else None,
+        } for key in timeline]})
+    return tracks
+
+
 def combined_bone_components(rest: Mapping[str, Any],
                              animation: Optional[Mapping[str, Any]]) -> dict[str, float]:
     """CocoStudio VERSION_COMBINED: combine frame with bone setup components.

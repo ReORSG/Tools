@@ -1,4 +1,4 @@
-use scene_logic::animation::{Bone, Timeline, Transform, frame_at, pose};
+use scene_logic::animation::{Bone, Keyframe, Timeline, Transform, frame_at, pose};
 use scene_logic::asset::{AssetPath, PathUse};
 use scene_logic::export::{
     Catalog, ExportDocument, ExportError, Kind, Sprite, SpriteIndex, classify,
@@ -153,21 +153,31 @@ pub fn bone_matrices(input: &str) -> Result<String, String> {
     let parents = request["parents"]
         .as_array()
         .ok_or("Invalid bone parents")?;
-    let poses = request["poses"]
+    let tracks = request["tracks"]
         .as_array()
-        .filter(|poses| (1..=12).contains(&poses.len()))
+        .filter(|tracks| tracks.len() == parents.len())
+        .ok_or("Invalid bone tracks")?;
+    let frames = request["frames"]
+        .as_array()
+        .filter(|frames| (1..=12).contains(&frames.len()))
         .ok_or("Invalid pose batch")?;
-    let matrices = poses
+    let matrices = frames
         .iter()
-        .map(|transforms| {
-            let transforms = transforms
-                .as_array()
-                .filter(|transforms| transforms.len() == parents.len())
-                .ok_or("Invalid bone transforms")?;
+        .enumerate()
+        .map(|(index, frame)| {
+            let frame = frame
+                .as_u64()
+                .and_then(|frame| u32::try_from(frame).ok())
+                .ok_or("Invalid bone frame")?;
+            let segments = tracks
+                .iter()
+                .map(|track| bone_segment(track, index, frame))
+                .collect::<Result<Vec<_>, _>>()?;
             let bones = parents
                 .iter()
-                .zip(transforms)
-                .map(|(parent, components)| {
+                .zip(tracks)
+                .zip(&segments)
+                .map(|((parent, track), segment)| {
                     let parent = if parent.is_null() {
                         None
                     } else {
@@ -178,22 +188,15 @@ pub fn bone_matrices(input: &str) -> Result<String, String> {
                                 .ok_or("Invalid bone parent")?,
                         )
                     };
-                    let pair = |index: usize| {
-                        Some([components[index].as_f64()?, components[index + 1].as_f64()?])
-                    };
                     Ok(Bone {
                         parent,
-                        rest: Transform {
-                            position: pair(0).ok_or("Invalid bone position")?,
-                            scale: pair(2).ok_or("Invalid bone scale")?,
-                            skew: pair(4).ok_or("Invalid bone skew")?,
-                        },
+                        rest: bone_transform(&track["rest"])?,
                         display: -1,
-                        timeline: Timeline::new(&[]).map_err(|error| format!("{error:?}"))?,
+                        timeline: Timeline::new(segment).map_err(|error| format!("{error:?}"))?,
                     })
                 })
                 .collect::<Result<Vec<_>, String>>()?;
-            let evaluated = pose(&bones, 0).map_err(|error| format!("{error:?}"))?;
+            let evaluated = pose(&bones, frame).map_err(|error| format!("{error:?}"))?;
             let matrices: Vec<_> = evaluated.into_iter().map(|bone| bone.matrix.0).collect();
             if matrices.iter().flatten().any(|value| !value.is_finite()) {
                 return Err("Non-finite bone matrix".into());
@@ -202,4 +205,50 @@ pub fn bone_matrices(input: &str) -> Result<String, String> {
         })
         .collect::<Result<Vec<_>, String>>()?;
     Ok(format!("{matrices:?}"))
+}
+
+fn bone_transform(components: &serde_json::Value) -> Result<Transform, &'static str> {
+    let pair = |i: usize| Some([components[i].as_f64()?, components[i + 1].as_f64()?]);
+    Ok(Transform {
+        position: pair(0).ok_or("Invalid bone position")?,
+        scale: pair(2).ok_or("Invalid bone scale")?,
+        skew: pair(4).ok_or("Invalid bone skew")?,
+    })
+}
+
+fn bone_segment(
+    track: &serde_json::Value,
+    index: usize,
+    frame: u32,
+) -> Result<Vec<Keyframe>, &'static str> {
+    let key = |frame, transform, tween| Keyframe {
+        frame,
+        transform,
+        tween,
+        color: [1.0; 4],
+        display: None,
+        draw: Default::default(),
+    };
+    if let Some(samples) = track["legacy_samples"].as_array() {
+        let components = samples.get(index).ok_or("Missing legacy bone sample")?;
+        return Ok(vec![key(0.0, bone_transform(components)?, None)]);
+    }
+    let keys = track["keys"].as_array().ok_or("Invalid bone keys")?;
+    // At duplicate times use the last current key and the first following key.
+    let next = keys.partition_point(|key| {
+        key["frame"]
+            .as_f64()
+            .is_some_and(|at| at <= f64::from(frame))
+    });
+    keys.iter()
+        .skip(next.saturating_sub(1))
+        .take(if next == 0 { 1 } else { 2 })
+        .map(|entry| {
+            Ok(key(
+                entry["frame"].as_f64().ok_or("Invalid bone key time")?,
+                bone_transform(&entry["transform"])?,
+                entry["tween"].as_f64(),
+            ))
+        })
+        .collect()
 }
