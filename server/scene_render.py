@@ -177,7 +177,7 @@ def _ui_model(path: Path):
         model = _ui_animation_cached(file, source_signature)
         dependencies = _ui_dependencies(path, model)
         current = bridge.animation_dependency_signature(dependencies)
-    if current[0] != source_signature[0]:
+    if not bridge.same_animation_revision(source_signature, current[:1]):
         raise ValueError('読み込み中に ExportJson が変更されました。')
     model._dependency_fingerprint = current
     return model
@@ -216,7 +216,7 @@ def _animation_bounds_cached(path: str, motion: str, root: Path,
         if movement is None:
             raise ValueError('指定したMotionが素材にありません。')
         bounds = viewer_core.pose_bounds(model,movement)
-    if animation_source_signature(root, file) != dependencies:
+    if not bridge.same_animation_revision(dependencies, animation_source_signature(root, file)):
         raise ValueError('配置範囲の計算中にアニメーション素材が変更されました。')
     return bounds
 

@@ -172,7 +172,7 @@ def _cached_model(path: Path, root: Path, armature: str):
         viewer_core.resolve_armature_images(model, allowed_root=root)
         deps = (*armature_files(path, model), *sorted(model.search_dirs))
         fingerprints = animation_dependency_signature(deps)
-        if fingerprints[0] != source:
+        if not same_animation_revision((source,), fingerprints[:1]):
             raise ValueError('読み込み中に ExportJson が変更されました。')
         _MODEL_CACHE[key] = (model, fingerprints, deps)
         if len(_MODEL_CACHE) > _MODEL_LIMIT:
