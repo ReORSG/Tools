@@ -929,9 +929,8 @@ const SceneStudio=(()=>{
  }
  function scrollLimits(name){
   const core=scrollContent(name);if(!core)return {x:[0,0],y:[0,0]};
-  const max=Number.MAX_VALUE;
-  return {x:[core.scroll_clamp(-max,0,0),core.scroll_clamp(max,0,0)],
-   y:[core.scroll_clamp(0,-max,1),core.scroll_clamp(0,max,1)]};
+  return {x:[core.scroll_limit(0,0),core.scroll_limit(0,1)],
+   y:[core.scroll_limit(1,0),core.scroll_limit(1,1)]};
  }
  function applyScroll(name){
   const core=scrollContent(name);if(!core)return;

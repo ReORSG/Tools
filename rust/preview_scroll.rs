@@ -274,3 +274,14 @@ pub extern "C" fn scroll_clamp(x: f64, y: f64, axis: usize) -> f64 {
     let offset = [-x, y][axis];
     if offset == 0.0 { 0.0 } else { offset }
 }
+
+#[unsafe(no_mangle)]
+pub extern "C" fn scroll_limit(axis: usize, upper: u32) -> f64 {
+    // Clamping a finite extreme returns the corresponding endpoint of the range.
+    let extreme = if upper == 0 { -f64::MAX } else { f64::MAX };
+    match axis {
+        0 => scroll_clamp(extreme, 0.0, 0),
+        1 => scroll_clamp(0.0, extreme, 1),
+        _ => 0.0,
+    }
+}
