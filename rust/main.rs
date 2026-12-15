@@ -40,13 +40,29 @@ fn run() -> io::Result<()> {
     let mut input = String::new();
     let operation = std::env::args().nth(1);
     let plist = match operation.as_deref() {
-        Some("decode-binary-plist" | "read-binary-atlas") => Some(plist::decode_binary(
+        Some("decode-binary-plist") => Some(plist::decode_binary(
             io::stdin().lock(),
-            operation.as_deref() == Some("read-binary-atlas"),
+            plist::ReadMode::Document,
         )),
-        Some("decode-xml-plist" | "read-xml-atlas") => Some(plist::decode_xml(
+        Some("read-binary-atlas") => Some(plist::decode_binary(
             io::stdin().lock(),
-            operation.as_deref() == Some("read-xml-atlas"),
+            plist::ReadMode::Atlas,
+        )),
+        Some("check-binary-scene-atlas") => Some(plist::decode_binary(
+            io::stdin().lock(),
+            plist::ReadMode::SceneAtlas,
+        )),
+        Some("decode-xml-plist") => Some(plist::decode_xml(
+            io::stdin().lock(),
+            plist::ReadMode::Document,
+        )),
+        Some("read-xml-atlas") => Some(plist::decode_xml(
+            io::stdin().lock(),
+            plist::ReadMode::Atlas,
+        )),
+        Some("check-xml-scene-atlas") => Some(plist::decode_xml(
+            io::stdin().lock(),
+            plist::ReadMode::SceneAtlas,
         )),
         _ => None,
     };

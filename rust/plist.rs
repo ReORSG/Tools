@@ -1,5 +1,7 @@
 use scene_logic::asset::{AssetPath, PathUse, TextureStorage};
-use scene_logic::atlas::{AtlasTexture, ParticleTextureError, particle_texture, plist_texture};
+use scene_logic::atlas::{
+    AtlasTexture, ParticleTextureError, particle_texture, plist_frame_geometry, plist_texture,
+};
 use scene_logic::plist::{Value as Plist, binary, xml_tree};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -10,7 +12,13 @@ use std::rc::Rc;
 const MAX_PLIST_BYTES: usize = 20 * 1024 * 1024;
 const EMBEDDED_KEYS: &[&str] = &["textureImageData", "textureData", "imageData"];
 
-pub fn decode_binary(input: impl Read, atlas: bool) -> io::Result<Value> {
+pub enum ReadMode {
+    Document,
+    Atlas,
+    SceneAtlas,
+}
+
+pub fn decode_binary(input: impl Read, mode: ReadMode) -> io::Result<Value> {
     let mut bytes = Vec::new();
     input
         .take(MAX_PLIST_BYTES as u64 + 1)
@@ -19,10 +27,10 @@ pub fn decode_binary(input: impl Read, atlas: bool) -> io::Result<Value> {
         return Err(invalid("Binary plist size limit exceeded"));
     }
     let plist = binary(&bytes).map_err(invalid)?;
-    output(&plist, bytes.len(), atlas).map_err(invalid)
+    output(&plist, bytes.len(), mode).map_err(invalid)
 }
 
-pub fn decode_xml(input: impl Read, atlas: bool) -> io::Result<Value> {
+pub fn decode_xml(input: impl Read, mode: ReadMode) -> io::Result<Value> {
     // Text is already decoded by the host. The transport adds child indices
     // and JSON quoting, while the host enforces the source plist byte limit.
     let limit = 4 * MAX_PLIST_BYTES;
@@ -35,13 +43,13 @@ pub fn decode_xml(input: impl Read, atlas: bool) -> io::Result<Value> {
         serde_json::from_slice(&bytes).map_err(io::Error::other)?;
     let tree = element_tree(records).map_err(invalid)?;
     let plist = xml_tree(&tree).map_err(invalid)?;
-    output(&plist, bytes.len(), atlas).map_err(invalid)
+    output(&plist, bytes.len(), mode).map_err(invalid)
 }
 
-fn output(plist: &Plist, input_size: usize, atlas: bool) -> Result<Value, &'static str> {
+fn output(plist: &Plist, input_size: usize, mode: ReadMode) -> Result<Value, String> {
     let mut remaining = input_size + scene_logic::json::MAX_JSON_BYTES;
-    if !atlas {
-        return project(plist, &mut remaining, 0);
+    if matches!(mode, ReadMode::Document) {
+        return project(plist, &mut remaining, 0).map_err(str::to_owned);
     }
     if let Plist::Object(fields) = plist {
         match particle_texture(plist) {
@@ -61,12 +69,16 @@ fn output(plist: &Plist, input_size: usize, atlas: bool) -> Result<Value, &'stat
                 );
             }
             Err(ParticleTextureError::InvalidParticle) => {}
-            Err(_) => return Err("Invalid embedded particle image"),
+            Err(_) => return Err("Invalid embedded particle image".into()),
         }
     }
     let is_atlas = matches!(plist, Plist::Object(fields) if matches!(
         fields.get("frames").map(AsRef::as_ref), Some(Plist::Object(_) | Plist::Array(_))
     ));
+    if is_atlas && matches!(mode, ReadMode::SceneAtlas) {
+        plist_frame_geometry(plist)
+            .map_err(|error| format!("Invalid Scene atlas frame geometry: {error:?}"))?;
+    }
     if is_atlas
         && let Plist::Object(fields) = plist
         && let Some((key, value, from_metadata)) = embedded_field(fields)
@@ -83,7 +95,7 @@ fn output(plist: &Plist, input_size: usize, atlas: bool) -> Result<Value, &'stat
         )
         .map_err(|_| "Invalid embedded atlas image")?
         else {
-            return Err("Embedded atlas image missing");
+            return Err("Embedded atlas image missing".into());
         };
         let mut document = fields.clone();
         if from_metadata {
@@ -174,7 +186,7 @@ fn element_tree(records: Vec<(String, String, Vec<usize>)>) -> Result<Value, &'s
     elements.pop().ok_or(INVALID)
 }
 
-fn invalid(error: &'static str) -> io::Error {
+fn invalid(error: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, error)
 }
 

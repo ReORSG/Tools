@@ -80,7 +80,7 @@ def _validate_structured_resource(root: Path, path: Path, checked: dict[Path, st
                     raise ValueError(f'{relative}: {error}')
     elif suffix == '.plist':
         with path.open('rb') as source:
-            document, embedded, kind = load_atlas_document(source)
+            document, embedded, kind = load_atlas_document(source, validate_frames=True)
         if not isinstance(document, dict):
             raise ValueError('Scene の plist は辞書をルートに指定してください。')
         if kind == 'particle':
