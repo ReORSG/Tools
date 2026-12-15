@@ -34,7 +34,7 @@ MAX_PENDING = 3
 MAX_CACHE_BYTES = 192 * 1024 * 1024
 # Persistent, bounded cache: same source + same motion + same native pixels.
 # Version is bumped whenever raster semantics or the sheet layout change.
-CACHE_FORMAT_VERSION = 4
+CACHE_FORMAT_VERSION = 5
 MAX_DISK_CACHE_BYTES = 512 * 1024 * 1024
 MAX_DISK_ENTRY_BYTES = 96 * 1024 * 1024
 _MAX_SHEET_PIXELS = 16_777_216
@@ -127,17 +127,23 @@ def _disk_write(path: Path, sheet: dict) -> None:
                 pass
 
 
-def _load_or_raster(root: Path, entry: dict, start: int, count: int, key: tuple) -> dict:
+def _load_or_raster(root: Path, entry: dict, start: int, count: int, key: tuple) -> dict | None:
     try:
         cache_path = _disk_path(key)
     except (OSError, ValueError):
-        return _raster_sheet(root, entry, start, count)
-    cached = _disk_read(key, cache_path)
-    if cached is not None:
-        return cached
-    sheet = _raster_sheet(root, entry, start, count)
-    # Skip persistence if the local dependency snapshot changed during rasterization.
-    if animation_source_signature(root, Path(key[0])) == key[1]:
+        cache_path = None
+    cached = _disk_read(key, cache_path) if cache_path is not None else None
+    sheet = cached if cached is not None else _raster_sheet(root, entry, start, count)
+    try:
+        if animation_source_signature(root, Path(key[0])) != key[1]:
+            return None
+        # The cache key is content-addressed. A writer can preserve timestamps
+        # and sizes while changing the source or one of its dependencies.
+        if cache_path is not None and _disk_path(key) != cache_path:
+            return None
+    except (OSError, ValueError):
+        return None
+    if cache_path is not None and cached is None:
         _disk_write(cache_path, sheet)
     return sheet
 
@@ -153,6 +159,8 @@ def _collect_finished() -> None:
             _FAILED[key] = str(exc)[:300]
             if len(_FAILED) > MAX_SHEETS:
                 _FAILED.popitem(last=False)
+            continue
+        if ready is None:
             continue
         size = sum(len(page['image']) for page in ready['pages']) if 'pages' in ready else len(ready['image'])
         while _READY and (len(_READY) >= MAX_SHEETS or _READY_BYTES + size > MAX_CACHE_BYTES):

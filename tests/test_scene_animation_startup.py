@@ -202,6 +202,31 @@ def test_disk_cache_reuses_frames_and_invalidates_on_png_change(tmp_path, monkey
 
 
 @pytest.mark.integration
+def test_raster_discards_changed_dependencies_even_with_the_same_metadata(tmp_path, monkeypatch):
+    import os
+
+    entry = motion_asset(tmp_path)
+    file = tmp_path / 'assets/synthetic.ExportJson'
+    texture = tmp_path / 'assets/synthetic.png'
+    key = (str(file), batch.animation_source_signature(tmp_path, file), entry['key'], 0, 1)
+    stamp = texture.stat()
+
+    def changed(*_args):
+        raw = texture.read_bytes()
+        texture.write_bytes(raw[:-1] + bytes([raw[-1] ^ 1]))
+        os.utime(texture, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+        return {'image': 'new sheet'}
+
+    monkeypatch.setattr(batch, '_disk_read', lambda *_args: None)
+    monkeypatch.setattr(batch, '_disk_write', lambda *_args: pytest.fail('stale sheet persisted'))
+    monkeypatch.setattr(batch, '_raster_sheet', changed)
+
+    # The model cache still identifies this dependency set by metadata.
+    monkeypatch.setattr(batch, 'animation_source_signature', lambda *_args: key[1])
+    assert batch._load_or_raster(tmp_path, entry, 0, 1, key) is None
+
+
+@pytest.mark.integration
 def test_corrupt_disk_cache_is_regenerated(tmp_path, monkeypatch):
     monkeypatch.setenv('XDG_CACHE_HOME', str(tmp_path / 'cache'))
     entry = motion_asset(tmp_path)
