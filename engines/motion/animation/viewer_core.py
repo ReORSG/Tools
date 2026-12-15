@@ -24,7 +24,7 @@ from PIL import Image, UnidentifiedImageError
 from ..exportjson import (ambiguous_sprite_names, classify_document,
                           read_exportjson_document, resolve_dependencies, sprite_ambiguities)
 from ..plist import load as load_plist
-from ..plist import choose_atlas_texture, load_atlas_document
+from ..plist import RECT_KEYS, choose_atlas_texture, frame_entries, load_atlas_document
 
 
 APP_TITLE = "PLIST / ExportJson テクスチャビューアー"
@@ -33,9 +33,6 @@ MIN_ZOOM = 0.05
 MAX_ZOOM = 8.0
 MAX_DISPLAY_SIDE = 8192
 MAX_TEXTURE_PIXELS = 40_000_000
-MAX_FRAMES = 100_000
-MAX_NESTING = 3
-RECT_KEYS = ("textureRect", "frame", "rect", "frameRect")
 PREVIEW_SIDE = 320
 ZOOM_STEP = 1.25
 HIT_TOLERANCE = 0.0
@@ -299,77 +296,6 @@ def _relative_texture_path(plist_path: Path, filename: str) -> Optional[Path]:
     return None
 
 
-def _has_rect(item: Mapping[str, Any]) -> bool:
-    """Whether an object describes a sprite's packed rectangle."""
-    return (any(key in item for key in RECT_KEYS)
-            or ("x" in item and "y" in item and
-                (("w" in item and "h" in item) or ("width" in item and "height" in item)))
-            or ("position" in item and "size" in item))
-
-
-def _frame_entries(raw_frames: Any) -> tuple[list[tuple[str, Mapping[str, Any]]], list[str], list[str]]:
-    """Flatten optional texture-page groups, leaving unknown entries as warnings.
-
-    Nested groups are nonstandard; detection is deliberately limited to dictionary
-    children that themselves have coordinate records. This never invents bounds.
-    """
-    entries: list[tuple[str, Mapping[str, Any]]] = []
-    warnings: list[str] = []
-    image_names: list[str] = []
-
-    def visit(mapping: Mapping[str, Any], prefix: str, depth: int) -> None:
-        if depth > MAX_NESTING:
-            warnings.append(f"{prefix}: ネストが深すぎるため省略しました")
-            return
-        for key, item in mapping.items():
-            if len(entries) >= MAX_FRAMES:
-                raise ValueError(f"配置情報が多すぎます (上限: {MAX_FRAMES:,} 件)")
-            name = f"{prefix}/{key}" if prefix else str(key)
-            if (depth == 0 and isinstance(key, str)
-                    and key.lower().endswith((".png", ".webp", ".jpg", ".jpeg"))
-                    and isinstance(item, Mapping) and not _has_rect(item)):
-                # A group named after an atlas page is a plausible image hint;
-                # normal sprite names must not be used to guess the atlas image.
-                image_names.append(key)
-            if not isinstance(item, Mapping):
-                warnings.append(f"{name}: スプライトの辞書データではありません")
-                continue
-            if _has_rect(item):
-                entries.append((name, item))
-                continue
-            nested: Optional[Mapping[str, Any]] = None
-            for field in ("frames", "sprites"):
-                candidate = item.get(field)
-                if isinstance(candidate, Mapping) and any(isinstance(v, Mapping) for v in candidate.values()):
-                    nested = candidate
-                    break
-            if nested is None:
-                direct_children = {k: v for k, v in item.items() if isinstance(v, Mapping) and _has_rect(v)}
-                if direct_children:
-                    nested = direct_children
-            if nested is not None:
-                visit(nested, name, depth + 1)
-            else:
-                warnings.append(f"{name}: 配置矩形 (textureRect / frame / rect など) がありません")
-
-    if isinstance(raw_frames, Mapping):
-        visit(raw_frames, "", 0)
-    elif isinstance(raw_frames, list):
-        # plist's array-based frame collections are not the standard cocos2d format.
-        for index, item in enumerate(raw_frames):
-            if not isinstance(item, Mapping):
-                warnings.append(f"frames[{index}]: スプライトの辞書データではありません")
-                continue
-            name = str(item.get("filename", item.get("name", f"frame_{index}")))
-            if _has_rect(item):
-                entries.append((name, item))
-            else:
-                warnings.append(f"{name}: 配置矩形 (textureRect / frame / rect など) がありません")
-    else:
-        raise ValueError("frames は辞書または配列である必要があります")
-    return entries, warnings, image_names
-
-
 def _decode_atlas_image(value: bytes) -> Image.Image:
     if len(value) > PARTICLE_EMBEDDED_MAX_BYTES:
         raise ValueError("埋め込み画像が大きすぎます")
@@ -385,7 +311,7 @@ def _decode_atlas_image(value: bytes) -> Image.Image:
 
 
 def prepare_atlas_geometry(raw_frames: Any) -> AtlasGeometry:
-    entries, warnings, page_names = _frame_entries(raw_frames)
+    entries, warnings, page_names = frame_entries(raw_frames)
     return AtlasGeometry(tuple(parse_frames(entries)), tuple(warnings), tuple(page_names))
 
 
@@ -415,7 +341,7 @@ def load_atlas(
     if not isinstance(metadata, dict):
         raise ValueError("metadata は辞書である必要があります")
     if geometry is None:
-        entries, warnings, image_names = _frame_entries(raw_frames)
+        entries, warnings, image_names = frame_entries(raw_frames)
     else:
         warnings = list(geometry.warnings)
         image_names = geometry.page_names
@@ -1132,7 +1058,7 @@ def resolve_armature_images(model: ArmatureModel,
             if kind == 'atlas':
                 sheets[candidate] = decoded
                 atlas_paths.append(candidate)
-                records, _, _ = _frame_entries(sheet['frames'])
+                records, _, _ = frame_entries(sheet['frames'])
                 packed_sprite_names.update(_normal_name(name) for name, _ in records)
                 inspected_plists += 1
             elif kind == 'particle':
@@ -2424,7 +2350,7 @@ def _load_ui_textures(model: UIAnimationModel, root: dict[str, Any]) -> None:
             try:
                 with path.open('rb') as handle:
                     plist_root = load_plist(handle)
-                entries, _warnings, _images = _frame_entries(plist_root.get('frames', {}))
+                entries, _warnings, _images = frame_entries(plist_root.get('frames', {}))
                 if not page_names:
                     page_names = [_normal_name(sprite_name) for sprite_name, _ in entries]
                 for sprite_name, frame in parse_frames(entries):

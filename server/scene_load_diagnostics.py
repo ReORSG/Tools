@@ -2,8 +2,9 @@
 from pathlib import Path
 
 from engines.motion.exportjson import exportjson_family
-from engines.motion.plist import load as load_plist
+from engines.motion.plist import choose_atlas_texture, frame_entries, load_atlas_document
 
+from .paths import scene_asset_path
 from .scene_logic import call
 from .storage import safe_relative
 
@@ -33,20 +34,31 @@ def resource_findings(root: Path, document: dict) -> list[dict[str, str]]:
             })
             continue
         try:
-            _validate_structured_resource(path)
+            _validate_structured_resource(root, path)
         except (ValueError, OSError) as error:
             findings.append({
                 'severity': 'warning',
-                'message': f'ゲームの{purpose}に使う素材の形式が不正です。 {relative} ({references}) {error}',
+                'message': f'ゲームの{purpose}に使う素材の形式または依存先に問題があります。 {relative} ({references}) {error}',
             })
     return findings
 
 
-def _validate_structured_resource(path: Path) -> None:
+def _validate_structured_resource(root: Path, path: Path) -> None:
     suffix = path.suffix.lower()
     if suffix == '.exportjson':
         exportjson_family(path)
     elif suffix == '.plist':
         with path.open('rb') as source:
-            if not isinstance(load_plist(source), dict):
-                raise ValueError('Scene の plist は辞書をルートに指定してください。')
+            document, embedded = load_atlas_document(source)
+        if not isinstance(document, dict):
+            raise ValueError('Scene の plist は辞書をルートに指定してください。')
+        if 'frames' not in document:
+            return
+        _, _, pages = frame_entries(document['frames'])
+        if embedded is None:
+            metadata = document.get('metadata', {})
+            if not isinstance(metadata, dict):
+                raise ValueError('plist の metadata は辞書を指定してください。')
+            texture = choose_atlas_texture(path, metadata, None, pages)
+            relative = scene_asset_path('./' + texture.relative_to(root.resolve()).as_posix())
+            safe_relative(root, relative, must_exist=True)

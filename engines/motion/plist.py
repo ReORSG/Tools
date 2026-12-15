@@ -3,11 +3,14 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import BinaryIO
+from typing import Any, BinaryIO
 from xml.parsers import expat
 
 MAX_PLIST_BYTES = 20 * 1024 * 1024
 BINARY_HEADER = b'bplist00'
+MAX_FRAMES = 100_000
+MAX_NESTING = 3
+RECT_KEYS = ("textureRect", "frame", "rect", "frameRect")
 
 
 def load(source: BinaryIO):
@@ -43,6 +46,77 @@ def choose_atlas_texture(
     if 'path' in result:
         return root / result['path']
     raise FileNotFoundError('テクスチャ画像がありません。使用する画像を指定してください。')
+
+
+def _has_rect(item: Mapping[str, Any]) -> bool:
+    """Whether an object describes a sprite's packed rectangle."""
+    return (any(key in item for key in RECT_KEYS)
+            or ("x" in item and "y" in item and
+                (("w" in item and "h" in item) or ("width" in item and "height" in item)))
+            or ("position" in item and "size" in item))
+
+
+def frame_entries(raw_frames: Any) -> tuple[list[tuple[str, Mapping[str, Any]]], list[str], list[str]]:
+    """Flatten optional texture-page groups, leaving unknown entries as warnings.
+
+    Nested groups are nonstandard; detection is deliberately limited to dictionary
+    children that themselves have coordinate records. This never invents bounds.
+    """
+    entries: list[tuple[str, Mapping[str, Any]]] = []
+    warnings: list[str] = []
+    image_names: list[str] = []
+
+    def visit(mapping: Mapping[str, Any], prefix: str, depth: int) -> None:
+        if depth > MAX_NESTING:
+            warnings.append(f"{prefix}: ネストが深すぎるため省略しました")
+            return
+        for key, item in mapping.items():
+            if len(entries) >= MAX_FRAMES:
+                raise ValueError(f"配置情報が多すぎます (上限: {MAX_FRAMES:,} 件)")
+            name = f"{prefix}/{key}" if prefix else str(key)
+            if (depth == 0 and isinstance(key, str)
+                    and key.lower().endswith((".png", ".webp", ".jpg", ".jpeg"))
+                    and isinstance(item, Mapping) and not _has_rect(item)):
+                # A group named after an atlas page is a plausible image hint;
+                # normal sprite names must not be used to guess the atlas image.
+                image_names.append(key)
+            if not isinstance(item, Mapping):
+                warnings.append(f"{name}: スプライトの辞書データではありません")
+                continue
+            if _has_rect(item):
+                entries.append((name, item))
+                continue
+            nested: Mapping[str, Any] | None = None
+            for field in ("frames", "sprites"):
+                candidate = item.get(field)
+                if isinstance(candidate, Mapping) and any(isinstance(v, Mapping) for v in candidate.values()):
+                    nested = candidate
+                    break
+            if nested is None:
+                direct_children = {k: v for k, v in item.items() if isinstance(v, Mapping) and _has_rect(v)}
+                if direct_children:
+                    nested = direct_children
+            if nested is not None:
+                visit(nested, name, depth + 1)
+            else:
+                warnings.append(f"{name}: 配置矩形 (textureRect / frame / rect など) がありません")
+
+    if isinstance(raw_frames, Mapping):
+        visit(raw_frames, "", 0)
+    elif isinstance(raw_frames, list):
+        # plist's array-based frame collections are not the standard cocos2d format.
+        for index, item in enumerate(raw_frames):
+            if not isinstance(item, Mapping):
+                warnings.append(f"frames[{index}]: スプライトの辞書データではありません")
+                continue
+            name = str(item.get("filename", item.get("name", f"frame_{index}")))
+            if _has_rect(item):
+                entries.append((name, item))
+            else:
+                warnings.append(f"{name}: 配置矩形 (textureRect / frame / rect など) がありません")
+    else:
+        raise ValueError("frames は辞書または配列である必要があります")
+    return entries, warnings, image_names
 
 
 def _read(source: BinaryIO, *, binary: str, xml: str):
