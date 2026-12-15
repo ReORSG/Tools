@@ -14,7 +14,7 @@ const source=fs.readFileSync(path.join(__dirname,'../web/scene_editor.js'),'utf8
 const marker='return {render,reset,readEntries,';
 assert.ok(source.includes(marker));
 const instrumented=source.replace(marker,
- 'return {audioPreviewData,playSceneSound,pruneSceneAudio,copyAsset,pasteAsset,updateSelection,updateIsometric,previewSnapshot,switchPreviewToggle,applyInteraction,returnToEditedPreview,rewriteAssetReferences,rewriteTargetEvents,renameDocument,planDeletion,planDuplicate,planRootOrder,rewriteScrollEventReferences,normalized,render,reset,readEntries,clearPreviewPress,setPreviewPress:press=>{previewPress=press;},');
+ 'return {audioPreviewData,playSceneSound,playSelectedPreviewBgm,pruneSceneAudio,copyAsset,pasteAsset,updateSelection,updateIsometric,previewSnapshot,switchPreviewToggle,applyInteraction,returnToEditedPreview,rewriteAssetReferences,rewriteTargetEvents,renameDocument,planDeletion,planDuplicate,planRootOrder,rewriteScrollEventReferences,normalized,render,reset,readEntries,clearPreviewPress,setPreviewPress:press=>{previewPress=press;},');
 const show=target=>({type:'show_existing',target});
 const hide=target=>({type:'hide',target});
 const image=name=>({file:'./assets/'+name+'.png',px:12,py:34,sx:1,sy:1,rotate:0});
@@ -125,6 +125,41 @@ test('preview navigation adopts selected BGM only after preparation succeeds',as
  assert.ok(editor.previewOrder().includes(ref('different')));
  assert.deepEqual(attempts,[true,true]);
  assert.equal(players[0].paused,true);
+ assert.equal(players[1].muted,false);
+});
+test('an explicit play resumes only the current preview BGM after permission denial',async()=>{
+ const doc=root({});
+ doc.assets.bgm={theme:{file:'./assets/theme.wav'}};
+ let allowPlayback=true,reads=0;
+ const players=[];
+ class Audio extends EventTarget {
+  constructor(){super();this.readyState=3;this.paused=true;players.push(this);}
+  play(){if(!allowPlayback)throw new DOMException('Blocked','NotAllowedError');this.paused=false;}
+  pause(){this.paused=true;}
+ }
+ const {editor}=setup(doc,{Audio,setTimeout,clearTimeout,notice(){},
+  document:{addEventListener(){},getElementById(){return null;}},state:{route:'scene',doc:{data:doc}},
+  api:async (operation,request)=>{
+   if(operation==='/api/scene/preview-open'){
+    const result=root({},[request.name]);
+    result.assets.bgm={[request.name]:{file:`./assets/${request.name}.wav`}};
+    return {data:result};
+   }
+   reads++;
+   return {uri:'data:audio/wav;base64,AA==',sha256:(request.name==='theme'?'a':'b').repeat(64)};
+  },
+ });
+ await editor.playSceneSound('theme','bgm');
+ allowPlayback=false;
+ await editor.applyInteraction({group:'background',item:{transition:{mode:'normal',scene:'next'}}},true);
+ assert.ok(editor.previewOrder().includes(ref('next')));
+ assert.equal(players[0].paused,false);
+ assert.equal(players[1].paused,true);
+ allowPlayback=true;
+ await editor.playSelectedPreviewBgm('next');
+ assert.equal(reads,2);
+ assert.equal(players[0].paused,true);
+ assert.equal(players[1].paused,false);
  assert.equal(players[1].muted,false);
 });
 test('isometric edits apply the projected state only when valid',()=>{

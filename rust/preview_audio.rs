@@ -60,16 +60,28 @@ pub extern "C" fn prepare_preview_bgm(reset_playing: u32) -> u32 {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn retain_preview_bgm(sequence: u32) -> u32 {
+    u32::from(matches!(
+        preview_bgm_permission(sequence),
+        Some(BgmCommand::Keep)
+    ))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn await_preview_bgm_permission(sequence: u32) -> u32 {
+    u32::from(matches!(
+        preview_bgm_permission(sequence),
+        Some(BgmCommand::AwaitPermission)
+    ))
+}
+
+fn preview_bgm_permission(sequence: u32) -> Option<BgmCommand<String>> {
     MUSIC.with_borrow_mut(|(audio, pending)| {
-        let Some(token) = pending.filter(|token| token.sequence() == u64::from(sequence)) else {
-            return 0;
-        };
-        if matches!(audio.finish_bgm(token, false), Ok(BgmCommand::Keep)) {
+        let token = pending.filter(|token| token.sequence() == u64::from(sequence))?;
+        let command = audio.finish_bgm(token, false).ok()?;
+        if matches!(command, BgmCommand::Keep) {
             *pending = None;
-            1
-        } else {
-            0
         }
+        Some(command)
     })
 }
 

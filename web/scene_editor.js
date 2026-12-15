@@ -238,30 +238,58 @@ const SceneStudio=(()=>{
    if(type==='bgm'){
     player.loop=true;await prepareAudio(player,request);
     if(!stillCurrent())return;
-    // Start silently so the old track remains audible until the new player accepts playback.
-    player.muted=true;await player.play();
-    if(!stillCurrent()||clock().finish_preview_bgm(musicTicket)!==2)return;
-    for(const [old,entry] of playingAudio)if(entry.type==='bgm'){playingAudio.delete(old);releasePlayer(old);}
-    activeBgmName=name;
-    if(pendingBgm===request)pendingBgm=null;
-    player.muted=false;
+    const start=()=>startPreparedBgm(request,musicTicket,result.sha256,stillCurrent);
+    try{if(await start())commit();}
+    catch(error){
+     if(error.name!=='NotAllowedError'||!transition||!stillCurrent()||
+        !clock().await_preview_bgm_permission(musicTicket))throw error;
+     request.resume=async()=>{
+      try{if(!await start()&&pendingBgm===request)cancelPendingBgm();}
+      catch(error){
+       if(error.name!=='NotAllowedError'&&pendingBgm===request){cancelPendingBgm();notice(error.message,true);}
+      }finally{updateAudioControls();}
+     };
+     for(const entry of playingAudio.values())if(entry.type==='bgm')entry.carried=true;
+     commit();
+    }
+    return;
    }
    if(request.effect&&!clock().start_effect(request.effect))return;
-   playingAudio.set(player,{type,name,source,sha256:result.sha256,effect:request.effect});
-   request.effect=0;
-   const release=()=>{if(!untrackScenePlayer(player))return;if(type==='bgm'){activeBgmName='';updateAudioControls();}};
-   player.addEventListener('ended',release,{once:true});player.addEventListener('error',release,{once:true});
-   if(type==='bgm')commit();else await player.play();
+   trackScenePlayer(request,type,result.sha256);
+   await player.play();
    if(!stillCurrent()&&!playingAudio.has(player))releasePlayer(player);
   }catch(error){
    if(player){if(untrackScenePlayer(player)&&type==='bgm')activeBgmName='';releasePlayer(player);}
    if(stillCurrent())notice(`音声「${name}」を再生できません：${error.message}`,true);
   }finally{
    if(request.effect)clock().release_effect(request.effect);
-   if(player&&!playingAudio.has(player))releasePlayer(player);
-   if(pendingBgm===request){pendingBgm=null;clock().cancel_preview_bgm();}
+   const waiting=pendingBgm===request&&request.resume;
+   if(player&&!waiting&&!playingAudio.has(player))releasePlayer(player);
+   if(pendingBgm===request&&!waiting){pendingBgm=null;clock().cancel_preview_bgm();}
    updateAudioControls();
   }
+ }
+ async function startPreparedBgm(request,ticket,sha256,stillCurrent){
+  if(!stillCurrent())return false;
+  const player=request.player;
+  // Start silently so the old track remains audible until the new player accepts playback.
+  player.muted=true;await player.play();
+  if(!stillCurrent()||clock().finish_preview_bgm(ticket)!==2)return false;
+  for(const [old,entry] of playingAudio)if(entry.type==='bgm'){playingAudio.delete(old);releasePlayer(old);}
+  activeBgmName=request.name;pendingBgm=null;player.muted=false;
+  trackScenePlayer(request,'bgm',sha256);
+  return true;
+ }
+ function trackScenePlayer(request,type,sha256){
+  const {player,name,source,effect}=request;
+  playingAudio.set(player,{type,name,source,sha256,effect});
+  request.effect=0;
+  const release=()=>{if(!untrackScenePlayer(player))return;if(type==='bgm'){activeBgmName='';updateAudioControls();}};
+  player.addEventListener('ended',release,{once:true});player.addEventListener('error',release,{once:true});
+ }
+ function playSelectedPreviewBgm(name=previewBgmName){
+  if(pendingBgm?.name===name&&pendingBgm.resume)return pendingBgm.resume();
+  return playSceneSound(name,'bgm');
  }
  function untrackScenePlayer(player){
   const entry=playingAudio.get(player);
@@ -297,7 +325,7 @@ const SceneStudio=(()=>{
   select.value=previewBgmName;select.disabled=!names.length;
   el('bgm-play').disabled=!previewBgmName;
   el('bgm-stop').disabled=!activeBgmName&&!pendingBgm;
-  el('bgm-status').textContent=pendingBgm?`準備中: ${pendingBgm.name}${activeBgmName?' / 再生中: '+activeBgmName:''}`:activeBgmName?`BGM: ${activeBgmName}`:'';
+  el('bgm-status').textContent=pendingBgm?`${pendingBgm.resume?'再生許可待ち':'準備中'}: ${pendingBgm.name}${activeBgmName?' / 再生中: '+activeBgmName:''}`:activeBgmName?`BGM: ${activeBgmName}`:'';
   el('bgm-status').title=activeBgmName?`再生・読み込み中: ${activeBgmName}`:'';
  }
  function automaticPreviewBgm(names){
@@ -3746,7 +3774,7 @@ const SceneStudio=(()=>{
   host.querySelector('[data-action=scene-audio]').onclick=()=>attempt(editSceneAudio);
   host.querySelector('[data-action=scene-background-action]').onclick=()=>attempt(editBackgroundAction);
   el('preview-bgm').onchange=event=>{previewBgmName=event.target.value;updateAudioControls();};
-  el('bgm-play').onclick=()=>playSceneSound(previewBgmName,'bgm');
+  el('bgm-play').onclick=()=>playSelectedPreviewBgm();
   el('bgm-stop').onclick=()=>stopSceneAudio('bgm');
   for(const kind of ['bgm','se'])el(kind+'-volume').oninput=event=>{updateAudioVolume(kind,Number(event.target.value));el(kind+'-volume-value').textContent=event.target.value+'%';};
   updateAudioControls();updateToolbar();drawLayers();drawInspector();drawSoon();if(previewAnimationTimer===null)beginSceneAnimation();
