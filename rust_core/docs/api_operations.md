@@ -1,0 +1,85 @@
+# tools_core JSON CLI 操作一覧
+
+入力は operation と input のJSONオブジェクトです。正確なパラメータ及び型は src/dispatch.rs のマッチ分岐を参照してください。
+
+- formation.normalize
+- character.validate
+- character.encode
+- character.parse
+- gacha.master_ids
+- gacha.validate
+- masters.parse
+- masters.validate
+- masters.encode
+- effects.validate
+- effects.extensions
+- quest.validate
+- quest.references
+- quest.index_reorder
+- quest.serialize
+- quest.speed
+- quest.empty
+- quest.reward_capacity
+- quest.reorder
+- quest.reindex
+- quest.drop_plan
+- quest.drop_apply
+- quest.generate
+- motion.default_stage
+- motion.position
+- motion.timeline
+- motion.effective_preset
+- motion.relative_when
+- motion.position_at_tick
+- resource.dictionary
+- quest.empty_wave
+- quest.wave_enemies
+- quest.occupied_slots
+- quest.integer_fields
+- quest.invalid_reward_counts
+- quest.index
+- quest.titles
+- quest.title_plan
+- quest.preview
+- quest.create_plan
+- quest.presets_load
+- quest.presets_change
+- motion.new_project
+- motion.edit
+- motion.validate_library
+- motion.export_library
+- motion.validate_project
+- motion.export_project
+- masters.metadata
+- masters.description
+- masters.path
+- effects.load
+- effects.change
+- quest.enemy_catalog
+- quest.item_catalog
+- gacha.read
+- public.collect
+- character.statistics
+- character.compose_id
+- character.apply_id
+- character.preview_path
+- character.display_names
+- draft.name
+- draft.load
+- draft.create
+- draft.remap_quest
+- quest.route_classify
+- quest.route_mapping
+- quest.route_parse
+- quest.route_import
+- quest.route_check_ids
+- resource.preview
+- resource.confirm
+
+## ホスト側の責務
+
+- 素材情報、現行ファイルのSHA-256、ID、時刻、原本のバイト列を信頼できるホスト側から渡します。
+- motion.edit の action: origins / new_actor / new_sequence / new_marker / reorder_stage / insert_stage / remove_stage / set_wait / set_movement / ensure_library / add_preset / activate_preview / commit_preview / storage。parameters は操作ごとの配列・識別子・座標・Tick等です。new_ids は新規IDの供給列です。
+- quest.create_plan は期待revisionとpool revisionを現在の一覧と比較します。実書込み直前の競合・symlink確認はホスト側で実施します。
+- public.collect の routes_validated はSceneLogicのS24参照検証を同一スナップショットに対して行った結果を渡してください。UIの入力値として扱わないでください。
+- public.collect と resource のバイト配列出力はファイル書込み計画であり、書込み済みを意味しません。

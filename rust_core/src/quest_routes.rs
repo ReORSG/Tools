@@ -1,0 +1,25 @@
+//! Quest-specific editor adapter for SceneLogic S24. No Scene graph traversal,
+//! button identity resolution, or generic Action registry is implemented here.
+use crate::{Result,quest};
+use serde_json::{json,Value,Map};
+use std::collections::BTreeSet;
+const MAX_ROWS:usize=50_000;
+const STORY_RANGES:&[(&str,u64,i64,i64,i64)]=&[("オルタンシア伝",1,111,122,0),("オルタンシア伝",2,123,134,0),("オルタンシア伝",3,135,150,0),("オルタンシア伝",3,195,197,0),("外伝",1,251,262,0),("外伝",2,263,273,0),("外伝",3,274,289,0),("ゼロ",1,0,15,110000),("リローデッド",1,16,26,110000)];
+pub fn classify(id:u32)->Option<Value>{for(kind,part,low,high,offset)in STORY_RANGES{let n=id as i64-offset;let inc=n.div_euclid(100);let ep=n.rem_euclid(100);if (*low..=*high).contains(&inc){return Some(json!({"kind":kind,"part":part,"incremental":if *offset==0{inc.to_string()}else{format!("{inc:02}")},"episode":ep}));}}None}
+pub fn mapping(rows:&Value)->Result<Value>{
+    let rows=rows.as_array().filter(|a|a.len()<=MAX_ROWS).ok_or("Quest遷移辞書件数不正")?;let mut o=Map::new();
+    for row in rows{let row=row.as_array().filter(|r|r.len()==2).ok_or("Quest遷移辞書2列不正")?;let key=row[0].as_str().filter(|s|!s.trim().is_empty()).ok_or("ボタンキー不正")?;let id=row[1].as_u64().and_then(|i|u32::try_from(i).ok()).ok_or("QuestID不正")?;if o.insert(key.into(),json!(id)).is_some(){return Err("ボタンキー重複".into());}}
+    let out=Value::Object(o);if serde_json::to_vec(&out).map_err(|e|e.to_string())?.len()>quest::MAX_BYTES{return Err("Quest遷移辞書保存上限超過".into());}Ok(out)
+}
+pub fn parse(raw:&[u8])->Result<Value>{let doc=quest::parse(raw)?;let rows:Vec<_>=doc.as_object().ok_or("Quest遷移辞書形式不正")?.iter().map(|(k,v)|json!([k,v])).collect();mapping(&json!(rows))}
+pub fn import_rows(text:&str,format:&str)->Result<Value>{
+    if text.len()>quest::MAX_BYTES{return Err("取込容量上限超過".into());}
+    if format=="json"{let v=parse(text.as_bytes())?;return Ok(json!(v.as_object().ok_or("Quest遷移辞書形式不正")?.iter().map(|(k,v)|json!([k,v])).collect::<Vec<_>>()));}
+    let delimiter=match format{"csv"=>',',"tsv"=>'\t',_=>return Err("取込形式不正".into())};
+    let mut rows=crate::csv::parse_delimited(text,quest::MAX_BYTES,MAX_ROWS+1,delimiter)?.into_iter();
+    if !rows.next().is_some_and(|r|r.len()==2&&r[0]=="button_key"&&r[1]=="quest_id"){return Err("CSVヘッダ不正".into());}
+    let rows=rows.map(|r|{if r.len()!=2{return Err("Quest遷移辞書列数不正".into());}Ok(json!([r[0],crate::canonical(&r[1],0,u32::MAX as u64)?]))}).collect::<Result<Vec<_>>>()?;
+    let v=json!(rows);mapping(&v)?;Ok(v)
+}
+/// Quest-side validation only; Scene button key uniqueness/existence is S24.
+pub fn check_quest_ids(mapping:&Value,ids:&BTreeSet<u32>)->Result<()>{for(k,v)in mapping.as_object().ok_or("Quest遷移辞書形式不正")?{if !v.as_u64().and_then(|n|u32::try_from(n).ok()).is_some_and(|id|ids.contains(&id)){return Err(format!("{k}: QuestID参照不正"));}}Ok(())}
