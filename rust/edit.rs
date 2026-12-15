@@ -1,5 +1,5 @@
-use scene_logic::edit::{Asset, AssetRef, Document, EditError};
-use std::collections::BTreeMap;
+use scene_logic::edit::{Asset, AssetRef, Document, EditError, Kind};
+use std::collections::{BTreeMap, BTreeSet};
 
 pub fn rename_references(input: &str) -> Result<String, String> {
     let request = scene_logic::json::parse_value(input)?;
@@ -58,4 +58,75 @@ pub fn rename_references(input: &str) -> Result<String, String> {
         .filter_map(|(index, (old, new))| (old != new).then_some(index))
         .collect();
     Ok(format!("{changed:?}"))
+}
+
+pub fn delete_plan(input: &str) -> Result<String, String> {
+    let request = scene_logic::json::parse_value(input)?;
+    let entries = request["entries"].as_array().ok_or("InvalidAssets")?;
+    let mut assets = BTreeMap::new();
+    let mut roots = BTreeSet::new();
+    let mut layers = Vec::new();
+    // An unsaved draft can contain equal authored names. Use occurrence IDs for
+    // the owner edges so deleting one copy never deletes a surviving copy.
+    let key =
+        |index: usize| AssetRef::new(Kind::Image, &index.to_string()).ok_or("InvalidAssetIndex");
+    for (index, entry) in entries.iter().enumerate() {
+        let reference = key(index)?;
+        let name = entry[0].as_str().ok_or("InvalidAssetReference")?;
+        let owner = match entry[1].as_u64() {
+            Some(index) => Some(key(
+                usize::try_from(index).map_err(|_| "InvalidAssetOwner")?
+            )?),
+            None if entry[1].is_null() => None,
+            None => return Err("InvalidAssetOwner".into()),
+        };
+        if entry[2].as_bool().ok_or("InvalidAssetSelection")? {
+            roots.insert(reference.clone());
+        }
+        layers.push(reference.clone());
+        assets.insert(
+            reference,
+            Asset {
+                payload: (index, name),
+                owner,
+                targets: Vec::new(),
+            },
+        );
+    }
+    let document = Document {
+        assets,
+        layers,
+        critical: Vec::new(),
+        prefetch: Vec::new(),
+        scroll_members: BTreeMap::new(),
+    };
+    if document.assets.values().any(|asset| {
+        asset
+            .owner
+            .as_ref()
+            .is_some_and(|owner| !document.assets.contains_key(owner))
+    }) {
+        return Err("InvalidAssetOwner".into());
+    }
+    let deletion = document
+        .delete(&roots)
+        .map_err(|error| format!("{error:?}"))?;
+    let retained: BTreeSet<_> = deletion
+        .document
+        .assets
+        .values()
+        .map(|asset| asset.payload.1)
+        .collect();
+    let mut removed = Vec::new();
+    let mut unlink = Vec::new();
+    for reference in &document.layers {
+        if deletion.removed.contains(reference) {
+            let (index, name) = document.assets[reference].payload;
+            removed.push(index);
+            if !retained.contains(name) {
+                unlink.push(index);
+            }
+        }
+    }
+    Ok(format!("[{removed:?},{unlink:?}]"))
 }

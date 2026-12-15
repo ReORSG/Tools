@@ -1033,26 +1033,42 @@ const SceneStudio=(()=>{
   });
   $('#modal-value').select();
  }
- function deleteAsset(){
-  const entries=selectedEntries();if(!entries.length)return;
-  const doc=state.doc,baseline=JSON.stringify(doc.data),next=clone(doc.data);
+ async function planDeletion(doc,entries){
+  const next=clone(doc);
   const keys=new Set(entries.map(e=>e.key));
   const ordered=drawnEntries(readEntries(next));
-  const removed=ordered.filter(e=>keys.has(e.key)||[...keys].some(key=>e.key.startsWith(key+':show:')));
-  const removedKeys=new Set(removed.map(e=>e.key));
-  const remaining=ordered.filter(e=>!removedKeys.has(e.key));
-  const remainingRefs=new Set(remaining.map(e=>e.ref));
-  const removedRefs=new Set(removed.filter(e=>!remainingRefs.has(e.ref)).map(e=>e.ref));
-  const childCount=removed.length-entries.length;
+  const indexByKey=new Map(ordered.map((entry,index)=>[entry.key,index]));
+  const [removedIndices,unlink]=await api('/api/scene/delete-plan',{
+   entries:ordered.map(entry=>[entry.ref,entry.eventChild?indexByKey.get(entry.ownerKey):null,keys.has(entry.key)])
+  },{quiet:true});
+  const removed=new Set(removedIndices);
+  const removedKeys=new Set(removedIndices.map(index=>ordered[index].key));
+  const removedRefs=new Set(unlink.map(index=>ordered[index].ref));
+  const remaining=ordered.filter((_,index)=>!removed.has(index));
+  next.asset_order=remaining.filter(entry=>!entry.eventChild).map(entry=>entry.ref);
+  remaining.forEach((e,index)=>{if(e.eventChild)e.eventAsset.layer=index;});
+  for(const entry of entries)delete groupData(next,entry.group)[entry.name];
+  rewriteAssetReferences(next,ref=>removedRefs.has(ref)?null:ref);
+  const affected=new Set(entries.filter(e=>e.group==='toggle button'&&e.item.group).map(e=>e.item.group));
+  for(const group of affected)repairConvertedToggleGroup(next,group);
+  return {next,removedKeys};
+ }
+ let deletePending=false;
+ async function deleteAsset(){
+  const entries=selectedEntries();if(!entries.length||deletePending)return;
+  const doc=state.doc,baseline=JSON.stringify(doc.data),selection=JSON.stringify([...selectedKeys]);
+  const dialog=$('#modal-host').firstElementChild;
+  deletePending=true;
+  let plan;
+  try{plan=await planDeletion(doc.data,entries);}
+  catch(error){notice(error.message,true);return;}
+  finally{deletePending=false;}
+  if(state.doc!==doc||JSON.stringify(doc.data)!==baseline||JSON.stringify([...selectedKeys])!==selection||$('#modal-host').firstElementChild!==dialog)return;
+  const {next,removedKeys}=plan;
+  const childCount=removedKeys.size-entries.length;
   const names=entries.map(e=>e.ref).join('\n');
-  modal('配置要素を削除',`<p>選択した${entries.length}件${childCount?`（付随する追加表示要素 ${childCount}件を含め合計${removed.length}件）`:''}を削除します。関連参照も整理します。元画像は変更されません。</p><textarea class="scene-delete-targets" readonly aria-label="削除対象">${esc(names)}</textarea>`,()=>{
+  modal('配置要素を削除',`<p>選択した${entries.length}件${childCount?`（付随する追加表示要素 ${childCount}件を含め合計${removedKeys.size}件）`:''}を削除します。関連参照も整理します。元画像は変更されません。</p><textarea class="scene-delete-targets" readonly aria-label="削除対象">${esc(names)}</textarea>`,()=>{
    if(state.doc!==doc||JSON.stringify(doc.data)!==baseline)throw Error('編集中のシーンが変更されました。削除対象を選択し直してください。');
-   next.asset_order=readEntries(next).map(e=>e.ref);
-   remaining.forEach((e,index)=>{if(e.eventChild)e.eventAsset.layer=index;});
-   for(const entry of entries)delete groupData(next,entry.group)[entry.name];
-   rewriteAssetReferences(next,ref=>removedRefs.has(ref)?null:ref);
-   const affected=new Set(entries.filter(e=>e.group==='toggle button'&&e.item.group).map(e=>e.item.group));
-   for(const group of affected)repairConvertedToggleGroup(next,group);
    endNudge();changeDoc(raw=>{Object.keys(raw).forEach(key=>delete raw[key]);Object.assign(raw,next);});
    for(const key of removedKeys){visible.delete(key);pausedAnimations.delete(key);animationEpoch.delete(key);}
    // Event indices and exclusive toggle defaults can change after deletion.

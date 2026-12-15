@@ -9,7 +9,7 @@ const source=fs.readFileSync(path.join(__dirname,'../web/scene_editor.js'),'utf8
 const marker='return {render,reset,readEntries,';
 assert.ok(source.includes(marker));
 const instrumented=source.replace(marker,
- 'return {previewSnapshot,switchPreviewToggle,rewriteAssetReferences,rewriteTargetEvents,renameDocument,normalized,render,reset,readEntries,');
+ 'return {previewSnapshot,switchPreviewToggle,rewriteAssetReferences,rewriteTargetEvents,renameDocument,planDeletion,normalized,render,reset,readEntries,');
 const show=target=>({type:'show_existing',target});
 const hide=target=>({type:'hide',target});
 const image=name=>({file:'./assets/'+name+'.png',px:12,py:34,sx:1,sy:1,rotate:0});
@@ -121,6 +121,32 @@ test('asset rename applies shared reference slots without changing the edited so
  assert.equal(next.assets.ui.image.renamed.file,doc.assets.ui.image.a.file);
  assert.equal(next.assets.ui['toggle button'].owner.events[0].target,ref('renamed'));
  assert.equal(next.assets.ui['toggle button'].owner.events[1].asset.data.events[0].target,ref('renamed'));
+});
+test('deletion plan removes embedded assets, updates layers and keeps references to surviving duplicate names',async()=>{
+ const popup={group:'image',name:'a',layer:0,data:image('popup')};
+ const retained={group:'image',name:'retained',layer:2,data:image('retained')};
+ const doc=root({owner:toggle(true,[{type:'show',asset:popup}]),
+  other:toggle(true,[{type:'show',asset:retained},hide(ref('owner','toggle button')),show(ref('a'))])});
+ doc.scroll_groups={list:{members:[ref('a'),ref('owner','toggle button')]}};
+ const before=JSON.stringify(doc);
+ const {editor}=setup(doc,{clone:structuredClone,api:async(path,request)=>{
+  assert.equal(path,'/api/scene/delete-plan');
+  const owner=request.entries.findIndex(entry=>entry[2]);
+  assert.equal(request.entries[owner][0],ref('owner','toggle button'));
+  const popup=request.entries.findIndex(entry=>entry[0]===ref('a')&&entry[1]===owner);
+  assert.notEqual(popup,-1);
+  return [[popup,owner],[owner]];
+ }});
+ const owner=editor.readEntries(doc).find(entry=>entry.name==='owner');
+ const {next,removedKeys}=await editor.planDeletion(doc,[owner]);
+ assert.equal(JSON.stringify(doc),before);
+ assert.equal(removedKeys.size,2);
+ assert.equal(next.assets.ui['toggle button'].owner,undefined);
+ assert.equal(next.assets.ui['toggle button'].other.events[0].asset.layer,1);
+ assert.equal(next.assets.ui['toggle button'].other.events.length,2);
+ assert.equal(next.assets.ui['toggle button'].other.events[1].target,ref('a'));
+ assert.equal(JSON.stringify(next.scroll_groups.list.members),JSON.stringify([ref('a')]));
+ assert.equal(next.critical[0],ref('a'));
 });
 test('existing new-asset show and hide still use initial state, and embedded child is withdrawn',()=>{
  const doc=root({left:toggle(true,[hide(ref('a')),{type:'show',asset:{group:'image',name:'popup',layer:1,data:image('popup')}}],'tabs'),
