@@ -1,4 +1,6 @@
 """Decode Scene and motion plist sources."""
+from __future__ import annotations
+
 from typing import BinaryIO
 from xml.parsers import expat
 
@@ -7,13 +9,23 @@ BINARY_HEADER = b'bplist00'
 
 
 def load(source: BinaryIO):
+    return _decode(_read(source, binary='decode-binary-plist', xml='decode-xml-plist'))
+
+
+def load_atlas_document(source: BinaryIO) -> tuple[object, bytes | None]:
+    result = _read(source, binary='read-binary-atlas', xml='read-xml-atlas')
+    embedded = result['embedded']
+    return _decode(result['document']), None if embedded is None else bytes.fromhex(embedded)
+
+
+def _read(source: BinaryIO, *, binary: str, xml: str):
     raw = source.read(MAX_PLIST_BYTES + 1)
     if len(raw) > MAX_PLIST_BYTES:
         raise ValueError('plist のファイルサイズが上限を超えています。')
     from server.scene_logic import call
     if raw.startswith(BINARY_HEADER):
-        return _decode(call('decode-binary-plist', raw))
-    return _decode(call('decode-xml-plist', _xml_elements(raw)))
+        return call(binary, raw)
+    return call(xml, _xml_elements(raw))
 
 
 def _xml_elements(raw: bytes) -> list[tuple[str, str, list[int]]]:

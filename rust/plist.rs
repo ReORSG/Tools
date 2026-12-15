@@ -1,11 +1,16 @@
+use scene_logic::asset::{AssetPath, PathUse, TextureStorage};
+use scene_logic::atlas::{AtlasTexture, plist_texture};
 use scene_logic::plist::{Value as Plist, binary, xml_tree};
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::fmt::Write;
 use std::io::{self, Read};
+use std::rc::Rc;
 
 const MAX_PLIST_BYTES: usize = 20 * 1024 * 1024;
+const EMBEDDED_KEYS: &[&str] = &["textureImageData", "textureData", "imageData"];
 
-pub fn decode_binary(input: impl Read) -> io::Result<Value> {
+pub fn decode_binary(input: impl Read, atlas: bool) -> io::Result<Value> {
     let mut bytes = Vec::new();
     input
         .take(MAX_PLIST_BYTES as u64 + 1)
@@ -14,11 +19,10 @@ pub fn decode_binary(input: impl Read) -> io::Result<Value> {
         return Err(invalid("Binary plist size limit exceeded"));
     }
     let plist = binary(&bytes).map_err(invalid)?;
-    let mut remaining = bytes.len() + scene_logic::json::MAX_JSON_BYTES;
-    project(&plist, &mut remaining, 0).map_err(invalid)
+    output(&plist, bytes.len(), atlas).map_err(invalid)
 }
 
-pub fn decode_xml(input: impl Read) -> io::Result<Value> {
+pub fn decode_xml(input: impl Read, atlas: bool) -> io::Result<Value> {
     // Text is already decoded by the host. The transport adds child indices
     // and JSON quoting, while the host enforces the source plist byte limit.
     let limit = 4 * MAX_PLIST_BYTES;
@@ -31,8 +35,75 @@ pub fn decode_xml(input: impl Read) -> io::Result<Value> {
         serde_json::from_slice(&bytes).map_err(io::Error::other)?;
     let tree = element_tree(records).map_err(invalid)?;
     let plist = xml_tree(&tree).map_err(invalid)?;
-    let mut remaining = bytes.len() + scene_logic::json::MAX_JSON_BYTES;
-    project(&plist, &mut remaining, 0).map_err(invalid)
+    output(&plist, bytes.len(), atlas).map_err(invalid)
+}
+
+fn output(plist: &Plist, input_size: usize, atlas: bool) -> Result<Value, &'static str> {
+    let mut remaining = input_size + scene_logic::json::MAX_JSON_BYTES;
+    if !atlas {
+        return project(plist, &mut remaining, 0);
+    }
+    if let Plist::Object(fields) = plist
+        && fields.contains_key("frames")
+        && let Some((key, value, from_metadata)) = embedded_field(fields)
+    {
+        // The shared extractor only requires a path for external lookup.
+        let placeholder = AssetPath::new("./assets/atlas.plist", PathUse::Authoring).unwrap();
+        let embedded = Plist::Object(BTreeMap::from([(key.to_owned(), Rc::clone(value))]));
+        let AtlasTexture::Embedded(bytes) = plist_texture(
+            &embedded,
+            placeholder,
+            Some(TextureStorage::Embedded),
+            None,
+            None,
+        )
+        .map_err(|_| "Invalid embedded atlas image")?
+        else {
+            return Err("Embedded atlas image missing");
+        };
+        let mut document = fields.clone();
+        if from_metadata {
+            if let Some(Plist::Object(metadata)) = document.get("metadata").map(AsRef::as_ref) {
+                let mut metadata = metadata.clone();
+                metadata.remove(key);
+                document.insert("metadata".into(), Rc::new(Plist::Object(metadata)));
+            }
+        } else {
+            document.remove(key);
+        }
+        charge(&mut remaining, bytes.len())?;
+        let document = project(&Plist::Object(document), &mut remaining, 0)?;
+        return Ok(json!({"document":document,"embedded":hex(bytes.as_ref())}));
+    }
+    Ok(json!({"document":project(plist, &mut remaining, 0)?,"embedded":null}))
+}
+
+fn embedded_field(root: &BTreeMap<String, Rc<Plist>>) -> Option<(&'static str, &Rc<Plist>, bool)> {
+    let metadata = match root.get("metadata").map(AsRef::as_ref) {
+        Some(Plist::Object(metadata)) => Some((metadata, true)),
+        _ => None,
+    };
+    metadata
+        .into_iter()
+        .chain([(root, false)])
+        .find_map(|(fields, from_metadata)| {
+            EMBEDDED_KEYS.iter().find_map(|&key| {
+                let value = fields.get(key)?;
+                match value.as_ref() {
+                    Plist::Null => None,
+                    Plist::String(text) if text.is_empty() => None,
+                    _ => Some((key, value, from_metadata)),
+                }
+            })
+        })
+}
+
+fn hex(bytes: &[u8]) -> String {
+    let mut hex = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        write!(hex, "{byte:02x}").expect("writing to String");
+    }
+    hex
 }
 
 fn element_tree(records: Vec<(String, String, Vec<usize>)>) -> Result<Value, &'static str> {
@@ -94,11 +165,7 @@ fn project(plist: &Plist, remaining: &mut usize, depth: usize) -> Result<Value, 
         Plist::Real(value) => json!(value),
         Plist::Data(bytes) => {
             charge(remaining, bytes.len())?;
-            let mut hex = String::with_capacity(bytes.len() * 2);
-            for byte in bytes {
-                write!(hex, "{byte:02x}").expect("writing to String");
-            }
-            json!({"data":hex})
+            json!({"data":hex(bytes)})
         }
         Plist::String(text) => {
             charge(remaining, text.len())?;

@@ -23,6 +23,7 @@ from typing import Any, Mapping, Optional, Sequence
 from PIL import Image, UnidentifiedImageError
 
 from ..plist import load as load_plist
+from ..plist import load_atlas_document
 
 
 APP_TITLE = "PLIST / ExportJson テクスチャビューアー"
@@ -363,38 +364,24 @@ def choose_texture(plist_path: Path, metadata: Mapping[str, Any],
     raise FileNotFoundError("テクスチャ画像がありません。--image で画像を指定してください")
 
 
-def _embedded_atlas_texture(root: Mapping[str, Any], metadata: Mapping[str, Any]) -> Optional[Image.Image]:
-    """Decode plist-embedded PNG/TIFF/JPEG or base64/gzip texture without materializing a file."""
-    for mapping in (metadata, root):
-        for key in ("textureImageData", "textureData", "imageData"):
-            value = mapping.get(key)
-            if value is None or value == "":
-                continue
-            if isinstance(value, str):
-                if len(value) > PARTICLE_EMBEDDED_MAX_BYTES * 3:
-                    raise ValueError(f"{key}: 埋め込み画像が大きすぎます")
-                try:
-                    value = base64.b64decode(value, validate=True)
-                except (ValueError, base64.binascii.Error) as exc:
-                    raise ValueError(f"{key}: Base64データが不正です") from exc
-            if not isinstance(value, bytes) or len(value) > PARTICLE_EMBEDDED_MAX_BYTES:
-                raise ValueError(f"{key}: 埋め込み画像のデータが不正です")
-            if value[:2] == b"\x1f\x8b":
-                inflater = zlib.decompressobj(16 + zlib.MAX_WBITS)
-                value = inflater.decompress(value, PARTICLE_EMBEDDED_MAX_BYTES + 1)
-                if not inflater.eof or len(value) > PARTICLE_EMBEDDED_MAX_BYTES:
-                    raise ValueError(f"{key}: 展開後の画像が大きすぎます")
-            with Image.open(io.BytesIO(value)) as decoded:
-                if decoded.width * decoded.height > MAX_TEXTURE_PIXELS:
-                    raise ValueError("埋め込み画像の画素数が上限を超えています")
-                return decoded.convert("RGBA")
-    return None
+def _decode_atlas_image(value: bytes) -> Image.Image:
+    if len(value) > PARTICLE_EMBEDDED_MAX_BYTES:
+        raise ValueError("埋め込み画像が大きすぎます")
+    if value[:2] == b"\x1f\x8b":
+        inflater = zlib.decompressobj(16 + zlib.MAX_WBITS)
+        value = inflater.decompress(value, PARTICLE_EMBEDDED_MAX_BYTES + 1)
+        if not inflater.eof or len(value) > PARTICLE_EMBEDDED_MAX_BYTES:
+            raise ValueError("展開後の画像が大きすぎます")
+    with Image.open(io.BytesIO(value)) as decoded:
+        if decoded.width * decoded.height > MAX_TEXTURE_PIXELS:
+            raise ValueError("埋め込み画像の画素数が上限を超えています")
+        return decoded.convert("RGBA")
 
 
 def load_atlas(plist_path: Path, image_path: Optional[Path] = None) -> Atlas:
     plist_path = plist_path.expanduser().resolve()
     with plist_path.open("rb") as source:
-        root = load_plist(source)
+        root, embedded_bytes = load_atlas_document(source)
     if not isinstance(root, dict) or "frames" not in root:
         if classify_plist(root) == 'particle':
             # The viewer presents a standalone emitter's texture. Particle motion
@@ -416,7 +403,7 @@ def load_atlas(plist_path: Path, image_path: Optional[Path] = None) -> Atlas:
         raise ValueError("metadata は辞書である必要があります")
     entries, warnings, image_names = _frame_entries(raw_frames)
     # Embedded pixels take priority over a coincidentally matching external PNG.
-    image = _embedded_atlas_texture(root, metadata)
+    image = _decode_atlas_image(embedded_bytes) if embedded_bytes is not None else None
     if image is not None:
         texture_path = plist_path
         width, height = image.size
