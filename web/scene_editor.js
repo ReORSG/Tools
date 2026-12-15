@@ -47,7 +47,7 @@ const SceneStudio=(()=>{
  function endNudge(){nudgeSession=null;}
  const AUDIO_PAGE_SIZE=50;
  const audioVolume={bgm:0.25,se:0.35},audioGeneration={bgm:0,se:0};
- let previewBgmName='',activeBgmName='',activeBgmSource='',pendingBgm=null;
+ let previewBgmName='',activeBgmName='',pendingBgm=null;
  const AUDIO_READY_TIMEOUT_MS=15000;
  const ANIMATION_BATCH_FRAMES=12, MAX_ANIMATION_SHEETS=12, ANIMATION_POLL_MS=160;
  const animationSheets=new Map(),lastAnimationImage=new Map();
@@ -227,7 +227,8 @@ const SceneStudio=(()=>{
     musicTicket=core.prepare_preview_bgm(Number(!existing));
     if(!musicTicket)throw Error('BGMの再生要求を準備できません。');
     if(existing&&core.retain_preview_bgm(musicTicket)){
-     existing[1].name=name;existing[1].source=source;activeBgmName=name;activeBgmSource=source;return;
+     existing[1].name=name;existing[1].source=source;existing[1].carried=false;
+     activeBgmName=name;return;
     }
    }
    player=new Audio(result.uri);request.player=player;player.volume=audioVolume[type];
@@ -237,18 +238,18 @@ const SceneStudio=(()=>{
     await player.play();
     if(!stillCurrent()||clock().finish_preview_bgm(musicTicket)!==2)return;
     for(const [old,entry] of playingAudio)if(entry.type==='bgm'){playingAudio.delete(old);releasePlayer(old);}
-    activeBgmName=name;activeBgmSource=source;
+    activeBgmName=name;
     if(pendingBgm===request)pendingBgm=null;
    }
    if(request.effect&&!clock().start_effect(request.effect))return;
    playingAudio.set(player,{type,name,source,sha256:result.sha256,effect:request.effect});
    request.effect=0;
-   const release=()=>{if(!untrackScenePlayer(player))return;if(type==='bgm'){activeBgmName='';activeBgmSource='';updateAudioControls();}};
+   const release=()=>{if(!untrackScenePlayer(player))return;if(type==='bgm'){activeBgmName='';updateAudioControls();}};
    player.addEventListener('ended',release,{once:true});player.addEventListener('error',release,{once:true});
    if(type!=='bgm')await player.play();
    if(!stillCurrent()&&!playingAudio.has(player))releasePlayer(player);
   }catch(error){
-   if(player){if(untrackScenePlayer(player)&&type==='bgm'){activeBgmName='';activeBgmSource='';}releasePlayer(player);}
+   if(player){if(untrackScenePlayer(player)&&type==='bgm')activeBgmName='';releasePlayer(player);}
    if(stillCurrent())notice(`音声「${name}」を再生できません：${error.message}`,true);
   }finally{
    if(request.effect)clock().release_effect(request.effect);
@@ -266,23 +267,24 @@ const SceneStudio=(()=>{
  }
  function releasePlayer(player){player.pause();if(player.removeAttribute){player.removeAttribute('src');player.load?.();}else player.src='';}
  function pruneSceneAudio(){
-  if(activeBgmName&&audioSource(activeBgmName,'bgm')!==activeBgmSource)stopSceneAudio('bgm');
-  for(const [player,entry] of playingAudio)if(audioSource(entry.name,entry.type)!==entry.source){untrackScenePlayer(player);releasePlayer(player);}
+  for(const [player,entry] of playingAudio){
+   if(entry.carried||audioSource(entry.name,entry.type)===entry.source)continue;
+   if(entry.type==='bgm'){stopSceneAudio('bgm');continue;}
+   untrackScenePlayer(player);releasePlayer(player);
+  }
  }
  function stopSceneAudio(type){
   for(const kind of ['bgm','se'])if(!type||kind===type)audioGeneration[kind]++;
   if(!type||type==='bgm'){cancelPendingBgm();previewClock?.stop_preview_bgm();}
   if((!type||type==='se')&&previewClock)previewClock.clear_effects();
   for(const [player,entry] of playingAudio)if(!type||entry.type===type){untrackScenePlayer(player);releasePlayer(player);}
-  if(!type||type==='bgm'){activeBgmName='';activeBgmSource='';updateAudioControls();}
+  if(!type||type==='bgm'){activeBgmName='';updateAudioControls();}
  }
  function updateAudioControls(){
   const select=el('preview-bgm');if(!select)return;
   const names=Object.keys(previewData()?.assets?.bgm||{});
   if(!names.includes(previewBgmName)){
-   const core=clock();
-   writePreviewLayoutInput(core,JSON.stringify([names,null]));
-   previewBgmName=names[core.preview_bgm_select()]??'';
+   previewBgmName=automaticPreviewBgm(names);
   }
   const choices=names.length===1?names:['',...names];
   if(JSON.stringify([...select.options].map(o=>o.value))!==JSON.stringify(choices))
@@ -292,6 +294,11 @@ const SceneStudio=(()=>{
   el('bgm-stop').disabled=!activeBgmName&&!pendingBgm;
   el('bgm-status').textContent=pendingBgm?`準備中: ${pendingBgm.name}${activeBgmName?' / 再生中: '+activeBgmName:''}`:activeBgmName?`BGM: ${activeBgmName}`:'';
   el('bgm-status').title=activeBgmName?`再生・読み込み中: ${activeBgmName}`:'';
+ }
+ function automaticPreviewBgm(names){
+  const core=clock();
+  writePreviewLayoutInput(core,JSON.stringify([names,null]));
+  return names[core.preview_bgm_select()]??'';
  }
  function soundOptions(current=''){
   const names=Object.keys(state.doc?.data?.assets?.se||{});
@@ -871,7 +878,11 @@ const SceneStudio=(()=>{
  }
  function setPreviewDocument(data){
   const entries=drawnEntries(readEntries(data??state.doc?.data));
-  stopSceneAudio();
+  if(data&&!automaticPreviewBgm(Object.keys(data.assets?.bgm??{}))){
+   stopSceneAudio('se');
+   audioGeneration.bgm++;cancelPendingBgm();
+   for(const entry of playingAudio.values())if(entry.type==='bgm')entry.carried=true;
+  }else stopSceneAudio();
   previewDocument=data;previewBgmName='';
   clearPreviewPress();version++;
   toggleStates.clear();togglePreviewConfig.clear();
