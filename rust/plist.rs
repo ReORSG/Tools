@@ -1,5 +1,5 @@
 use scene_logic::asset::{AssetPath, PathUse, TextureStorage};
-use scene_logic::atlas::{AtlasTexture, particle_texture, plist_texture};
+use scene_logic::atlas::{AtlasTexture, ParticleTextureError, particle_texture, plist_texture};
 use scene_logic::plist::{Value as Plist, binary, xml_tree};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -44,13 +44,6 @@ fn output(plist: &Plist, input_size: usize, atlas: bool) -> Result<Value, &'stat
         return project(plist, &mut remaining, 0);
     }
     if let Plist::Object(fields) = plist
-        && !matches!(
-            fields.get("frames").map(AsRef::as_ref),
-            Some(Plist::Object(_) | Plist::Array(_))
-        )
-        && ["emitterType", "maxParticles", "particleLifespan"]
-            .iter()
-            .all(|key| fields.contains_key(*key))
         && fields
             .get("textureImageData")
             .is_some_and(|value| match value.as_ref() {
@@ -60,15 +53,20 @@ fn output(plist: &Plist, input_size: usize, atlas: bool) -> Result<Value, &'stat
                 _ => false,
             })
     {
-        let bytes = particle_texture(plist).map_err(|_| "Invalid embedded particle image")?;
-        let mut document = fields.clone();
-        document.insert(
-            "textureImageData".into(),
-            Rc::new(Plist::Data(bytes.into_owned())),
-        );
-        return Ok(
-            json!({"document":project(&Plist::Object(document), &mut remaining, 0)?,"embedded":null}),
-        );
+        match particle_texture(plist) {
+            Ok(bytes) => {
+                let mut document = fields.clone();
+                document.insert(
+                    "textureImageData".into(),
+                    Rc::new(Plist::Data(bytes.into_owned())),
+                );
+                return Ok(
+                    json!({"document":project(&Plist::Object(document), &mut remaining, 0)?,"embedded":null}),
+                );
+            }
+            Err(ParticleTextureError::InvalidParticle) => {}
+            Err(_) => return Err("Invalid embedded particle image"),
+        }
     }
     if let Plist::Object(fields) = plist
         && fields.contains_key("frames")
