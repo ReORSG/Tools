@@ -1,0 +1,53 @@
+#[cfg(target_arch = "wasm32")]
+mod browser {
+    use scene_logic::animation::{ARMATURE_FPS, AnimationClock, HiddenPlayback, frame_at};
+    use std::cell::RefCell;
+
+    const PREVIEW: &str = "preview";
+
+    struct PreviewClock {
+        clock: AnimationClock,
+        origin_frame: f64,
+    }
+
+    thread_local! {
+        static PREVIEW_CLOCK: RefCell<PreviewClock> = RefCell::new(PreviewClock {
+            clock: AnimationClock::new(HiddenPlayback::Continue),
+            origin_frame: 0.0,
+        });
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn preview_seek(timestamp_ms: f64, frame: f64) {
+        PREVIEW_CLOCK.with_borrow_mut(|preview| {
+            preview.clock.reset();
+            preview.origin_frame = frame;
+            preview
+                .clock
+                .set_visible(PREVIEW, true, timestamp_ms)
+                .expect("invalid preview start");
+        });
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn preview_frame(timestamp_ms: f64) -> f64 {
+        PREVIEW_CLOCK.with_borrow_mut(|preview| {
+            let sample = preview
+                .clock
+                .sample(PREVIEW, timestamp_ms)
+                .expect("invalid preview timestamp")
+                .expect("preview clock has not started");
+            // Add the elapsed 60 Hz ticks to the selected preview frame.
+            preview.origin_frame + (sample.seconds * ARMATURE_FPS).floor()
+        })
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn clip_frame(ticks: f64, fps: f64, duration: u32, looping: u32) -> f64 {
+        // Clip frame = floor(preview ticks * clip rate / preview rate).
+        let logical = ticks * fps / ARMATURE_FPS;
+        f64::from(frame_at(logical, 1.0, duration, looping != 0).expect("invalid preview clip"))
+    }
+}
+
+fn main() {}

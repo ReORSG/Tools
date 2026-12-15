@@ -11,6 +11,7 @@ import subprocess
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from server.scene_logic import bundled_path
+from server.preview_wasm import MODULE_PATH, build_preview_wasm
 
 PROJECT_DIR = Path(__file__).resolve().parent
 OUTPUT_DIR = PROJECT_DIR.parent
@@ -43,12 +44,16 @@ def files_under(folder: Path) -> list[Path]:
     return included
 
 
-def create_archive(destination: Path, root: Path, prefix: str, bridge: Path | None = None) -> int:
+def create_archive(destination: Path, root: Path, prefix: str, bridge: Path | None = None,
+                   preview_wasm: Path | None = None) -> int:
     bridge_path = bundled_path()
     files = [(file, file.relative_to(root), 0o100644) for file in files_under(root)
-             if bridge is None or file.relative_to(root) != bridge_path]
+             if (bridge is None or file.relative_to(root) != bridge_path)
+             and (preview_wasm is None or file.relative_to(root) != MODULE_PATH)]
     if bridge is not None:
         files.append((bridge, bridge_path, 0o100755))
+    if preview_wasm is not None:
+        files.append((preview_wasm, MODULE_PATH, 0o100644))
     with ZipFile(destination, "w", ZIP_DEFLATED, compresslevel=COMPRESSION_LEVEL, allowZip64=True) as zf:
         for file, relative, mode in files:
             name = f"{prefix}/{relative.as_posix()}"
@@ -80,7 +85,8 @@ def build_bridge() -> Path:
 def main() -> None:
     suite = OUTPUT_DIR / SUITE_FILENAME
     docs = OUTPUT_DIR / DOCS_FILENAME
-    count = create_archive(suite, PROJECT_DIR, ARCHIVE_ROOT, bridge=build_bridge())
+    count = create_archive(suite, PROJECT_DIR, ARCHIVE_ROOT,
+                           bridge=build_bridge(), preview_wasm=build_preview_wasm())
     doc_count = create_archive(docs, PROJECT_DIR / DOCS_DIRNAME, DOCS_DIRNAME)
     print(f"{suite} ({count} files)")
     print(f"{docs} ({doc_count} files)")

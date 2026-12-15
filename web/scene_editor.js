@@ -21,7 +21,8 @@ const SceneStudio=(()=>{
  const LABELS={'image':'画像','button':'ボタン','toggle button':'トグル','window':'スライス画像','animation':'アニメーション'};
  let imageCache=new Map(),visible=new Set(),toggleStates=new Map(),pressedButtons=new Set(),selected='',selectedKeys=new Set(),marquee=null,pan={x:0,y:0},zoom=1,
      groupVisibility=new Map(),groupOffsets=new Map(),animationFrame=0,animationTimer=null,
-     showGrid=false,snap=true,snapAlign=true,snapGap=true,snapStep=1,snapGuides=[],drag=null,panDrag=null,previewPress=null,skipClick=false,renderPending=false,drawEditorPending=false,version=0,searchText='',animationInfo=new Map(),previewAnimationTimer=null,previewAnimationStart=0,previewAnimationPlaying=true,playingAudio=new Map(),audioCache=new Map(),pausedAnimations=new Set(),animationEpoch=new Map(),allowHcaDecoder=false,sceneContextMenu=null,assetClipboard=null,pasteCount=0,layerDragKey=null,expandedScrollGroups=new Set(),editorPreviewSync=false;
+     showGrid=false,snap=true,snapAlign=true,snapGap=true,snapStep=1,snapGuides=[],drag=null,panDrag=null,previewPress=null,skipClick=false,renderPending=false,drawEditorPending=false,version=0,searchText='',animationInfo=new Map(),previewAnimationTimer=null,previewAnimationPlaying=true,playingAudio=new Map(),audioCache=new Map(),pausedAnimations=new Set(),animationEpoch=new Map(),allowHcaDecoder=false,sceneContextMenu=null,assetClipboard=null,pasteCount=0,layerDragKey=null,expandedScrollGroups=new Set(),editorPreviewSync=false;
+ let previewClock;
  const NUDGE_STEP=1, NUDGE_LARGE_STEP=10, POSITION_LIMIT=1000000;
  const ARROW_DIRECTIONS={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,1],ArrowDown:[0,-1]};
  let nudgeSession=null,selectionInitialized=false,renderedDoc=null,layerSelectionAnchor=null;
@@ -62,6 +63,13 @@ const SceneStudio=(()=>{
   const order=new Map((Array.isArray(d.asset_order)?d.asset_order:[]).map((ref,index)=>[ref,index]));
   return all.sort((a,b)=>(order.get(a.ref)??999999)-(order.get(b.ref)??999999));
  }
+ function clock(){
+  if(!previewClock){
+   const bytes=Uint8Array.from(atob(window.__SCENE_PREVIEW_WASM_B64__),char=>char.charCodeAt(0));
+   previewClock=new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports;
+  }
+  return previewClock;
+ }
  function frameFor(entry){
   const key=JSON.stringify([entry.item.file,entry.item.key]);
   const info=animationInfo.get(key);
@@ -73,17 +81,18 @@ const SceneStudio=(()=>{
    }).catch(error=>{animationInfo.set(key,{duration:1,fps:60,loop:false,error:error.message});});
    return 0;
   }
-  const count=Math.max(1,Number(info.duration)||1);
-  const at=pausedAnimations.has(entry.key)?0:Math.floor(Math.max(0,animationFrame-(animationEpoch.get(entry.key)||0))*(Number(info.fps)||60)/60);
-  return info.loop?at%count:Math.min(count-1,at);
+  if(info.pending||pausedAnimations.has(entry.key))return 0;
+  const count=Math.min(0xffffffff,Math.max(1,Number(info.duration)||1));
+  const ticks=Math.max(0,animationFrame-(animationEpoch.get(entry.key)||0));
+  return clock().clip_frame(ticks,Number(info.fps)||60,count,Number(Boolean(info.loop)));
  }
  function beginSceneAnimation(){
   if(previewAnimationTimer!==null)clearInterval(previewAnimationTimer);
-  previewAnimationStart=performance.now();animationFrame=0;
+  animationFrame=0;clock().preview_seek(performance.now(),animationFrame);
   previewAnimationTimer=setInterval(()=>{
    if(state.route!=='scene'||!state.doc||!document.getElementById('scene-preview')){clearInterval(previewAnimationTimer);previewAnimationTimer=null;return}
    if(!previewAnimationPlaying)return;
-   const next=Math.floor((performance.now()-previewAnimationStart)*60/1000);
+   const next=clock().preview_frame(performance.now());
    if(next===animationFrame)return;
    const animated=readEntries().filter(e=>e.group==='animation'&&!pausedAnimations.has(e.key));
    const previous=animated.map(frameFor);
@@ -3449,7 +3458,7 @@ const SceneStudio=(()=>{
    }drag=null;panDrag=null;drawSoon();
   });
   el('edit').addEventListener('wheel',e=>{if(e.ctrlKey){e.preventDefault();zoom=Math.max(.25,Math.min(4,zoom*(e.deltaY>0?0.9:1.1)));el('zoom-label').textContent=Math.round(zoom*100)+'%';drawSoon()}},{passive:false});
-  el('preview-animation-toggle').onclick=()=>{previewAnimationPlaying=!previewAnimationPlaying;el('preview-animation-toggle').textContent=previewAnimationPlaying?'アニメ停止':'アニメ再生';if(previewAnimationPlaying)previewAnimationStart=performance.now()-animationFrame*1000/60;};
+  el('preview-animation-toggle').onclick=()=>{previewAnimationPlaying=!previewAnimationPlaying;el('preview-animation-toggle').textContent=previewAnimationPlaying?'アニメ停止':'アニメ再生';if(previewAnimationPlaying)clock().preview_seek(performance.now(),animationFrame);};
   // Scroll groups are wheel-controlled viewports. Pointer drag is reserved for
   // clicking buttons/toggles and must never pan the contents of a group.
   el('preview').addEventListener('pointerdown',e=>{

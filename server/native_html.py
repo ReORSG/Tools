@@ -9,6 +9,8 @@ import base64
 import json
 from pathlib import Path
 
+from .preview_wasm import preview_wasm_bytes
+
 WEB_ROOT = Path(__file__).resolve().parent.parent / 'web'
 
 
@@ -26,8 +28,10 @@ def build_html(web_root: Path = WEB_ROOT) -> str:
     quest_routes_js = (web_root / 'quest_route_editor.js').read_text(encoding='utf-8')
     formation = (web_root / 'formation_studio.html').read_bytes()
     formation_b64 = base64.b64encode(formation).decode('ascii')
+    preview_b64 = base64.b64encode(preview_wasm_bytes()).decode('ascii')
     inline_setup = ('<script>window.__FORMATION_HTML_B64__='
-                    + json.dumps(formation_b64) + ';</script>')
+                    + json.dumps(formation_b64) + ';window.__SCENE_PREVIEW_WASM_B64__='
+                    + json.dumps(preview_b64) + ';</script>')
     inline_app = '<script>' + js.replace('</script', '<\\/script') + '</script>'
     inline_scene = '<script>' + scene_js.replace('</script', '<\\/script') + '</script>'
     inline_motion = '<script>' + motion_js.replace('</script', '<\\/script') + '</script>'
@@ -61,7 +65,8 @@ def build_html(web_root: Path = WEB_ROOT) -> str:
     # All images are supplied by the validated Python bridge as data URIs.
     # Neither external connections nor local filesystem URLs are required.
     csp = ('<meta http-equiv="Content-Security-Policy" content="'
-           "default-src 'none'; img-src data:; media-src data:; script-src 'unsafe-inline'; "
+           "default-src 'none'; img-src data:; media-src data:; "
+           "script-src 'unsafe-inline' 'wasm-unsafe-eval'; "
            "style-src 'unsafe-inline'; frame-src 'self' about:; "
            "connect-src 'none'; object-src 'none'; base-uri 'none'; "
            "form-action 'none'\">")

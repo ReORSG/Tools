@@ -68,11 +68,15 @@ def test_packaging_overwrites_fixed_names_and_excludes_temporary_files(tmp_path)
         assert len(zipfile.namelist()) == len(set(zipfile.namelist()))
 
     from server.scene_logic import bundled_path
+    from server.preview_wasm import MODULE_PATH
 
     bridge = tmp_path / 'built-bridge'
     bridge.write_bytes(b'native artifact')
-    assert create_archive(suite, project, ARCHIVE_ROOT, bridge=bridge) == 3
+    preview = tmp_path / 'built-preview.wasm'
+    preview.write_bytes(b'wasm artifact')
+    assert create_archive(suite, project, ARCHIVE_ROOT, bridge=bridge, preview_wasm=preview) == 4
     with ZipFile(suite) as zipfile:
         bundled = f'{ARCHIVE_ROOT}/{bundled_path().as_posix()}'
         assert zipfile.read(bundled) == b'native artifact'
         assert zipfile.getinfo(bundled).external_attr >> 16 == 0o100755
+        assert zipfile.read(f'{ARCHIVE_ROOT}/{MODULE_PATH.as_posix()}') == b'wasm artifact'
