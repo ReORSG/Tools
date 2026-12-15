@@ -51,6 +51,9 @@ fn run() -> io::Result<()> {
     }
     let limit = if operation.as_deref() == Some("classify-buttons") {
         64 * 1024 * 1024
+    } else if operation.as_deref() == Some("validate-quest-routes") {
+        // A saved route key may occur once in the rows and twice in the ambiguous button list.
+        32 * 1024 * 1024
     } else {
         scene_logic::json::MAX_JSON_BYTES
     };

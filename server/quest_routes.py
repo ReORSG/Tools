@@ -208,16 +208,14 @@ def check_references(routes: dict[str, int], buttons: list[str], quest_ids: set[
     if not routes:
         return
     rows = list(routes.items())
-    indices = {key: index for index, (key, _) in enumerate(rows)}
-    button_indices = [indices[key] for key in buttons if key in indices]
+    candidates = [key for key in buttons if key in routes]
     for key in ambiguous:
-        if key in indices:
-            button_indices.extend((indices[key], indices[key]))
-    targets = list(routes.values())
+        if key in routes:
+            candidates.extend((key, key))
     try:
-        issues = scene_logic.call('validate-quest-routes', {
-            'targets': targets, 'buttons': button_indices, 'known': sorted(quest_ids.intersection(targets)),
-        })
+        issues = scene_logic.call('validate-quest-routes', [
+            rows, candidates, sorted(quest_ids.intersection(routes.values())),
+        ])
     except ValueError as error:
         raise StorageError(f'Quest遷移辞書の参照を検証できませんでした: {error}') from error
     errors = []
