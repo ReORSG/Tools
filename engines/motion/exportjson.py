@@ -126,10 +126,16 @@ def _collect_matches(folder, fragment, root, directory_cache, paths):
 
 @lru_cache(maxsize=40)
 def _classify_file(path: Path, _mtime_ns: int, size: int) -> str:
+    return classify_document(read_exportjson_document(path, size))
+
+
+def read_exportjson_document(path: Path, size: int | None = None):
+    if size is None:
+        size = path.stat().st_size
     if size > JSON_SIZE_LIMIT:
         raise ValueError('ExportJson のファイルサイズが上限を超えています。')
     with path.open('rb') as stream:
         raw = stream.read(JSON_SIZE_LIMIT + 1)
     if len(raw) > JSON_SIZE_LIMIT:
         raise ValueError('ExportJson のファイルサイズが上限を超えています。')
-    return classify_document(json.loads(raw.decode('utf-8-sig')))
+    return json.loads(raw.decode('utf-8-sig'))

@@ -22,8 +22,8 @@ from typing import Any, Mapping, Optional, Sequence
 
 from PIL import Image, UnidentifiedImageError
 
-from ..exportjson import (JSON_SIZE_LIMIT, ambiguous_sprite_names,
-                          classify_document, resolve_dependencies, sprite_ambiguities)
+from ..exportjson import (ambiguous_sprite_names, classify_document,
+                          read_exportjson_document, resolve_dependencies, sprite_ambiguities)
 from ..plist import load as load_plist
 from ..plist import choose_atlas_texture, load_atlas_document
 
@@ -425,7 +425,6 @@ def extract_sprite(image: Image.Image, frame: Frame, packed_rotation: str = "cw"
 # Cocos Studio 1.x ExportJson armature viewer
 # ---------------------------------------------------------------------------
 import bisect
-import json
 from PIL import ImageDraw, ImageChops
 
 ARMATURE_BONE_LIMIT = 2048
@@ -890,12 +889,13 @@ def _plist_reference(value: Any) -> Optional[str]:
 
 def parse_exportjson(path: Path, armature_name: Optional[str] = None) -> ArmatureModel:
     path = path.expanduser().resolve()
-    if path.stat().st_size > JSON_SIZE_LIMIT:
-        raise ValueError('ExportJson のサイズが上限を超えています')
-    with path.open('r', encoding='utf-8-sig') as f:
-        root = json.load(f)
-    if not isinstance(root, dict) or not isinstance(root.get('armature_data'), list):
+    root = read_exportjson_document(path)
+    if classify_document(root) != 'armature':
         raise ValueError('armature_data 配列を持つ ExportJson が必要です')
+    return _parse_armature(path, root, armature_name)
+
+
+def _parse_armature(path: Path, root: dict[str, Any], armature_name: Optional[str] = None) -> ArmatureModel:
     armlist = root['armature_data']
     if not armlist or not isinstance(armlist[0], dict):
         raise ValueError('armature_data にアーマチュアがありません')
@@ -2236,12 +2236,9 @@ def parse_ui_export(path: Path, root: dict[str, Any]) -> UIAnimationModel:
 def load_animation_file(path: Path) -> Any:
     """Dispatch both supported ExportJson families, with a clear unsupported-format error."""
     path = path.resolve()
-    if path.stat().st_size > JSON_SIZE_LIMIT:
-        raise ValueError('ExportJson のファイルサイズが上限を超えています。')
-    with path.open('r', encoding='utf-8-sig') as reader:
-        root = json.load(reader)
+    root = read_exportjson_document(path)
     if classify_document(root) == 'armature':
-        model = parse_exportjson(path)
+        model = _parse_armature(path, root)
         resolve_armature_images(model)
         return model
     return parse_ui_export(path, root)
