@@ -3586,15 +3586,9 @@ const SceneStudio=(()=>{
    // the outer page never scrolls instead of the viewport.
    e.preventDefault();
    const g=scrollGroups()[group];
-   const horizontal=!!g.scroll_x&&(e.shiftKey||!g.scroll_y||(!e.deltaY&&!!e.deltaX));
-   const raw=horizontal?(e.deltaX||e.deltaY):e.deltaY;
-   // Tk's original handler uses event.delta / 120, capped at 3 steps, at
-   // 56 world units per step. DOM wheel deltas are reversed (down-positive).
-   const units=e.deltaMode===1?16:e.deltaMode===2?H:1;
-   const clicks=Math.max(-3,Math.min(3,-raw*units/120));
-   if(!clicks)return;
-   if(horizontal)applyScroll(group,clicks*56,0);
-   else if(g.scroll_y)applyScroll(group,0,clicks*56);
+   const core=clock(),axes=Number(Boolean(g.scroll_x))+2*Number(Boolean(g.scroll_y));
+   if(core.scroll_wheel(e.deltaX,e.deltaY,e.deltaMode,Number(e.shiftKey),axes))
+    applyScroll(group,core.scroll_wheel_delta(0),core.scroll_wheel_delta(1));
   },{passive:false});
   el('search').oninput=e=>{searchText=e.target.value;layerSelectionAnchor=null;drawLayers()};
   el('select-listed').onclick=selectListed;el('clear-selection').onclick=clearSelection;el('rename-selected').onclick=()=>renameAsset();el('copy-names').onclick=()=>copySelectionText('name');el('bulk-delete').onclick=deleteAsset;
