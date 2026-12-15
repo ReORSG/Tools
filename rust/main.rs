@@ -61,7 +61,12 @@ fn run() -> io::Result<()> {
         SCENE_FILE_LIMIT + 1 + scene_logic::json::MAX_JSON_BYTES
     } else if matches!(
         operation.as_deref(),
-        None | Some("upgrade-scene" | "generated-scene-references" | "quest-scene-buttons")
+        None | Some(
+            "upgrade-scene"
+                | "preview-scene-document"
+                | "generated-scene-references"
+                | "quest-scene-buttons"
+        )
     ) {
         SCENE_FILE_LIMIT
     } else if operation.as_deref() == Some("classify-buttons") {
@@ -111,6 +116,7 @@ fn run() -> io::Result<()> {
         Some("select-bgm") => audio::select_registration(&input),
         Some("pose-cache-preimage") => fingerprint::pose_preimage(&input),
         Some("rewrite-generated-sources") => migration::rewrite_sources(&input, SCENE_FILE_LIMIT),
+        Some("preview-scene-document") => migration::preview_document(&input, limit),
         Some("generated-scene-references") => migration::generated_references(&input),
         Some("generated-source-identity") => migration::generated_identity(&input),
         Some("select-generated-source") => migration::select_generated_source(&input),

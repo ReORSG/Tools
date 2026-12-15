@@ -20,7 +20,7 @@ def read_preview_scene(root: Path, name: object) -> dict:
     path = f'out/scene/{name}.json'
     checked_path(root, 'scene', path, must_exist=True)
     source = read_bytes(root, path, MAX_READ).removeprefix(b'\xef\xbb\xbf')
-    scene = scene_logic.call('upgrade-scene', source)
+    scene = scene_logic.call('preview-scene-document', source)
     if scene.get('scene') != name:
         raise ValueError('シーン名とファイル名が一致しません。')
     return scene

@@ -1,3 +1,4 @@
+use scene_logic::document::SceneDocument;
 use scene_logic::migration::{
     Candidate, Identity, MigrationError, Source, choose_source, generated_path,
     rewrite_generated_sources, source_identity, upgrade_document_with_limit,
@@ -6,6 +7,15 @@ use scene_logic::uv::{TextureSize, UvRect};
 use serde_json::Value;
 use serde_json::json;
 use std::fmt::Write;
+
+pub fn preview_document(input: &str, limit: usize) -> Result<String, String> {
+    let (document, _) =
+        upgrade_document_with_limit(input, limit).map_err(|error| format!("{error:?}"))?;
+    let scene: SceneDocument =
+        serde_json::from_value(document.clone()).map_err(|error| error.to_string())?;
+    scene.layout().map_err(|error| format!("{error:?}"))?;
+    Ok(document.to_string())
+}
 
 pub fn generated_references(input: &str) -> Result<String, String> {
     let paths: Vec<Option<String>> =
