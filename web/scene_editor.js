@@ -3131,28 +3131,32 @@ const SceneStudio=(()=>{
   });
   void refreshTargets();drawList();
  }
- function rewriteScrollEventReferences(doc,oldName,newName){
+ async function rewriteScrollEventReferences(doc,oldName,newName){
   if(!oldName||oldName===newName)return;
+  const records=[],events=[];
   const visit=(record,depth)=>{
    if(!record||depth>8||!Array.isArray(record.events))return;
-   record.events=record.events.filter(event=>{
-    if(!event||typeof event!=='object')return true;
-    if(['show_scroll_group','hide_scroll_group','toggle_scroll_group'].includes(event.type)&&event.group===oldName){
-     if(!newName)return false;
-     event.group=newName;
-    }
-    if(event.type==='show'&&event.asset?.data)visit(event.asset.data,depth+1);
-    return true;
-   });
+   records.push(record);
+   for(const event of record.events){
+    if(event?.group===oldName)events.push(event);
+    if(event?.type==='show'&&event.asset?.data)visit(event.asset.data,depth+1);
+   }
   };
   for(const kind of ['button','toggle button'])for(const entry of Object.values(doc.assets?.ui?.[kind]||{}))visit(entry,0);
+  if(!events.length)return;
+  const fields=events.map(({type,group})=>({type,group}));
+  const changed=await api('/api/scene/scroll-event-plan',{previous:oldName,replacement:newName,events:fields},{quiet:true});
+  const targets=new Set(changed.map(index=>events[index]));
+  if(newName){for(const event of targets)event.group=newName;}
+  else for(const record of records)record.events=record.events.filter(event=>!targets.has(event));
  }
  async function editScrollGroups(initialName=''){
+  const doc=state.doc,baseline=JSON.stringify(doc.data);
   const groups=scrollGroups(),names=Object.keys(groups),entries=drawnEntries(normalized());
   const selectedName=names.includes(initialName)?initialName:(names[0]||'');
   modal('スクロール範囲',`<div class="field-row"><div class="field"><label>既存グループ</label><select id="group-select"><option value="">新規作成</option>${names.map(n=>`<option value="${esc(n)}">${esc(n)}</option>`).join('')}</select></div>${button('削除','group-remove','danger mini')}</div>
     ${field('group-name','グループ名','scroll_1')}<div class="scene-fields">${[['px','中心X',0],['py','中心Y',0],['width','幅',640],['height','高さ',360]].map(([k,l,v])=>field('group-'+k,l,v,'number','step="any"')).join('')}</div>
-    <div class="scene-checks"><label><input id="group-x" type="checkbox"> 横スクロール</label><label><input id="group-y" type="checkbox" checked> 縦スクロール</label></div><h3>表示範囲に含める要素</h3><div class="scene-group-members">${entries.map(e=>`<label><input data-member="${esc(e.ref)}" type="checkbox"> ${esc(e.name)} (${esc(LABELS[e.group])}${e.eventChild?'・追加表示':''})</label>`).join('')}</div>`,host=>{
+    <div class="scene-checks"><label><input id="group-x" type="checkbox"> 横スクロール</label><label><input id="group-y" type="checkbox" checked> 縦スクロール</label></div><h3>表示範囲に含める要素</h3><div class="scene-group-members">${entries.map(e=>`<label><input data-member="${esc(e.ref)}" type="checkbox"> ${esc(e.name)} (${esc(LABELS[e.group])}${e.eventChild?'・追加表示':''})</label>`).join('')}</div>`,async host=>{
    const original=host.querySelector('#group-select').value,name=host.querySelector('#group-name').value.trim();
    if(!validateAssetName(name)||name!==original&&groups[name])throw Error('グループ名が重複しているか不正です。');
    const values={};for(const k of ['px','py','width','height']){
@@ -3161,9 +3165,13 @@ const SceneStudio=(()=>{
    if(values.width<=0||values.height<=0)throw Error('幅と高さは正の値にしてください。');
    values.scroll_x=host.querySelector('#group-x').checked;values.scroll_y=host.querySelector('#group-y').checked;
    values.members=[...host.querySelectorAll('[data-member]:checked')].map(x=>x.dataset.member);
-   mutate(d=>{const map=d.scroll_groups??={};if(original&&name!==original){
-    delete map[original];rewriteScrollEventReferences(d,original,name);
-   }map[name]=values});
+   const next=clone(doc.data),dialogSelect=host.querySelector('#group-select');
+   if(original&&name!==original)await rewriteScrollEventReferences(next,original,name);
+   if(!dialogSelect.isConnected||state.doc!==doc||JSON.stringify(doc.data)!==baseline)throw Error('編集中のシーンが変更されました。設定を開き直してください。');
+   const map=next.scroll_groups??={};
+   if(original&&name!==original)delete map[original];
+   map[name]=values;
+   mutate(d=>{d.assets=next.assets;d.scroll_groups=map;});
    if(original&&name!==original){
     if(expandedScrollGroups.delete(original))expandedScrollGroups.add(name);
     if(groupVisibility.has(original)){groupVisibility.set(name,groupVisibility.get(original));groupVisibility.delete(original)}
@@ -3177,12 +3185,16 @@ const SceneStudio=(()=>{
    host.querySelector('#group-x').checked=!!g.scroll_x;host.querySelector('#group-y').checked=g.scroll_y??true;
    host.querySelectorAll('[data-member]').forEach(node=>node.checked=(g.members||[]).includes(node.dataset.member));};
   select.onchange=sync;select.value=selectedName;sync();
-  host.querySelector('[data-action=group-remove]').onclick=()=>{if(!select.value)return;const name=select.value;
-   mutate(d=>{delete d.scroll_groups[name];if(!Object.keys(d.scroll_groups).length)delete d.scroll_groups;
-    rewriteScrollEventReferences(d,name,null);
-   });
+  const remove=host.querySelector('[data-action=group-remove]');
+  remove.onclick=()=>attempt(async()=>{if(!select.value||remove.disabled)return;const name=select.value;
+   const next=clone(doc.data);
+   remove.disabled=true;
+   try{await rewriteScrollEventReferences(next,name,null);}finally{remove.disabled=false;}
+   if(!select.isConnected||state.doc!==doc||JSON.stringify(doc.data)!==baseline)throw Error('編集中のシーンが変更されました。設定を開き直してください。');
+   delete next.scroll_groups[name];
+   mutate(d=>{d.assets=next.assets;if(Object.keys(next.scroll_groups).length)d.scroll_groups=next.scroll_groups;else delete d.scroll_groups;});
    groupVisibility.delete(name);groupOffsets.delete(name);expandedScrollGroups.delete(name);
-   closeDialog();};
+   closeDialog();});
  }
  function renameSceneAudio(d,type,oldName,newName){
   if(!['se','bgm'].includes(type)||!Object.hasOwn(d.assets?.[type]||{},oldName))throw Error('音声が見つかりません。');

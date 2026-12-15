@@ -4,12 +4,13 @@ const {test}=require('node:test');
 const fs=require('node:fs');
 const path=require('node:path');
 const vm=require('node:vm');
+const {execFileSync}=require('node:child_process');
 
 const source=fs.readFileSync(path.join(__dirname,'../web/scene_editor.js'),'utf8');
 const marker='return {render,reset,readEntries,';
 assert.ok(source.includes(marker));
 const instrumented=source.replace(marker,
- 'return {previewSnapshot,switchPreviewToggle,rewriteAssetReferences,rewriteTargetEvents,renameDocument,planDeletion,normalized,render,reset,readEntries,');
+ 'return {previewSnapshot,switchPreviewToggle,rewriteAssetReferences,rewriteTargetEvents,renameDocument,planDeletion,rewriteScrollEventReferences,normalized,render,reset,readEntries,');
 const show=target=>({type:'show_existing',target});
 const hide=target=>({type:'hide',target});
 const image=name=>({file:'./assets/'+name+'.png',px:12,py:34,sx:1,sy:1,rotate:0});
@@ -147,6 +148,27 @@ test('deletion plan removes embedded assets, updates layers and keeps references
  assert.equal(next.assets.ui['toggle button'].other.events[1].target,ref('a'));
  assert.equal(JSON.stringify(next.scroll_groups.list.members),JSON.stringify([ref('a')]));
  assert.equal(next.critical[0],ref('a'));
+});
+test('scroll group edits rewrite only matching root and embedded commands through SceneLogic',async()=>{
+ const child={events:[{type:'hide_scroll_group',group:'old'},{type:'show_scroll_group',group:'keep'}]};
+ const doc=root({owner:toggle(true,[{type:'show_scroll_group',group:'old'},
+  {type:'show',asset:{group:'button',name:'child',data:child}},show(ref('a'))])});
+ doc.assets.ui.button.action.events=[{type:'toggle_scroll_group',group:'old'}];
+ const {editor}=setup(doc,{api:(operation,request)=>{
+  assert.equal(operation,'/api/scene/scroll-event-plan');
+  return JSON.parse(execFileSync('cargo',['run','--quiet','--offline','--locked','--','scroll-event-plan'],{
+   cwd:path.join(__dirname,'..'),input:JSON.stringify(request),encoding:'utf8'
+  }));
+ }});
+ const owner=doc.assets.ui['toggle button'].owner;
+ await editor.rewriteScrollEventReferences(doc,'old','new');
+ assert.equal(owner.events[0].group,'new');
+ assert.equal(child.events[0].group,'new');
+ assert.equal(doc.assets.ui.button.action.events[0].group,'new');
+ await editor.rewriteScrollEventReferences(doc,'new',null);
+ assert.deepEqual(Array.from(owner.events,event=>event.type),['show','show_existing']);
+ assert.deepEqual(Array.from(child.events,event=>event.group),['keep']);
+ assert.equal(doc.assets.ui.button.action.events.length,0);
 });
 test('existing new-asset show and hide still use initial state, and embedded child is withdrawn',()=>{
  const doc=root({left:toggle(true,[hide(ref('a')),{type:'show',asset:{group:'image',name:'popup',layer:1,data:image('popup')}}],'tabs'),
