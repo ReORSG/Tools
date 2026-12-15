@@ -2,6 +2,7 @@ use std::io::{self, Read, Write};
 use std::process::ExitCode;
 
 mod button;
+mod window;
 
 fn main() -> ExitCode {
     match run() {
@@ -21,6 +22,7 @@ fn run() -> io::Result<()> {
         .read_to_string(&mut input)?;
     let output = match std::env::args().nth(1).as_deref() {
         Some("button-geometry") => button::geometry(&input),
+        Some("window-geometry") => window::geometry(&input),
         None | Some("upgrade-scene") => scene_logic::migration::upgrade_document(&input)
             .map(|(document, _)| document.to_string())
             .map_err(|error| format!("{error:?}")),

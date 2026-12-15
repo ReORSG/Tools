@@ -40,7 +40,7 @@
 
 WindowsではPython 3.11以降とMicrosoft Edge WebView2 Runtimeが必要です。初回は `setup.bat`、以後は `launch.bat` を実行してください。Linux/macOSでは `python3 -m pip install -r requirements.txt` の後、`./launch.sh` を実行してください（実機での動作は未検証です）。
 
-旧Sceneの変換と可変長ボタンの描画計算にはRustのSceneLogicを使用します。ソースから実行する場合は `git submodule update --init -- SceneLogic` で初期化し、`cargo build --locked` で依存を取得してビルドしてください。固定コミットの変更後にも同じ手順で同期し、固定先はClientのSceneLogicと揃えてください。`package_release.py` は実行したOS・アーキテクチャ用のブリッジを同梱するため、同じ環境で配布版を使う場合はCargoのセットアップは不要です。
+旧Sceneの変換と、可変長ボタン・スライス画像の描画計算にはRustのSceneLogicを使用します。ソースから実行する場合は `git submodule update --init -- SceneLogic` で初期化し、`cargo build --locked` で依存を取得してビルドしてください。固定コミットの変更後にも同じ手順で同期し、固定先はClientのSceneLogicと揃えてください。`package_release.py` は実行したOS・アーキテクチャ用のブリッジを同梱するため、同じ環境で配布版を使う場合はCargoのセットアップは不要です。
 
 アプリのルートに素材用の `assets/` を置きます。編集したデータは原則 `out/` に保存します。`out/` 自体がGitリポジトリのルートであり、出力用の `out/assets/` は作成しません。既存ファイルやGit管理情報を自動移動・削除しません。ただし、ガチャ排出JSONは仕様で決まった `assets/gacha/` に保存します（既存ファイル更新時はバックアップと競合検出を行います）。
 

@@ -125,46 +125,17 @@ def _render_slice_region(tile: Image.Image, dest_size: tuple[int, int], fill: st
 
 
 def _nine_slice(source: Image.Image, record: dict) -> Image.Image:
-    size, slices = record.get('size'), record.get('slice')
-    if not isinstance(size, dict) or not isinstance(slices, dict):
-        raise ValueError('ウィンドウにはsize/sliceが必要です。')
-    from .scene_uv import validate_window_spec, window_output_size, window_slice_mode
-    slice_mode = window_slice_mode(record)
-    validate_window_spec(source.size, size, slices, record.get('fill', 'repeat'), slice_mode)
-    w, h = window_output_size(record)
-    l, r, t, b = (int(slices[key]) for key in ('left', 'right', 'top', 'bottom'))
-    mode = record.get('fill', 'repeat')
-    if mode not in ('repeat', 'stretch'):
-        raise ValueError('スライス画像の描画方式が不正です。')
-    result = Image.new('RGBA', (w, h), (0, 0, 0, 0))
-    if slice_mode == 'horizontal':
-        left = source.crop((0, 0, l, source.height))
-        center = source.crop((l, 0, source.width - r, source.height))
-        right = source.crop((source.width - r, 0, source.width, source.height))
-        result.paste(left.resize((l, h), NEAREST), (0, 0))
-        result.paste(_render_slice_region(center, (w - l - r, h), mode, True, False), (l, 0))
-        result.paste(right.resize((r, h), NEAREST), (w - r, 0))
-        return result
-    if slice_mode == 'vertical':
-        top_tile = source.crop((0, 0, source.width, t))
-        center = source.crop((0, t, source.width, source.height - b))
-        bottom_tile = source.crop((0, source.height - b, source.width, source.height))
-        result.paste(top_tile.resize((w, t), NEAREST), (0, 0))
-        result.paste(_render_slice_region(center, (w, h - t - b), mode, False, True), (0, t))
-        result.paste(bottom_tile.resize((w, b), NEAREST), (0, h - b))
-        return result
-    xs = (0, l, source.width - r, source.width)
-    ys = (0, t, source.height - b, source.height)
-    dx = (0, l, w - r, w)
-    dy = (0, t, h - b, h)
-    for row in range(3):
-        for col in range(3):
-            tile = source.crop((xs[col], ys[row], xs[col + 1], ys[row + 1]))
-            tw, th = dx[col + 1] - dx[col], dy[row + 1] - dy[row]
-            if col in (0, 2) and row in (0, 2):
-                result.paste(tile, (dx[col], dy[row]))
-            else:
-                result.paste(_render_slice_region(tile, (tw, th), mode, col == 1, row == 1), (dx[col], dy[row]))
+    from .scene_windows import window_plan
+    dimensions, patches = window_plan(source.size, record, max_side=MAX_IMAGE_SIDE,
+                                      max_pixels=MAX_OUTPUT_PIXELS)
+    result = Image.new('RGBA', tuple(dimensions), (0, 0, 0, 0))
+    fill = record.get('fill', 'repeat')
+    for origin, size, crop, tile_x, tile_y in patches:
+        tile = source.crop(tuple(crop))
+        dest_size = tuple(size)
+        if tile.size != dest_size:
+            tile = _render_slice_region(tile, dest_size, fill, tile_x, tile_y)
+        result.paste(tile, tuple(origin))
     return result
 
 

@@ -16,6 +16,8 @@ from PIL import Image
 
 from .scene_render import _asset_path, MAX_SOURCE_PIXELS, MAX_OUTPUT_PIXELS, MAX_IMAGE_SIDE
 
+from .scene_windows import window_plan
+
 UV_JSON_DIGITS = 10
 PREVIEW_MAX_SIDE = 1400
 PREVIEW_MAX_PIXELS = 1_400_000
@@ -116,78 +118,6 @@ def uv_action(root: Path, payload: dict) -> dict:
     return result
 
 
-def window_slice_mode(record: Any) -> str:
-    mode = record if isinstance(record, str) else (record or {}).get('slice_mode', 'nine')
-    if mode not in ('nine', 'horizontal', 'vertical'):
-        raise ValueError('スライス画像の方式はnine、horizontal、verticalで指定してください。')
-    return mode
-
-
-def validate_window_spec(source_size: tuple[int, int], size: Any,
-                         borders: Any, fill: Any, slice_mode: Any = 'nine') -> None:
-    """Equivalent to the source GUI's validate_window_spec numeric contract."""
-    if not isinstance(size, dict) or set(size) != {'width', 'height'}:
-        raise ValueError('スライス画像のsizeにはwidth/heightが必要です。')
-    if not isinstance(borders, dict) or set(borders) != {'left','right','top','bottom'}:
-        raise ValueError('スライス画像のsliceにはleft/right/top/bottomが必要です。')
-    width, height = size['width'], size['height']
-    if any(type(v) not in (int, float) or not math.isfinite(v) or int(v) != v
-           for v in (width, height, *borders.values())):
-        raise ValueError('スライス画像の各寸法は整数ピクセルで指定してください。')
-    width, height = int(width), int(height)
-    if not (1 <= width <= 8192 and 1 <= height <= 8192):
-        raise ValueError('スライス画像の幅・高さが有効範囲外です。')
-    if fill not in ('repeat','stretch'):
-        raise ValueError('スライス画像の描画方式はrepeat/stretchで指定してください。')
-    mode = window_slice_mode(slice_mode)
-    left,right,top,bottom = [int(borders[k]) for k in ('left','right','top','bottom')]
-    sw, sh = source_size
-    if mode == 'nine':
-        if min(left,right,top,bottom) < 1 or left + right >= sw or top + bottom >= sh:
-            raise ValueError('9スライスの分割幅は元画像の中央1px以上を確保してください。')
-        if width < left + right + 1 or height < top + bottom + 1:
-            raise ValueError('9スライスの出力寸法は中央1px以上を確保してください。')
-    elif mode == 'horizontal':
-        if left < 1 or right < 1:
-            raise ValueError('左右3スライスの左・右分割幅は1px以上で指定してください。')
-        if top != 0 or bottom != 0:
-            raise ValueError('左右3スライスでは上・下分割は0にしてください。')
-        if left + right >= sw:
-            raise ValueError('左右3スライスの分割幅は元画像の中央1px以上を確保してください。')
-        if width < left + right + 1:
-            raise ValueError('左右3スライスの出力幅は中央1px以上を確保してください。')
-    else:
-        if top < 1 or bottom < 1:
-            raise ValueError('上下3スライスの上・下分割幅は1px以上で指定してください。')
-        if left != 0 or right != 0:
-            raise ValueError('上下3スライスでは左・右分割は0にしてください。')
-        if top + bottom >= sh:
-            raise ValueError('上下3スライスの分割幅は元画像の中央1px以上を確保してください。')
-        if height < top + bottom + 1:
-            raise ValueError('上下3スライスの出力高さは中央1px以上を確保してください。')
-
-
-
-def window_output_size(record: dict) -> tuple[int, int]:
-    """Resolve the final raster size, not a transform of an already sliced image."""
-    size = record['size']
-    scales = (record.get('sx', 1), record.get('sy', 1))
-    if any(type(v) not in (int, float) or not math.isfinite(v) or not 0.02 <= v <= 32
-           for v in scales):
-        raise ValueError('スライス画像の倍率は0.02〜32の有限数で指定してください。')
-    width, height = (round(size[k] * scale) for k, scale in zip(('width', 'height'), scales))
-    borders = record['slice']
-    mode = window_slice_mode(record)
-    if not (1 <= width <= MAX_IMAGE_SIDE and 1 <= height <= MAX_IMAGE_SIDE
-            and width * height <= MAX_OUTPUT_PIXELS):
-        raise ValueError('スライス画像の倍率適用後の描画サイズが上限を超えるか、1px未満です。')
-    if mode in ('nine', 'horizontal') and width <= borders['left'] + borders['right']:
-        raise ValueError('倍率適用後も横方向の中央領域を1px以上確保してください。')
-    if mode in ('nine', 'vertical') and height <= borders['top'] + borders['bottom']:
-        raise ValueError('倍率適用後も縦方向の中央領域を1px以上確保してください。')
-    return width, height
-
-
 def document_uv_errors(root: Path, document: dict) -> list[str]:
     """Validate file-aware Scene numbers before any document replacement.
 
@@ -233,10 +163,8 @@ def document_uv_errors(root: Path, document: dict) -> list[str]:
                         if item.get('uv') is not None:
                             _, _, w, h = uv_json_to_rect(item['uv'], source_size)
                             source_size = (w, h)
-                    validate_window_spec(source_size, item.get('size'),
-                                         item.get('slice'), item.get('fill', 'repeat'),
-                                         item.get('slice_mode', 'nine'))
-                    window_output_size(item)
+                    window_plan(source_size, item, max_side=MAX_IMAGE_SIDE,
+                                max_pixels=MAX_OUTPUT_PIXELS)
                 except (OSError, ValueError, TypeError, Image.DecompressionBombError) as error:
                     issues.append(f'window.{name}: {error}')
     # Check both new state references and geometries, including event-added buttons.
