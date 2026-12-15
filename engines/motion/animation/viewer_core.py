@@ -1639,6 +1639,18 @@ def _compose_pose_uncached(model: ArmatureModel, movement: MovementDef, frame: f
     return adjust_hair_layer(placed, model.bones, hair_layer)
 
 
+def _batched_armature_poses(model: ArmatureModel, movement: MovementDef,
+                            positions: Sequence[int]) -> Iterator[tuple[int, list[PlacedSprite]]]:
+    from itertools import islice
+
+    frames = iter(positions)
+    # The native pose command accepts at most 12 requested frames at a time.
+    while batch := list(islice(frames, 12)):
+        draws = armature_bone_draws(model, movement, batch)
+        for frame in batch:
+            yield frame, compose_pose(model, movement, frame, bone_draws=draws[frame])
+
+
 def precompute_pose_cache(model: ArmatureModel) -> tuple[int, int]:
     """Precompute EVERY integer animation frame once, including particles.
 
@@ -1661,9 +1673,8 @@ def precompute_pose_cache(model: ArmatureModel) -> tuple[int, int]:
     try:
         for movement in model.movements:
             frame_map: dict[int, tuple[PlacedSprite, ...]] = {}
-            for frame_index in range(movement.duration):
-                pose = tuple(_compose_pose_uncached(model, movement, float(frame_index)))
-                frame_map[frame_index] = pose
+            for frame_index, pose in _batched_armature_poses(model, movement, range(movement.duration)):
+                frame_map[frame_index] = tuple(pose)
                 frame_count += 1
                 sprite_count += len(pose)
             cache[id(movement)] = frame_map
@@ -1682,7 +1693,7 @@ def compose_pose(model: ArmatureModel, movement: MovementDef, frame: float,
                  hidden: frozenset[str] = frozenset(),
                  hair_layer: str = 'original', *,
                  bone_draws: Mapping[str, ArmatureRasterDraw] | None = None) -> list[PlacedSprite]:
-    """Retrieve an integer-frame pose in O(1), then apply display-only filters.
+    """Resolve an integer-frame pose through SceneLogic or the pose cache.
 
     A Tk slider can also produce fractional positions. Such subframes keep the
     original tween calculation, rather than silently rounding to a nearby pose.
@@ -1692,9 +1703,12 @@ def compose_pose(model: ArmatureModel, movement: MovementDef, frame: float,
     frame_map = model.pose_cache.get(id(movement))
     # Use the same key as the animation frames (no quantization drift).
     base = None
-    if frame_map is not None and isinstance(frame, (int, float)) and math.isfinite(frame):
-        if frame == int(frame):
-            base = frame_map.get(int(frame))
+    if isinstance(frame, (int, float)) and 0 <= frame <= 0xffffffff and frame == int(frame):
+        index = int(frame)
+        base = frame_map.get(index) if frame_map is not None else None
+        if base is None:
+            draws = armature_bone_draws(model, movement, [index])[index]
+            return _compose_pose_uncached(model, movement, frame, hidden, hair_layer, bone_draws=draws)
     if base is None:
         return _compose_pose_uncached(model, movement, frame, hidden, hair_layer)
     placed = ([part for part in base if part.bone_name not in hidden]
@@ -1762,18 +1776,6 @@ def alignment_diagnostics(model: ArmatureModel, movement: MovementDef,
     return '\n'.join(lines)
 
 
-def _sampled_bound_sprites(model: ArmatureModel, movement: MovementDef,
-                           positions: Sequence[int]) -> Iterator[PlacedSprite]:
-    from itertools import islice
-
-    frames = iter(positions)
-    # The native pose command accepts at most 12 requested frames at a time.
-    while batch := list(islice(frames, 12)):
-        draws = armature_bone_draws(model, movement, batch)
-        for frame in batch:
-            yield from compose_pose(model, movement, frame, bone_draws=draws[frame])
-
-
 def pose_bounds(model: ArmatureModel, movement: MovementDef) -> tuple[float,float,float,float]:
     # Stable camera framing while scrubbing an animation. Sample key frames plus
     # intermediate frames, without allocating/rendering any bitmap.
@@ -1788,7 +1790,8 @@ def pose_bounds(model: ArmatureModel, movement: MovementDef) -> tuple[float,floa
     frames = sorted(frame for frame in positions if 0 <= frame < movement.duration)
     sprites = (
         (sprite.matrix, sprite_size(sprite), (sprite.texture.pivot_x, sprite.texture.pivot_y))
-        for sprite in _sampled_bound_sprites(model, movement, frames)
+        for _, pose in _batched_armature_poses(model, movement, frames)
+        for sprite in pose
     )
     x0 = y0 = -16.0
     x1 = y1 = 16.0
