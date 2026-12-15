@@ -23,6 +23,7 @@ from threading import RLock
 from PIL import Image
 
 from . import scene_logic
+from .bridge import same_animation_revision
 from .scene_render import (_asset_path, animation_raster_frames, prepare_animation_raster,
                            render_animation_raster, animation_source_signature)
 
@@ -141,7 +142,8 @@ def _load_or_raster(root: Path, entry: dict, start: int, count: int, key: tuple)
     cached = _disk_read(key, cache_path) if cache_path is not None else None
     sheet = cached if cached is not None else _raster_sheet(root, entry, start, count)
     try:
-        if animation_source_signature(root, Path(key[0])) != key[1]:
+        current = animation_source_signature(root, Path(key[0]))
+        if not same_animation_revision(key[1], current):
             return None
     except (OSError, ValueError):
         return None

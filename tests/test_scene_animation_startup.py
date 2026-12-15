@@ -190,6 +190,8 @@ def test_disk_sheet_identity_uses_content_and_relative_dependency_paths(tmp_path
 
 @pytest.mark.integration
 def test_disk_cache_reuses_frames_and_invalidates_on_png_change(tmp_path, monkeypatch):
+    import os
+
     monkeypatch.setenv('XDG_CACHE_HOME', str(tmp_path / 'cache'))
     entry = motion_asset(tmp_path)
     file = tmp_path / 'assets/synthetic.ExportJson'
@@ -207,7 +209,13 @@ def test_disk_cache_reuses_frames_and_invalidates_on_png_change(tmp_path, monkey
     second = batch._load_or_raster(tmp_path, entry, 0, 1, key)
     assert calls == 1 and second == first
     assert batch._disk_path(key).exists()
-    Image.new('RGBA', (96, 64), (255, 0, 0, 255)).save(tmp_path / 'assets/synthetic.png')
+    texture = tmp_path / 'assets/synthetic.png'
+    stamp = texture.stat()
+    os.utime(texture, ns=(stamp.st_atime_ns, stamp.st_mtime_ns + 2_000_000_000))
+    assert batch.animation_source_signature(tmp_path, file) != key[1]
+    assert batch._load_or_raster(tmp_path, entry, 0, 1, key) == first
+    assert calls == 1
+    Image.new('RGBA', (96, 64), (255, 0, 0, 255)).save(texture)
     changed_key = (str(file), batch.animation_source_signature(tmp_path, file), entry['key'], 0, 1)
     assert key != changed_key
     changed = batch._load_or_raster(tmp_path, entry, 0, 1, changed_key)
