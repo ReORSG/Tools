@@ -10,14 +10,12 @@ from pathlib import Path
 
 from . import scene_logic
 from .paths import checked_path
+from .scene_documents import scene_path
 from .storage import MAX_READ, read_bytes
 
 
 def read_preview_scene(root: Path, name: object) -> dict:
-    if (not isinstance(name, str) or not name or name == 'scene_index'
-            or '/' in name or '\\' in name):
-        raise ValueError('遷移先のシーン名が不正です。')
-    path = f'out/scene/{name}.json'
+    path = scene_path(name)
     checked_path(root, 'scene', path, must_exist=True)
     source = read_bytes(root, path, MAX_READ).removeprefix(b'\xef\xbb\xbf')
     preview = scene_logic.call('preview-scene-document', source)

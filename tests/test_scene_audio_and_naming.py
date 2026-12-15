@@ -14,6 +14,7 @@ import pytest
 from server.native_bridge import NativeBridge
 from server.native_html import build_html
 from server.scene_documents import scene_path, valid_scene_name
+from server.scene_migration import read_preview_scene
 from support import fixture, open_browser
 
 
@@ -103,6 +104,10 @@ def test_scene_filename_unique_from_scene_name_and_rename(tmp_path):
     assert request(bridge,'/api/document/open',{'tool':'scene','path':saved['path']})['sha256']==saved['sha256']
     assert valid_scene_name('test_123')
     assert scene_path('test_123')=='out/scene/test_123.json'
+    assert read_preview_scene(tmp_path, 'new_title')['data']['scene'] == 'new_title'
+    for name in ('../new_title', 'scene_index', 'NEW_TITLE', 'aux', 'new.title'):
+        with pytest.raises(ValueError):
+            read_preview_scene(tmp_path, name)
     assert all(not valid_scene_name(name) for name in ('日本語_ABC-2.1','scene_index','ABC','a-b','1a'))
     assert all(not valid_scene_name(name) for name in ('../a','.','..','CON','aux.txt','a/2','a.', ''))
     bridge._close()
