@@ -15,7 +15,7 @@ const source=fs.readFileSync(path.join(__dirname,'../web/scene_editor.js'),'utf8
 const marker='return {render,reset,readEntries,';
 assert.ok(source.includes(marker));
 const instrumented=source.replace(marker,
- 'return {textLabelError,textRasterKey,attachedTextCorners,attachedTextHit,drawAttachedTexts,drawImageEntry,entryCorners,localHit,drawBackdrop,planVisualConversion,scrollLimits,applyScroll,previewViewportContains,previewSnapshot,normalized,switchPreviewToggle,setRasterMocks:(image,text)=>{imageFor=image;textRasterFor=text;},render,reset,readEntries,');
+ 'return {textLabelError,textRasterKey,attachedTextCorners,attachedTextHit,drawAttachedTexts,drawImageEntry,entryCorners,localHit,drawBackdrop,planVisualConversion,applyScroll,clock,groupViewport,previewSnapshot,normalized,switchPreviewToggle,setRasterMocks:(image,text)=>{imageFor=image;textRasterFor=text;},render,reset,readEntries,');
 const label=(overrides={})=>({text:'開始',font:'./assets/font/ui.ttf',font_size:24,color:'#FF9933DD',offset_x:10,offset_y:20,...overrides});
 const data=(overrides={})=>({px:100,py:-50,sx:2,sy:3,rotate:Math.PI/2,flip_x:true,texts:[label()],file:'./assets/ui.png',...overrides});
 const raster={status:'ready',width:40,height:10,image:'text-raster'};
@@ -65,13 +65,13 @@ test('normal button press scales parent and attached text together; slices retai
  close(Math.max(...points.map(p=>p[1]))-Math.min(...points.map(p=>p[1])),10);
 });
 
-test('shared geometry projects rotated sprites and applies scroll offsets to hits',()=>{
+test('shared geometry projects rotated sprites and backdrop crops',()=>{
  const editor=setup(),entry={group:'image',item:data()};
  const points=editor.entryCorners(entry,sprite);
  close(Math.min(...points.map(point=>point[0])),680);
  close(Math.max(...points.map(point=>point[0])),800);
  assert.equal(editor.localHit(entry,{x:815,y:410},sprite),false);
- assert.equal(editor.localHit(entry,{x:815,y:410},sprite,0,{x:100,y:0}),true);
+ assert.equal(editor.localHit(entry,{x:785,y:410},sprite),true);
  assert.equal(editor.localHit({group:'image',item:data({sx:0})},{x:740,y:410},sprite),false);
  const calls=[];
  editor.drawBackdrop({drawImage:(...args)=>calls.push(args)},{assets:{background:{main:data()}}});
@@ -145,9 +145,14 @@ test('scroll extent includes labels outside the image; conditional parent follow
   scroll_groups:{list:{px:0,py:0,width:100,height:100,scroll_x:true,scroll_y:false,members:['ui.image.item']}}};
  const editor=setup(doc);
  assert.equal(editor.scrollLimits('list').x[0],-170);
- assert.equal(editor.previewViewportContains('list',690,360),true);
- assert.equal(editor.previewViewportContains('list',691,360),false);
- editor.applyScroll('list',-1000,1000);
+ const clips=[];
+ editor.groupViewport({beginPath(){},rect:(...bounds)=>clips.push(bounds),clip(){},translate(){}},
+  'list',doc.scroll_groups.list);
+ assert.deepEqual(clips,[[590,310,100,100]]);
+ for(let step=0;step<2;step++){
+  assert.equal(editor.clock().scroll_wheel(1000,0,0,0,1),1);
+  editor.applyScroll('list');
+ }
  assert.equal(editor.previewState().scroll.list.x,-170);
  assert.equal(editor.previewState().scroll.list.y,0);
  assert.ok(!Array.from(editor.previewSnapshot().entries,e=>e.ref).includes('ui.image.item'));
