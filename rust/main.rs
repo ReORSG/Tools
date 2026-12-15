@@ -22,6 +22,9 @@ mod uv;
 mod widget;
 mod window;
 
+// Match the Scene files accepted by server/storage.py.
+const SCENE_FILE_LIMIT: usize = 32 * 1024 * 1024;
+
 fn main() -> ExitCode {
     match run() {
         Ok(()) => ExitCode::SUCCESS,
@@ -54,6 +57,8 @@ fn run() -> io::Result<()> {
         Some("read-exportjson" | "read-exportjson-kind")
     ) {
         animation::EXPORT_JSON_LIMIT
+    } else if matches!(operation.as_deref(), None | Some("upgrade-scene")) {
+        SCENE_FILE_LIMIT
     } else if operation.as_deref() == Some("classify-buttons") {
         64 * 1024 * 1024
     } else if matches!(
@@ -111,9 +116,11 @@ fn run() -> io::Result<()> {
         Some("text-raster-bounds") => text::raster_bounds(&input),
         Some("validate-text-labels") => text::validate_labels(&input),
         Some("configure-toggle-group") => toggle_group::configure(&input),
-        None | Some("upgrade-scene") => scene_logic::migration::upgrade_document(&input)
-            .map(|(document, _)| document.to_string())
-            .map_err(|error| format!("{error:?}")),
+        None | Some("upgrade-scene") => {
+            scene_logic::migration::upgrade_document_with_limit(&input, limit)
+                .map(|(document, _)| document.to_string())
+                .map_err(|error| format!("{error:?}"))
+        }
         Some(_) => Err("Unknown SceneLogic operation".into()),
     }
     .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
