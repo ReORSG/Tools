@@ -8,12 +8,13 @@ import subprocess
 
 from .scene_logic import MANIFEST
 
-MODULE_PATH = Path('native/scene-preview-clock.wasm')
+PREVIEW_TARGET = 'scene-preview-clock'
+MODULE_PATH = Path('native') / f'{PREVIEW_TARGET}.wasm'
 
 
 def build_preview_wasm() -> Path:
     command = ('cargo', 'build', '--offline', '--locked', '--release', '--target',
-               'wasm32-unknown-unknown', '--bin', 'scene-preview-clock',
+               'wasm32-unknown-unknown', '--bin', PREVIEW_TARGET,
                '--message-format=json-render-diagnostics')
     process = subprocess.run(command, cwd=MANIFEST.parent, capture_output=True, text=True,
                              encoding='utf-8', check=False)
@@ -21,9 +22,12 @@ def build_preview_wasm() -> Path:
         raise RuntimeError(f'Scene preview WASM build failed:\n{process.stderr}\n{process.stdout}')
     for line in process.stdout.splitlines():
         message = json.loads(line)
-        if message.get('reason') == 'compiler-artifact' and message.get('executable'):
-            return Path(message['executable'])
-    raise RuntimeError('Scene preview WASM build produced no executable')
+        executable = message.get('executable')
+        if (message.get('reason') == 'compiler-artifact'
+                and message.get('target', {}).get('name') == PREVIEW_TARGET
+                and executable and Path(executable).suffix == '.wasm'):
+            return Path(executable)
+    raise RuntimeError('Scene preview WASM build produced no preview module')
 
 
 @lru_cache(maxsize=1)
