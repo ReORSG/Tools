@@ -352,6 +352,9 @@ fn bone_sample(
         return Ok(Some(current_key));
     };
     let start = current["frame"].as_f64().ok_or("Invalid bone key time")?;
+    if authored_frame <= start {
+        return Ok(Some(current_key));
+    }
     let end = following["frame"].as_f64().ok_or("Invalid bone key time")?;
     // Sample at 1 with keys at 0 and (end - start) / (sample - start).
     // This preserves progress without putting negative times in the pinned timeline.
@@ -359,7 +362,7 @@ fn bone_sample(
     if end_time.is_nan() || end <= start {
         return Err("Invalid bone timeline");
     }
-    if end_time.is_infinite() && end_time.is_sign_positive() {
+    if end_time == f64::INFINITY {
         return Ok(Some(current_key));
     }
     // Only the interpolated channels may reach the end before the authored key.
