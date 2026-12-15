@@ -374,9 +374,10 @@ def build_plan(root: Path, choices: dict | None = None) -> tuple[dict, list]:
             replacements[pointer] = {'file': entry['file'], 'source': selected}
         if not errors:
             try:
-                doc = scene_logic.call('rewrite-generated-sources', {
-                    'document': doc, 'replacements': replacements,
-                })
+                # Compact JSON escapes newlines inside strings. The separator
+                # lets SceneLogic enforce the two input limits independently.
+                request = b'\n'.join((compact_json_bytes(doc), compact_json_bytes(replacements)))
+                doc = scene_logic.call('rewrite-generated-sources', request)
             except ValueError as error:
                 errors.append(f'生成素材の参照を変換できません: {error}')
         if not errors:

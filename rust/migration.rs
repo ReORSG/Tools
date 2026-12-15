@@ -1,6 +1,6 @@
 use scene_logic::migration::{
     Candidate, Identity, MigrationError, Source, choose_source, generated_path,
-    rewrite_generated_sources, source_identity,
+    rewrite_generated_sources, source_identity, upgrade_document_with_limit,
 };
 use scene_logic::uv::{TextureSize, UvRect};
 use serde_json::Value;
@@ -188,13 +188,18 @@ fn candidate(value: &Value) -> Result<Candidate<'_>, &'static str> {
     })
 }
 
-pub fn rewrite_sources(input: &str) -> Result<String, String> {
-    let request = scene_logic::json::parse_value(input)?;
-    let replacements = request["replacements"]
+pub fn rewrite_sources(input: &str, document_limit: usize) -> Result<String, String> {
+    let (document, replacements) = input
+        .split_once('\n')
+        .ok_or("Missing generated source replacements")?;
+    let (document, _) = upgrade_document_with_limit(document, document_limit)
+        .map_err(|error| format!("{error:?}"))?;
+    let replacements = scene_logic::json::parse_value(replacements)?;
+    let replacements = replacements
         .as_object()
         .ok_or("Invalid source replacements")?;
     let mut used = 0;
-    let updated = rewrite_generated_sources(&request["document"], |pointer, file, _| {
+    let updated = rewrite_generated_sources(&document, |pointer, file, _| {
         let entry = replacements
             .get(pointer)
             .ok_or(MigrationError::NoCandidate)?;
