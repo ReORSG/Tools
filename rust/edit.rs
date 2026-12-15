@@ -1,6 +1,79 @@
 use scene_logic::edit::{Asset, AssetRef, Document, EditError, Kind};
 use std::collections::{BTreeMap, BTreeSet};
 
+pub fn reorder_roots(input: &str) -> Result<String, String> {
+    let request = scene_logic::json::parse_value(input)?;
+    let owners = request["owners"].as_array().ok_or("Invalid layers")?;
+    let reference =
+        |index: usize| AssetRef::new(Kind::Image, &index.to_string()).ok_or("Invalid layer index");
+    let layers = (0..owners.len())
+        .map(reference)
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut assets = BTreeMap::new();
+    for (index, owner) in owners.iter().enumerate() {
+        let owner = if owner.is_null() {
+            None
+        } else {
+            let owner_index = owner
+                .as_u64()
+                .and_then(|index| usize::try_from(index).ok())
+                .filter(|owner| *owner != index)
+                .ok_or("Invalid layer owner")?;
+            Some(
+                layers
+                    .get(owner_index)
+                    .ok_or("Invalid layer owner")?
+                    .clone(),
+            )
+        };
+        assets.insert(
+            layers[index].clone(),
+            Asset {
+                payload: index,
+                owner,
+                targets: Vec::new(),
+            },
+        );
+    }
+    let document = Document {
+        assets,
+        layers,
+        critical: Vec::new(),
+        prefetch: Vec::new(),
+        scroll_members: BTreeMap::new(),
+    };
+    let order = document.layers().map_err(|error| format!("{error:?}"))?;
+    let mut roots: Vec<_> = order
+        .roots
+        .iter()
+        .map(|root| document.assets[*root].payload)
+        .collect();
+    let index = |key: &str| {
+        request[key]
+            .as_u64()
+            .and_then(|index| usize::try_from(index).ok())
+            .filter(|index| *index < roots.len())
+            .ok_or("Invalid root layer index")
+    };
+    let (from, to) = (index("from")?, index("to")?);
+    let moved = roots.remove(from);
+    roots.insert(to, moved);
+    let mut roots = roots.into_iter();
+    let reordered = document
+        .layers
+        .iter()
+        .map(|entry| {
+            order
+                .embedded
+                .get(entry)
+                .copied()
+                .or_else(|| roots.next())
+                .ok_or("Invalid root layer order")
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(format!("{reordered:?}"))
+}
+
 pub fn rename_references(input: &str) -> Result<String, String> {
     let request = scene_logic::json::parse_value(input)?;
     let source = request["source"]

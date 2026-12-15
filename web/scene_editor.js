@@ -1012,8 +1012,10 @@ const SceneStudio=(()=>{
  }
  function updateToolbar(){updateAudioControls();const filename=el('filename');if(filename&&state.doc)filename.textContent='保存先: '+sceneFilePath(state.doc.data.scene||'');const dirty=el('save-status');if(dirty){dirty.textContent=state.dirty?'未保存':'保存済み';dirty.className=state.dirty?'badge warn':'badge ok'}const s=document.querySelector('[data-action=doc-save]');if(s)s.disabled=!state.dirty;const undo=document.querySelector('[data-action=doc-undo]'),redo=document.querySelector('[data-action=doc-redo]');if(undo)undo.disabled=!state.history.length;if(redo)redo.disabled=!state.future.length;updateDraftStatus()}
  function groupData(d,group){const a=d.assets;return group==='animation'?(a.animation??={}):((a.ui??={})[group]??={})}
- function orderMove(direction){const entries=normalized(),index=entries.findIndex(x=>x.key===selected),to=index+direction;if(index<0||to<0||to>=entries.length)return;
-  mutate(d=>{const refs=readEntries().map(x=>x.ref);const x=refs.splice(index,1)[0];refs.splice(to,0,x);d.asset_order=refs});}
+ function orderMove(direction){
+  const entries=normalized(),index=entries.findIndex(x=>x.key===selected),target=entries[index+direction];
+  if(index>=0&&target)return reorderLayer(selected,target.key,{full:true});
+ }
  // Operate on a cloned document, preserving all surviving asset references.
  function rewriteAssetReferences(doc,transform){
   for(const key of ['asset_order','critical','prefetch'])if(Array.isArray(doc[key]))doc[key]=doc[key].map(transform).filter(ref=>ref!==null);
@@ -1329,13 +1331,24 @@ const SceneStudio=(()=>{
   drawLayers();drawInspector();drawSoon();
   notice(`${selectedKeys.size}件の要素を貼り付けました。`);return true;
  }
- function reorderLayer(sourceKey,targetKey){
-  if(!sourceKey||!targetKey||sourceKey===targetKey||searchText.trim())return false;
+ async function planRootOrder(entries,from,to){
+  const drawn=drawnEntries(entries),indexByKey=new Map(drawn.map((entry,index)=>[entry.key,index]));
+  const owners=drawn.map(entry=>entry.eventChild?indexByKey.get(entry.ownerKey):null);
+  const plan=await api('/api/scene/reorder-roots',{from,to,owners},{quiet:true});
+  return plan.map(index=>drawn[index]);
+ }
+ async function reorderLayer(sourceKey,targetKey,{full=false}={}){
+  if(!sourceKey||!targetKey||sourceKey===targetKey||(!full&&searchText.trim()))return false;
+  const doc=state.doc,baseline=JSON.stringify(doc.data);
   const entries=normalized();
   const from=entries.findIndex(e=>e.key===sourceKey),to=entries.findIndex(e=>e.key===targetKey);
   if(from<0||to<0)return false;
-  mutate(d=>{const refs=entries.map(e=>e.ref);
-   refs.splice(to,0,refs.splice(from,1)[0]);d.asset_order=refs;},{full:false});
+  const order=await planRootOrder(entries,from,to);
+  if(state.doc!==doc||JSON.stringify(doc.data)!==baseline)return false;
+  mutate(d=>{
+   d.asset_order=order.filter(entry=>!entry.eventChild).map(entry=>entry.ref);
+   order.forEach((entry,index)=>{if(entry.eventChild)entry.eventAsset.layer=index;});
+  },{full});
   focusSelection(sourceKey);return true;
  }
  // Preserve DOM nodes, focus and scroll while a held key repeats.
@@ -2726,7 +2739,7 @@ const SceneStudio=(()=>{
     layerDragKey=row.dataset.sceneRow;event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('text/plain',layerDragKey);
    });
    row.addEventListener('dragover',event=>{if(layerDragKey){event.preventDefault();event.dataTransfer.dropEffect='move';}});
-   row.addEventListener('drop',event=>{event.preventDefault();const from=layerDragKey;layerDragKey=null;reorderLayer(from,row.dataset.sceneRow);});
+   row.addEventListener('drop',event=>{event.preventDefault();const from=layerDragKey;layerDragKey=null;attempt(()=>reorderLayer(from,row.dataset.sceneRow));});
    row.addEventListener('dragend',()=>{layerDragKey=null;});
   });
  }
@@ -2844,8 +2857,8 @@ const SceneStudio=(()=>{
   host.querySelector('[data-action=scene-copy]').onclick=copyAsset;
   host.querySelector('[data-action=scene-paste]').onclick=pasteAsset;
   host.querySelector('[data-action=scene-duplicate]').onclick=duplicateAsset;
-  host.querySelector('[data-action=scene-front]').onclick=()=>orderMove(1);
-  host.querySelector('[data-action=scene-back]').onclick=()=>orderMove(-1);
+  host.querySelector('[data-action=scene-front]').onclick=()=>attempt(()=>orderMove(1));
+  host.querySelector('[data-action=scene-back]').onclick=()=>attempt(()=>orderMove(-1));
   host.querySelector('[data-action=scene-delete]').onclick=deleteAsset;
  }
  function pointerDown(e){
