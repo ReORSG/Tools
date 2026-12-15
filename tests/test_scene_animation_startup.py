@@ -157,13 +157,14 @@ def test_armature_scopes_each_display_to_its_authored_atlas(tmp_path):
 
 @pytest.mark.integration
 def test_disk_sheet_identity_uses_content_and_relative_dependency_paths(tmp_path):
+    from server.bridge import animation_dependency_signature
+
     def cache_key(folder):
         folder.mkdir()
         source, texture = folder / 'example.ExportJson', folder / 'texture.png'
         source.write_bytes(b'source')
         texture.write_bytes(b'texture')
-        signature = tuple((str(p), p.stat().st_mtime_ns, p.stat().st_size)
-                          for p in (source, folder, texture))
+        signature = animation_dependency_signature((source, folder, texture))
         return (str(source), signature, 'motion', 1, 2), texture
 
     original, _ = cache_key(tmp_path / 'original')
@@ -172,7 +173,10 @@ def test_disk_sheet_identity_uses_content_and_relative_dependency_paths(tmp_path
     assert batch._disk_path(relocated) == first
     assert batch._disk_path((*original[:-2], 2, 2)) != first
     texture.write_bytes(b'changed')
-    assert batch._disk_path(relocated) != first
+    assert batch._disk_path(relocated) == first
+    refreshed = (relocated[0], animation_dependency_signature(
+        tuple(Path(name) for name, _, _ in relocated[1])), *relocated[2:])
+    assert batch._disk_path(refreshed) != first
 
 
 @pytest.mark.integration
@@ -221,8 +225,6 @@ def test_raster_discards_changed_dependencies_even_with_the_same_metadata(tmp_pa
     monkeypatch.setattr(batch, '_disk_write', lambda *_args: pytest.fail('stale sheet persisted'))
     monkeypatch.setattr(batch, '_raster_sheet', changed)
 
-    # The model cache still identifies this dependency set by metadata.
-    monkeypatch.setattr(batch, 'animation_source_signature', lambda *_args: key[1])
     assert batch._load_or_raster(tmp_path, entry, 0, 1, key) is None
 
 

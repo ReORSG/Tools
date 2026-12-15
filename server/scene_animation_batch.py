@@ -23,7 +23,6 @@ from threading import RLock
 from PIL import Image
 
 from . import scene_logic
-from .asset_dictionary import hash_file
 from .scene_render import (_asset_path, animation_raster_frames, prepare_animation_raster,
                            render_animation_raster, animation_source_signature)
 
@@ -56,14 +55,21 @@ def _disk_path(key: tuple) -> Path:
     source, signature, motion, start, count = key
     file = Path(source)
     dependencies = {}
-    for name, _, _ in signature:
+    source_digest = None
+    for name, modified, digest in signature:
         path = Path(name)
-        if path != file and not path.is_dir():
+        if modified == -1:
+            raise ValueError("Missing animation cache dependency")
+        if path == file:
+            source_digest = digest
+        elif digest is not None:
             relative = Path(os.path.relpath(path, file.parent)).as_posix()
-            dependencies[relative] = hash_file(path)
+            dependencies[relative] = digest
+    if source_digest is None:
+        raise ValueError("Missing animation source digest")
     parameters = json.dumps([motion, start, count], ensure_ascii=False, separators=(',', ':'))
     preimage = scene_logic.call('pose-cache-preimage', {
-        'version': CACHE_FORMAT_VERSION, 'source': hash_file(file),
+        'version': CACHE_FORMAT_VERSION, 'source': source_digest,
         'dependencies': dependencies, 'parameters': parameters,
     })
     digest = hashlib.sha256(bytes.fromhex(preimage)).hexdigest()
@@ -136,10 +142,6 @@ def _load_or_raster(root: Path, entry: dict, start: int, count: int, key: tuple)
     sheet = cached if cached is not None else _raster_sheet(root, entry, start, count)
     try:
         if animation_source_signature(root, Path(key[0])) != key[1]:
-            return None
-        # The cache key is content-addressed. A writer can preserve timestamps
-        # and sizes while changing the source or one of its dependencies.
-        if cache_path is not None and _disk_path(key) != cache_path:
             return None
     except (OSError, ValueError):
         return None
