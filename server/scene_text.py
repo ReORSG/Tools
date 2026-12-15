@@ -97,7 +97,7 @@ def iter_text_owners(document):
                 pending.append((f'{ref}.events[{index}].asset.data', spec['group'], spec['data'], depth+1))
 
 
-def _validate_document_text(document) -> tuple[list[str], list]:
+def _validate_draft_text(document) -> tuple[list[str], list]:
     issues = []
     valid = []
     count = 0
@@ -127,6 +127,22 @@ def _validate_document_text(document) -> tuple[list[str], list]:
             if style is not None:
                 valid.append((reference, label, style))
     return issues, valid
+
+
+def _validate_document_text(document) -> tuple[list[str], list]:
+    if isinstance(document, dict) and document.get('version') == 2:
+        try:
+            payload = compact_json_bytes(document)
+        except (ValueError, RecursionError):
+            return _validate_draft_text(document)
+        shared = scene_logic.call('scene-text-labels', payload)
+        if isinstance(shared, list):
+            return [], shared
+        issues, valid = _validate_draft_text(document)
+        if not issues and isinstance(shared, dict):
+            issues.append(f"付属テキストの設定が不正です。({shared['error']})")
+        return issues, valid
+    return _validate_draft_text(document)
 
 
 def document_text_errors(document) -> list[str]:

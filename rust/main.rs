@@ -73,6 +73,7 @@ fn run() -> io::Result<()> {
             "upgrade-scene"
                 | "preview-scene-document"
                 | "generated-scene-references"
+                | "scene-text-labels"
                 | "quest-scene-buttons"
         )
     ) {
@@ -152,6 +153,7 @@ fn run() -> io::Result<()> {
         Some("animation-widget-matrices") => widget::matrices(&input),
         Some("text-raster-bounds") => text::raster_bounds(&input),
         Some("validate-text-labels") => text::validate_labels(&input),
+        Some("scene-text-labels") => text::document_labels(&input),
         Some("configure-toggle-group") => toggle_group::configure(&input),
         None | Some("upgrade-scene") => {
             scene_logic::migration::upgrade_document_with_limit(&input, limit)

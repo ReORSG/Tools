@@ -1,4 +1,40 @@
-use scene_logic::text::{MAX_SCENE_LABELS, Raster};
+use scene_logic::document::attached_text;
+use scene_logic::text::{Label, MAX_SCENE_LABELS, Raster};
+
+fn label_style(label: Label<'_>) -> serde_json::Value {
+    serde_json::json!({
+        "code": 0, "spacing": label.line_spacing(), "rgba": label.rgba(),
+        "font_path": format!("assets/{}", label.font().relative()),
+        "font_face": label.font().face(),
+    })
+}
+
+pub fn document_labels(input: &str) -> Result<String, String> {
+    let raw = scene_logic::json::parse_value(input)?;
+    let Some(scene) = super::edit::editable_scene(&raw) else {
+        return Ok("null".into());
+    };
+    let Ok(layout) = scene.layout() else {
+        return Ok("null".into());
+    };
+    let labels = match attached_text(&layout) {
+        Ok(labels) => labels,
+        Err(error) => return Ok(serde_json::json!({"error": format!("{error:?}")}).to_string()),
+    };
+    let entries = labels
+        .into_iter()
+        .flat_map(|(owner, labels)| {
+            labels.into_iter().enumerate().map(move |(index, label)| {
+                serde_json::json!([
+                    format!("{}.texts[{index}]", owner.as_str()),
+                    {"text": label.text(), "font": label.font().path(), "font_size": label.font_size()},
+                    label_style(label),
+                ])
+            })
+        })
+        .collect::<Vec<_>>();
+    serde_json::to_string(&entries).map_err(|error| error.to_string())
+}
 
 pub fn validate_labels(input: &str) -> Result<String, String> {
     let labels: Vec<serde_json::Value> = scene_logic::json::parse(input)?;
@@ -13,11 +49,7 @@ pub fn validate_labels(input: &str) -> Result<String, String> {
                 return serde_json::json!({"code": 1});
             }
             match label(value) {
-                Ok(label) => serde_json::json!({
-                    "code": 0, "spacing": label.line_spacing(), "rgba": label.rgba(),
-                    "font_path": format!("assets/{}", label.font().relative()),
-                    "font_face": label.font().face(),
-                }),
+                Ok(label) => label_style(label),
                 Err(error) => serde_json::json!({"code": error_code(error)}),
             }
         })
