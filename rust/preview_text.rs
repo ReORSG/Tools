@@ -1,4 +1,5 @@
 use crate::preview_geometry::{RASTER_TO_LOCAL, WORLD_TO_CANVAS};
+use scene_logic::button::pressed_transform;
 use scene_logic::drawing::Rect;
 use scene_logic::geometry::Affine;
 use scene_logic::text::TextPlacement;
@@ -37,9 +38,11 @@ pub extern "C" fn text_geometry(
     offset_y: f64,
     width: u32,
     height: u32,
+    press: f64,
 ) {
     let flip = [flip & 1 != 0, flip & 2 != 0];
     let owner = Affine::placement([px, py], [sx, sy], angle, flip);
+    let owner = pressed_transform(owner, press).unwrap_or(owner);
     let placement = TextPlacement::new(owner, flip, [offset_x, offset_y], [width, height]);
     // Canvas = viewport center * Y reflection * world label * raster Y reflection.
     LABEL.set(Some(LabelGeometry {

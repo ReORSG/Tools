@@ -588,8 +588,8 @@ const SceneStudio=(()=>{
  function textGeometry(e,label,raster,press=1){
   const core=clock();
   const flip=Number(Boolean(e.item.flip_x))+2*Number(Boolean(e.item.flip_y));
-  core.text_geometry(value(e,'px'),value(e,'py'),drawScale(e,'sx')*press,drawScale(e,'sy')*press,
-   value(e,'rotate'),flip,label.offset_x,label.offset_y,raster.width,raster.height);
+  core.text_geometry(value(e,'px'),value(e,'py'),drawScale(e,'sx'),drawScale(e,'sy'),
+   value(e,'rotate'),flip,label.offset_x,label.offset_y,raster.width,raster.height,press);
   return core;
  }
  function drawAttachedTexts(ctx,e,press=1){
@@ -631,7 +631,7 @@ const SceneStudio=(()=>{
   else {ctx.fillStyle='#7b8ca633';ctx.strokeStyle='#a3b9d0';ctx.setLineDash([8,6]);ctx.fillRect(b[0],-b[3],b[2]-b[0],b[3]-b[1]);ctx.strokeRect(b[0],-b[3],b[2]-b[0],b[3]-b[1]);ctx.setLineDash([]);}
   ctx.restore();
   drawAttachedTexts(ctx,e,press);
-  return {...placement,width,height,sx:placement.sx*press,sy:placement.sy*press,bounds:b,missing:!data};
+  return {...placement,width,height,bounds:b,missing:!data};
  }
  function corners(g){
   const b=g.bounds||[-g.width/2,-g.height/2,g.width/2,g.height/2];
