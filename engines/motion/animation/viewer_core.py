@@ -1500,7 +1500,8 @@ def validate_skin_overrides(model: ArmatureModel, values: Mapping[str, str]) -> 
 
 def _compose_pose_uncached(model: ArmatureModel, movement: MovementDef, frame: float,
                            hidden: frozenset[str] = frozenset(),
-                           hair_layer: str = 'original') -> list[PlacedSprite]:
+                           hair_layer: str = 'original', *,
+                           bone_matrices: Mapping[str, tuple[float, ...]] | None = None) -> list[PlacedSprite]:
     """Compute the original pose. Used during precomputation and for subframes."""
     by_name = {bone.name: bone for bone in model.bones}
     world: dict[str, CocosBoneWorld] = {}
@@ -1523,7 +1524,7 @@ def _compose_pose_uncached(model: ArmatureModel, movement: MovementDef, frame: f
         return resolved
 
     for bone in model.bones:
-        transform = resolve(bone).matrix
+        transform = resolve(bone).matrix if bone_matrices is None else bone_matrices[bone.name]
         state = frame_state(movement.timelines.get(bone.name, ()), frame)
         display_index = int(state.get('dI', bone.display_index)) if state else bone.display_index
         if display_index < 0 or display_index >= len(bone.displays) or bone.name in hidden:
@@ -1862,14 +1863,17 @@ def render_armature(model: ArmatureModel, movement: MovementDef, frame: float,
                     flip_screen_y: bool = False,
                     flip_uv_x: bool = False,
                     hair_layer: str = 'original',
-                    opaque_background: bool = False) -> tuple[Image.Image,list[tuple[str,list[tuple[float,float]]]]]:
+                    opaque_background: bool = False, *,
+                    bone_matrices: Mapping[str, tuple[float, ...]] | None = None) -> tuple[Image.Image,list[tuple[str,list[tuple[float,float]]]]]:
     if width<=0 or height<=0 or width*height>RENDER_PIXEL_LIMIT:
         raise ValueError('描画領域のサイズが上限を超えています')
     # Opaque GUI output matches the GPU framebuffer for additive sprites.
     # PNG export preserves the transparent background by default.
     bg = CANVAS_BACKGROUND + (255,) if opaque_background else (0,0,0,0)
     output = Image.new('RGBA', (width,height), bg)
-    placed = compose_pose(model, movement, frame, hidden, hair_layer)
+    placed = (compose_pose(model, movement, frame, hidden, hair_layer)
+              if bone_matrices is None else _compose_pose_uncached(
+                  model, movement, frame, hidden, hair_layer, bone_matrices=bone_matrices))
     polys = []
     for item in placed:
         _draw_affine_sprite(output,item,scale,camera,

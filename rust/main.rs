@@ -48,6 +48,7 @@ fn run() -> io::Result<()> {
         Some("scroll-event-plan") => scroll_edit::event_plan(&input),
         Some("atlas-restore") => atlas::restore(&input),
         Some("animation-raster-frames") => animation::raster_frames(&input),
+        Some("animation-bone-matrices") => animation::bone_matrices(&input),
         Some("configure-toggle-group") => toggle_group::configure(&input),
         None | Some("upgrade-scene") => scene_logic::migration::upgrade_document(&input)
             .map(|(document, _)| document.to_string())

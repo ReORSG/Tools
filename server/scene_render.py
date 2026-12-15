@@ -10,6 +10,7 @@ import base64
 import io
 import math
 from functools import lru_cache
+from graphlib import TopologicalSorter
 from pathlib import Path
 from typing import Any
 
@@ -280,9 +281,37 @@ def prepare_animation_raster(root: Path, record: dict) -> dict:
 
 
 def animation_raster_frames(prepared: dict, start: int, count: int) -> list[int]:
-    return scene_logic.call('animation-raster-frames', {
+    frames = scene_logic.call('animation-raster-frames', {
         'start': start, 'count': count, 'duration': prepared['movement'].duration,
     })
+    if not prepared['is_ui']:
+        prepared['bone_matrices'] = _animation_bone_matrices(prepared, frames)
+    return frames
+
+
+def _animation_bone_matrices(prepared: dict, frames: list[int]) -> dict:
+    from engines.motion.animation import viewer_core
+    bones = {bone.name: bone for bone in prepared['model'].bones}
+    parents = {name: (bone.parent,) if bone.parent in bones else ()
+               for name, bone in bones.items()}
+    names = list(TopologicalSorter(parents).static_order())
+    indices = {name: index for index, name in enumerate(names)}
+    timelines = prepared['movement'].timelines
+    poses = []
+    unique_frames = list(dict.fromkeys(frames))
+    for frame in unique_frames:
+        transforms = []
+        for name in names:
+            state = viewer_core.frame_state(timelines.get(name, ()), frame)
+            local = viewer_core.combined_bone_components(bones[name].rest, state)
+            transforms.append([local[key] for key in ('x', 'y', 'cX', 'cY', 'kX', 'kY')])
+        poses.append(transforms)
+    matrices = scene_logic.call('animation-bone-matrices', {
+        'parents': [indices[parents[name][0]] if parents[name] else None for name in names],
+        'poses': poses,
+    })
+    return {frame: dict(zip(names, (tuple(matrix) for matrix in pose)))
+            for frame, pose in zip(unique_frames, matrices)}
 
 
 def render_animation_raster(prepared: dict, frame: int) -> Image.Image:
@@ -296,7 +325,8 @@ def render_animation_raster(prepared: dict, frame: int) -> Image.Image:
     if prepared['is_ui']:
         frame_image, _ = viewer_core.render_ui_export(*args)
     else:
-        frame_image, _ = viewer_core.render_armature(*args, opaque_background=False)
+        frame_image, _ = viewer_core.render_armature(
+            *args, opaque_background=False, bone_matrices=prepared['bone_matrices'][frame])
     return frame_image
 
 def scene_image(root: Path, group: str, record: object, state: str = 'normal', frame: int = 0, *, animation_max_side: int | None = None, require_native: bool = False) -> dict[str, object]:

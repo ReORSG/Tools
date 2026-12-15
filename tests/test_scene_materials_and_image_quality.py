@@ -116,7 +116,7 @@ def test_animation_frame_sheet_uses_native_pixels_without_thumbnail(monkeypatch,
         assert record['key']=='run'
         return {'raster_width':width,'raster_height':height,
                 'width':width,'height':height,'bounds':[0,0,width,height],
-                'movement':SimpleNamespace(duration=3)}
+                'movement':SimpleNamespace(duration=3),'is_ui':True}
     frames=[]
     def fake_render(prepared,frame):
         calls['render']+=1

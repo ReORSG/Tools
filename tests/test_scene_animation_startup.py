@@ -12,7 +12,7 @@ import pytest
 from PIL import Image
 
 from server import scene_animation_batch as batch
-from server.scene_render import scene_image
+from server.scene_render import animation_raster_frames, prepare_animation_raster, scene_image
 
 SOURCE = Path(__file__).parent / 'fixtures' / 'motion'
 
@@ -41,7 +41,20 @@ def image_for_frame(sheet, frame):
 
 @pytest.mark.integration
 def test_lossless_sheet_matches_individual_renderer(tmp_path):
+    from engines.motion.animation import viewer_core
+
     entry = motion_asset(tmp_path)
+    prepared = prepare_animation_raster(tmp_path, entry)
+    frames = animation_raster_frames(prepared, 0, 12)
+    for index in set(frames):
+        model, movement = prepared['model'], prepared['movement']
+        original = viewer_core._compose_pose_uncached(model, movement, index)
+        shared = viewer_core._compose_pose_uncached(
+            model, movement, index, bone_matrices=prepared['bone_matrices'][index])
+        assert [part.bone_name for part in shared] == [part.bone_name for part in original]
+        for part, reference in zip(shared, original):
+            assert part.matrix == pytest.approx(reference.matrix)
+
     sheet = batch._raster_sheet(tmp_path, entry, 0, 12)
     for index in range(12):
         frame = scene_image(tmp_path, 'animation', entry, frame=index)

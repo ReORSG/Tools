@@ -1,4 +1,4 @@
-use scene_logic::animation::frame_at;
+use scene_logic::animation::{Bone, Timeline, Transform, frame_at, pose};
 
 pub fn raster_frames(input: &str) -> Result<String, String> {
     let request = scene_logic::json::parse_value(input)?;
@@ -27,4 +27,60 @@ pub fn raster_frames(input: &str) -> Result<String, String> {
         })
         .collect::<Result<Vec<_>, _>>()?;
     Ok(format!("{frames:?}"))
+}
+
+pub fn bone_matrices(input: &str) -> Result<String, String> {
+    let request = scene_logic::json::parse_value(input)?;
+    let parents = request["parents"]
+        .as_array()
+        .ok_or("Invalid bone parents")?;
+    let poses = request["poses"]
+        .as_array()
+        .filter(|poses| (1..=12).contains(&poses.len()))
+        .ok_or("Invalid pose batch")?;
+    let matrices = poses
+        .iter()
+        .map(|transforms| {
+            let transforms = transforms
+                .as_array()
+                .filter(|transforms| transforms.len() == parents.len())
+                .ok_or("Invalid bone transforms")?;
+            let bones = parents
+                .iter()
+                .zip(transforms)
+                .map(|(parent, components)| {
+                    let parent = if parent.is_null() {
+                        None
+                    } else {
+                        Some(
+                            parent
+                                .as_u64()
+                                .and_then(|index| usize::try_from(index).ok())
+                                .ok_or("Invalid bone parent")?,
+                        )
+                    };
+                    let pair = |index: usize| {
+                        Some([components[index].as_f64()?, components[index + 1].as_f64()?])
+                    };
+                    Ok(Bone {
+                        parent,
+                        rest: Transform {
+                            position: pair(0).ok_or("Invalid bone position")?,
+                            scale: pair(2).ok_or("Invalid bone scale")?,
+                            skew: pair(4).ok_or("Invalid bone skew")?,
+                        },
+                        display: -1,
+                        timeline: Timeline::new(&[]).map_err(|error| format!("{error:?}"))?,
+                    })
+                })
+                .collect::<Result<Vec<_>, String>>()?;
+            let evaluated = pose(&bones, 0).map_err(|error| format!("{error:?}"))?;
+            let matrices: Vec<_> = evaluated.into_iter().map(|bone| bone.matrix.0).collect();
+            if matrices.iter().flatten().any(|value| !value.is_finite()) {
+                return Err("Non-finite bone matrix".into());
+            }
+            Ok(matrices)
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    Ok(format!("{matrices:?}"))
 }
