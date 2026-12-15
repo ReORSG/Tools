@@ -56,6 +56,7 @@ fn output(plist: &Plist, input_size: usize, atlas: bool) -> Result<Value, &'stat
             .is_some_and(|value| match value.as_ref() {
                 Plist::String(text) => !text.is_empty(),
                 Plist::Data(bytes) => !bytes.is_empty(),
+                Plist::Array(bytes) => !bytes.is_empty(),
                 _ => false,
             })
     {
