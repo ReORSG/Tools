@@ -31,9 +31,12 @@ const SceneStudio=(()=>{
  function previewRoots(){return previewDocument?readEntries(previewDocument):normalized();}
  function previewScrollGroups(){return scrollGroups(previewData());}
  function clearPreviewPress(){
+  const press=previewPress;
   previewPress=null;
   pressedButtons.clear();
   previewClock?.preview_input_cancel();
+  const canvas=press&&el('preview');
+  if(canvas?.hasPointerCapture?.(press.id))canvas.releasePointerCapture(press.id);
  }
  const NUDGE_STEP=1, NUDGE_LARGE_STEP=10, POSITION_LIMIT=1000000;
  const ARROW_DIRECTIONS={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,1],ArrowDown:[0,-1]};
@@ -3639,12 +3642,10 @@ const SceneStudio=(()=>{
   el('preview').addEventListener('pointermove',e=>{
    const press=previewPress;if(!press||press.id!==e.pointerId||press.group!=='button')return;
    const inside=el('preview-interact').checked&&previewHit(e)?.key===press.key;
-   if(clock().preview_input_move(e.pointerId,version,Number(inside))){pressedButtons.clear();drawSoon();}
+   if(clock().preview_input_move(e.pointerId,version,Number(inside))){clearPreviewPress();drawSoon();}
   });
   el('preview-interact').addEventListener('change',()=>{
-   if(!el('preview-interact').checked&&previewPress){
-    clock().preview_input_cancel();pressedButtons.clear();drawSoon();
-   }
+   if(!el('preview-interact').checked&&previewPress){clearPreviewPress();drawSoon();}
   });
   const previewRelease=e=>{
    const press=previewPress;

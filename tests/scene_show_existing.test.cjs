@@ -14,7 +14,7 @@ const source=fs.readFileSync(path.join(__dirname,'../web/scene_editor.js'),'utf8
 const marker='return {render,reset,readEntries,';
 assert.ok(source.includes(marker));
 const instrumented=source.replace(marker,
- 'return {copyAsset,pasteAsset,updateSelection,updateIsometric,previewSnapshot,switchPreviewToggle,applyInteraction,returnToEditedPreview,rewriteAssetReferences,rewriteTargetEvents,renameDocument,planDeletion,planDuplicate,planRootOrder,rewriteScrollEventReferences,normalized,render,reset,readEntries,');
+ 'return {copyAsset,pasteAsset,updateSelection,updateIsometric,previewSnapshot,switchPreviewToggle,applyInteraction,returnToEditedPreview,rewriteAssetReferences,rewriteTargetEvents,renameDocument,planDeletion,planDuplicate,planRootOrder,rewriteScrollEventReferences,normalized,render,reset,readEntries,clearPreviewPress,setPreviewPress:press=>{previewPress=press;},');
 const show=target=>({type:'show_existing',target});
 const hide=target=>({type:'hide',target});
 const image=name=>({file:'./assets/'+name+'.png',px:12,py:34,sx:1,sy:1,rotate:0});
@@ -36,6 +36,17 @@ const setup=(doc,globals={})=>{
  const click=name=>editor.switchPreviewToggle(editor.normalized().find(e=>e.group==='toggle button'&&e.name===name));
  return {editor,visible,click};
 };
+test('clearing a preview press releases browser capture once',()=>{
+ const released=[];
+ const canvas={hasPointerCapture:id=>id===7,releasePointerCapture:id=>released.push(id)};
+ const {editor}=setup(root({}),{document:{addEventListener:()=>{},getElementById:()=>canvas}});
+ editor.setPreviewPress({id:7});
+ editor.clearPreviewPress();
+ editor.clearPreviewPress();
+ editor.setPreviewPress({id:8});
+ editor.clearPreviewPress();
+ assert.deepEqual(released,[7]);
+});
 test('isometric edits apply the projected state only when valid',()=>{
  const {editor}=setup(root({}));
  const iso={x:-2.5,y:7.5,z:2,tile_width:128,tile_height:64,snap:true};
