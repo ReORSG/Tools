@@ -45,7 +45,9 @@ mod text_label;
 
 #[cfg(target_arch = "wasm32")]
 mod browser {
-    use scene_logic::animation::{ARMATURE_FPS, AnimationClock, HiddenPlayback, frame_at};
+    use scene_logic::animation::{
+        ARMATURE_FPS, AnimationClock, HiddenPlayback, frame_at, logical_frame,
+    };
     use std::cell::RefCell;
 
     const PREVIEW: &str = "preview";
@@ -92,8 +94,11 @@ mod browser {
                 .sample(PREVIEW, timestamp_ms)
                 .expect("invalid preview timestamp")
                 .expect("preview clock has not started");
-            // Add the elapsed 60 Hz ticks to the selected preview frame.
-            preview.origin_frame + (sample.seconds * ARMATURE_FPS).floor()
+            // The editor clock has no clip boundary. Its consumers apply clip
+            // looping and holding after adding the elapsed ticks to the seek position.
+            let ticks = logical_frame(sample.seconds, ARMATURE_FPS, f64::MAX, false)
+                .expect("invalid preview elapsed time");
+            preview.origin_frame + ticks
         })
     }
 
