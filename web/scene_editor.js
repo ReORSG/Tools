@@ -3512,6 +3512,23 @@ const SceneStudio=(()=>{
    clear(d.assets?.ui);clear(d.assets?.animation);clear(d.assets?.background);
   }
  }
+ async function editSceneAudioRegistration(doc,type,name,destination){
+  const next=clone(doc);
+  if(next.version===2){
+   next.asset_order=readEntries(next).map(entry=>entry.ref);
+   const source=type+'.'+name;
+   const updated=destination===null
+    ?await api('/api/scene/delete-assets',{document:next,selected:[source],initial_choices:{}},{quiet:true})
+    :await api('/api/scene/rename-asset',{document:next,source,name:destination},{quiet:true});
+   // Older SceneLogic pins leave background button sound references unchanged.
+   if(updated&&(type!=='se'||!Object.values(updated.assets.background).some(record=>record?.button?.se===name)))
+    return preserveSceneRegistryOrder(doc,updated);
+  }
+  const draft=clone(doc);
+  if(destination===null)removeSceneAudio(draft,type,name);
+  else renameSceneAudio(draft,type,name,destination);
+  return draft;
+ }
  async function editSceneAudio(initialType='bgm',initialName=''){
   const doc=state.doc;
   if(!doc||state.route!=='scene')return;
@@ -3640,16 +3657,20 @@ const SceneStudio=(()=>{
    if(event.target.checked&&!allowHcaDecoder&&!confirm('アプリ直下のvgmstream-win64/vgmstream-cli.exeを使うHCA変換を許可しますか？')){event.target.checked=false;return;}
    allowHcaDecoder=event.target.checked;audioCache.clear();stopTrial();stopSceneAudio();
   };
-  get('scene-audio-apply').onclick=()=>attempt(()=>{
+  get('scene-audio-apply').onclick=()=>attempt(async()=>{
    if(!active())return;
    const name=nameInput.value.trim(),oldName=selectedName,file=draftFile,oldPath=originalPath();
    if(!validateAssetName(name))throw Error('登録名は1～128文字の英数字・_・-・.を指定してください。');
    if(name!==oldName&&Object.hasOwn(existing(),name))throw Error('同名の音声が登録されています。');
    if(!file||((oldName===null||file!==oldPath)&&!fileSet.has(file)))throw Error('一覧から音源を選択してください。');
    const critical=get('scene-audio-critical').checked,prefetch=get('scene-audio-prefetch').checked;
+   const kind=type,baseline=JSON.stringify(doc.data);
+   const edited=oldName!==null&&oldName!==name?await editSceneAudioRegistration(doc.data,kind,oldName,name):null;
+   if(!active()||type!==kind||selectedName!==oldName||JSON.stringify(doc.data)!==baseline)return;
+   if(nameInput.value.trim()!==name||draftFile!==file||get('scene-audio-critical').checked!==critical||get('scene-audio-prefetch').checked!==prefetch)return;
    stopTrial();stopSceneAudio(type);audioCache.clear();
    mutate(d=>{
-    if(oldName!==null&&oldName!==name)renameSceneAudio(d,type,oldName,name);
+    if(edited)Object.assign(d,edited);
     if(oldName===null||file!==oldPath)d.assets[type]={...(d.assets[type]||{}),[name]:{file:'./'+file}};
     const ref=type+'.'+name;
     for(const [key,enabled] of [['critical',critical],['prefetch',prefetch]]){const refs=new Set(d[key]||[]);enabled?refs.add(ref):refs.delete(ref);d[key]=[...refs];}
@@ -3658,10 +3679,13 @@ const SceneStudio=(()=>{
    updateAudioControls();selectRegistration(name);dialog.querySelector('.dialog-error').hidden=true;dismissNotice();status.textContent=`${type}.${name} を反映しました。シーンの保存で確定します。`;
   });
   dialog.addEventListener('keydown',event=>{if(!event.isComposing&&(event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='s'){event.preventDefault();event.stopPropagation();if(!get('scene-audio-apply').disabled)get('scene-audio-apply').click();}});
-  get('scene-audio-delete').onclick=()=>{
+  get('scene-audio-delete').onclick=()=>attempt(async()=>{
    if(selectedName===null||!canLeave()||!confirm(`${type}.${selectedName} の登録を削除しますか？${type==='se'?' 関連するSE参照も解除します。':''} 音源ファイルは削除しません。`))return;
-   const name=selectedName;stopTrial();stopSceneAudio(type);mutate(d=>removeSceneAudio(d,type,name),{full:false});updateAudioControls();selectRegistration(Object.keys(existing())[0]??null);status.textContent=`${type}.${name} の登録を削除しました。`;
-  };
+   const name=selectedName,kind=type,baseline=JSON.stringify(doc.data);
+   const edited=await editSceneAudioRegistration(doc.data,kind,name,null);
+   if(!active()||type!==kind||selectedName!==name||JSON.stringify(doc.data)!==baseline)return;
+   stopTrial();stopSceneAudio(type);mutate(d=>Object.assign(d,edited),{full:false});updateAudioControls();selectRegistration(Object.keys(existing())[0]??null);status.textContent=`${type}.${name} の登録を削除しました。`;
+  });
   selectRegistration(Object.hasOwn(existing(),initialName)?initialName:(Object.keys(existing())[0]??null));
   await refreshFiles();
  }

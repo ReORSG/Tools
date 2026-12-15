@@ -14,7 +14,7 @@ const source=fs.readFileSync(path.join(__dirname,'../web/scene_editor.js'),'utf8
 const marker='return {render,reset,readEntries,';
 assert.ok(source.includes(marker));
 const instrumented=source.replace(marker,
- 'return {audioPreviewData,playSceneSound,playSelectedPreviewBgm,pruneSceneAudio,copyAsset,pasteAsset,updateSelection,updateIsometric,previewSnapshot,switchPreviewToggle,applyInteraction,returnToEditedPreview,rewriteAssetReferences,rewriteTargetEvents,renameDocument,planDeletion,planDuplicate,planRootOrder,rewriteScrollEventReferences,normalized,render,reset,readEntries,clearPreviewPress,setPreviewPress:press=>{previewPress=press;},');
+ 'return {editSceneAudioRegistration,audioPreviewData,playSceneSound,playSelectedPreviewBgm,pruneSceneAudio,copyAsset,pasteAsset,updateSelection,updateIsometric,previewSnapshot,switchPreviewToggle,applyInteraction,returnToEditedPreview,rewriteAssetReferences,rewriteTargetEvents,renameDocument,planDeletion,planDuplicate,planRootOrder,rewriteScrollEventReferences,normalized,render,reset,readEntries,clearPreviewPress,setPreviewPress:press=>{previewPress=press;},');
 const show=target=>({type:'show_existing',target});
 const hide=target=>({type:'hide',target});
 const image=name=>({file:'./assets/'+name+'.png',px:12,py:34,sx:1,sy:1,rotate:0});
@@ -481,6 +481,31 @@ test('asset rename applies shared reference slots without changing the edited so
  assert.equal(next.assets.ui.image.renamed.file,doc.assets.ui.image.a.file);
  assert.equal(next.assets.ui['toggle button'].owner.events[0].target,ref('renamed'));
  assert.equal(next.assets.ui['toggle button'].owner.events[1].asset.data.events[0].target,ref('renamed'));
+});
+test('audio registration edits call the typed scene bridge and preserve background references with older pins',async()=>{
+ const doc=root({});
+ doc.version=2;
+ Object.assign(doc.assets,{bgm:{},se:{tap:{file:'./assets/tap.wav'}},background:{main:{button:{se:'tap'}}}});
+ const {editor}=setup(doc,{clone:structuredClone,api:async(path,request)=>{
+  const result=structuredClone(request.document);
+  if(path==='/api/scene/rename-asset'){
+   assert.equal(request.source,'se.tap');
+   result.assets.se[request.name]=result.assets.se.tap;
+   delete result.assets.se.tap;
+  }else{
+   assert.equal(path,'/api/scene/delete-assets');
+   assert.deepEqual(Array.from(request.selected),['se.confirm']);
+   result.assets.background.main.button={};
+   delete result.assets.se.confirm;
+  }
+  return result;
+ }});
+ const renamed=await editor.editSceneAudioRegistration(doc,'se','tap','confirm');
+ assert.equal(renamed.assets.background.main.button.se,'confirm');
+ assert.equal(doc.assets.background.main.button.se,'tap');
+ const deleted=await editor.editSceneAudioRegistration(renamed,'se','confirm',null);
+ assert.equal(deleted.assets.background.main.button.se,undefined);
+ assert.deepEqual(Object.keys(deleted.assets.se),[]);
 });
 test('typed edits retain the source registry order used for later edits',async()=>{
  const doc=root({zebra:toggle(true,[],'tabs'),alpha:toggle(false,[],'tabs')},['b','a','c']);
