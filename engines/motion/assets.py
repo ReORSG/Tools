@@ -1,23 +1,14 @@
-"""Defensive Cocos Studio 1.x metadata and atlas diagnostic reader.
-
-This does NOT reimplement the unavailable Viewer v26 skeletal pose renderer.
-Sprite restoration is for diagnostic thumbnails, not a golden-equivalent renderer.
-"""
+"""Read Cocos Studio 1.x metadata and report asset dependencies."""
 from __future__ import annotations
-import base64
-import io
 import json
 from pathlib import Path
-import zlib
 
 from .core import _depth, sha256_file, uid
 from .exportjson import read_motion_exportjson, resolve_dependencies
-from .plist import MAX_PLIST_BYTES, choose_atlas_texture, frame_entries, load as load_plist, load_atlas_document, particle_texture_file
+from .plist import choose_atlas_texture, frame_entries, load_atlas_document, particle_texture_file
 
 MAX_EXPORT_BYTES = 24 * 1024 * 1024
 MAX_IMAGE_BYTES = 40 * 1024 * 1024
-MAX_DECOMPRESSED_BYTES = 40 * 1024 * 1024
-MAX_PIXELS = 16_000_000
 MAX_FRAMES = 15000
 
 
@@ -33,19 +24,6 @@ def resolve_child(root: Path, reference: str) -> Path:
     if not target.is_relative_to(base) or target == base:
         raise ValueError(f'素材フォルダー外を参照するパスは読み込めません: {reference}')
     return target
-
-
-def read_plist(path: Path):
-    if path.stat().st_size > MAX_PLIST_BYTES:
-        raise ValueError('plistのファイルサイズが上限を超えています。')
-    raw = path.read_bytes()
-    if b'<!ENTITY' in raw.upper():
-        # plistlib's XML reader does not need external entities.
-        raise ValueError('外部Entityを含むplistは読み込めません。')
-    data = load_plist(io.BytesIO(raw))
-    if not isinstance(data, dict):
-        raise ValueError('plistのトップレベルが辞書ではありません。')
-    return data
 
 
 def _list(value):
@@ -197,56 +175,3 @@ def load_asset(path: Path, root: Path | None = None) -> tuple[str, dict, list[st
              'armatures': parsed['armatures'], 'dependencies': dependencies,
              'unresolved_references': sorted(set(unresolved)), 'bone_count': parsed['bone_count']}
     return asset_id, asset, warnings
-
-
-def extract_diagnostic_sprite(plist_path: Path, name: str):
-    """Best-effort RGBA image for inspection; orientation requires Viewer regression."""
-    from PIL import Image
-    from .animation.viewer_core import extract_sprite, parse_frames
-
-    Image.MAX_IMAGE_PIXELS = MAX_PIXELS
-    plist_path = Path(plist_path).resolve(strict=True)
-    root = plist_path.parent
-    plist = read_plist(plist_path)
-    frames = plist.get('frames', {})
-    if name not in frames:
-        raise ValueError(f'フレーム「{name}」がありません。')
-    frame = frames[name]
-    if not isinstance(frame, dict):
-        raise ValueError('アトラスFrameが辞書ではありません。')
-    embedded = plist.get('metadata', {}).get('textureImageData')
-    if isinstance(embedded, str):
-        encoded = base64.b64decode(embedded, validate=True)
-        if len(encoded) > MAX_IMAGE_BYTES:
-            raise ValueError('埋込画像が容量上限を超えています。')
-        if encoded.startswith((b'\x78\x9c', b'\x78\xda', b'\x78\x01')):
-            decompressor = zlib.decompressobj()
-            raw = decompressor.decompress(encoded, MAX_DECOMPRESSED_BYTES + 1)
-            if decompressor.unconsumed_tail or len(raw) > MAX_DECOMPRESSED_BYTES:
-                raise ValueError('埋込画像の展開後容量が上限を超えています。')
-            raw += decompressor.flush(MAX_DECOMPRESSED_BYTES + 1 - len(raw))
-            if len(raw) > MAX_DECOMPRESSED_BYTES:
-                raise ValueError('埋込画像の展開後容量が上限を超えています。')
-        else:
-            raw = encoded
-        image = Image.open(io.BytesIO(raw))
-    elif isinstance(embedded, bytes):
-        if len(embedded) > MAX_IMAGE_BYTES:
-            raise ValueError('埋込画像が容量上限を超えています。')
-        image = Image.open(io.BytesIO(embedded))
-    else:
-        file = _atlas_dependency(root, plist_path, plist)
-        if file.stat().st_size > MAX_IMAGE_BYTES:
-            raise ValueError('アトラス画像が容量上限を超えています。')
-        image = Image.open(file)
-    with image:
-        if image.width * image.height > MAX_PIXELS:
-            raise ValueError('画像のピクセル数が上限を超えています。')
-        image.load()
-        atlas = image.convert('RGBA')
-    (_, geometry), = parse_frames([(name, frame)])
-    if isinstance(geometry, Exception):
-        raise geometry
-    if geometry.source_width * geometry.source_height > MAX_PIXELS:
-        raise ValueError('復元後のスプライトが画素数の上限を超えています。')
-    return extract_sprite(atlas, geometry)
