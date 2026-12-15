@@ -163,6 +163,16 @@ def test_browser_requests_initial_frame_before_larger_sheets(tmp_path):
                 page.locator('[data-route="scene"]').click()
                 page.locator('[data-file="out/scene/sample.json"]').click()
                 page.wait_for_function('() => SceneStudio.previewState().animationFrame > 3',timeout=5000)
+                assert page.evaluate('''() => {
+                    const bytes = Uint8Array.from(atob(window.__SCENE_PREVIEW_WASM_B64__),
+                        char => char.charCodeAt(0));
+                    const clock = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports;
+                    clock.preview_seek(100, 0);
+                    clock.preview_foreground(150, 0);
+                    const hidden = clock.preview_frame(1000);
+                    clock.preview_foreground(1050, 1);
+                    return [hidden, clock.preview_frame(1100)];
+                }''') == [3, 6]
                 page.wait_for_function('() => document.querySelector("#scene-render-status")?.textContent === ""', timeout=5000)
                 batches = [data for path, data in requested if path == '/api/scene/animation-sheet' and data]
                 assert batches

@@ -22,7 +22,7 @@ const SceneStudio=(()=>{
  let imageCache=new Map(),visible=new Set(),toggleStates=new Map(),pressedButtons=new Set(),selected='',selectedKeys=new Set(),marquee=null,pan={x:0,y:0},zoom=1,
      groupVisibility=new Map(),groupOffsets=new Map(),animationFrame=0,animationTimer=null,
      showGrid=false,snap=true,snapAlign=true,snapGap=true,snapStep=1,snapGuides=[],drag=null,panDrag=null,previewPress=null,skipClick=false,renderPending=false,drawEditorPending=false,version=0,searchText='',animationInfo=new Map(),previewAnimationTimer=null,previewAnimationPlaying=true,playingAudio=new Map(),audioCache=new Map(),pausedAnimations=new Set(),animationEpoch=new Map(),allowHcaDecoder=false,sceneContextMenu=null,assetClipboard=null,pasteCount=0,layerDragKey=null,expandedScrollGroups=new Set(),editorPreviewSync=false;
- let previewClock;
+ let previewClock, previewClockLifecycle;
  const NUDGE_STEP=1, NUDGE_LARGE_STEP=10, POSITION_LIMIT=1000000;
  const ARROW_DIRECTIONS={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,1],ArrowDown:[0,-1]};
  let nudgeSession=null,selectionInitialized=false,renderedDoc=null,layerSelectionAnchor=null;
@@ -86,12 +86,27 @@ const SceneStudio=(()=>{
   const ticks=Math.max(0,animationFrame-(animationEpoch.get(entry.key)||0));
   return clock().clip_frame(ticks,Number(info.fps)||60,count,Number(Boolean(info.loop)));
  }
- function beginSceneAnimation(){
+ function stopSceneAnimation(){
   if(previewAnimationTimer!==null)clearInterval(previewAnimationTimer);
-  animationFrame=0;clock().preview_seek(performance.now(),animationFrame);
+  previewAnimationTimer=null;
+  previewClockLifecycle?.abort();previewClockLifecycle=null;
+ }
+ function beginSceneAnimation(){
+  stopSceneAnimation();
+  animationFrame=0;
+  clock().preview_seek(performance.now(),animationFrame);
+  previewClockLifecycle=new AbortController();
+  const {signal}=previewClockLifecycle;
+  let pagePresent=true;
+  const foreground=()=>pagePresent&&!document.hidden;
+  const update=()=>clock().preview_foreground(performance.now(),Number(foreground()));
+  document.addEventListener('visibilitychange',update,{signal});
+  window.addEventListener('pagehide',()=>{pagePresent=false;update();},{signal});
+  window.addEventListener('pageshow',()=>{pagePresent=true;update();},{signal});
+  update();
   previewAnimationTimer=setInterval(()=>{
-   if(state.route!=='scene'||!state.doc||!document.getElementById('scene-preview')){clearInterval(previewAnimationTimer);previewAnimationTimer=null;return}
-   if(!previewAnimationPlaying)return;
+   if(state.route!=='scene'||!state.doc||!document.getElementById('scene-preview')){stopSceneAnimation();return}
+   if(!previewAnimationPlaying||!foreground())return;
    const next=clock().preview_frame(performance.now());
    if(next===animationFrame)return;
    const animated=readEntries().filter(e=>e.group==='animation'&&!pausedAnimations.has(e.key));
@@ -3535,6 +3550,6 @@ const SceneStudio=(()=>{
   const finding=state.doc.findings||[];const significant=finding.filter(x=>x.severity==='error');
   if(significant.length)el('message').textContent='検証エラー: '+significant.slice(0,2).map(x=>x.message).join(' / ');
  }
- function reset(){textEditorView=null;for(const job of textRasterQueue){job.status='cancelled';job.complete(job);}textRasterQueue=[];textRasterCache.clear();cancelScrollDrag();scrollMoveEnabled=false;endNudge();layerSelectionAnchor=null;selectionInitialized=false;renderedDoc=null;previewBgmName='';searchText='';closeSceneContextMenu();audioCache.clear();allowHcaDecoder=false;if(previewAnimationTimer!==null){clearInterval(previewAnimationTimer);previewAnimationTimer=null}stopSceneAudio();animationInfo.clear();animationSheets.clear();lastAnimationImage.clear();previewAnimationPlaying=true;snapGuides=[];if(animationTimer){clearInterval(animationTimer);animationTimer=null;}animationFrame=0;groupVisibility.clear();groupOffsets.clear();expandedScrollGroups.clear();editorPreviewSync=false;visible.clear();toggleStates.clear();togglePreviewConfig.clear();pressedButtons.clear();previewPress=null;selected='';selectedKeys.clear();marquee=null;drag=null;panDrag=null;assetClipboard=null;pasteCount=0;layerDragKey=null;pausedAnimations.clear();animationEpoch.clear();zoom=1;pan={x:0,y:0};version++;imageCache.clear();}
+ function reset(){textEditorView=null;for(const job of textRasterQueue){job.status='cancelled';job.complete(job);}textRasterQueue=[];textRasterCache.clear();cancelScrollDrag();scrollMoveEnabled=false;endNudge();layerSelectionAnchor=null;selectionInitialized=false;renderedDoc=null;previewBgmName='';searchText='';closeSceneContextMenu();audioCache.clear();allowHcaDecoder=false;stopSceneAnimation();stopSceneAudio();animationInfo.clear();animationSheets.clear();lastAnimationImage.clear();previewAnimationPlaying=true;snapGuides=[];if(animationTimer){clearInterval(animationTimer);animationTimer=null;}animationFrame=0;groupVisibility.clear();groupOffsets.clear();expandedScrollGroups.clear();editorPreviewSync=false;visible.clear();toggleStates.clear();togglePreviewConfig.clear();pressedButtons.clear();previewPress=null;selected='';selectedKeys.clear();marquee=null;drag=null;panDrag=null;assetClipboard=null;pasteCount=0;layerDragKey=null;pausedAnimations.clear();animationEpoch.clear();zoom=1;pan={x:0,y:0};version++;imageCache.clear();}
  return {render,reset,readEntries,keyboard,scrollLimits,updateDraftStatus,updateToolbar,refreshFindings:()=>drawSoon(),selection:()=>[...selectedKeys],previewOrder:()=>paintedPreviewEntries(normalized()).map(e=>e.ref),previewState:()=>({toggles:Object.fromEntries(toggleStates),visible:previewSnapshot().entries.map(e=>e.ref),visibleGroups:[...previewSnapshot().visibleGroups],scroll:Object.fromEntries([...groupOffsets].map(([k,v])=>[k,{...v}])),playing:previewAnimationPlaying,animationFrame,pausedAnimations:[...pausedAnimations]})};
 })();

@@ -30,6 +30,16 @@ mod browser {
     }
 
     #[unsafe(no_mangle)]
+    pub extern "C" fn preview_foreground(timestamp_ms: f64, foreground: u32) {
+        PREVIEW_CLOCK.with_borrow_mut(|preview| {
+            preview
+                .clock
+                .set_foreground(foreground != 0, timestamp_ms)
+                .expect("invalid preview timestamp");
+        });
+    }
+
+    #[unsafe(no_mangle)]
     pub extern "C" fn preview_frame(timestamp_ms: f64) -> f64 {
         PREVIEW_CLOCK.with_borrow_mut(|preview| {
             let sample = preview
