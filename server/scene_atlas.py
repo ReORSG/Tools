@@ -34,13 +34,17 @@ def restoration_plans(texture, frames):
         yield from results
 
 
-def restore_sprite(image, frame, packed_rotation='cw', plan=None):
+def restore_sprite(image, frame, packed_rotation='cw'):
     from PIL import Image
 
     if packed_rotation not in ('cw', 'ccw'):
         raise ValueError("packed_rotation は 'cw' または 'ccw' を指定してください")
     rotation = packed_rotation if frame.rotated else 'none'
-    if plan is None:
+    cached = getattr(frame, 'restoration', None)
+    # A full-frame crop is identical for either packed rotation direction.
+    if cached is not None and cached[0] == image.size:
+        plan = cached[1]
+    else:
         plan = restoration_plan(
             image.size, (frame.source_width, frame.source_height), (frame.x, frame.y),
             (frame.packed_width, frame.packed_height), (frame.trim_x, frame.trim_y), rotation,

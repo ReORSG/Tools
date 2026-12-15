@@ -8,13 +8,14 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import io
 import json
 import os
-import plistlib
 from pathlib import Path
 from typing import Any
 
 from PIL import Image
+from engines.motion.plist import load_atlas_document
 
 from . import scene_logic
 from .storage import MAX_READ, StorageError, atomic_write, read_bytes, safe_relative, sha256
@@ -194,7 +195,8 @@ def _candidates(root: Path, wanted: set):
             # Particle plists have no frame keys and cannot be migration targets.
             if path.stat().st_size > MAX_READ:
                 raise ValueError('plistの容量が上限を超えています。')
-            data = plistlib.loads(read_bytes(root, relative))
+            decoded = load_atlas_document(io.BytesIO(read_bytes(root, relative)))
+            data, _ = decoded
             if not isinstance(data, dict) or 'frames' not in data:
                 continue
             frame_entries, frame_warnings, _ = bridge.viewer_core._frame_entries(data['frames'])
@@ -208,7 +210,7 @@ def _candidates(root: Path, wanted: set):
                     warnings.append(f'{relative} / {name}: {exc}')
             if not relevant:
                 continue
-            atlas = _load_source_atlas(root, path)
+            atlas = _load_source_atlas(root, path, decoded=decoded)
             for frame in atlas.frames:
                 if not legacy_ids and (frame.source_width, frame.source_height) not in sizes:
                     continue

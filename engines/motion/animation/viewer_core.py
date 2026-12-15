@@ -352,10 +352,14 @@ def _decode_atlas_image(value: bytes) -> Image.Image:
         return decoded.convert("RGBA")
 
 
-def load_atlas(plist_path: Path, image_path: Optional[Path] = None) -> Atlas:
+def load_atlas(
+    plist_path: Path, image_path: Optional[Path] = None, *, decoded: Optional[tuple[object, bytes | None]] = None,
+) -> Atlas:
     plist_path = plist_path.expanduser().resolve()
-    with plist_path.open("rb") as source:
-        root, embedded_bytes = load_atlas_document(source)
+    if decoded is None:
+        with plist_path.open("rb") as source:
+            decoded = load_atlas_document(source)
+    root, embedded_bytes = decoded
     if not isinstance(root, dict) or "frames" not in root:
         if classify_plist(root) == 'particle':
             # The viewer presents a standalone emitter's texture. Particle motion
@@ -416,9 +420,7 @@ def load_atlas(plist_path: Path, image_path: Optional[Path] = None) -> Atlas:
 def extract_sprite(image: Image.Image, frame: Frame, packed_rotation: str = "cw") -> Image.Image:
     from server.scene_atlas import restore_sprite
 
-    # A full-frame crop is identical for either packed rotation direction.
-    plan = frame.restoration[1] if frame.restoration and frame.restoration[0] == image.size else None
-    return restore_sprite(image, frame, packed_rotation, plan=plan)
+    return restore_sprite(image, frame, packed_rotation)
 
 
 # ---------------------------------------------------------------------------
