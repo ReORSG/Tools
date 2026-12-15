@@ -45,29 +45,36 @@ def generated_references(value: Any, label: str = '$'):
 
 def _image_records(doc: dict):
     """Only schema positions that accept plist source; windows remain file-only."""
-    def widget(group, item, label):
+    def escaped(value):
+        return value.replace('~', '~0').replace('/', '~1')
+
+    def widget(group, item, label, pointer):
         if not isinstance(item, dict):
             return
         if group == 'image':
-            yield label, item
+            yield label, pointer, item
         elif group in ('button', 'toggle button'):
             states = item.get('state')
             if isinstance(states, dict):
                 for key, record in states.items():
                     if isinstance(record, dict):
-                        yield f'{label}.state.{key}', record
+                        state_pointer = f'{pointer}/state/{escaped(key)}'
+                        yield f'{label}.state.{key}', state_pointer, record
                         if group == 'button' and isinstance(record.get('repeat'), dict):
-                            yield f'{label}.state.{key}.repeat', record['repeat']
+                            yield f'{label}.state.{key}.repeat', f'{state_pointer}/repeat', record['repeat']
                         layout = record.get('edge_layout')
                         if group == 'button' and isinstance(layout, dict) and layout.get('mode') == 'separate' and isinstance(layout.get('right'), dict):
-                            yield f'{label}.state.{key}.edge_layout.right', layout['right']
+                            yield (f'{label}.state.{key}.edge_layout.right',
+                                   f'{state_pointer}/edge_layout/right', layout['right'])
         events = item.get('events')
         if isinstance(events, list):
             for i, event in enumerate(events):
                 if isinstance(event, dict) and event.get('type') == 'show':
                     spec = event.get('asset')
                     if isinstance(spec, dict):
-                        yield from widget(spec.get('group'), spec.get('data'), f'{label}.events[{i}].asset.data')
+                        yield from widget(spec.get('group'), spec.get('data'),
+                                          f'{label}.events[{i}].asset.data',
+                                          f'{pointer}/events/{i}/asset/data')
     assets = doc.get('assets', {})
     if not isinstance(assets, dict):
         return
@@ -76,7 +83,8 @@ def _image_records(doc: dict):
         for group, items in ui.items():
             if isinstance(items, dict):
                 for name, item in items.items():
-                    yield from widget(group, item, f'ui.{group}.{name}')
+                    yield from widget(group, item, f'ui.{group}.{name}',
+                                      f'/assets/ui/{escaped(group)}/{escaped(name)}')
 
 
 def _pixel_key(image: Image.Image) -> tuple[tuple[int, int], str]:
@@ -217,7 +225,7 @@ def _candidates(root: Path, wanted: set):
 
 def build_plan(root: Path, choices: dict | None = None) -> tuple[dict, list]:
     """Preview all top-level authored scene files; return report and private writes."""
-    from . import bridge
+    from . import bridge, scene_logic
     from .scene_migration import upgrade_scene
     from .scene_uv import document_uv_errors
     from .native_bridge import _json_bytes
@@ -243,7 +251,7 @@ def build_plan(root: Path, choices: dict | None = None) -> tuple[dict, list]:
             upgraded, _ = upgrade_scene(copy.deepcopy(doc))
             refs = []
             errors = []
-            for label, record in _image_records(upgraded):
+            for label, pointer, record in _image_records(upgraded):
                 if not is_generated_path(record.get('file')):
                     continue
                 reference = record['file']
@@ -265,17 +273,18 @@ def build_plan(root: Path, choices: dict | None = None) -> tuple[dict, list]:
                     else:
                         entry['match_method'] = 'rgba_sha256'
                         entry['pixel_sha256'] = key[1]
-                    refs.append((entry, record, key))
+                    refs.append((entry, pointer, key))
                 except (OSError, ValueError, TypeError, Image.DecompressionBombError) as exc:
                     entry['error'] = str(exc)
-                    refs.append((entry, record, None))
+                    refs.append((entry, pointer, None))
             scenes.append((relative, raw, upgraded, refs, errors))
         except (OSError, ValueError, TypeError) as exc:
             reports.append({'path': relative, 'status': 'blocked', 'references': [], 'errors': [str(exc)]})
     candidates, warnings = _candidates(root, wanted)
     writes = []
     for relative, raw, doc, refs, errors in scenes:
-        for entry, record, key in refs:
+        replacements = {}
+        for entry, pointer, key in refs:
             if key is None:
                 errors.append(f'{entry["label"]}: {entry["error"]}')
                 continue
@@ -293,11 +302,14 @@ def build_plan(root: Path, choices: dict | None = None) -> tuple[dict, list]:
                 errors.append(f'{entry["label"]}: {entry["error"]}')
                 continue
             entry['selected'] = matching[0]
-            record.pop('file')
-            record.pop('uv', None)
-            record['source'] = matching[0]
-        for label, ref in generated_references(doc):
-            errors.append(f'{label}: 未変換の生成素材参照: {ref}')
+            replacements[pointer] = {'file': entry['file'], 'source': matching[0]}
+        if not errors:
+            try:
+                doc = scene_logic.call('rewrite-generated-sources', {
+                    'document': doc, 'replacements': replacements,
+                })
+            except ValueError as error:
+                errors.append(f'生成素材の参照を変換できません: {error}')
         if not errors:
             errors.extend(f['message'] for f in bridge.validate_scene(doc) if f['severity'] == 'error')
             errors.extend(document_uv_errors(root, doc))

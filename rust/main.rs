@@ -8,6 +8,7 @@ mod button;
 mod controls;
 mod edit;
 mod fingerprint;
+mod migration;
 mod scroll_edit;
 mod text;
 mod toggle_group;
@@ -58,6 +59,7 @@ fn run() -> io::Result<()> {
         Some("retain-bgm") => audio::retain_bgm(&input),
         Some("select-bgm") => audio::select_registration(&input),
         Some("pose-cache-preimage") => fingerprint::pose_preimage(&input),
+        Some("rewrite-generated-sources") => migration::rewrite_sources(&input),
         Some("animation-raster-frames") => animation::raster_frames(&input),
         Some("animation-bone-matrices") => animation::bone_matrices(&input),
         Some("animation-widget-matrices") => widget::matrices(&input),
