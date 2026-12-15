@@ -56,9 +56,12 @@ def particle_texture_file(plist_path: Path, settings: Mapping[str, Any],
     if explicit is not None and explicit.is_file():
         return explicit
     name = settings.get('textureFileName')
-    if isinstance(name, str) and name and '\\' not in name and not Path(name).is_absolute():
+    if isinstance(name, str) and name:
+        from server.paths import scene_asset_path
+
+        relative = scene_asset_path(f'./assets/{name}').removeprefix('assets/')
         root = plist_path.parent.resolve()
-        candidate = (root / name).resolve()
+        candidate = (root / relative).resolve()
         if root in candidate.parents and candidate.is_file():
             return candidate
     raise FileNotFoundError('パーティクル画像がありません (textureFileName / textureImageData)')
