@@ -11,6 +11,7 @@ import json
 import re
 from pathlib import Path
 
+from . import tools_core
 from .storage import read_bytes, atomic_write, sha256, safe_relative
 from .csv_diagnostics import check_header, check_columns
 from .gacha_tables import CSV_COLUMNS, CSV_ROOTS, MAX_CHARACTER_MASTER_BYTES, display_names, validate_character_id, MAX_CHARACTER_ID
@@ -199,11 +200,23 @@ def open_master(root: Path, path: object) -> dict:
             'names':display_names(root, [row[0] for row in rows if type(row[0]) is int])}
 
 
+def _rust_input(rows: object, skills: set[int] | None, tactics: set[int] | None,
+                check_references: bool) -> dict:
+    return {'rows': rows, 'skill_ids': sorted(skills) if skills is not None else None,
+            'tactics_ids': sorted(tactics) if tactics is not None else None,
+            'require_skill_reference': check_references,
+            'require_tactics_reference': check_references}
+
+
 def inspect(root: Path, rows: object, *, check_references: bool = True) -> dict:
     skills = _read_skill_ids(root) if check_references else None
-    validated = validate_rows(rows, skill_ids=skills, require_skill_reference=check_references,
-                              tactics_ids=_read_tactics_ids(root) if check_references else None,
-                              require_tactics_reference=check_references)
+    tactics = _read_tactics_ids(root) if check_references else None
+    binary = tools_core.selected_binary()
+    if binary is None:
+        validated = validate_rows(rows, skill_ids=skills, require_skill_reference=check_references,
+                                  tactics_ids=tactics, require_tactics_reference=check_references)
+    else:
+        validated = tools_core.call('character.validate', _rust_input(rows, skills, tactics, check_references), binary)
     return {'valid': True, 'count': len(validated), 'skill_reference_checked': check_references and skills is not None,
             'warnings': []}
 
@@ -217,8 +230,15 @@ def save_master(root: Path, request: object) -> dict:
                                  re.fullmatch(r'[0-9a-f]{64}', old_hash) is None):
         raise ValueError('元のファイルの検証情報が不正です。')
     skill_ids = _read_skill_ids(root)
-    validated = validate_rows(request['rows'], skill_ids=skill_ids, require_skill_reference=True, tactics_ids=_read_tactics_ids(root), require_tactics_reference=True)
-    encoded = csv_bytes(validated)
+    tactics = _read_tactics_ids(root)
+    binary = tools_core.selected_binary()
+    if binary is None:
+        validated = validate_rows(request['rows'], skill_ids=skill_ids, require_skill_reference=True,
+                                  tactics_ids=tactics, require_tactics_reference=True)
+        encoded = csv_bytes(validated)
+    else:
+        result = tools_core.call('character.encode', _rust_input(request['rows'], skill_ids, tactics, True), binary)
+        encoded = result['csv'].encode('utf-8')
     if len(encoded) > MAX_CHARACTER_MASTER_BYTES:
         raise ValueError('Character Master CSVのサイズが上限を超えています。')
     return atomic_write(root, relative, encoded, expected_hash=old_hash, overwrite=old_hash is not None)
