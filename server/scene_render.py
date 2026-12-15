@@ -171,7 +171,7 @@ def _ui_model(path: Path):
     model = _ui_animation_cached(file, source_signature)
     dependencies = _ui_dependencies(path, model)
     current = bridge.animation_dependency_signature(dependencies)
-    if getattr(model, '_dependency_fingerprint', current) != current:
+    if not bridge.same_animation_revision(getattr(model, '_dependency_fingerprint', current), current):
         # A reference image or plist changed but the ExportJson did not.
         _ui_animation_cached.cache_clear()
         model = _ui_animation_cached(file, source_signature)

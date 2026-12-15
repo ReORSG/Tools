@@ -127,6 +127,7 @@ fn run() -> io::Result<()> {
         Some("retain-bgm") => audio::retain_bgm(&input),
         Some("select-bgm") => audio::select_registration(&input),
         Some("pose-cache-preimage") => fingerprint::pose_preimage(&input),
+        Some("compare-animation-revisions") => fingerprint::animation_revision(&input),
         Some("rewrite-generated-sources") => migration::rewrite_sources(&input, SCENE_FILE_LIMIT),
         Some("preview-scene-document") => migration::preview_document(&input, limit),
         Some("generated-scene-references") => migration::generated_references(&input),

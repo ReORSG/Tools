@@ -123,6 +123,29 @@ def animation_dependency_signature(paths: tuple[Path, ...]) -> tuple[tuple[str, 
     return tuple(entries)
 
 
+def same_animation_revision(previous: tuple, current: tuple) -> bool:
+    if previous == current:
+        return True
+    if not previous or not current or previous[0][0] != current[0][0]:
+        return False
+
+    def group(signature):
+        return (
+            {path: modified for path, modified, digest in signature if digest is None},
+            {'source': signature[0][2], 'materials': {
+                path: digest for path, _, digest in signature[1:] if digest is not None
+            }},
+        )
+
+    previous_watch, before = group(previous)
+    current_watch, after = group(current)
+    # Directory changes and missing files can change which paths resolve.
+    if previous_watch != current_watch or not before['source'] or not after['source']:
+        return False
+    from . import scene_logic
+    return scene_logic.call('compare-animation-revisions', [before, after]) == 'unchanged'
+
+
 def armature_files(path, model):
     return tuple(dict.fromkeys((path, *model.loaded_plists, *model.loaded_images,
                                *model.loaded_particle_plists, *sorted(model.observed_files))))
@@ -135,7 +158,9 @@ def _cached_model(path: Path, root: Path, armature: str):
         if key in _MODEL_CACHE:
             model, fingerprints, deps = _MODEL_CACHE[key]
             try:
-                if animation_dependency_signature(deps) == fingerprints:
+                current = animation_dependency_signature(deps)
+                if same_animation_revision(fingerprints, current):
+                    _MODEL_CACHE[key] = (model, current, deps)
                     _MODEL_CACHE.move_to_end(key)
                     return model
             except OSError:
