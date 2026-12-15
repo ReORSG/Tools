@@ -1,4 +1,6 @@
 """Check local files identified by the shared Scene load plan."""
+from __future__ import annotations
+
 from pathlib import Path
 
 from engines.motion.exportjson import read_exportjson_references, resolve_dependencies
@@ -23,6 +25,7 @@ def planned_resource_findings(root: Path, result: dict) -> list[dict[str, str]]:
     diagnostics = result['Ok']
 
     findings = []
+    checked = {}
     if issue := diagnostics['transition_issue']:
         findings.append({
             'severity': 'warning',
@@ -40,9 +43,8 @@ def planned_resource_findings(root: Path, result: dict) -> list[dict[str, str]]:
                 'message': f'ゲームの{purpose}に使う素材を確認できませんでした。 {relative} ({references}) {error}',
             })
             continue
-        try:
-            _validate_structured_resource(root, path)
-        except (ValueError, OSError) as error:
+        error = _resource_error(root, path, checked)
+        if error is not None:
             findings.append({
                 'severity': 'warning',
                 'message': f'ゲームの{purpose}に使う素材の形式または依存先に問題があります。 {relative} ({references}) {error}',
@@ -50,7 +52,18 @@ def planned_resource_findings(root: Path, result: dict) -> list[dict[str, str]]:
     return findings
 
 
-def _validate_structured_resource(root: Path, path: Path) -> None:
+def _resource_error(root: Path, path: Path, checked: dict[Path, str | None]) -> str | None:
+    if path not in checked:
+        try:
+            _validate_structured_resource(root, path, checked)
+        except (ValueError, OSError) as error:
+            checked[path] = str(error)
+        else:
+            checked[path] = None
+    return checked[path]
+
+
+def _validate_structured_resource(root: Path, path: Path, checked: dict[Path, str | None]) -> None:
     suffix = path.suffix.lower()
     if suffix == '.exportjson':
         references = list(dict.fromkeys(read_exportjson_references(path)))
@@ -62,10 +75,9 @@ def _validate_structured_resource(root: Path, path: Path) -> None:
             relative = scene_asset_path('./' + material.relative_to(root.resolve()).as_posix())
             dependency = safe_relative(root, relative, must_exist=True)
             if dependency.suffix.lower() == '.plist':
-                try:
-                    _validate_structured_resource(root, dependency)
-                except (ValueError, OSError) as error:
-                    raise ValueError(f'{relative}: {error}') from error
+                error = _resource_error(root, dependency, checked)
+                if error is not None:
+                    raise ValueError(f'{relative}: {error}')
     elif suffix == '.plist':
         with path.open('rb') as source:
             document, embedded, kind = load_atlas_document(source)
