@@ -976,15 +976,24 @@ def resolve_armature_images(model: ArmatureModel,
             raise FileNotFoundError(f'指定されたファイルが存在しません: {resolved}')
         return resolved
 
+    particle_refs = dict.fromkeys(display.name for bone in model.bones for display in bone.displays
+                                  if display.kind == 2 and display.name)
+    particle_bindings: dict[Path, list[str]] = {}
     if explicit_plist is not None:
         plist_paths = [validated_override(explicit_plist)]
+        particle_bindings[plist_paths[0]] = [reference for reference in particle_refs
+                                            if Path(reference).name.casefold() == plist_paths[0].name.casefold()]
         requested = {Path(p).name.casefold() for p in model.config_plists}
         if requested and plist_paths[0].name.casefold() not in requested:
             model.warnings.append('参照 plist が ExportJson の指定と異なります: '
                                   + plist_paths[0].name + ' / ' + ', '.join(sorted(requested)))
     else:
-        resolved_plists = list(zip(model.config_plists, resolve(list(model.config_plists))))
+        references = list(dict.fromkeys((*model.config_plists, *particle_refs)))
+        resolved_plists = list(zip(references, resolve(references)))
         plist_paths = [path for _, path in resolved_plists if path is not None]
+        for reference, path in resolved_plists:
+            if reference in particle_refs and path is not None:
+                particle_bindings.setdefault(path, []).append(reference)
         missing_plists = [name for name, path in resolved_plists if path is None]
         if missing_plists:
             model.warnings.append('参照ファイル: plist が見つかりません: ' + ', '.join(missing_plists))
@@ -1055,7 +1064,8 @@ def resolve_armature_images(model: ArmatureModel,
         try:
             effect = load_particle_definition(plist_path, sheets[plist_path], particle_image,
                                               observed_files=model.observed_files)
-            model.particle_effects[plist_path.name.casefold()] = effect
+            for reference in particle_bindings.get(plist_path, ()):
+                model.particle_effects[reference] = effect
             loaded_particles.append(plist_path)
             if effect.texture_path is not None and effect.texture_path not in loaded_images:
                 loaded_images.append(effect.texture_path)
@@ -1437,7 +1447,7 @@ def _compose_pose_uncached(model: ArmatureModel, movement: MovementDef, frame: f
             continue
         display = bone.displays[display_index]
         if display.kind == 2:
-            effect = model.particle_effects.get(Path(display.name).name.casefold())
+            effect = model.particle_effects.get(display.name)
             if effect is not None:
                 start = _particle_emission_start(movement.timelines.get(bone.name, ()),
                                                  frame, bone.display_index)

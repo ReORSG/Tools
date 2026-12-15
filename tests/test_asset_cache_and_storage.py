@@ -65,7 +65,6 @@ def test_particle_texture_creation_and_repair_invalidate_the_armature_signature(
         'armature_data': [{'name': 'model', 'bone_data': [{'name': 'puff', 'display_data': [
             {'displayType': 2, 'plist': 'emitter.plist'},
         ]}]}],
-        'config_file_path': ['emitter.plist'],
     }), encoding='utf-8')
     texture = assets / 'sprite.png'
     (assets / 'emitter.plist').write_bytes(plistlib.dumps({
