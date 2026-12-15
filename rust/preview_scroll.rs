@@ -1,12 +1,11 @@
 use crate::preview_geometry::{RASTER_TO_LOCAL, WORLD_TO_CANVAS};
-use scene_logic::document::scroll_commands;
+use crate::scroll_policy::command_changes;
 use scene_logic::drawing::Rect;
 use scene_logic::geometry::{Affine, SCENE_HEIGHT, SCENE_WIDTH, Viewport};
-use scene_logic::scroll::{ScrollViewport, apply_group_commands};
+use scene_logic::scroll::ScrollViewport;
 use serde_json::{Value, json};
 use std::cell::Cell;
 use std::cell::RefCell;
-use std::collections::BTreeMap;
 
 const LINE_PIXELS: f64 = 16.0;
 const WHEEL_STEP_PIXELS: f64 = 120.0;
@@ -52,7 +51,7 @@ pub extern "C" fn scroll_apply_commands() -> u32 {
     GROUP_OVERRIDES.with_borrow_mut(Vec::clear);
     super::preview_layout::with_input(|bytes| {
         let Ok((groups, source, events)) =
-            serde_json::from_slice::<(Vec<(String, bool)>, Option<String>, Vec<Value>)>(bytes)
+            serde_json::from_slice::<(Vec<(String, bool)>, Option<String>, Value)>(bytes)
         else {
             return 0;
         };
@@ -61,13 +60,9 @@ pub extern "C" fn scroll_apply_commands() -> u32 {
             .map(|(name, open)| (name.as_str(), *open))
             .collect();
         let button = json!({"events": events});
-        let Ok(commands) = scroll_commands(&button) else {
+        let Ok(pending) = command_changes(&visible, source.as_deref(), &button) else {
             return 0;
         };
-        let mut pending = BTreeMap::new();
-        if apply_group_commands(&visible, &mut pending, source.as_deref(), &commands).is_err() {
-            return 0;
-        }
         GROUP_OVERRIDES.with_borrow_mut(|overrides| {
             overrides.extend(groups.iter().map(|(name, _)| {
                 pending

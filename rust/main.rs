@@ -15,6 +15,7 @@ mod migration;
 mod plist;
 mod scene_index;
 mod scroll_edit;
+mod scroll_policy;
 mod text;
 mod text_label;
 mod toggle_group;

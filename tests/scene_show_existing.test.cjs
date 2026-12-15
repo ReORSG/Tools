@@ -164,6 +164,14 @@ test('normal button rejects the whole batch when a scroll group is missing',()=>
  editor.applyInteraction(editor.readEntries().find(entry=>entry.name==='action'));
  assert.ok(!visible().includes(ref('a')));
  assert.match(notices.at(-1),/スクロールグループ.*不正/);
+ doc.assets.ui.button.action.events=null;
+ doc.assets.ui.button.action.transition={mode:'normal',scene:'next'};
+ const before=visible();
+ const previousNotices=notices.length;
+ editor.applyInteraction(editor.readEntries().find(entry=>entry.name==='action'));
+ assert.deepEqual(visible(),before);
+ assert.equal(notices.length,previousNotices+1);
+ assert.match(notices.at(-1),/スクロールグループ.*不正/);
 });
 test('duplicate assigns new embedded names and rewrites only internal targets',async()=>{
  const child={group:'image',name:'panel',layer:1,critical:false,prefetch:false,data:image('panel')};

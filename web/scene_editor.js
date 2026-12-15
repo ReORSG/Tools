@@ -808,10 +808,11 @@ const SceneStudio=(()=>{
   if(el('cursor'))el('cursor').textContent=`スクロール枠 ${d.name}：X ${d.px.toFixed(1)} / Y ${d.py.toFixed(1)}`;
  }
  function applyInteraction(owner, navigate=false){
-  const events=Array.isArray(owner.item.events)?owner.item.events:[];
+  const events=owner.item.events;
   // Toggle show/hide/viewport events are derived from the ON state, rather
   // than latched as permanent effects. Normal button viewport commands latch.
-  if(owner.group==='button'&&events.length){
+  if(owner.group==='button'&&Object.hasOwn(owner.item,'events')&&
+    (!Array.isArray(events)||events.length)){
    const {visibleGroups,assignments}=previewSnapshot(),names=Object.keys(previewScrollGroups());
    const source=assignments.get(owner.key)?.[0]??null,core=clock();
    writePreviewLayoutInput(core,JSON.stringify([names.map(name=>[name,visibleGroups.has(name)]),source,events]));
