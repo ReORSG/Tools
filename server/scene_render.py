@@ -63,7 +63,7 @@ def window_source_size(root: Path, record: dict) -> tuple[int, int]:
         return image.size
 
 
-def _source_image(root: Path, record: dict) -> Image.Image:
+def _source_image(root: Path, record: dict, *, crop: bool = True) -> Image.Image:
     if 'source' in record:
         source = record['source']
         if not isinstance(source, dict) or source.get('type') != 'plist_sprite':
@@ -89,7 +89,7 @@ def _source_image(root: Path, record: dict) -> Image.Image:
             raise ValueError('画像の画素数が上限を超えています。')
         result = decoded.convert('RGBA')
     uv = record.get('uv')
-    if uv is not None:
+    if crop and uv is not None:
         # Single authoritative numeric contract, equivalent to source Scene GUI.
         from .scene_uv import uv_json_to_rect
         x, y, w, h = uv_json_to_rect(uv, result.size)
@@ -357,11 +357,18 @@ def scene_image(root: Path, group: str, record: object, state: str = 'normal', f
         selected=states.get(key)
         if not isinstance(selected,dict):
             raise ValueError('ボタンの画像状態が不正です。')
-        image=_source_image(root,selected)
         if group == 'button' and 'repeat_width' in record:
+            from .scene_uv import normalized_uv
             layout = selected.get('edge_layout')
-            right_edge = _source_image(root, layout['right']) if layout and layout['mode'] == 'separate' else None
-            image=compose_repeat(image, _source_image(root, selected['repeat']), record['repeat_width'], layout, right_edge)
+            right_source = layout['right'] if layout and layout['mode'] == 'separate' else None
+            sources = (selected, selected['repeat'], right_source)
+            images = [_source_image(root, source, crop=False) if source is not None else None
+                      for source in sources]
+            uvs = tuple(normalized_uv(source['uv']) if source is not None and 'source' not in source
+                        and source.get('uv') is not None else None for source in sources)
+            image=compose_repeat(images[0], images[1], record['repeat_width'], layout, images[2], uvs=uvs)
+        else:
+            image=_source_image(root,selected)
     elif group=='animation':
         prepared = prepare_animation_raster(root, record)
         image = render_animation_raster(prepared, animation_raster_frames(prepared, frame, 1)[0])

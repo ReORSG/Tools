@@ -43,7 +43,7 @@ def uv_rect_to_json(rect: Any, image_size: tuple[int, int]) -> dict[str, float]:
     return dict(zip(UV_KEYS, convert('from_pixels', tuple(image_size), pixels)))
 
 
-def uv_json_to_rect(raw: Any, image_size: tuple[int, int]) -> tuple[int, int, int, int]:
+def normalized_uv(raw: Any) -> tuple[float, float, float, float]:
     if not isinstance(raw, dict) or set(raw) != set(UV_KEYS):
         raise ValueError('uvにはu0、v0、u1、v1が必要です。')
     values: dict[str, float] = {}
@@ -60,11 +60,16 @@ def uv_json_to_rect(raw: Any, image_size: tuple[int, int]) -> tuple[int, int, in
         values[key] = converted
     if values['u1'] <= values['u0'] or values['v1'] <= values['v0']:
         raise ValueError('UVの終点は始点より大きくしてください。')
+    return values['u0'], values['v0'], values['u1'], values['v1']
+
+
+def uv_json_to_rect(raw: Any, image_size: tuple[int, int]) -> tuple[int, int, int, int]:
+    uv = normalized_uv(raw)
     width, height = image_size
     if width < 1 or height < 1 or width * height > MAX_SOURCE_PIXELS:
         raise ValueError('元画像の画素数が上限を超えています。')
     try:
-        return convert('from_uv', tuple(image_size), tuple(values[key] for key in UV_KEYS))
+        return convert('from_uv', tuple(image_size), uv)
     except ValueError as error:
         if str(error) != 'PixelRect':
             raise

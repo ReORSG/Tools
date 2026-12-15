@@ -79,11 +79,11 @@ def state_key(record, active):
 
 
 @lru_cache(maxsize=128)
-def _shared_patches(edge_size, tile_size, width, mode, left, right, right_size):
+def _shared_patches(edge_size, tile_size, width, mode, left, right, right_size, uvs):
     try:
         return scene_logic.call('button-geometry', {
             'edge': edge_size, 'repeat': tile_size, 'width': width,
-            'mode': mode, 'left': left, 'right': right, 'right_texture': right_size,
+            'mode': mode, 'left': left, 'right': right, 'right_texture': right_size, 'uvs': uvs,
         })
     except ValueError as error:
         labels = {
@@ -100,28 +100,30 @@ def _shared_patches(edge_size, tile_size, width, mode, left, right, right_size):
         raise ValueError(message) from error
 
 
-def _repeat_patches(edge_size, tile_size, width, layout, right_size):
+def _repeat_patches(edge_size, tile_size, width, layout, right_size, uvs=(None, None, None)):
     if not valid_width(width):
         raise ValueError('可変長ボタンの幅は1〜8192の整数で指定してください。')
     if layout is not None and not valid_edge_layout(layout):
         raise ValueError('端画像の方式または左右の幅が不正です。')
-    if right_size is not None and right_size[1] != edge_size[1]:
+    if all(uv is None for uv in uvs) and right_size is not None and right_size[1] != edge_size[1]:
         raise ValueError('左端・右端・反復画像の高さを一致させてください。')
     layout = layout or {}
     mode = layout.get('mode', 'left')
     left, right = (layout['left'], layout['right']) if mode == 'both' else (None, None)
     return _shared_patches(tuple(edge_size), tuple(tile_size), width,
                            mode, left, right,
-                           tuple(right_size) if right_size is not None else None)
+                           tuple(right_size) if right_size is not None else None, uvs)
 
 
 def repeat_geometry(edge_size, tile_size, width, layout=None, right_size=None):
     return _repeat_patches(edge_size, tile_size, width, layout, right_size)[1][2]
 
 
-def compose_repeat(edge: Image.Image, tile: Image.Image, width: int, layout=None, right_edge: Image.Image | None = None) -> Image.Image:
-    patches = _repeat_patches(edge.size, tile.size, width, layout, right_edge.size if right_edge is not None else None)
-    result = Image.new('RGBA', (width, edge.height))
+def compose_repeat(edge: Image.Image, tile: Image.Image, width: int, layout=None,
+                   right_edge: Image.Image | None = None, *, uvs=(None, None, None)) -> Image.Image:
+    patches = _repeat_patches(edge.size, tile.size, width, layout, right_edge.size if right_edge is not None else None, uvs)
+    _, top, _, bottom = patches[0][3]
+    result = Image.new('RGBA', (width, bottom - top))
     sources = (edge, tile, right_edge)
     for role, x, span, crop, flip in patches:
         source = sources[role].crop(tuple(crop))
