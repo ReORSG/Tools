@@ -54,7 +54,7 @@ fn run() -> io::Result<()> {
     }
     let limit = if matches!(
         operation.as_deref(),
-        Some("read-exportjson" | "read-exportjson-kind")
+        Some("read-exportjson" | "read-exportjson-kind" | "read-exportjson-references")
     ) {
         animation::EXPORT_JSON_LIMIT
     } else if operation.as_deref() == Some("rewrite-generated-sources") {
@@ -126,6 +126,7 @@ fn run() -> io::Result<()> {
         Some("classify-exportjson") => animation::classify_exportjson(&input),
         Some("read-exportjson") => animation::read_exportjson(&input, false),
         Some("read-exportjson-kind") => animation::read_exportjson(&input, true),
+        Some("read-exportjson-references") => animation::exportjson_references(&input),
         Some("resolve-animation-dependencies") => animation::dependencies(&input),
         Some("animation-bone-draws") => animation::bone_draws(&input),
         Some("animation-sprite-bounds") => animation::sprite_bounds(&input),

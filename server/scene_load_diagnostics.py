@@ -1,7 +1,7 @@
 """Check local files identified by the shared Scene load plan."""
 from pathlib import Path
 
-from engines.motion.exportjson import exportjson_family
+from engines.motion.exportjson import read_exportjson_references, resolve_dependencies
 from engines.motion.plist import choose_atlas_texture, frame_entries, load_atlas_document
 
 from .paths import scene_asset_path
@@ -46,7 +46,14 @@ def resource_findings(root: Path, document: dict) -> list[dict[str, str]]:
 def _validate_structured_resource(root: Path, path: Path) -> None:
     suffix = path.suffix.lower()
     if suffix == '.exportjson':
-        exportjson_family(path)
+        references = list(dict.fromkeys(read_exportjson_references(path)))
+        resolved = resolve_dependencies(path.parent, references, root / 'assets')
+        missing = [reference for reference, material in zip(references, resolved) if material is None]
+        if missing:
+            raise ValueError('ExportJson の参照先が見つかりません。 ' + ', '.join(missing))
+        for material in resolved:
+            relative = scene_asset_path('./' + material.relative_to(root.resolve()).as_posix())
+            safe_relative(root, relative, must_exist=True)
     elif suffix == '.plist':
         with path.open('rb') as source:
             document, embedded = load_atlas_document(source)

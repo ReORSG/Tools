@@ -139,6 +139,11 @@ def read_exportjson_document(path: Path, size: int | None = None, *, limit: int 
     return call('read-exportjson', _read_exportjson(path, size, limit=limit))
 
 
+def read_exportjson_references(path: Path) -> list[str]:
+    from server.scene_logic import call
+    return call('read-exportjson-references', _read_exportjson(path, None))
+
+
 def _read_exportjson(path: Path, size: int | None, *, limit: int = JSON_SIZE_LIMIT) -> bytes:
     limit = min(limit, JSON_SIZE_LIMIT)
     if size is None:
