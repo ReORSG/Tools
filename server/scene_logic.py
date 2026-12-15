@@ -17,7 +17,7 @@ def bundled_path() -> Path:
     return Path('native') / f'{sys.platform}-{platform.machine().lower()}' / name
 
 
-def call(operation: str, document: dict | bytes):
+def call(operation: str, document: dict | list | bytes):
     bundled = MANIFEST.parent / bundled_path()
     command = (str(bundled), operation) if bundled.is_file() else (
         'cargo', 'run', '--quiet', '--offline', '--locked', '--manifest-path',

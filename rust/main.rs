@@ -7,6 +7,7 @@ mod button;
 mod controls;
 mod edit;
 mod scroll_edit;
+mod text;
 mod toggle_group;
 mod uv;
 mod widget;
@@ -51,6 +52,7 @@ fn run() -> io::Result<()> {
         Some("animation-raster-frames") => animation::raster_frames(&input),
         Some("animation-bone-matrices") => animation::bone_matrices(&input),
         Some("animation-widget-matrices") => widget::matrices(&input),
+        Some("text-raster-bounds") => text::raster_bounds(&input),
         Some("configure-toggle-group") => toggle_group::configure(&input),
         None | Some("upgrade-scene") => scene_logic::migration::upgrade_document(&input)
             .map(|(document, _)| document.to_string())

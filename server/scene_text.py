@@ -7,13 +7,14 @@ from __future__ import annotations
 
 import base64
 import io
-import math
 import re
 from functools import lru_cache
+from itertools import islice
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
+from . import scene_logic
 from .asset_dictionary import validate_asset_path
 from .paths import checked_path, FONT_EXTENSIONS
 from .storage import MAX_READ, read_bytes
@@ -27,8 +28,6 @@ MAX_TEXT_LENGTH = 2048
 MAX_TEXT_LINES = 32
 MAX_FONT_SIZE = 512
 MAX_OFFSET = 1_000_000
-MAX_TEXT_SIDE = 8192
-MAX_TEXT_PIXELS = 16_777_216
 MAX_SCENE_TEXT_PIXELS = 67_108_864
 MAX_FONT_BYTES = MAX_READ
 MAX_SHOW_DEPTH = 8
@@ -134,16 +133,18 @@ def _load_font(root: Path, reference: str, size: int):
         raise ValueError('フォントファイルを読み込めません。TTF・OTF・TTCの内容を確認してください。') from error
 
 
-def _text_layout(label: dict, font):
+def _measure_text(label: dict, font):
     spacing = max(1, label['font_size'] // 5)
-    measure = ImageDraw.Draw(Image.new('RGBA', (1, 1)))
-    left, top, right, bottom = measure.multiline_textbbox(
-        (0, 0), label['text'], font=font, spacing=spacing, align='center')
-    left, top, right, bottom = math.floor(left), math.floor(top), math.ceil(right), math.ceil(bottom)
-    width, height = max(1, right-left), max(1, bottom-top)
-    if width > MAX_TEXT_SIDE or height > MAX_TEXT_SIDE or width*height > MAX_TEXT_PIXELS:
+    with Image.new('RGBA', (1, 1)) as pixel:
+        bounds = ImageDraw.Draw(pixel).multiline_textbbox(
+            (0, 0), label['text'], font=font, spacing=spacing, align='center')
+    return bounds, spacing
+
+
+def _checked_raster(raster):
+    if raster is None:
         raise ValueError('テキストの描画範囲が上限（8192px・16,777,216画素）を超えています。')
-    return width, height, -left, -top, spacing
+    return raster
 
 
 def document_text_resource_errors(root: Path, document) -> list[str]:
@@ -158,20 +159,38 @@ def document_text_resource_errors(root: Path, document) -> list[str]:
     def get_font(reference, size):
         return _load_font(root, reference, size)
 
-    for ref, record in iter_text_owners(document):
-        for index, label in enumerate(record.get('texts', [])):
-            try:
+    def measurements():
+        for ref, record in iter_text_owners(document):
+            for index, label in enumerate(record.get('texts', [])):
                 key = (label['text'], label['font'], label['font_size'], label['color'].upper())
                 if key in seen:
                     continue
-                width, height, *_ = _text_layout(label, get_font(label['font'], label['font_size']))
-                seen.add(key)
-                total_pixels += width * height
-                if total_pixels > MAX_SCENE_TEXT_PIXELS:
-                    issues.append(f'{ref}.texts[{index}]: シーンのテキスト描画合計が{MAX_SCENE_TEXT_PIXELS}画素を超えています。')
-                    return issues
-            except (OSError, ValueError, TypeError, OverflowError) as error:
-                issues.append(f'{ref}.texts[{index}]: {error}')
+                reference = f'{ref}.texts[{index}]'
+                try:
+                    bounds, _ = _measure_text(label, get_font(label['font'], label['font_size']))
+                except (OSError, ValueError, TypeError, OverflowError) as error:
+                    yield reference, None, str(error)
+                else:
+                    seen.add(key)
+                    yield reference, bounds, None
+
+    pending = measurements()
+    while batch := list(islice(pending, MAX_OWNER_TEXTS)):
+        bounds = [entry[1] for entry in batch if entry[1] is not None]
+        rasters = iter(scene_logic.call('text-raster-bounds', bounds)) if bounds else iter(())
+        for reference, _, error in batch:
+            if error is not None:
+                issues.append(f'{reference}: {error}')
+                continue
+            try:
+                (width, height), _ = _checked_raster(next(rasters))
+            except ValueError as error:
+                issues.append(f'{reference}: {error}')
+                continue
+            total_pixels += width * height
+            if total_pixels > MAX_SCENE_TEXT_PIXELS:
+                issues.append(f'{reference}: シーンのテキスト描画合計が{MAX_SCENE_TEXT_PIXELS}画素を超えています。')
+                return issues
     return issues
 
 
@@ -180,7 +199,8 @@ def text_raster(root: Path, label: dict) -> dict:
     if errors:
         raise ValueError(errors[0])
     font = _load_font(root, label['font'], label['font_size'])
-    width, height, x, y, spacing = _text_layout(label, font)
+    bounds, spacing = _measure_text(label, font)
+    (width, height), (x, y) = _checked_raster(scene_logic.call('text-raster-bounds', [bounds])[0])
     rgba = tuple(int(label['color'][i:i+2], 16) for i in (1, 3, 5, 7))
     image = Image.new('RGBA', (width, height))
     ImageDraw.Draw(image).multiline_text((x, y), label['text'], fill=rgba,
