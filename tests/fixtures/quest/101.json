@@ -1,0 +1,111 @@
+{
+  "clear_rewards": [],
+  "enemy_status": {
+    "9001": {
+      "gold": 10,
+      "hp": 110,
+      "attack": 30,
+      "attribute": 0,
+      "defense": 15,
+      "speed": 10,
+      "skill1": 101,
+      "skill2": 102,
+      "objecttype": 0,
+      "animationeffect": 0
+    },
+    "9002": {
+      "gold": 20,
+      "hp": 120,
+      "attack": 40,
+      "attribute": 0,
+      "defense": 30,
+      "speed": 20,
+      "skill1": 202,
+      "skill2": 204,
+      "objecttype": 0,
+      "animationeffect": 0
+    },
+    "9003": {
+      "gold": 30,
+      "hp": 130,
+      "attack": 50,
+      "attribute": 0,
+      "defense": 45,
+      "speed": 30,
+      "skill1": 303,
+      "skill2": 306,
+      "objecttype": 0,
+      "animationeffect": 0
+    },
+    "9004": {
+      "gold": 40,
+      "hp": 140,
+      "attack": 60,
+      "attribute": 0,
+      "defense": 60,
+      "speed": 32,
+      "skill1": 404,
+      "skill2": 408,
+      "objecttype": 0,
+      "animationeffect": 0
+    }
+  },
+  "wave1": {
+    "placement": {
+      "mode": "fixed",
+      "slots": {
+        "1": {
+          "id": 9001,
+          "multi": [],
+          "drop": {
+            "301": {
+              "probability": 0.5,
+              "count": 1
+            }
+          },
+          "bosstype": 0
+        }
+      }
+    }
+  },
+  "wave2": {
+    "placement": {
+      "mode": "fixed",
+      "slots": {
+        "2": {
+          "id": 9002,
+          "multi": [
+            3,
+            4
+          ],
+          "drop": {},
+          "bosstype": 0
+        }
+      }
+    }
+  },
+  "wave3": {
+    "placement": {
+      "mode": "auto",
+      "min_count": 2,
+      "max_count": 4,
+      "candidates": [
+        {
+          "id": 9003,
+          "drop": {},
+          "bosstype": 0
+        },
+        {
+          "id": 9004,
+          "drop": {
+            "302": {
+              "probability": 0.25,
+              "count": 2
+            }
+          },
+          "bosstype": 0
+        }
+      ]
+    }
+  }
+}

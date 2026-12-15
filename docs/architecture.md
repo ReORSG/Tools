@@ -1,0 +1,33 @@
+# 実装構成
+
+- `launch.py`：起動時に`server.native_html.build_html()`でHTML・CSS・JavaScriptをメモリ内に結合し、`pywebview.create_window(html=..., js_api=NativeBridge(...))`へ渡します。HTTPサーバーは起動しません。
+- `server/native_bridge.py`：固定操作だけを公開するJS–Python直接ブリッジ。ファイルパス、入力サイズ、保存先を検証します。
+- `server/storage.py`、`server/paths.py`：アセット参照を`./assets/`、書き出しを`./out/`に制限。出力リポジトリは `./out/` 自体で、旧 `./out/assets/` は作成しません。Quest／Sceneは `out/quest/`・`out/scene/` に固定。原子的保存・SHA-256・バックアップ。
+- `server/bridge.py`／`engines/motion/`：ゲーム素材の読み込み、Preset評価、Cocos 1.x Motion姿勢計算、plist画像抽出。
+- `server/scene_buttons.py`：通常ボタンの可変長・押下縮小の追加契約、端画像の片側反転・旧横並び切り出し・別UV／独立右端の解決、反復寸法検証、原寸RGBA合成、イベント追加ボタンの走査。`server/scene_render.py`でプレビュー画像を生成し、`web/scene_editor.js`で押下縮小を一時描画変換として適用します。`server/bridge.py`・`server/scene_uv.py`で構造と実素材を保存前に検証します。
+- `server/scene_render.py`、`server/scene_uv.py`、`server/scene_features.py`：Sceneの画像・直接編集用UV数値変換・スライス画像・Cocos UIアニメーション、イベント・スクロール定義の検証。
+- `server/viewer_diagnostics.py`：Bone・Spriteの位置と色・Blend診断、UV/Y／髪表示補正。すべてプレビュー専用。
+- `server/gpu_preview.py`：元Viewerの`GPUArmatureRenderer`を単一Worker Threadへ閉じ込めて呼ぶオフスクリーンGPU合成。失敗時はCPUへ切り替え。WebViewへ渡すためGPU framebufferのPNG化が必要です。
+- `engines/quest/`：Questの構造検証・敵定義と配置に統合した分類/表示フィールドの検証・正確なDecimal Drop一括編集。独立した分類/表示JSONの読込・書込・結合APIは廃止。Quest全項目でnullを拒否し、表示値の未解決は0とする。
+- `server/asset_dictionary.py`：拡張子別辞書生成とファイル保護。
+- `server/quest_routes.py` / `web/quest_route_editor.js`：Quest遷移辞書の編集・分類候補・実Scene/Quest参照検証。`/api/quest-routes/open`（読込）、`import`（JSON/CSV/TSV解析）、`validate`、`save`（明示確認・固定パス・SHA-256）。`server/public_data.py` のQuest出力に連携し、`server/quest_index.py` で参照保護の再採番禁止を行います。
+- `web/scene_editor.js`：素材・UV編集は新規配置と同じフォルダーUIと`/api/scene/folder`を利用し、現在のディレクトリだけを列挙します。設定中の素材・UVは状態／部品ごとのdraftで管理し、閲覧先や検索条件と分離します。
+- `web/scene_editor.js`、`web/motion_stage.js`、`web/atlas_viewer.js`、`web/app.js`：各エディタの表示・操作。
+- `server/extra_masters.py`、`server/master_paths.py`、`web/extra_master_editors.js`：Skill・Ability・Tactics・Offline ItemのCSV編集共通処理。Offline Itemは固定パスで、効果辞書に依存しません。
+- `web/formation_studio.html`：提供されたHTMLエディタの共通UIへの埋め込み。
+
+旧GUIの同梱・起動API、旧解像度変換、Skill計算用補助JSONの生成機能は廃止。
+
+## GPUの範囲
+
+OpenGL 3.3対応環境では`moderngl`によって骨格アニメーションのスプライト四角形を合成します。姿勢評価はPythonの元Viewerと同じロジックです。WebViewへ画面を渡す必要があるため、GPU描画後に画像のreadback/PNG変換があります。GPU初期化に失敗した場合のCPU移行は確認しましたが、実GPUの正確性・性能は未検証です。
+
+## セキュリティ
+
+WebViewの画面はメモリ内のHTMLで、`connect-src 'none'`のCSPによりネットワークへの要求を抑止します。外部コードの実行、任意のパス参照、未知の保存先を許可しません。共通ストレージは `.git` 管理領域への直接アクセスを拒否します。画像と音声はローカルPython処理で読み込み、データURIで表示します。
+
+## 共通UIの作業支援
+
+`web/app.js` の `TOOL_GROUPS` をホーム・ツール検索で共用し、機能説明と検索用語を一元管理します。画面遷移は既存の `route()` を使用し、公開データ出力もホームへ移動できた場合のみ既存ダイアログを開きます。未保存の作業状態は既存の `state.dirty` を参照する表示専用の連動処理であり、保存状態を別管理しません。通知履歴は `notice()` の入力を最大50件のメモリ内配列へ記録し、表示時にエスケープします。外部通信や新しい保存ファイルは使用しません。編成iframeからの共通ショートカットは既存の送信元検証後に許可済みの2操作だけを処理します。
+
+クエストの候補選択では共通のページ描画処理を利用し、既存の候補取得・ID検証・編集処理と分離しています。ファイル一覧の件数・読込状態、Sprite選択状態はUI内で管理し、保存フォーマットやNativeBridgeのAPIは変更しません。

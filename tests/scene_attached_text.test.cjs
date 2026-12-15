@@ -1,0 +1,85 @@
+'use strict';
+const assert=require('node:assert/strict');
+const {test}=require('node:test');
+const fs=require('node:fs');
+const path=require('node:path');
+const vm=require('node:vm');
+
+const source=fs.readFileSync(path.join(__dirname,'../web/scene_editor.js'),'utf8');
+const marker='return {render,reset,readEntries,';
+assert.ok(source.includes(marker));
+const instrumented=source.replace(marker,
+ 'return {textLabelError,textRasterKey,attachedTextCorners,attachedTextHit,drawAttachedTexts,drawImageEntry,buildConvertedRecord,scrollLimits,previewSnapshot,normalized,switchPreviewToggle,setRasterMocks:(image,text)=>{imageFor=image;textRasterFor=text;},render,reset,readEntries,');
+const label=(overrides={})=>({text:'開始',font:'./assets/font/ui.ttf',font_size:24,color:'#FF9933DD',offset_x:10,offset_y:20,...overrides});
+const data=(overrides={})=>({px:100,py:-50,sx:2,sy:3,rotate:Math.PI/2,flip_x:true,texts:[label()],file:'./assets/ui.png',...overrides});
+const raster={status:'ready',width:40,height:10,image:'text-raster'};
+const sprite={status:'ready',width:60,height:40,image:'parent-raster'};
+const setup=(doc={assets:{ui:{image:{item:data()}}}})=>{
+ const context=vm.createContext({state:{doc:{data:doc}},requestAnimationFrame:()=>{},window:{addEventListener:()=>{}},document:{addEventListener:()=>{}},clone:structuredClone});
+ vm.runInContext(instrumented,context);
+ const editor=vm.runInContext('SceneStudio',context);
+ editor.setRasterMocks(()=>sprite,()=>raster);
+ return editor;
+};
+const close=(a,b)=>assert.ok(Math.abs(a-b)<1e-8,`${a} != ${b}`);
+
+test('local text anchor follows parent rotation, scale and flip without mirroring glyphs',()=>{
+ const editor=setup(),entry={group:'image',item:data()};
+ const points=editor.attachedTextCorners(entry);
+ const xs=points.map(p=>p[0]),ys=points.map(p=>p[1]);
+ close(Math.min(...xs),665);close(Math.max(...xs),695);
+ close(Math.min(...ys),390);close(Math.max(...ys),470);
+ assert.ok(editor.attachedTextHit(entry,{x:680,y:430}));
+ assert.ok(!editor.attachedTextHit(entry,{x:710,y:430}));
+ const calls=[],ctx={save:()=>calls.push(['save']),restore:()=>calls.push(['restore']),
+  translate:(...args)=>calls.push(['translate',...args]),scale:(...args)=>calls.push(['scale',...args]),
+  drawImage:(...args)=>calls.push(['drawImage',...args])};
+ editor.drawAttachedTexts(ctx,entry);
+ assert.deepEqual(calls,[['save'],['translate',10,-20],['scale',-1,1],
+  ['drawImage','text-raster',-20,-5,40,10],['restore']]);
+});
+
+test('normal button press scales parent and attached text together; slices retain text size',()=>{
+ const editor=setup(),calls=[];
+ const ctx=Object.fromEntries(['save','restore','translate','rotate','scale','drawImage'].map(name=>[name,(...args)=>calls.push([name,...args])]));
+ const entry={group:'button',item:data({sx:1.5,sy:2,rotate:0,flip_x:false,press_scale:.8,
+  state:{idle:{file:'./assets/ui.png'},'on push':{file:'./assets/ui.png'}}})};
+ editor.drawImageEntry(ctx,entry,true);
+ const parentScale=calls.find(c=>c[0]==='scale');
+ close(parentScale[1],1.2);close(parentScale[2],1.6);
+ assert.deepEqual(calls.find(c=>c[0]==='drawImage'&&c[1]==='text-raster'),['drawImage','text-raster',-20,-5,40,10]);
+ const sliced={group:'window',item:data({sx:5,sy:6,rotate:0,flip_x:false})};
+ const points=editor.attachedTextCorners(sliced);
+ close(Math.max(...points.map(p=>p[0]))-Math.min(...points.map(p=>p[0])),40);
+ close(Math.max(...points.map(p=>p[1]))-Math.min(...points.map(p=>p[1])),10);
+});
+
+test('label appearance cache ignores offset; text validation handles RGBA, font path and limits',()=>{
+ const editor=setup();
+ assert.equal(editor.textLabelError(label()),'');
+ assert.equal(editor.textRasterKey(label()),editor.textRasterKey(label({offset_x:200,offset_y:-300})));
+ assert.notEqual(editor.textRasterKey(label()),editor.textRasterKey(label({font_size:25})));
+ assert.equal(editor.textLabelError(label({text:'日本語\n😀'})),'');
+ for(const bad of [{text:''},{text:'   '},{text:'x\t'},{text:'\uD800'},{color:'#112233'},{font:'./assets/../out/font.ttf'},
+  {font:'C:/test.ttf'},{font_size:0},{offset_y:Infinity},{offset_x:null}])assert.ok(editor.textLabelError(label(bad)));
+});
+
+test('kind conversion keeps attached labels without adding asset records',()=>{
+ const editor=setup(),image={group:'image',item:data()};
+ const converted=editor.buildConvertedRecord(image,'toggle button');
+ assert.equal(JSON.stringify(converted.texts),JSON.stringify(image.item.texts));
+ assert.notEqual(converted.texts,image.item.texts);
+ const back=editor.buildConvertedRecord({group:'toggle button',item:converted},'image','on');
+ assert.equal(JSON.stringify(back.texts),JSON.stringify(image.item.texts));
+});
+
+test('scroll extent includes labels outside the image; conditional parent follows toggle state',()=>{
+ const record=data({px:0,py:0,sx:1,sy:1,rotate:0,flip_x:false,texts:[label({offset_x:200,offset_y:0})]});
+ const doc={assets:{ui:{image:{item:record},'toggle button':{owner:{default:'off',events:[{type:'show_existing',target:'ui.image.item'}]}}}},
+  scroll_groups:{list:{px:0,py:0,width:100,height:100,scroll_x:true,scroll_y:false,members:['ui.image.item']}}};
+ const editor=setup(doc);
+ assert.equal(editor.scrollLimits('list').x[0],-170);
+ assert.ok(!Array.from(editor.previewSnapshot().entries,e=>e.ref).includes('ui.image.item'));
+ editor.switchPreviewToggle(editor.normalized().find(e=>e.name==='owner'));
+ assert.ok(Array.from(editor.previewSnapshot().entries,e=>e.ref).includes('ui.image.item'));
+});

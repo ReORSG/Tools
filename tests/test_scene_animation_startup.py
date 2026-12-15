@@ -1,0 +1,130 @@
+"""Native-quality and cold-start tests for Scene animation preparation."""
+from __future__ import annotations
+
+from browser_support import chromium_path
+
+import base64
+import io
+import shutil
+from pathlib import Path
+
+import pytest
+from PIL import Image
+
+from server import scene_animation_batch as batch
+from server.scene_render import scene_image
+
+SOURCE = Path(__file__).parent / 'fixtures' / 'motion'
+
+
+def motion_asset(root):
+    assets = root / 'assets'
+    assets.mkdir(parents=True, exist_ok=True)
+    for name in ('synthetic.ExportJson', 'synthetic.plist', 'synthetic.png'):
+        shutil.copyfile(SOURCE / name, assets / name)
+    return {'file': './assets/synthetic.ExportJson', 'key': 'attack_in'}
+
+
+def decoded(value):
+    return Image.open(io.BytesIO(base64.b64decode(value.split(',', 1)[1]))).convert('RGBA')
+
+
+def image_for_frame(sheet, frame):
+    pages = sheet.get('pages', [sheet])
+    page = next(p for p in pages if p['start'] <= frame < p['start'] + p['count'])
+    index = frame - page['start']
+    with decoded(page['image']) as raster:
+        x = (index % page['columns']) * page['tile_width']
+        y = (index // page['columns']) * page['tile_height']
+        return raster.crop((x, y, x + page['tile_width'], y + page['tile_height']))
+
+
+@pytest.mark.integration
+def test_lossless_sheet_matches_individual_renderer(tmp_path):
+    entry = motion_asset(tmp_path)
+    sheet = batch._raster_sheet(tmp_path, entry, 0, 12)
+    for index in range(12):
+        frame = scene_image(tmp_path, 'animation', entry, frame=index)
+        with decoded(frame['image']) as reference, image_for_frame(sheet, index) as actual:
+            assert reference.size == actual.size
+            assert reference.tobytes() == actual.tobytes(), f'Frame {index} changed pixels'
+    assert sheet['bounds'] == frame['bounds']
+
+
+@pytest.mark.integration
+def test_disk_cache_reuses_frames_and_invalidates_on_png_change(tmp_path, monkeypatch):
+    monkeypatch.setenv('XDG_CACHE_HOME', str(tmp_path / 'cache'))
+    entry = motion_asset(tmp_path)
+    file = tmp_path / 'assets/synthetic.ExportJson'
+    key = (str(file), batch.animation_source_signature(tmp_path, file), entry['key'], 0, 1)
+    calls = 0
+    original = batch._raster_sheet
+
+    def counted(*args):
+        nonlocal calls
+        calls += 1
+        return original(*args)
+
+    monkeypatch.setattr(batch, '_raster_sheet', counted)
+    first = batch._load_or_raster(tmp_path, entry, 0, 1, key)
+    second = batch._load_or_raster(tmp_path, entry, 0, 1, key)
+    assert calls == 1 and second == first
+    assert batch._disk_path(key).exists()
+    Image.new('RGBA', (96, 64), (255, 0, 0, 255)).save(tmp_path / 'assets/synthetic.png')
+    changed_key = (str(file), batch.animation_source_signature(tmp_path, file), entry['key'], 0, 1)
+    assert key != changed_key
+    changed = batch._load_or_raster(tmp_path, entry, 0, 1, changed_key)
+    assert calls == 2 and changed['image'] != first['image']
+
+
+@pytest.mark.integration
+def test_corrupt_disk_cache_is_regenerated(tmp_path, monkeypatch):
+    monkeypatch.setenv('XDG_CACHE_HOME', str(tmp_path / 'cache'))
+    entry = motion_asset(tmp_path)
+    file = tmp_path / 'assets/synthetic.ExportJson'
+    key = (str(file), batch.animation_source_signature(tmp_path, file), entry['key'], 0, 1)
+    path = batch._disk_path(key)
+    path.parent.mkdir(parents=True)
+    path.write_text('{invalid', encoding='utf-8')
+    sheet = batch._load_or_raster(tmp_path, entry, 0, 1, key)
+    assert sheet['image'].startswith('data:image/png;base64,')
+    assert batch._disk_read(key) == sheet
+
+
+@pytest.mark.browser
+@pytest.mark.skipif(not chromium_path(), reason='Chromium unavailable')
+def test_browser_requests_initial_frame_before_larger_sheets(tmp_path):
+    from playwright.sync_api import sync_playwright
+    from server.native_bridge import NativeBridge
+    from server.native_html import build_html
+    from support import fixture
+    import json
+
+    doc = fixture(tmp_path)
+    entry = motion_asset(tmp_path)
+    doc['assets']['animation'] = {'running': entry}
+    doc['asset_order'].append('animation.running')
+    (tmp_path / 'out/scene/sample.json').write_text(json.dumps(doc), encoding='utf-8')
+    native = NativeBridge(tmp_path)
+    requested = []
+    try:
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(headless=True, executable_path=chromium_path(), args=['--no-sandbox'])
+            try:
+                page = browser.new_page(viewport={'width': 1450, 'height': 900})
+                page.expose_binding('native_request', lambda source, path, data=None: (
+                    requested.append((path, data)), native.request(path, data))[1])
+                page.evaluate('window.pywebview={api:{request:(p,d)=>window.native_request(p,d)}}')
+                page.set_content(build_html(), wait_until='domcontentloaded')
+                page.locator('[data-route="scene"]').click()
+                page.locator('[data-file="out/scene/sample.json"]').click()
+                page.wait_for_function('() => SceneStudio.previewState().animationFrame > 3',timeout=5000)
+                page.wait_for_function('() => document.querySelector("#scene-render-status")?.textContent === ""', timeout=5000)
+                batches = [data for path, data in requested if path == '/api/scene/animation-sheet' and data]
+                assert batches
+                assert batches[0]['start'] == 0 and batches[0]['count'] == 1, batches[:2]
+                assert any(b['start'] == 1 and b['count'] == 11 for b in batches), batches[:3]
+            finally:
+                browser.close()
+    finally:
+        native._close()

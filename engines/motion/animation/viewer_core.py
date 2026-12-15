@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Single-file TexturePacker / Cocos Studio viewer, v26 (Python 3.9+).
+"""Cocos Studio 1.x/2.x parsers, pose evaluation and image rendering.
 
+UI code is intentionally excluded; the native suite owns all rendering controls.
 Cocos coordinate Y points upward; Pillow image Y points downward.
-Companion texture atlases are resolved from ExportJson metadata automatically.
 """
 
 from __future__ import annotations
@@ -16,13 +16,11 @@ import plistlib
 import re
 import sys
 import time
-import tkinter as tk
 from dataclasses import dataclass, field
 from pathlib import Path
-from tkinter import filedialog, messagebox, ttk
 from typing import Any, Mapping, Optional, Sequence
 
-from PIL import Image, ImageTk, UnidentifiedImageError
+from PIL import Image, UnidentifiedImageError
 
 
 APP_TITLE = "PLIST / ExportJson テクスチャビューアー"
@@ -363,25 +361,70 @@ def choose_texture(plist_path: Path, metadata: Mapping[str, Any],
     raise FileNotFoundError("テクスチャ画像がありません。--image で画像を指定してください")
 
 
+def _embedded_atlas_texture(root: Mapping[str, Any], metadata: Mapping[str, Any]) -> Optional[Image.Image]:
+    """Decode plist-embedded PNG/TIFF/JPEG or base64/gzip texture without materializing a file."""
+    for mapping in (metadata, root):
+        for key in ("textureImageData", "textureData", "imageData"):
+            value = mapping.get(key)
+            if value is None or value == "":
+                continue
+            if isinstance(value, str):
+                if len(value) > PARTICLE_EMBEDDED_MAX_BYTES * 3:
+                    raise ValueError(f"{key}: 埋め込み画像が大きすぎます")
+                try:
+                    value = base64.b64decode(value, validate=True)
+                except (ValueError, base64.binascii.Error) as exc:
+                    raise ValueError(f"{key}: Base64データが不正です") from exc
+            if not isinstance(value, bytes) or len(value) > PARTICLE_EMBEDDED_MAX_BYTES:
+                raise ValueError(f"{key}: 埋め込み画像のデータが不正です")
+            if value[:2] == b"\x1f\x8b":
+                inflater = zlib.decompressobj(16 + zlib.MAX_WBITS)
+                value = inflater.decompress(value, PARTICLE_EMBEDDED_MAX_BYTES + 1)
+                if not inflater.eof or len(value) > PARTICLE_EMBEDDED_MAX_BYTES:
+                    raise ValueError(f"{key}: 展開後の画像が大きすぎます")
+            with Image.open(io.BytesIO(value)) as decoded:
+                if decoded.width * decoded.height > MAX_TEXTURE_PIXELS:
+                    raise ValueError("埋め込み画像の画素数が上限を超えています")
+                return decoded.convert("RGBA")
+    return None
+
+
 def load_atlas(plist_path: Path, image_path: Optional[Path] = None) -> Atlas:
     plist_path = plist_path.expanduser().resolve()
     with plist_path.open("rb") as source:
         root = plistlib.load(source)
     if not isinstance(root, dict) or "frames" not in root:
         if classify_plist(root) == 'particle':
-            raise ValueError('これはパーティクル設定 plist です。対応する ExportJson から開いてください')
+            # The viewer presents a standalone emitter's texture. Particle motion
+            # requires an ExportJson, but its embedded pixel data is still useful.
+            effect = load_particle_definition(plist_path, root, image_path)
+            embedded = effect.texture_source == 'embedded'
+            texture_path = plist_path if embedded else (
+                image_path.expanduser().resolve() if image_path is not None else
+                _relative_texture_path(plist_path, root['textureFileName'])
+            )
+            if texture_path is None:
+                raise FileNotFoundError('パーティクル画像の参照先が見つかりません')
+            return Atlas(plist_path, texture_path, (), effect.image,
+                         ('パーティクル設定 plist：画像のみ表示します。アニメーションは ExportJson から確認してください',))
         raise ValueError("frames キーを持つスプライトアトラス形式の plist が必要です")
     raw_frames = root["frames"]
     metadata = root.get("metadata", {})
     if not isinstance(metadata, dict):
         raise ValueError("metadata は辞書である必要があります")
     entries, warnings, image_names = _frame_entries(raw_frames)
-    texture_path = choose_texture(plist_path, metadata, image_path, image_names)
-    with Image.open(texture_path) as source:
-        width, height = source.size
-        if width * height > MAX_TEXTURE_PIXELS:
-            raise ValueError(f"画像の画素数が上限を超えています ({MAX_TEXTURE_PIXELS:,} pixels)")
-        image = source.convert("RGBA")
+    # Embedded pixels take priority over a coincidentally matching external PNG.
+    image = _embedded_atlas_texture(root, metadata)
+    if image is not None:
+        texture_path = plist_path
+        width, height = image.size
+    else:
+        texture_path = choose_texture(plist_path, metadata, image_path, image_names)
+        with Image.open(texture_path) as source:
+            width, height = source.size
+            if width * height > MAX_TEXTURE_PIXELS:
+                raise ValueError(f"画像の画素数が上限を超えています ({MAX_TEXTURE_PIXELS:,} pixels)")
+            image = source.convert("RGBA")
     frames: list[Frame] = []
     for name, item in entries:
         try:
@@ -412,316 +455,6 @@ def extract_sprite(image: Image.Image, frame: Frame, packed_rotation: str = "cw"
     restored = Image.new("RGBA", (frame.source_width, frame.source_height), TRANSPARENT)
     restored.paste(cropped, (frame.trim_x, frame.trim_y))
     return restored
-
-
-class Viewer(tk.Tk):
-    def __init__(self, plist_path: Optional[Path], image_path: Optional[Path], packed_rotation: str) -> None:
-        super().__init__()
-        self.title(APP_TITLE)
-        self.geometry(WINDOW_SIZE)
-        self.minsize(860, 540)
-        self.atlas: Optional[Atlas] = None
-        self.selected: Optional[Frame] = None
-        self.list_frames: list[Frame] = []
-        self.atlas_photo: Optional[ImageTk.PhotoImage] = None
-        self.preview_photo: Optional[ImageTk.PhotoImage] = None
-        self.zoom = 1.0
-        self.overlay_var = tk.BooleanVar(value=True)
-        self.label_var = tk.BooleanVar(value=False)
-        self.search_var = tk.StringVar()
-        self.rotation_var = tk.StringVar(value=packed_rotation)
-        self.info_var = tk.StringVar(value=".plist ファイルを開いてください")
-        self.status_var = tk.StringVar(value="準備完了")
-        self._build_ui()
-        if plist_path is not None:
-            self.after_idle(lambda: self.open_plist(plist_path, image_path))
-
-    def _build_ui(self) -> None:
-        toolbar = ttk.Frame(self, padding=6)
-        toolbar.pack(fill="x")
-        ttk.Button(toolbar, text="PLISTを開く", command=self.ask_plist).pack(side="left")
-        ttk.Button(toolbar, text="ExportJsonを開く", command=self.ask_exportjson).pack(side="left", padx=(6, 0))
-        ttk.Button(toolbar, text="画像を指定", command=self.ask_image).pack(side="left", padx=(6, 6))
-        ttk.Button(toolbar, text="読み込み結果", command=self.show_load_report).pack(side="left", padx=(0, 8))
-        ttk.Button(toolbar, text="設定を表示・コピー", command=self.show_current_settings).pack(side="left", padx=(0, 8))
-        ttk.Button(toolbar, text="－", width=3, command=lambda: self.set_zoom(self.zoom / ZOOM_STEP)).pack(side="left")
-        ttk.Button(toolbar, text="＋", width=3, command=lambda: self.set_zoom(self.zoom * ZOOM_STEP)).pack(side="left", padx=4)
-        ttk.Button(toolbar, text="全体表示", command=self.fit_zoom).pack(side="left")
-        ttk.Checkbutton(toolbar, text="枠を表示", variable=self.overlay_var, command=self.render).pack(side="left", padx=(12, 0))
-        ttk.Checkbutton(toolbar, text="名前を表示", variable=self.label_var, command=self.render).pack(side="left", padx=(6, 0))
-        ttk.Label(toolbar, text="格納時の回転:").pack(side="left", padx=(12, 3))
-        rotation = ttk.Combobox(toolbar, textvariable=self.rotation_var, values=("cw", "ccw"),
-                                width=5, state="readonly")
-        rotation.pack(side="left")
-        rotation.bind("<<ComboboxSelected>>", lambda _event: self.update_preview())
-
-        main = ttk.PanedWindow(self, orient="horizontal")
-        main.pack(fill="both", expand=True, padx=6, pady=(0, 6))
-
-        left = ttk.Frame(main, padding=5)
-        main.add(left, weight=1)
-        ttk.Label(left, text="スプライト一覧").pack(anchor="w")
-        search = ttk.Entry(left, textvariable=self.search_var)
-        search.pack(fill="x", pady=5)
-        self.search_var.trace_add("write", lambda *_args: self.update_list())
-        list_frame = ttk.Frame(left)
-        list_frame.pack(fill="both", expand=True)
-        self.listbox = tk.Listbox(list_frame, exportselection=False)
-        list_scroll = ttk.Scrollbar(list_frame, orient="vertical", command=self.listbox.yview)
-        self.listbox.configure(yscrollcommand=list_scroll.set)
-        self.listbox.pack(side="left", fill="both", expand=True)
-        list_scroll.pack(side="right", fill="y")
-        self.listbox.bind("<<ListboxSelect>>", self._select_from_list)
-
-        center = ttk.Frame(main)
-        main.add(center, weight=4)
-        self.canvas = tk.Canvas(center, background="#262626", highlightthickness=0)
-        x_scroll = ttk.Scrollbar(center, orient="horizontal", command=self.canvas.xview)
-        y_scroll = ttk.Scrollbar(center, orient="vertical", command=self.canvas.yview)
-        self.canvas.configure(xscrollcommand=x_scroll.set, yscrollcommand=y_scroll.set)
-        center.rowconfigure(0, weight=1)
-        center.columnconfigure(0, weight=1)
-        self.canvas.grid(row=0, column=0, sticky="nsew")
-        y_scroll.grid(row=0, column=1, sticky="ns")
-        x_scroll.grid(row=1, column=0, sticky="ew")
-        self.canvas.bind("<Button-1>", self._select_from_canvas)
-        self.canvas.bind("<ButtonPress-2>", lambda e: self.canvas.scan_mark(e.x, e.y))
-        self.canvas.bind("<B2-Motion>", lambda e: self.canvas.scan_dragto(e.x, e.y, gain=1))
-        self.canvas.bind("<MouseWheel>", self._mouse_zoom)
-        self.canvas.bind("<Button-4>", lambda e: self._mouse_zoom_step(e, 1))
-        self.canvas.bind("<Button-5>", lambda e: self._mouse_zoom_step(e, -1))
-
-        right = ttk.Frame(main, padding=5)
-        main.add(right, weight=1)
-        ttk.Label(right, text="選択スプライト").pack(anchor="w")
-        self.preview_label = ttk.Label(right, anchor="center")
-        self.preview_label.pack(fill="x", pady=10)
-        self.info_label = ttk.Label(right, textvariable=self.info_var, justify="left", wraplength=230)
-        self.info_label.pack(anchor="nw", fill="x", pady=10)
-        ttk.Button(right, text="選択画像を PNG 保存", command=self.save_selected).pack(fill="x", pady=10)
-
-        ttk.Label(self, textvariable=self.status_var, anchor="w", padding=(10, 3)).pack(fill="x")
-
-    def show_current_settings(self) -> None:
-        source = self.atlas
-        details = [
-            'PLIST テクスチャビューアー - 現在の設定',
-            '',
-            'plist: ' + (str(source.plist_path) if source else '(未読込)'),
-            'アトラス画像: ' + (str(source.texture_path) if source else '(未読込)'),
-            '格納時の回転方向: ' + self.rotation_var.get(),
-            'アトラス元画像: X右正 / Y下正',
-            'スプライト格納時の回転は各フレームの rotated を使用',
-            '枠表示: ' + ('ON' if self.overlay_var.get() else 'OFF'),
-            '名前表示: ' + ('ON' if self.label_var.get() else 'OFF'),
-            'ズーム: ' + format(self.zoom, '.5f'),
-            '検索フィルター: ' + (self.search_var.get() or '(なし)'),
-            '選択スプライト: ' + (self.selected.name if self.selected else '(なし)'),
-            'スプライト数: ' + (str(len(source.frames)) if source else '-'),
-        ]
-        snapshot='\n'.join(details)+'\n'
-        window=tk.Toplevel(self)
-        window.title('現在の設定（テキストをコピー）')
-        window.geometry('730x450')
-        window.transient(self)
-        box=ttk.Frame(window,padding=10)
-        box.pack(fill='both',expand=True)
-        text=tk.Text(box,wrap='none',font=('Consolas',10))
-        text.pack(fill='both',expand=True)
-        text.insert('1.0',snapshot)
-        text.configure(state='disabled')
-        def copy_all() -> None:
-            window.clipboard_clear()
-            window.clipboard_append(text.get('1.0','end-1c'))
-            window.update_idletasks()
-        ttk.Button(box,text='すべてコピー',command=copy_all).pack(anchor='e',pady=(8,0))
-
-    def ask_exportjson(self) -> None:
-        path = filedialog.askopenfilename(title="ExportJson を選択", filetypes=[("Cocos Studio", "*.ExportJson *.json"), ("すべて", "*.*")])
-        if path:
-            ArmatureViewer(self, Path(path))
-
-    def ask_plist(self) -> None:
-        filename = filedialog.askopenfilename(title="plist を選択", filetypes=[("plist", "*.plist"), ("すべて", "*.*")])
-        if filename:
-            self.open_plist(Path(filename), None)
-
-    def ask_image(self) -> None:
-        if self.atlas is None:
-            messagebox.showinfo(APP_TITLE, "先に plist を開いてください")
-            return
-        filename = filedialog.askopenfilename(title="テクスチャ画像を選択", filetypes=[("画像", "*.png *.webp *.jpg *.jpeg"), ("すべて", "*.*")])
-        if filename:
-            self.open_plist(self.atlas.plist_path, Path(filename))
-
-    def show_load_report(self) -> None:
-        if self.atlas is None:
-            messagebox.showinfo(APP_TITLE, "まだファイルを開いていません")
-            return
-        warnings = self.atlas.warnings
-        if not warnings:
-            messagebox.showinfo(APP_TITLE, "すべてのスプライト配置情報を読み取りました")
-            return
-        display_limit = 20
-        details = "\n".join(f"・{text}" for text in warnings[:display_limit])
-        if len(warnings) > display_limit:
-            details += f"\nほか {len(warnings) - display_limit} 件"
-        messagebox.showwarning(APP_TITLE, f"未解析・注意事項: {len(warnings)} 件\n\n{details}")
-
-    def open_plist(self, plist_path: Path, image_path: Optional[Path]) -> None:
-        try:
-            new_atlas = load_atlas(plist_path, image_path)
-        except (OSError, ValueError, TypeError, plistlib.InvalidFileException, UnidentifiedImageError) as exc:
-            messagebox.showerror(APP_TITLE, f"ファイルを開けませんでした:\n{exc}")
-            return
-        self.atlas = new_atlas
-        self.atlas_photo = None
-        self.selected = None
-        self.preview_photo = None
-        self.preview_label.configure(image="")
-        self.info_var.set("スプライトを選択してください" if new_atlas.frames else
-                          "この plist に解析可能な配置情報はありません。\nテクスチャ画像のみ表示しています。\n「読み込み結果」で詳細を確認できます。")
-        self.title(f"{APP_TITLE} - {new_atlas.plist_path.name}")
-        self.update_list()
-        self.fit_zoom()
-        status = (f"{new_atlas.texture_path.name} | {new_atlas.image.width}×{new_atlas.image.height} | "
-                  f"スプライト {len(new_atlas.frames)} 件")
-        if new_atlas.warnings:
-            status += f" | 未解析・注意 {len(new_atlas.warnings)} 件（読み込み結果で詳細）"
-        self.status_var.set(status)
-
-    def update_list(self) -> None:
-        if self.atlas is None:
-            self.list_frames = []
-            return
-        query = self.search_var.get().strip().casefold()
-        self.list_frames = [frame for frame in self.atlas.frames if query in frame.name.casefold()]
-        self.listbox.delete(0, tk.END)
-        for frame in self.list_frames:
-            self.listbox.insert(tk.END, frame.name)
-        self._sync_list_selection()
-
-    def _sync_list_selection(self) -> None:
-        self.listbox.selection_clear(0, tk.END)
-        if self.selected in self.list_frames:
-            index = self.list_frames.index(self.selected)
-            self.listbox.selection_set(index)
-            self.listbox.see(index)
-
-    def _select_from_list(self, _event: tk.Event) -> None:
-        indices = self.listbox.curselection()
-        if indices:
-            self.select_frame(self.list_frames[indices[0]])
-
-    def _select_from_canvas(self, event: tk.Event) -> None:
-        if self.atlas is None:
-            return
-        point_x = self.canvas.canvasx(event.x) / self.zoom
-        point_y = self.canvas.canvasy(event.y) / self.zoom
-        hits = [f for f in self.atlas.frames if
-                f.x - HIT_TOLERANCE <= point_x < f.x + f.packed_width + HIT_TOLERANCE and
-                f.y - HIT_TOLERANCE <= point_y < f.y + f.packed_height + HIT_TOLERANCE]
-        if hits:
-            self.select_frame(min(hits, key=lambda f: f.packed_width * f.packed_height))
-
-    def select_frame(self, frame: Frame) -> None:
-        self.selected = frame
-        self._sync_list_selection()
-        self.render()
-        self.update_preview()
-
-    def update_preview(self) -> None:
-        if self.atlas is None or self.selected is None:
-            return
-        try:
-            image = extract_sprite(self.atlas.image, self.selected, self.rotation_var.get())
-        except ValueError as exc:
-            messagebox.showerror(APP_TITLE, str(exc))
-            return
-        preview = image.copy()
-        preview.thumbnail((PREVIEW_SIDE, PREVIEW_SIDE), RESAMPLE_NEAREST)
-        self.preview_photo = ImageTk.PhotoImage(preview)
-        self.preview_label.configure(image=self.preview_photo)
-        frame = self.selected
-        self.info_var.set(
-            f"名前: {frame.name}\n"
-            f"配置: ({frame.x}, {frame.y})\n"
-            f"格納サイズ: {frame.packed_width}×{frame.packed_height}\n"
-            f"元サイズ: {frame.source_width}×{frame.source_height}\n"
-            f"トリム位置: ({frame.trim_x}, {frame.trim_y})\n"
-            f"回転格納: {'はい' if frame.rotated else 'いいえ'}"
-        )
-
-    def save_selected(self) -> None:
-        if self.atlas is None or self.selected is None:
-            messagebox.showinfo(APP_TITLE, "保存するスプライトを選択してください")
-            return
-        filename = filedialog.asksaveasfilename(
-            title="PNG として保存", defaultextension=".png",
-            initialfile=f"{Path(self.selected.name).stem}.png",
-            filetypes=[("PNG", "*.png")],
-        )
-        if filename:
-            try:
-                image = extract_sprite(self.atlas.image, self.selected, self.rotation_var.get())
-                image.save(filename, format="PNG")
-            except (OSError, ValueError) as exc:
-                messagebox.showerror(APP_TITLE, f"保存に失敗しました:\n{exc}")
-                return
-            self.status_var.set(f"保存しました: {filename}")
-
-    def _max_zoom(self) -> float:
-        if self.atlas is None:
-            return MAX_ZOOM
-        width, height = self.atlas.image.size
-        return max(MIN_ZOOM, min(MAX_ZOOM, MAX_DISPLAY_SIDE / width, MAX_DISPLAY_SIDE / height))
-
-    def fit_zoom(self) -> None:
-        if self.atlas is None:
-            return
-        self.update_idletasks()
-        width = max(self.canvas.winfo_width() - 20, 1)
-        height = max(self.canvas.winfo_height() - 20, 1)
-        target = min(width / self.atlas.image.width, height / self.atlas.image.height, self._max_zoom())
-        self.set_zoom(target)
-        self.canvas.xview_moveto(0)
-        self.canvas.yview_moveto(0)
-
-    def set_zoom(self, value: float) -> None:
-        if self.atlas is None:
-            return
-        value = max(MIN_ZOOM, min(value, self._max_zoom()))
-        if abs(value - self.zoom) < 0.0001 and self.atlas_photo is not None:
-            return
-        self.zoom = value
-        self.render()
-
-    def _mouse_zoom_step(self, event: tk.Event, direction: int) -> None:
-        del event
-        self.set_zoom(self.zoom * (ZOOM_STEP if direction > 0 else 1 / ZOOM_STEP))
-
-    def _mouse_zoom(self, event: tk.Event) -> None:
-        if event.delta:
-            self._mouse_zoom_step(event, 1 if event.delta > 0 else -1)
-
-    def render(self) -> None:
-        self.canvas.delete("all")
-        if self.atlas is None:
-            return
-        src = self.atlas.image
-        scaled = (max(1, round(src.width * self.zoom)), max(1, round(src.height * self.zoom)))
-        resized = src.resize(scaled, RESAMPLE_NEAREST)
-        self.atlas_photo = ImageTk.PhotoImage(resized)
-        self.canvas.create_image(0, 0, anchor="nw", image=self.atlas_photo)
-        if self.overlay_var.get():
-            for frame in self.atlas.frames:
-                x0, y0, x1, y1 = (coord * self.zoom for coord in frame.packed_box)
-                is_selected = frame == self.selected
-                color = SELECTED_COLOR if is_selected else OVERLAY_COLOR
-                self.canvas.create_rectangle(x0, y0, x1, y1, outline=color, width=3 if is_selected else 1)
-                if self.label_var.get() and (self.zoom >= 0.5 or is_selected):
-                    self.canvas.create_text(x0 + 2, y0 + 2, text=frame.name, fill=color, anchor="nw")
-        self.canvas.configure(scrollregion=(0, 0, scaled[0], scaled[1]))
 
 
 # ---------------------------------------------------------------------------
@@ -804,6 +537,7 @@ class ParticleDef:
     plist_path: Path
     settings: Mapping[str, Any]
     image: Image.Image
+    texture_source: str = 'external'
 
 
 @dataclass(frozen=True)
@@ -921,7 +655,7 @@ EXPORT_ASSET_DIR_HINTS = frozenset((
 ))
 
 
-def _find_export_asset(base: Path, reference: str) -> Optional[Path]:
+def _find_export_asset(base: Path, reference: str, allowed_root: Optional[Path] = None) -> Optional[Path]:
     """Locate a file named by ExportJson without interpreting arbitrary paths.
 
     Search order is deterministic: ExportJson directory, its immediate subdirs,
@@ -936,6 +670,9 @@ def _find_export_asset(base: Path, reference: str) -> Optional[Path]:
         return None
 
     base = base.resolve()
+    root = allowed_root.resolve() if allowed_root is not None else None
+    if root is not None and not base.is_relative_to(root):
+        return None
     paths = [base]
     try:
         paths.extend(sorted((d for d in base.iterdir() if d.is_dir() and not d.is_symlink()),
@@ -961,7 +698,8 @@ def _find_export_asset(base: Path, reference: str) -> Optional[Path]:
                 continue
             seen.add(folder)
             result = (folder / part).resolve()
-            if result != folder and folder in result.parents and result.is_file():
+            if (result != folder and folder in result.parents and result.is_file()
+                    and (root is None or result.is_relative_to(root))):
                 return result
     return None
 
@@ -989,12 +727,12 @@ def classify_plist(root: Any) -> str:
     return 'unknown'
 
 
-def decode_particle_embedded_image(encoded: str) -> Image.Image:
-    """Decode embedded base64(gzip(PNG/TIFF)) without writing an external file."""
-    if not isinstance(encoded, str) or len(encoded) > PARTICLE_EMBEDDED_MAX_BYTES * 2:
+def decode_particle_embedded_image(encoded: str | bytes) -> Image.Image:
+    """Decode embedded PNG/TIFF bytes or base64(gzip(...)) entirely in memory."""
+    if not isinstance(encoded, (str, bytes)) or len(encoded) > PARTICLE_EMBEDDED_MAX_BYTES * 2:
         raise ValueError('パーティクル画像のデータサイズが不正です')
     try:
-        compressed = base64.b64decode(encoded, validate=True)
+        compressed = base64.b64decode(encoded, validate=True) if isinstance(encoded, str) else encoded
         if len(compressed) > PARTICLE_EMBEDDED_MAX_BYTES:
             raise ValueError('圧縮パーティクル画像が大きすぎます')
         if compressed[:2] == b'\x1f\x8b':
@@ -1023,17 +761,19 @@ def load_particle_definition(plist_path: Path, sheet: Mapping[str, Any],
     """Load particle parameters and an external or embedded texture image."""
     if classify_plist(sheet) != 'particle':
         raise ValueError('パーティクル設定ファイルではありません')
-    if external_png is not None and external_png.is_file():
-        image = _load_limited_image(external_png)
-    elif isinstance(sheet.get('textureImageData'), str) and sheet['textureImageData']:
+    texture_source = "external"
+    if isinstance(sheet.get('textureImageData'), (str, bytes)) and sheet['textureImageData']:
         image = decode_particle_embedded_image(sheet['textureImageData'])
+        texture_source = "embedded"
+    elif external_png is not None and external_png.is_file():
+        image = _load_limited_image(external_png)
     else:
         reference = sheet.get('textureFileName')
         png = _relative_texture_path(plist_path, reference) if isinstance(reference, str) else None
         if png is None:
             raise FileNotFoundError('パーティクル画像がありません (textureFileName / textureImageData)')
         image = _load_limited_image(png)
-    return ParticleDef(plist_path, sheet, image)
+    return ParticleDef(plist_path, sheet, image, texture_source)
 
 
 def _particle_number(settings: Mapping[str, Any], key: str, default: float = 0.0) -> float:
@@ -1163,7 +903,32 @@ def _list_names(value: Any) -> tuple[str, ...]:
     return ()
 
 
-def parse_exportjson(path: Path) -> ArmatureModel:
+def _export_array(value: Any, field: str) -> list[Any]:
+    """Cocos Studio may serialize an omitted collection as JSON null.
+
+    Treat null as an empty collection, but reject other malformed values with
+    an actionable error instead of raising an internal iteration TypeError.
+    """
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise ValueError(f'{field}: 配列または null が必要です')
+    return value
+
+
+def _armature_sprite_names(model: ArmatureModel) -> tuple[str, ...]:
+    """Names from texture_data and bone displays (which may be all we have)."""
+    names = dict.fromkeys(model.textures)
+    for bone in model.bones:
+        for display in bone.displays:
+            if display.kind == 0 and display.name:
+                name = _normal_name(display.name)
+                if name:
+                    names.setdefault(name, None)
+    return tuple(names)
+
+
+def parse_exportjson(path: Path, armature_name: Optional[str] = None) -> ArmatureModel:
     path = path.expanduser().resolve()
     if path.stat().st_size > JSON_SIZE_LIMIT:
         raise ValueError('ExportJson のサイズが上限を超えています')
@@ -1174,9 +939,12 @@ def parse_exportjson(path: Path) -> ArmatureModel:
     armlist = root['armature_data']
     if not armlist or not isinstance(armlist[0], dict):
         raise ValueError('armature_data にアーマチュアがありません')
-    arm = armlist[0]
-    raw_bones = arm.get('bone_data', [])
-    if not isinstance(raw_bones, list) or len(raw_bones) > ARMATURE_BONE_LIMIT:
+    arm = (next((a for a in armlist if isinstance(a, dict) and a.get('name') == armature_name), None)
+           if armature_name is not None else armlist[0])
+    if arm is None:
+        raise ValueError(f'選択したArmatureがExportJson内にありません: {armature_name}')
+    raw_bones = _export_array(arm.get('bone_data'), 'bone_data')
+    if len(raw_bones) > ARMATURE_BONE_LIMIT:
         raise ValueError('bone_data の形式または件数が不正です')
     warnings = []
     bones = []
@@ -1191,7 +959,7 @@ def parse_exportjson(path: Path) -> ArmatureModel:
             continue
         names.add(name)
         displays = []
-        for item in raw.get('display_data', []):
+        for item in _export_array(raw.get('display_data'), f'{name}.display_data'):
             if not isinstance(item, dict):
                 continue
             skins = item.get('skin_data', [])
@@ -1205,7 +973,9 @@ def parse_exportjson(path: Path) -> ArmatureModel:
     if not bones:
         raise ValueError('有効なボーンがありません')
     textures = {}
-    for item in root.get('texture_data', []):
+    if root.get('texture_data') is None:
+        warnings.append('texture_data が null のため、画像寸法は参照 plist/PNG から取得します')
+    for item in _export_array(root.get('texture_data'), 'texture_data'):
         if not isinstance(item, dict) or not isinstance(item.get('name'), str):
             continue
         name = _normal_name(item['name'])
@@ -1216,19 +986,20 @@ def parse_exportjson(path: Path) -> ArmatureModel:
             continue
         textures[name] = TextureDef(name, w, h, _numeric(item, 'pX', 0.5), _numeric(item, 'pY', 0.5))
     movements = []
-    raw_anims = root.get('animation_data', [])
-    for anim in raw_anims if isinstance(raw_anims, list) else []:
+    raw_anims = _export_array(root.get('animation_data'), 'animation_data')
+    for anim in raw_anims:
         if not isinstance(anim, dict) or anim.get('name') != arm.get('name'):
             continue
-        for mov in anim.get('mov_data', []):
+        for mov in _export_array(anim.get('mov_data'), 'mov_data'):
             if not isinstance(mov, dict):
                 continue
             duration = int(mov.get('dr', 1))
             timelines = {}
-            for timeline in mov.get('mov_bone_data', []):
+            for timeline in _export_array(mov.get('mov_bone_data'), 'mov_bone_data'):
                 if not isinstance(timeline, dict) or not isinstance(timeline.get('name'), str):
                     continue
-                frames = [f for f in timeline.get('frame_data', []) if isinstance(f, dict)]
+                frames = [f for f in _export_array(timeline.get('frame_data'), 'frame_data')
+                          if isinstance(f, dict)]
                 frames.sort(key=lambda f: _numeric(f, 'fi'))
                 timelines[timeline['name']] = tuple(frames)
             if duration <= 0:
@@ -1256,7 +1027,8 @@ def parse_exportjson(path: Path) -> ArmatureModel:
 def resolve_armature_images(model: ArmatureModel,
                             explicit_plist: Optional[Path] = None,
                             explicit_image: Optional[Path] = None,
-                            rotation: str = 'cw') -> None:
+                            rotation: str = 'cw',
+                            allowed_root: Optional[Path] = None) -> None:
     """Automatically load ExportJson companion atlas + texture and sprite regions.
 
     An explicit path takes priority. The ExportJson's config_file_path and
@@ -1276,6 +1048,8 @@ def resolve_armature_images(model: ArmatureModel,
 
     def validated_override(path: Path) -> Path:
         resolved = path.expanduser().resolve()
+        if allowed_root is not None and not resolved.is_relative_to(allowed_root.resolve()):
+            raise ValueError(f'許可された素材Rootの外にある参照素材です: {resolved.name}')
         if not resolved.is_file():
             raise FileNotFoundError(f'指定されたファイルが存在しません: {resolved}')
         return resolved
@@ -1287,22 +1061,30 @@ def resolve_armature_images(model: ArmatureModel,
             model.warnings.append('参照 plist が ExportJson の指定と異なります: '
                                   + plist_paths[0].name + ' / ' + ', '.join(sorted(requested)))
     else:
-        plist_paths = [found for name in model.config_plists
-                       if (found := _find_export_asset(base, name)) is not None]
+        resolved_plists = [(name, _find_export_asset(base, name, allowed_root))
+                           for name in model.config_plists]
+        plist_paths = [path for _, path in resolved_plists if path is not None]
+        missing_plists = [name for name, path in resolved_plists if path is None]
+        if missing_plists:
+            model.warnings.append('参照ファイル: plist が見つかりません: ' + ', '.join(missing_plists))
     if explicit_image is not None:
         image_paths = [validated_override(explicit_image)]
     else:
-        image_paths = [found for name in model.config_images
-                       if (found := _find_export_asset(base, name)) is not None]
+        resolved_images = [(name, _find_export_asset(base, name, allowed_root))
+                           for name in model.config_images]
+        image_paths = [path for _, path in resolved_images if path is not None]
+        missing_images = [name for name, path in resolved_images if path is None]
+        if missing_images:
+            model.warnings.append('参照ファイル: 画像が見つかりません: ' + ', '.join(missing_images))
     # Metadata may have omitted one or both companion entries. Only try the
     # ExportJson's exact basename, never the first arbitrary image in a folder.
     prefix = model.json_path.stem
     if not plist_paths and not model.config_plists:
-        match = _find_export_asset(base, f'{prefix}0.plist')
+        match = _find_export_asset(base, f'{prefix}0.plist', allowed_root)
         if match is not None:
             plist_paths.append(match)
     if not image_paths and not model.config_images:
-        match = _find_export_asset(base, f'{prefix}0.png')
+        match = _find_export_asset(base, f'{prefix}0.png', allowed_root)
         if match is not None:
             image_paths.append(match)
 
@@ -1335,7 +1117,7 @@ def resolve_armature_images(model: ArmatureModel,
     if inspected_plists:
         orphan_names = [name for name in model.textures
                         if name not in packed_sprite_names
-                        and not any(_find_export_asset(base, name + ext)
+                        and not any(_find_export_asset(base, name + ext, allowed_root)
                                     for ext in ('.png', '.webp', '.jpg', '.jpeg'))]
         if orphan_names:
             model.warnings.append('アトラス未収録: ' + ', '.join(orphan_names[:35]) +
@@ -1352,7 +1134,8 @@ def resolve_armature_images(model: ArmatureModel,
             effect = load_particle_definition(plist_path, sheet, match)
             model.particle_effects[plist_path.name.casefold()] = effect
             loaded_particles.append(plist_path)
-            if match is not None and match.is_file() and match not in loaded_images:
+            if (effect.texture_source == 'external' and match is not None
+                    and match.is_file() and match not in loaded_images):
                 loaded_images.append(match)
         except (OSError, ValueError, TypeError, UnidentifiedImageError) as exc:
             model.warnings.append(f'パーティクル: {plist_path.name}: {exc}')
@@ -1382,11 +1165,11 @@ def resolve_armature_images(model: ArmatureModel,
                 except ValueError as exc:
                     model.warnings.append(f'アトラス: {exc}')
 
-    for tex_name in model.textures:
+    for tex_name in _armature_sprite_names(model):
         if tex_name in model.sprites:
             continue
         match = next((p for filename in (f'{tex_name}.png', f'{tex_name}.webp', f'{tex_name}.jpg')
-                      if (p := _find_export_asset(base, filename)) is not None), None)
+                      if (p := _find_export_asset(base, filename, allowed_root)) is not None), None)
         if match is not None:
             try:
                 model.sprites[tex_name] = _load_limited_image(match)
@@ -1414,14 +1197,16 @@ def resolve_armature_images(model: ArmatureModel,
             f'寸法差: {len(discrepancies)} パーツはアトラス元寸法と JSON 寸法が異なります。'
             f' 描画はアトラス元寸法を優先します。 {examples}'
         )
-    missing = [name for name in model.textures if name not in model.sprites]
+    missing = [name for name in _armature_sprite_names(model) if name not in model.sprites]
     if missing:
         if not loaded_plists and atlas_paths:
             model.warnings.append('参照ファイル: スプライトアトラス用の PNG がありません: '
                                   + ', '.join(p.name for p in atlas_paths))
         elif not loaded_plists and not atlas_paths and model.config_plists:
             model.warnings.append('参照ファイル: スプライトアトラス plist を検出できませんでした')
-        model.warnings.append(f'未解決画像: {len(missing)} 個の画像は枠表示します: ' + ', '.join(missing))
+        model.warnings.append(f'未解決画像: {len(missing)} 個の画像が見つからず描画されません: '
+                              + ', '.join(missing[:35])
+                              + (f' (ほか {len(missing)-35} 件)' if len(missing) > 35 else ''))
 
 
 def easing_percent(ratio: float, easing: int) -> float:
@@ -2253,7 +2038,8 @@ class GPUArmatureRenderer:
         self._viewport_size = (width, height)
 
     def render(self, items: Iterable[Any], width: int, height: int,
-               transform: Callable[[Any, int, int], tuple[float, ...]]) -> Image.Image:
+               transform: Callable[[Any, int, int], tuple[float, ...]],
+               *, transparent_background: bool = False) -> Image.Image:
         """Draw sprites in their supplied Z order using a CPU-defined affine.
 
         `transform(item, w, h)` supplies the exact same sprite-pixel-to-screen
@@ -2266,10 +2052,14 @@ class GPUArmatureRenderer:
         self._resize_viewport(width, height)
         framebuffer = self._framebuffer
         framebuffer.use()
-        r, g, b = CANVAS_BACKGROUND
-        framebuffer.clear(r / 255.0, g / 255.0, b / 255.0, 1.0)
-        # Reset state at the start of every render (not only on construction).
-        self._current_blend = BLEND_DEFAULT
+        if transparent_background:
+            framebuffer.clear(0.0, 0.0, 0.0, 0.0)
+        else:
+            r, g, b = CANVAS_BACKGROUND
+            framebuffer.clear(r / 255.0, g / 255.0, b / 255.0, 1.0)
+        # An RGBA image displayed by Tk requires straight alpha. The GPU uses
+        # a premultiplied RGB framebuffer and unpremultiplies on readback.
+        self._current_blend = None
         self.ctx.blend_func = (self.gl.SRC_ALPHA, self.gl.ONE_MINUS_SRC_ALPHA)
         for item in items:
             sprite = item.image
@@ -2283,8 +2073,15 @@ class GPUArmatureRenderer:
             if pair[0] == 776 or pair[1] == 776:
                 raise ValueError('ModernGL は SRC_ALPHA_SATURATE を扱えないため CPU 描画へ切り替えます')
             if pair != self._current_blend:
-                self.ctx.blend_func = (getattr(self.gl, BLEND_FACTOR_NAMES[pair[0]]),
-                                       getattr(self.gl, BLEND_FACTOR_NAMES[pair[1]]))
+                src_factor = getattr(self.gl, BLEND_FACTOR_NAMES[pair[0]])
+                dst_factor = getattr(self.gl, BLEND_FACTOR_NAMES[pair[1]])
+                if transparent_background:
+                    # Independent alpha blending keeps coverage independent of
+                    # the source's RGB blend mode (especially for semitransparent art).
+                    self.ctx.blend_func = (src_factor, dst_factor,
+                                           self.gl.ONE, self.gl.ONE_MINUS_SRC_ALPHA)
+                else:
+                    self.ctx.blend_func = (src_factor, dst_factor)
                 self._current_blend = pair
             self.program['sprite_color'].value = tuple(v / 255.0 for v in item.tint)
             self.program['premultiply_source'].value = pair[0] == 1
@@ -2296,7 +2093,22 @@ class GPUArmatureRenderer:
         # Readback is required by Tk PhotoImage. OpenGL bytes begin at bottom.
         pixels = framebuffer.read(components=RGBA_COMPONENTS, alignment=1)
         transpose = getattr(Image, 'Transpose', Image)
-        return Image.frombytes('RGBA', (width, height), pixels).transpose(transpose.FLIP_TOP_BOTTOM)
+        image = Image.frombytes('RGBA', (width, height), pixels).transpose(transpose.FLIP_TOP_BOTTOM)
+        if transparent_background:
+            # This copy only converts framebuffer pixels for Tk's straight-alpha
+            # PhotoImage; all sprites were transformed/blended on the GPU.
+            import numpy as np
+            rgba = np.array(image, dtype=np.uint8, copy=True)
+            alpha = rgba[:, :, 3].astype(np.uint16)
+            nonzero = alpha > 0
+            # Do not divide by zero or leak RGB from fully transparent pixels.
+            for channel in range(3):
+                value = rgba[:, :, channel].astype(np.uint32)
+                rgba[:, :, channel] = np.where(
+                    nonzero, np.minimum(255, (value * 255 + alpha // 2) // np.maximum(1, alpha)), 0
+                ).astype(np.uint8)
+            image = Image.fromarray(rgba, mode='RGBA')
+        return image
 
     def close(self) -> None:
         if self._closed:
@@ -2313,1055 +2125,365 @@ class GPUArmatureRenderer:
         self.ctx.release()
 
 
-class ArmatureViewer(tk.Toplevel):
-    """Standalone armature renderer; the existing plist viewer remains available."""
-    def __init__(self, master: tk.Tk, json_path: Optional[Path] = None,
-                 atlas_path: Optional[Path] = None, image_path: Optional[Path] = None,
-                 rotation: str = 'cw', initial_fps: int = APP_FPS_DEFAULT,
-                 flip_uv_y: bool = False,
-                 flip_screen_y: bool = False,
-                 flip_uv_x: bool = False,
-                 renderer: str = 'auto',
-                 hair_layer: str = 'swap') -> None:
-        super().__init__(master)
-        self.title('Cocos Studio ExportJson ビューアー v26')
-        self.geometry('1270x820')
-        self.minsize(850,560)
-        self.model: Optional[ArmatureModel] = None
-        self.current: Optional[MovementDef] = None
-        self.asset_plist=atlas_path
-        self.asset_image=image_path
-        self.rotation=rotation
-        self.selected: Optional[str] = None
-        self.hidden: set[str] = set()
-        self.bone_filter=tk.StringVar()
-        self.movement_name=tk.StringVar()
-        self.index_var=tk.DoubleVar(value=0)
-        self.fps_var=tk.StringVar(value=str(initial_fps))
-        self.bounds_var=tk.BooleanVar(value=False)
-        self.flip_uv_x=tk.BooleanVar(value=flip_uv_x)
-        if hair_layer not in HAIR_LAYER_LABELS.values():
-            raise ValueError(f'不明な髪レイヤー設定: {hair_layer}')
-        default_label = next(key for key, value in HAIR_LAYER_LABELS.items()
-                             if value == hair_layer)
-        self.hair_layer_var=tk.StringVar(value=default_label)
-        self.gpu_var=tk.BooleanVar(value=renderer != 'cpu')
-        self.gpu_renderer=None
-        self.gpu_warning=''
-        self.flip_uv_y=tk.BooleanVar(value=flip_uv_y)
-        self.flip_screen_y=tk.BooleanVar(value=flip_screen_y)
-        self.loop_var=tk.BooleanVar(value=True)
-        self.status=tk.StringVar(value='ExportJson を開いてください')
-        self.details=tk.StringVar(value='')
-        self.frame_label=tk.StringVar(value='0 / 0')
-        self.render_time_label=tk.StringVar(value='描画: -- ms')
-        self.is_playing=False
-        self.timer_id: Optional[str] = None
-        self.rendered: Optional[ImageTk.PhotoImage] = None
-        self._image_canvas_id: Optional[int] = None
-        self.last_image: Optional[Image.Image] = None
-        self.last_polygons: list[tuple[str,list[tuple[float,float]]]] = []
-        self.scale=1.0
-        self.camera=(0.0,0.0)
-        self._pan_position: Optional[tuple[int,int]] = None
-        self._resize_id: Optional[str] = None
-        self._fit_id: Optional[str] = None
-        self._build_ui()
-        self.protocol('WM_DELETE_WINDOW',self._close)
-        if json_path is not None:
-            self.after_idle(lambda:self.open_json(json_path))
+# UI-family ExportJson parsing and drawing, adapted from scene_ui_editor.
+UI_DEFAULT_FPS = 60.0
+UI_MAX_WIDGETS = 1000
+UI_MAX_RENDER_PIXELS = 7_000_000
 
-    def _build_ui(self) -> None:
-        bar=ttk.Frame(self,padding=6)
-        bar.pack(fill='x')
-        ttk.Button(bar,text='ExportJson を開く',command=self.ask_json).pack(side='left')
-        ttk.Button(bar,text='左右データを切替',command=self.switch_orientation_data).pack(side='left',padx=5)
-        ttk.Button(bar,text='アトラス plist を指定',command=self.ask_plist).pack(side='left',padx=5)
-        ttk.Button(bar,text='PNG を指定',command=self.ask_png).pack(side='left')
-        ttk.Button(bar,text='参照テクスチャを確認',command=self.show_assets).pack(side='left',padx=5)
-        ttk.Button(bar,text='読み込み結果',command=self.show_warnings).pack(side='left',padx=5)
-        ttk.Button(bar,text='位置診断',command=self.show_alignment_diagnostics).pack(side='left',padx=5)
-        ttk.Button(bar,text='設定を表示・コピー',command=self.show_current_settings).pack(side='left',padx=5)
-        ttk.Button(bar,text='パーツ別UV補正',command=self.show_skin_overrides).pack(side='left',padx=5)
-        ttk.Button(bar,text='現在の姿勢を PNG 保存',command=self.save_png).pack(side='left',padx=5)
-        controls=ttk.Frame(self,padding=(7,2))
-        controls.pack(fill='x')
-        ttk.Label(controls,text='動作:').pack(side='left')
-        self.movements=ttk.Combobox(controls,textvariable=self.movement_name,width=20,state='readonly')
-        self.movements.pack(side='left',padx=4)
-        self.movements.bind('<<ComboboxSelected>>',self.change_movement)
-        self.play_btn=ttk.Button(controls,text='再生',command=self.toggle_play,width=6)
-        self.play_btn.pack(side='left')
-        ttk.Button(controls,text='先頭',command=self.goto_start).pack(side='left',padx=3)
-        ttk.Checkbutton(controls,text='ループ',variable=self.loop_var).pack(side='left',padx=6)
-        ttk.Label(controls,text='FPS').pack(side='left')
-        ttk.Spinbox(controls,from_=APP_FPS_MIN,to=APP_FPS_MAX,
-                    textvariable=self.fps_var,width=5).pack(side='left',padx=2)
-        ttk.Checkbutton(controls,text='GPU描画 (ModernGL)',variable=self.gpu_var,
-                        command=self.draw_scene).pack(side='left',padx=(12,2))
-        ttk.Label(controls,textvariable=self.render_time_label).pack(side='left',padx=8)
-        options=ttk.Frame(self,padding=(7,2))
-        options.pack(fill='x')
-        ttk.Label(options,text='表示:').pack(side='left',padx=(12,3))
-        ttk.Checkbutton(options,text='ボーン枠',variable=self.bounds_var,
-                        command=self.draw_scene).pack(side='left')
-        ttk.Checkbutton(options,text='UV X反転（パーツ内）',variable=self.flip_uv_x,
-                        command=self._orientation_changed).pack(side='left',padx=(7,0))
-        ttk.Checkbutton(options,text='UV Y反転',variable=self.flip_uv_y,
-                        command=self._orientation_changed).pack(side='left',padx=(7,0))
-        ttk.Checkbutton(options,text='画面 Y反転',variable=self.flip_screen_y,
-                        command=self._orientation_changed).pack(side='left',padx=(7,0))
-        ttk.Button(options,text='向きを4通り比較',command=self.show_orientation_comparison).pack(side='left',padx=5)
-        ttk.Button(options,text='全体表示',command=self.fit).pack(side='left',padx=4)
-        ttk.Button(options,text='100%',command=self.actual_size).pack(side='left',padx=2)
-        ttk.Button(options,text='－',width=3,command=lambda:self.zoom_by(0.8)).pack(side='left')
-        ttk.Button(options,text='＋',width=3,command=lambda:self.zoom_by(1.25)).pack(side='left')
-        hairbar=ttk.Frame(self,padding=(7,2))
-        hairbar.pack(fill='x')
-        ttk.Label(hairbar,text='髪のレイヤー:').pack(side='left',padx=(12,3))
-        self.hair_layer_select=ttk.Combobox(
-            hairbar, textvariable=self.hair_layer_var, width=19, state='readonly',
-            values=tuple(HAIR_LAYER_LABELS))
-        self.hair_layer_select.pack(side='left',padx=4)
-        self.hair_layer_select.bind('<<ComboboxSelected>>',self._hair_layer_changed)
-        framebar=ttk.Frame(self,padding=(8,3))
-        framebar.pack(fill='x')
-        ttk.Label(framebar,text='フレーム').pack(side='left')
-        self.frame_scale=ttk.Scale(framebar,from_=0,to=1,variable=self.index_var,command=self.change_frame)
-        self.frame_scale.pack(side='left',fill='x',expand=True,padx=6)
-        ttk.Label(framebar,textvariable=self.frame_label,width=13).pack(side='left')
-        pane=ttk.PanedWindow(self,orient='horizontal')
-        pane.pack(fill='both',expand=True,padx=6,pady=4)
-        left=ttk.Frame(pane,padding=5)
-        pane.add(left,weight=1)
-        ttk.Label(left,text='ボーン一覧（ダブルクリックで表示切替）').pack(anchor='w')
-        ttk.Entry(left,textvariable=self.bone_filter).pack(fill='x',pady=4)
-        self.bone_filter.trace_add('write',lambda *_args:self.list_bones())
-        self.listbox=tk.Listbox(left,exportselection=False)
-        self.listbox.pack(fill='both',expand=True)
-        self.listbox.bind('<<ListboxSelect>>',self.select_bone)
-        self.listbox.bind('<Double-Button-1>',self.toggle_bone)
-        ttk.Button(left, text='選択解除 (Esc)', command=self.clear_selection).pack(fill='x',pady=(4,1))
-        ttk.Label(left,textvariable=self.details,justify='left',wraplength=200).pack(fill='x',pady=5)
-        center=ttk.Frame(pane)
-        pane.add(center,weight=5)
-        self.canvas=tk.Canvas(center,bg='#242833',highlightthickness=0)
-        self.canvas.pack(fill='both',expand=True)
-        self.canvas.bind('<Configure>',self._on_resize)
-        self.canvas.bind('<MouseWheel>',self._wheel)
-        self.canvas.bind('<Button-4>',lambda e:self.zoom_by(1.2))
-        self.canvas.bind('<Button-5>',lambda e:self.zoom_by(1/1.2))
-        self.canvas.bind('<ButtonPress-2>',self._start_pan)
-        self.canvas.bind('<B2-Motion>',self._pan)
-        self.canvas.bind('<ButtonPress-3>',self._start_pan)
-        self.canvas.bind('<B3-Motion>',self._pan)
-        self.canvas.bind('<Button-1>',self.click_canvas)
-        self.bind('<Escape>',self.clear_selection)
-        ttk.Label(self,textvariable=self.status,padding=(8,4),anchor='w').pack(fill='x')
+def _ui_checked_float(value: Any, name: str, *, min_value: float = -(2**31),
+                      max_value: float = 2**31) -> float:
+    number = _as_real(value, name)
+    if not min_value <= number <= max_value:
+        raise ValueError(f'{name}: 数値が有効範囲外です')
+    return number
 
-    def _on_resize(self,_event=None) -> None:
-        if self._resize_id is not None:
-            self.after_cancel(self._resize_id)
-        self._resize_id=self.after(120,self._draw_after_resize)
 
-    def _draw_after_resize(self) -> None:
-        self._resize_id = None
-        self.draw_scene()
+@dataclass(frozen=True)
+class UIAction:
+    name: str
+    duration: int
+    loop: bool
+    fps: float
+    tracks: dict[str, tuple[dict[str, Any], ...]]
 
-    def _close(self) -> None:
-        self.stop()
-        if self._resize_id is not None:
-            self.after_cancel(self._resize_id)
-            self._resize_id = None
-        if self._fit_id is not None:
-            self.after_cancel(self._fit_id)
-            self._fit_id = None
-        if self.gpu_renderer is not None:
-            self.gpu_renderer.close()
-            self.gpu_renderer=None
-        self.destroy()
-        if self.master.state() == 'withdrawn':
-            self.master.destroy()
 
-    def ask_json(self) -> None:
-        path=filedialog.askopenfilename(parent=self,title='ExportJson を開く',
-                                        filetypes=[('Cocos Studio ExportJson','*.ExportJson *.json'),('すべて','*.*')])
-        if path:
-            self.asset_plist=None
-            self.asset_image=None
-            self.open_json(Path(path))
+@dataclass
+class UIAnimationModel:
+    json_path: Path
+    width: int
+    height: int
+    widget_tree: dict[str, Any]
+    movements: tuple[UIAction, ...]
+    sprites: dict[str, Image.Image]
+    warnings: list[str] = field(default_factory=list)
+    missing_sprite_names: set[str] = field(default_factory=set)
+    loaded_plists: tuple[Path, ...] = ()
+    loaded_images: tuple[Path, ...] = ()
 
-    def switch_orientation_data(self) -> None:
-        """Load the left/right variant's full rig and atlas; do not mirror UVs."""
-        if self.model is None:
-            return
-        counterpart = find_other_orientation_export(self.model.json_path)
-        if counterpart is None:
-            messagebox.showinfo(self.title(),
-                '対応する _l / _r の ExportJson が同じフォルダーに見つかりません。'
-                '\n左右は異なるボーン構造を持つため、UV X反転だけでは変換できません。',
-                parent=self)
-            return
-        old_plist, old_image = self.asset_plist, self.asset_image
-        old_model = self.model
-        self.asset_plist = self.asset_image = None
-        self.open_json(counterpart)
-        if self.model is old_model:
-            self.asset_plist, self.asset_image = old_plist, old_image
+
+def parse_ui_export(path: Path, root: dict[str, Any]) -> UIAnimationModel:
+    """Read Cocos Studio 2.x UI exports without relying on armature_data."""
+    tree = root.get('widgetTree')
+    if not isinstance(tree, dict):
+        raise ValueError('widgetTree オブジェクトが必要です。')
+    width = int(_ui_checked_float(root.get('designWidth', 1280), 'designWidth', min_value=1, max_value=8192))
+    height = int(_ui_checked_float(root.get('designHeight', 720), 'designHeight', min_value=1, max_value=8192))
+    if width * height > UI_MAX_RENDER_PIXELS:
+        raise ValueError('UI の設計サイズが大きすぎます。')
+    animation = root.get('animation')
+    actions = animation.get('actionlist', []) if isinstance(animation, dict) else []
+    if not isinstance(actions, list) or len(actions) > 256:
+        raise ValueError('animation.actionlist の形式または件数が不正です。')
+    movements: list[UIAction] = []
+    names: set[str] = set()
+    for index, action in enumerate(actions):
+        if not isinstance(action, dict):
+            continue
+        base_name = str(action.get('name') or f'action_{index + 1}')
+        name = base_name
+        counter = 2
+        while name in names:
+            name = f'{base_name}_{counter}'
+            counter += 1
+        names.add(name)
+        unit_time = _ui_checked_float(action.get('unittime', 1 / UI_DEFAULT_FPS), 'unittime',
+                                  min_value=1 / 240, max_value=60)
+        nodes = action.get('actionnodelist', [])
+        if not isinstance(nodes, list) or len(nodes) > UI_MAX_WIDGETS * 10:
+            raise ValueError('actionnodelist が不正です。')
+        tracks: dict[str, tuple[dict[str, Any], ...]] = {}
+        duration = 1
+        for node in nodes:
+            if not isinstance(node, dict):
+                continue
+            raw_frames = node.get('actionframelist', [])
+            if not isinstance(raw_frames, list) or len(raw_frames) > MOVEMENT_FRAME_LIMIT:
+                raise ValueError('actionframelist が不正です。')
+            frames: list[dict[str, Any]] = []
+            for frame in raw_frames:
+                if not isinstance(frame, dict):
+                    continue
+                position = int(_ui_checked_float(frame.get('frameid', 0), 'frameid', min_value=0, max_value=MOVEMENT_FRAME_LIMIT))
+                frames.append({**frame, 'frameid': position})
+                duration = max(duration, position + 1)
+            frames.sort(key=lambda f: f['frameid'])
+            identifiers = []
+            if node.get('name') is not None:
+                identifiers.append(str(node['name']))
+            if node.get('ActionTag') is not None:
+                identifiers.append(f"tag:{node['ActionTag']}")
+            for identifier in identifiers:
+                if identifier:
+                    tracks[identifier] = tuple(frames)
+        movements.append(UIAction(name, duration, bool(action.get('loop', False)),
+                                  1.0 / unit_time, tracks))
+    if not movements:
+        movements.append(UIAction('default', 1, False, UI_DEFAULT_FPS, {}))
+    model = UIAnimationModel(path, width, height, tree, tuple(movements), {})
+    _load_ui_textures(model, root)
+    return model
+
+
+def load_animation_file(path: Path) -> Any:
+    """Dispatch both supported ExportJson families, with a clear unsupported-format error."""
+    path = path.resolve()
+    if path.stat().st_size > JSON_SIZE_LIMIT:
+        raise ValueError('ExportJson のファイルサイズが上限を超えています。')
+    with path.open('r', encoding='utf-8-sig') as reader:
+        root = json.load(reader)
+    if not isinstance(root, dict):
+        raise ValueError('ExportJson のルートがオブジェクトではありません。')
+    if isinstance(root.get('armature_data'), list):
+        model = parse_exportjson(path)
+        resolve_armature_images(model)
+        return model
+    if isinstance(root.get('widgetTree'), dict):
+        return parse_ui_export(path, root)
+    raise ValueError('armature_data 形式または widgetTree / animation.actionlist 形式の ExportJson が必要です。')
+
+
+def _load_ui_textures(model: UIAnimationModel, root: dict[str, Any]) -> None:
+    """Resolve listed atlas pages; absent PNGs produce visible diagnostic placeholders."""
+    sources = root.get('textures', [])
+    if not isinstance(sources, list):
+        sources = []
+    if len(sources) > 128:
+        raise ValueError('textures の件数が上限を超えています。')
+    atlas_loaded = False
+    loaded_plists: list[Path] = []
+    loaded_images: list[Path] = []
+    for name in sources:
+        if not isinstance(name, str) or not name.casefold().endswith('.plist'):
+            continue
+        path = _find_export_asset(model.json_path.parent, name)
+        if path is None:
+            model.warnings.append(f'参照 plist がありません: {name}')
+            continue
+        loaded_plists.append(path)
+        try:
+            atlas = load_atlas(path)
+            loaded_images.append(atlas.texture_path)
+            atlas_loaded = True
+            model.warnings.extend(atlas.warnings[:20])
+            for frame in atlas.frames:
+                image = extract_sprite(atlas.image, frame)
+                model.sprites.setdefault(frame.name.casefold(), image)
+                model.sprites.setdefault(Path(frame.name).stem.casefold(), image)
+        except (OSError, ValueError, plistlib.InvalidFileException) as exc:
+            model.warnings.append(f'{name}: {exc}')
+            # The metadata still defines sprite dimensions, useful for a missing-image preview.
+            try:
+                with path.open('rb') as handle:
+                    plist_root = plistlib.load(handle)
+                entries, _warnings, _images = _frame_entries(plist_root.get('frames', {}))
+                for sprite_name, desc in entries:
+                    frame = parse_frame(sprite_name, desc)
+                    # Keep placeholders bounded even for unusually large atlases.
+                    iw, ih = min(frame.source_width, 8192), min(frame.source_height, 8192)
+                    if iw * ih <= UI_MAX_RENDER_PIXELS:
+                        image = _ui_missing_sprite((iw, ih), sprite_name)
+                        model.sprites.setdefault(sprite_name.casefold(), image)
+                        model.sprites.setdefault(Path(sprite_name).stem.casefold(), image)
+            except (OSError, ValueError, TypeError, plistlib.InvalidFileException) as inner:
+                model.warnings.append(f'{name} のフレーム情報を解析できません: {inner}')
+    if not atlas_loaded:
+        pngs = root.get('texturesPng', [])
+        if isinstance(pngs, list):
+            for name in pngs:
+                if isinstance(name, str) and _find_export_asset(model.json_path.parent, name) is None:
+                    model.warnings.append(f'参照テクスチャ画像がありません: {name}')
+
+    model.loaded_plists = tuple(dict.fromkeys(loaded_plists))
+    model.loaded_images = tuple(dict.fromkeys(loaded_images))
+
+
+def _ui_missing_sprite(size: tuple[int, int], name: str) -> Image.Image:
+    img = Image.new('RGBA', size, (102, 39, 39, 42))
+    draw = ImageDraw.Draw(img)
+    w, h = size
+    draw.rectangle((0, 0, w - 1, h - 1), outline=(255, 113, 90, 200), width=2)
+    draw.line((0, 0, w - 1, h - 1), fill=(255, 113, 90, 90), width=2)
+    draw.line((0, h - 1, w - 1, 0), fill=(255, 113, 90, 90), width=2)
+    draw.text((10, 10), 'PNG missing: ' + name[:80], fill=(255, 205, 190, 255))
+    return img
+
+
+def _ui_value(value: Any, default: float = 0.0) -> float:
+    try:
+        number = float(value)
+    except (ValueError, TypeError, OverflowError):
+        return default
+    return number if math.isfinite(number) else default
+
+
+def _ui_options(node: dict[str, Any]) -> dict[str, Any]:
+    opts = node.get('options')
+    return opts if isinstance(opts, dict) else {}
+
+
+def _ui_image(model: UIAnimationModel, opts: dict[str, Any]) -> Optional[Image.Image]:
+    for key in ('fileNameData', 'textureData', 'backGroundImageData', 'normalData',
+                'pressedData', 'disabledData', 'fileName', 'texture'):
+        info = opts.get(key)
+        if isinstance(info, dict):
+            name = info.get('path')
+        elif isinstance(info, str) and info not in ('None', ''):
+            name = info
         else:
-            # UV X reflection is a separate diagnostic option, not rig mirroring.
-            self.flip_uv_x.set(False)
-            self.draw_scene()
-            self._status()
-
-    def ask_plist(self) -> None:
-        if self.model is None:
-            messagebox.showinfo(self.title(),'先に ExportJson を開いてください',parent=self)
-            return
-        path=filedialog.askopenfilename(parent=self,title='参照する plist を指定',filetypes=[('plist','*.plist')])
-        if path:
-            self.asset_plist=Path(path)
-            self.reload_assets()
-
-    def ask_png(self) -> None:
-        if self.model is None:
-            messagebox.showinfo(self.title(),'先に ExportJson を開いてください',parent=self)
-            return
-        path=filedialog.askopenfilename(parent=self,title='参照する PNG を指定',
-                                        filetypes=[('画像','*.png *.webp *.jpg *.jpeg')])
-        if path:
-            self.asset_image=Path(path)
-            self.reload_assets()
-
-    def open_json(self,path:Path) -> None:
-        try:
-            new_model=parse_exportjson(path)
-            resolve_armature_images(new_model,self.asset_plist,self.asset_image,self.rotation)
-            self.status.set('全動作・全フレームの座標とパーティクルを事前計算中...')
-            self.update_idletasks()
-            precompute_pose_cache(new_model)
-            preview_movement=next((m for m in new_model.movements if m.name=='wait'),new_model.movements[0])
-            pose_bounds(new_model,preview_movement)
-        except (OSError,ValueError,TypeError,MemoryError,json.JSONDecodeError) as exc:
-            messagebox.showerror(self.title(),f'ExportJson を開けませんでした:\n{exc}',parent=self)
-            return
-        self.stop()
-        # Orientation variants are distinct rigs. Do not keep a pixel-level UV
-        # mirror when a different directional data set is opened from the GUI.
-        previous_side = export_orientation(self.model.json_path) if self.model else None
-        next_side = export_orientation(new_model.json_path)
-        if previous_side is not None and next_side is not None and previous_side != next_side:
-            self.flip_uv_x.set(False)
-        if self.gpu_renderer is not None:
-            self.gpu_renderer.clear_textures()
-        self.model=new_model
-        self.current=preview_movement
-        self.movement_name.set(preview_movement.name)
-        self.movements.configure(values=[m.name for m in new_model.movements])
-        self.index_var.set(0)
-        self.frame_scale.configure(to=max(0,preview_movement.duration-1))
-        self.loop_var.set(preview_movement.loop)
-        self.hidden.clear()
-        self.selected=None
-        self.list_bones()
-        self.title(f'Cocos Studio ExportJson - {path.name}')
-        self.update_idletasks()
-        self.fit()
-        # Refit after the OS finishes mapping the top-level window; otherwise
-        # Tk may initially report a 1x1 canvas and start at minimum zoom.
-        if self._fit_id is not None:
-            self.after_cancel(self._fit_id)
-        self._fit_id = self.after(180,self._fit_after_load)
-        self._status()
-
-    def _fit_after_load(self) -> None:
-        self._fit_id = None
-        if self.model is not None and self.current is not None:
-            self.fit()
-
-    def reload_assets(self) -> None:
-        if self.gpu_renderer is not None:
-            self.gpu_renderer.clear_textures()
-        if self.model is None:
-            return
-        try:
-            resolve_armature_images(self.model,self.asset_plist,self.asset_image,self.rotation)
-            precompute_pose_cache(self.model)
-        except (OSError,ValueError,MemoryError) as exc:
-            messagebox.showerror(self.title(),str(exc),parent=self)
-            return
-        self.draw_scene()
-        self._status()
-
-    def _status(self) -> None:
-        if self.model is None:
-            return
-        total=len(self.model.textures)
-        count=sum(name in self.model.sprites for name in self.model.textures)
-        atlas_names = ', '.join(p.name for p in self.model.loaded_plists) or '未検出'
-        texture_names = ', '.join(p.name for p in self.model.loaded_images) or '未検出'
-        particle_names = ', '.join(p.name for p in self.model.loaded_particle_plists) or 'なし'
-        self.status.set(f'{self.model.name} | ボーン {len(self.model.bones)} | 動作 {len(self.model.movements)} | '
-                        f'画像 {count}/{total} | アトラス {atlas_names} | パーティクル(簡易) {particle_names} | テクスチャ {texture_names} | '
-                        f'注意 {len(self.model.warnings)} 件 | '
-                        f'姿勢キャッシュ {self.model.pose_cache_frames}フレーム | '
-                        f'髪レイヤー {self.hair_layer_var.get()} | '
-                        f'UV X反転 {"ON" if self.flip_uv_x.get() else "OFF"} | '
-                        f'UV Y反転 {"ON" if self.flip_uv_y.get() else "OFF"} | '
-                        f'画面 Y反転 {"ON" if self.flip_screen_y.get() else "OFF"} | '
-                        f'画像寸法 アトラス元寸法 | '
-                        f'表示倍率 {self.scale:.2f}x | '
-                        f'左右版 {export_orientation(self.model.json_path) or "不明"} | '
-                        f'描画 {"GPU" if self.gpu_var.get() and self.gpu_renderer else "CPU"}'
-                        f'{" (GPU未使用: " + self.gpu_warning[:55] + ")" if self.gpu_warning else ""}')
-
-    def _hair_layer(self) -> str:
-        return HAIR_LAYER_LABELS.get(self.hair_layer_var.get(), 'original')
-
-    def _hair_layer_changed(self, _event: Optional[tk.Event] = None) -> None:
-        self.draw_scene()
-        self._status()
-
-    def _orientation_changed(self) -> None:
-        self.draw_scene()
-        self._status()
-
-    def show_orientation_comparison(self) -> None:
-        """Compare all combinations using the currently loaded real atlas pixels.
-
-        The four previews use identical pose, camera and scale. Selection changes
-        only output orientation; no atlas or animation files are modified.
-        """
-        if self.model is None or self.current is None:
-            return
-        preview = tk.Toplevel(self)
-        preview.title('上下方向を比較して選択')
-        preview.transient(self)
-        preview.geometry('960x760')
-        preview.minsize(540,460)
-        description = ('同じフレームを４通りで表示します。正しい向きの画像の「適用」を選択してください。'
-                       ' UV X は現在の設定のまま、UV Y と画面 Y を比較します。')
-        ttk.Label(preview,text=description,wraplength=880,justify='left',padding=10).pack(fill='x')
-        grid = ttk.Frame(preview,padding=8)
-        grid.pack(expand=True,fill='both')
-        image_references = []
-        # Four combinations in a fixed order, independent of the user's current settings.
-        configurations = ((False,False),(True,False),(False,True),(True,True))
-        names = ('A: UV通常 / 画面通常','B: UV反転 / 画面通常',
-                 'C: UV通常 / 画面反転','D: UV反転 / 画面反転')
-        viewport_w = max(1,self.canvas.winfo_width())
-        viewport_h = max(1,self.canvas.winfo_height())
-        mini_w = 400
-        mini_h = 280
-        mini_ratio = min(mini_w/viewport_w,mini_h/viewport_h)
-        for i,((flip_uv,flip_screen),name) in enumerate(zip(configurations,names)):
-            panel = ttk.Frame(grid,padding=5,relief='groove')
-            panel.grid(row=i//2,column=i%2,sticky='nsew',padx=5,pady=5)
-            ttk.Label(panel,text=name).pack(pady=5)
+            continue
+        if not isinstance(name, str) or not name or name == 'None':
+            continue
+        norm = name.replace('\\', '/').casefold()
+        if norm in model.missing_sprite_names:
+            continue
+        image = model.sprites.get(norm) or model.sprites.get(Path(norm).name) or model.sprites.get(Path(norm).stem)
+        if image is not None:
+            return image
+        # Standalone resources are resolved from the ExportJson directory only.
+        resolved = _find_export_asset(model.json_path.parent, name)
+        if resolved is not None and resolved.suffix.casefold() in ('.png', '.jpg', '.jpeg'):
             try:
-                rendered,_ = render_armature(
-                    self.model,self.current,self.index_var.get(),
-                    mini_w,mini_h,self.scale*mini_ratio,self.camera,
-                    show_bounds=self.bounds_var.get(),selected=self.selected,
-                    hidden=frozenset(self.hidden),
-                    flip_uv_y=flip_uv,flip_screen_y=flip_screen,
-                    flip_uv_x=self.flip_uv_x.get(),
-                    hair_layer=self._hair_layer(),
-                    opaque_background=True,
-                    )
-                background = Image.new('RGBA',rendered.size,(36,40,51,255))
-                background.alpha_composite(rendered)
-                photo = ImageTk.PhotoImage(background)
-                image_references.append(photo)
-                ttk.Label(panel,image=photo).pack(expand=True)
-            except (OSError,ValueError,MemoryError) as exc:
-                ttk.Label(panel,text=f'プレビュー生成エラー: {exc}',wraplength=360).pack(expand=True)
-            def use_orientation(uv: bool = flip_uv, screen: bool = flip_screen) -> None:
-                self.flip_uv_y.set(uv)
-                self.flip_screen_y.set(screen)
-                self._orientation_changed()
-                preview.destroy()
-            ttk.Button(panel,text='この向きを適用',command=use_orientation).pack(pady=5)
-        for row in (0,1):
-            grid.rowconfigure(row,weight=1)
-            grid.columnconfigure(row,weight=1)
-        preview.image_references=image_references
+                image = _load_limited_image(resolved)
+                model.loaded_images = tuple(dict.fromkeys((*model.loaded_images, resolved)))
+                model.sprites[norm] = image
+                return image
+            except (OSError, ValueError, UnidentifiedImageError):
+                pass
+    return None
 
-    def current_settings_text(self) -> str:
-        """Copyable snapshot of authored transforms and explicit UI overrides."""
-        model, movement = self.model, self.current
-        def onoff(v: bool) -> str:
-            return 'ON' if v else 'OFF'
-        lines = [
-            'Cocos Studio ExportJson ビューアー v26 - 現在の設定', '',
-            '[入力]',
-            'ExportJson: ' + (str(model.json_path) if model else '(未読込)'),
-            '方向: ' + ((export_orientation(model.json_path) or '不明') if model else '-'),
-            '動作: ' + (movement.name if movement else '(未選択)'),
-            '現在フレーム: ' + format(self.index_var.get(), '.3f'),
-            'アトラス: ' + (', '.join(map(str,model.loaded_plists)) if model and model.loaded_plists else '(未検出)'),
-            'パーティクル: ' + (', '.join(map(str,model.loaded_particle_plists)) if model and model.loaded_particle_plists else '(未検出)'),
-            'PNG: ' + (', '.join(map(str,model.loaded_images)) if model and model.loaded_images else '(未検出)'),
-            'パーティクル plist: ' + (', '.join(map(str,model.loaded_particle_plists)) if model and model.loaded_particle_plists else '(なし)'),
-            'パーティクル描画: 簡易プレビュー（Cocos Studio の完全な粒子挙動・色・合成ではない）',
-            '選択ボーン: ' + (self.selected or '(なし)'), '',
-            '[変換規則]',
-            '変換エンジン: Cocos Studio 1.x (TransformHelp / Bone::applyParentTransform)',
-            'nodeToMatrix: a=cX*cos(kY), b=cX*sin(kY), c=cY*sin(kX), d=cY*cos(kX)',
-            '親子継承: 位置は親行列で変換 / 倍率は乗算 / kX,kYは加算',
-            '静止姿勢＋キーフレーム: XY/角度を加算、倍率=rest+frame-1',
-            'スキン: ボーン世界行列×スキン行列、データ別自動補正なし',
-            'Cocos 座標: X右・Y上 / Tk座標: X右・Y下',
-            'アトラス画像寸法: トリミング前の復元寸法',
-            'UVの基準: Pillowの左上原点', '',
-            '[設定]',
-            '画面Y反転: ' + onoff(self.flip_screen_y.get()),
-            'UV X反転: ' + onoff(self.flip_uv_x.get()),
-            'UV Y反転: ' + onoff(self.flip_uv_y.get()),
-            'アトラス回転復元: ' + self.rotation,
-            '髪のレイヤー: ' + self.hair_layer_var.get() + ' (' + self._hair_layer() + ')',
-            'ボーン枠: ' + onoff(self.bounds_var.get()),
-            'FPS: ' + self.fps_var.get(),
-            '姿勢キャッシュ: 全動作を初回読込時に事前計算',
-            '姿勢キャッシュ済みフレーム数: ' + (str(model.pose_cache_frames) if model else '-'),
-            '姿勢キャッシュ済み描画要素数: ' + (str(model.pose_cache_sprites) if model else '-'),
-            '姿勢キャッシュ生成秒数: ' + (format(model.pose_cache_seconds, '.3f') if model else '-'),
-            '再生中: ' + onoff(self.is_playing),
-            'ExportJson ブレンド: キーフレーム bd_src/bd_dst を反映 (未指定は 770/771)',
-            'ExportJson カラー: キーフレーム color.r/g/b/a を反映',
-            'パーティクルブレンド: plist blendFuncSource/blendFuncDestination を反映',
-            'GPU描画指定: ' + onoff(self.gpu_var.get()),
-            'GPU使用可能: ' + onoff(self.gpu_renderer is not None),
-            'GPU警告: ' + (self.gpu_warning or '(なし)'),
-            '倍率: ' + format(self.scale, '.5f'),
-            'カメラ: ' + repr(self.camera),
-            '非表示ボーン: ' + (', '.join(sorted(self.hidden)) if self.hidden else '(なし)'),
-            '', '[明示的なパーツ別UV補正]',
-        ]
-        if model:
-            lines.extend([key + ': ' + mode for key,mode in sorted(model.skin_overrides.items())]
-                         or ['(なし)'])
-            lines += ['', '[現フレームの頭パーツ]']
-            if movement:
-                sprites = {part.bone_name: part for part in compose_pose(
-                    model, movement, self.index_var.get(),frozenset(self.hidden),self._hair_layer())}
-                for bone in model.bones:
-                    if 'head' not in bone.name.casefold():
-                        continue
-                    part=sprites.get(bone.name)
-                    if part is None:
-                        continue
-                    state=frame_state(movement.timelines.get(bone.name,()),self.index_var.get())
-                    index=int(state.get('dI',bone.display_index)) if state else bone.display_index
-                    m=part.matrix
-                    lines.extend([
-                        f'{bone.name}: dI={index}, image={part.image_name}',
-                        '  matrix [a,b,c,d,tx,ty]: '+', '.join(format(v,'.6f') for v in m),
-                        '  det: '+format(m[0]*m[3]-m[1]*m[2],'.6f'),
-                    ])
-                from collections import Counter
-                # The summary includes every active sprite, not only head parts.
-                visible = compose_pose(model, movement, self.index_var.get(),
-                                       frozenset(self.hidden), self._hair_layer())
-                counts = Counter((sprite.blend, sprite.tint) for sprite in visible)
-                lines += ['', '[現フレームのブレンドと色]']
-                for (blend, tint), count in sorted(counts.items()):
-                    lines.append(f'bd_src={blend[0]}, bd_dst={blend[1]}, '
-                                 f'RGBA={tint}: {count} パーツ')
-            lines.extend(['', '[読み込み状況]',
-                          'ボーン数: '+str(len(model.bones)),
-                          '動作数: '+str(len(model.movements)),
-                          '注意: '+str(len(model.warnings))])
-        return '\n'.join(lines)+'\n'
 
-    def show_skin_overrides(self) -> None:
-        """Edit UV reflection per bone display without changing other sprites.
-
-        Standard rendering is specification-based without implicit corrections;
-        user-specified modes are consistently applied to CPU and GPU.
-        """
-        if self.model is None:
-            messagebox.showinfo('パーツ別UV補正', '先に ExportJson を開いてください', parent=self)
-            return
-        model = self.model
-        win = tk.Toplevel(self)
-        win.title('パーツ別の向き（ボーン / dI ごと）')
-        win.geometry('970x650')
-        win.minsize(700,400)
-        win.transient(self)
-        outer = ttk.Frame(win,padding=10)
-        outer.pack(fill='both',expand=True)
-        ttk.Label(outer, text=('画像ごとに向きを指定します。\n'
-            '標準では Cocos Studio の変換式だけを使用し、推定補正はありません。'
-            'X/Y反転はスキン原点を軸に作用します。'),
-            justify='left').pack(anchor='w',pady=(0,7))
-        search_var = tk.StringVar()
-        ttk.Entry(outer,textvariable=search_var).pack(fill='x',pady=(0,5))
-        body = ttk.Frame(outer)
-        body.pack(fill='both',expand=True)
-        list_frame=ttk.Frame(body)
-        list_frame.pack(side='left',fill='both',expand=True)
-        items=tk.Listbox(list_frame,exportselection=False,font=('Consolas',10))
-        scroll=ttk.Scrollbar(list_frame,orient='vertical',command=items.yview)
-        items.configure(yscrollcommand=scroll.set)
-        items.pack(side='left',fill='both',expand=True)
-        scroll.pack(side='right',fill='y')
-        chooser=ttk.Frame(body,padding=(12,0,0,0))
-        chooser.pack(side='right',fill='y')
-        ttk.Label(chooser,text='選択した画像の補正方法:').pack(anchor='w')
-        mode_var=tk.StringVar(value='標準（Cocos Studio）')
-        mode_select=ttk.Combobox(chooser,textvariable=mode_var,
-                                 values=list(SKIN_OVERRIDE_OPTIONS),
-                                 state='readonly',width=25)
-        mode_select.pack(anchor='w',pady=(4,12))
-        item_info=tk.StringVar(value='左の画像を選んでください')
-        ttk.Label(chooser,textvariable=item_info,wraplength=270,
-                  justify='left').pack(fill='x',pady=(0,8))
-        records = [(bone, idx, disp) for bone in model.bones
-                   for idx,disp in enumerate(bone.displays)]
-        visible_records=[]
-        selected_key=[None]
-
-        def populate() -> None:
-            keyword=search_var.get().strip().casefold()
-            visible_records[:] = [(b,i,d) for b,i,d in records
-                                  if keyword in b.name.casefold() or keyword in d.name.casefold()]
-            items.delete(0,tk.END)
-            for b,i,d in visible_records:
-                key=skin_override_key(b.name,i)
-                mode=model.skin_overrides.get(key,'auto')
-                prefix='* ' if mode != 'auto' else '  '
-                items.insert(tk.END,f'{prefix}{b.name}  dI={i}  {d.name}  [{mode}]')
-            if selected_key[0] is not None:
-                for j,(b,i,d) in enumerate(visible_records):
-                    if skin_override_key(b.name,i)==selected_key[0]:
-                        items.selection_set(j)
-                        items.see(j)
-                        break
-
-        def selected(_event=None) -> None:
-            indexes=items.curselection()
-            if not indexes:return
-            b,i,d=visible_records[indexes[0]]
-            key=skin_override_key(b.name,i)
-            selected_key[0]=key
-            mode=model.skin_overrides.get(key,'auto')
-            mode_var.set(next(label for label,code in SKIN_OVERRIDE_OPTIONS.items() if code==mode))
-            active=''
-            if self.current is not None:
-                state=frame_state(self.current.timelines.get(b.name,()),self.index_var.get())
-                di=int(state.get('dI',b.display_index)) if state else b.display_index
-                active='使用中' if di==i else f'現在 dI={di}'
-            exists='画像を読込済み' if v_normal_name(d.name) in model.sprites else '画像未読込（PNG/アトラスを確認）'
-            item_info.set(f'ボーン: {b.name}\n画像: {d.name}\ndI={i}（{active}）\n{exists}')
-
-        def v_normal_name(value: str) -> str:
-            return _normal_name(value)
-
-        def apply() -> None:
-            key=selected_key[0]
-            if key is None:return
-            mode=SKIN_OVERRIDE_OPTIONS[mode_var.get()]
-            if mode=='auto':model.skin_overrides.pop(key,None)
-            else:model.skin_overrides[key]=mode
-            precompute_pose_cache(model)
-            populate()
-            self.draw_scene()
-            self._status()
-
-        def reset() -> None:
-            if selected_key[0] is None:return
-            model.skin_overrides.pop(selected_key[0],None)
-            precompute_pose_cache(model)
-            mode_var.set('標準（Cocos Studio）')
-            populate()
-            self.draw_scene()
-            self._status()
-
-        def save() -> None:
-            name=filedialog.asksaveasfilename(parent=win,title='パーツ別UV補正を保存',
-                    initialfile=model.json_path.stem+'.uv.json',defaultextension='.json',
-                    filetypes=[('JSON','*.json')])
-            if not name:return
-            try:
-                content={'format':'cocosstudio-skin-overrides-v1',
-                         'source':model.json_path.name,
-                         'overrides':dict(sorted(model.skin_overrides.items()))}
-                Path(name).write_text(json.dumps(content,ensure_ascii=False,indent=2)+'\n',
-                                      encoding='utf-8')
-            except OSError as exc:
-                messagebox.showerror('保存エラー',str(exc),parent=win)
-
-        def load() -> None:
-            filename=filedialog.askopenfilename(parent=win,title='パーツ別UV補正を読み込む',
-                                               filetypes=[('JSON','*.json')])
-            if not filename:return
-            try:
-                content=json.loads(Path(filename).read_text(encoding='utf-8-sig'))
-                if not isinstance(content,dict) or content.get('format')!='cocosstudio-skin-overrides-v1':
-                    raise ValueError('補正設定ファイル形式が不正です')
-                if content.get('source') != model.json_path.name:
-                    raise ValueError('設定の元ExportJson名が異なります')
-                values=content.get('overrides')
-                if not isinstance(values,dict):
-                    raise ValueError('overrides は辞書である必要があります')
-                checked=validate_skin_overrides(model,values)
-            except (OSError,UnicodeError,ValueError,TypeError,json.JSONDecodeError) as exc:
-                messagebox.showerror('読込エラー',str(exc),parent=win)
-                return
-            model.skin_overrides.clear()
-            model.skin_overrides.update(checked)
-            precompute_pose_cache(model)
-            populate()
-            self.draw_scene()
-            self._status()
-
-        items.bind('<<ListboxSelect>>',selected)
-        search_var.trace_add('write',lambda *_:populate())
-        ttk.Button(chooser,text='適用',command=apply).pack(fill='x',pady=(8,3))
-        ttk.Button(chooser,text='この画像を標準に戻す',command=reset).pack(fill='x',pady=3)
-        ttk.Button(chooser,text='設定をJSON保存',command=save).pack(fill='x',pady=(20,3))
-        ttk.Button(chooser,text='設定をJSON読込',command=load).pack(fill='x',pady=3)
-        ttk.Button(chooser,text='閉じる',command=win.destroy).pack(fill='x',pady=(20,3))
-        populate()
-        if visible_records:
-            current_selected=next((i for i,(b,di,d) in enumerate(visible_records)
-                                  if b.name==self.selected),0)
-            items.selection_set(current_selected)
-            selected()
-
-    def show_current_settings(self) -> None:
-        """Open a selectable plain-text snapshot with an explicit copy button."""
-        snapshot = self.current_settings_text()
-        window = tk.Toplevel(self)
-        window.title('現在の設定（テキストをコピー）')
-        window.geometry('810x680')
-        window.minsize(480,320)
-        window.transient(self)
-        panel = ttk.Frame(window, padding=10)
-        panel.pack(fill='both', expand=True)
-        ttk.Label(panel, text='表示時点の設定です。「すべてコピー」でクリップボードにコピーできます。').pack(anchor='w', pady=(0,6))
-        content = ttk.Frame(panel)
-        content.pack(fill='both', expand=True)
-        text = tk.Text(content, wrap='none', font=('Consolas', 10), undo=False)
-        yscroll = ttk.Scrollbar(content, orient='vertical', command=text.yview)
-        xscroll = ttk.Scrollbar(content, orient='horizontal', command=text.xview)
-        text.configure(yscrollcommand=yscroll.set, xscrollcommand=xscroll.set)
-        text.grid(row=0,column=0,sticky='nsew')
-        yscroll.grid(row=0,column=1,sticky='ns')
-        xscroll.grid(row=1,column=0,sticky='ew')
-        content.columnconfigure(0, weight=1)
-        content.rowconfigure(0, weight=1)
-        text.insert('1.0', snapshot)
-        text.configure(state='disabled')
-        buttons=ttk.Frame(panel)
-        buttons.pack(fill='x', pady=(8,0))
-        status=ttk.Label(buttons,text='')
-        status.pack(side='left')
-        def copy_all() -> None:
-            window.clipboard_clear()
-            window.clipboard_append(text.get('1.0','end-1c'))
-            window.update_idletasks()
-            status.configure(text='設定をコピーしました')
-        ttk.Button(buttons,text='すべてコピー',command=copy_all).pack(side='right')
-        ttk.Button(buttons,text='閉じる',command=window.destroy).pack(side='right',padx=(0,8))
-
-    def show_assets(self) -> None:
-        if self.model is None:
-            return
-        plist_text = '\n'.join(str(p) for p in self.model.loaded_plists) or '(検出できませんでした)'
-        particle_text = '\n'.join(str(p) for p in self.model.loaded_particle_plists) or '(なし)'
-        image_text = '\n'.join(str(p) for p in self.model.loaded_images) or '(検出できませんでした)'
-        particle_text = '\n'.join(str(p) for p in self.model.loaded_particle_plists) or '(なし)'
-        messagebox.showinfo('ExportJson の参照テクスチャ',
-                            f'アトラス plist:\n{plist_text}\n\n'
-                            f'パーティクル plist (簡易プレビュー):\n{particle_text}\n\n'
-                            f'外部画像（内蔵パーティクル画像は含まない）:\n{image_text}',
-                            parent=self)
-
-    def show_warnings(self) -> None:
-        if self.model is None:
-            return
-        details='\n'.join(self.model.warnings[:25]) or '参照画像を含め、読み込み時の注意事項はありません。'
-        if len(self.model.warnings)>25:
-            details+=f'\nほか {len(self.model.warnings)-25} 件'
-        messagebox.showinfo(self.title(),details,parent=self)
-
-    def show_alignment_diagnostics(self) -> None:
-        if self.model is None or self.current is None:
-            return
-        window = tk.Toplevel(self)
-        window.title('パーツ位置診断（元画像サイズ基準）')
-        window.geometry('900x580')
-        window.transient(self)
-        panel = ttk.Frame(window, padding=8)
-        panel.pack(fill='both', expand=True)
-        ttk.Label(panel, text='アトラス元寸法、JSON寸法、アンカー、透明領域の差を一覧表示します。',
-                  wraplength=850).pack(anchor='w', pady=(0, 5))
-        text = tk.Text(panel, wrap='none', font=('Consolas', 10))
-        text.pack(fill='both', expand=True)
-        text.insert('1.0', alignment_diagnostics(self.model, self.current, self.index_var.get()))
-        text.configure(state='disabled')
-
-    def list_bones(self) -> None:
-        if self.model is None:
-            return
-        query=self.bone_filter.get().casefold().strip()
-        self.visible_bones=[b for b in self.model.bones if query in b.name.casefold()]
-        self.listbox.delete(0,tk.END)
-        for bone in self.visible_bones:
-            self.listbox.insert(tk.END,('× ' if bone.name in self.hidden else '○ ')+bone.name)
-        if self.selected:
-            for i,bone in enumerate(self.visible_bones):
-                if bone.name==self.selected:
-                    self.listbox.selection_set(i)
-                    break
-
-    def clear_selection(self, _event=None) -> None:
-        """Clear the highlighted bone and its outline, from Esc or a button."""
-        if self.selected is None:
-            return
-        self.selected = None
-        self.details.set('')
-        self.listbox.selection_clear(0, tk.END)
-        self.draw_scene()
-
-    def select_bone(self,_event=None) -> None:
-        selected=self.listbox.curselection()
-        if selected:
-            bone=self.visible_bones[selected[0]]
-            self.selected=bone.name
-            detail = (f'{bone.name}\n親: {bone.parent or "(なし)"}\n描画順: {bone.z:g}\n'
-                      f'画像: {", ".join(d.name for d in bone.displays)}')
-            if self.model is not None and bone.displays:
-                name = _normal_name(bone.displays[0].name)
-                tex = self.model.textures.get(name)
-                image = self.model.sprites.get(name)
-                if tex is not None:
-                    detail += f'\nJSON寸法: {tex.width} × {tex.height}'
-                if image is not None:
-                    detail += f'\nアトラス元寸法: {image.width} × {image.height}'
-            self.details.set(detail)
-            self.draw_scene()
-
-    def toggle_bone(self,_event=None) -> None:
-        indexes=self.listbox.curselection()
-        if not indexes:
-            return
-        bone=self.visible_bones[indexes[0]]
-        if bone.name in self.hidden:
-            self.hidden.remove(bone.name)
+def _ui_track_pose(opts: dict[str, Any], movement: UIAction,
+                   frame: float) -> dict[str, Any]:
+    name = str(opts.get('name', ''))
+    tag = str(opts.get('actiontag', ''))
+    track = movement.tracks.get(name) or movement.tracks.get('tag:' + tag)
+    state: dict[str, Any] = {
+        'x': _ui_value(opts.get('x')), 'y': _ui_value(opts.get('y')),
+        'sx': _ui_value(opts.get('scaleX'), 1), 'sy': _ui_value(opts.get('scaleY'), 1),
+        'rotation': _ui_value(opts.get('rotation')),
+        'opacity': _ui_value(opts.get('opacity'), 255),
+        'visible': str(opts.get('visible', 'True')).lower() not in ('false', '0'),
+    }
+    if not track:
+        return state
+    before = track[0]
+    after = track[-1]
+    for ix, item in enumerate(track):
+        if frame >= item['frameid']:
+            before = item
+            after = track[min(ix + 1, len(track) - 1)]
         else:
-            self.hidden.add(bone.name)
-        self.list_bones()
-        self.draw_scene()
+            after = item
+            break
+    span = after['frameid'] - before['frameid']
+    # Cocos action timeline tweenType == 0 denotes the default linear interpolation.
+    weight = max(0.0, min(1.0, (frame - before['frameid']) / span)) if span > 0 else 0.0
+    if _ui_value(before.get('tweenType'), 0.0) != 0:
+        weight = 0.0  # Nonlinear easing is conservatively held rather than guessed.
+    keys = {'positionx': 'x', 'positiony': 'y', 'scalex': 'sx', 'scaley': 'sy',
+            'rotation': 'rotation', 'opacity': 'opacity'}
+    for source, target in keys.items():
+        if source in before:
+            a = _ui_value(before[source], state[target])
+            b = _ui_value(after.get(source, a), a)
+            state[target] = a + (b - a) * weight
+    # Treat visibility as stepped (non-interpolated).
+    if 'visible' in before:
+        state['visible'] = str(before['visible']).lower() not in ('false', '0')
+    return state
 
-    def click_canvas(self,event:tk.Event) -> None:
-        x,y=event.x,event.y
-        for name,poly in reversed(self.last_polygons):
-            # Standard even/odd ray test supports rotated and skewed quadrilaterals.
-            inside=False
-            j=len(poly)-1
-            for i in range(len(poly)):
-                xi,yi=poly[i]; xj,yj=poly[j]
-                if (yi>y)!=(yj>y) and x<(xj-xi)*(y-yi)/(yj-yi)+xi:
-                    inside=not inside
-                j=i
-            if inside:
-                if self.selected == name:
-                    self.clear_selection()
-                else:
-                    self.selected=name
-                    self.list_bones()
-                    self.draw_scene()
-                return
-        # A click outside all bone polygons clears an existing selection.
-        self.clear_selection()
 
-    def change_movement(self,_event=None) -> None:
-        if self.model is None:
+def _ui_font(font_size: int) -> Any:
+    from PIL import ImageFont
+    size = max(8, min(font_size, 96))
+    try:
+        return ImageFont.truetype('DejaVuSans.ttf', size)
+    except OSError:
+        return ImageFont.load_default()
+
+
+def render_ui_export(model: UIAnimationModel, movement: UIAction, frame: int,
+                     width: int, height: int, scale: float,
+                     camera: tuple[float, float]) -> tuple[Image.Image, list[Any]]:
+    """Render a UI widget tree with animated transformations, including nested widgets."""
+    if width <= 0 or height <= 0 or width * height > UI_MAX_RENDER_PIXELS:
+        raise ValueError('プレビューの描画サイズが上限を超えています。')
+    output = Image.new('RGBA', (width, height), (0, 0, 0, 0))
+    root_transform = (1.0, 0.0, 0.0, 1.0, -model.width / 2, -model.height / 2)
+    visited = [0]
+    def visit(node: Any, parent_matrix: tuple[float, ...], parent_offset: tuple[float, float], parent_opacity: float) -> None:
+        if not isinstance(node, dict):
             return
-        self.stop()
-        self.current=next((m for m in self.model.movements if m.name==self.movement_name.get()),self.model.movements[0])
-        self.index_var.set(0)
-        self.frame_scale.configure(to=max(0,self.current.duration-1))
-        self.loop_var.set(self.current.loop)
-        self.fit()
-
-    def change_frame(self,_value=None) -> None:
-        if self.current is None:
+        visited[0] += 1
+        if visited[0] > UI_MAX_WIDGETS * 10:
             return
-        self.frame_label.set(f'{int(round(self.index_var.get()))} / {self.current.duration-1}')
-        self.draw_scene()
-
-    def goto_start(self) -> None:
-        self.index_var.set(0)
-        self.change_frame()
-
-    def _fps(self) -> int:
-        try:
-            value=int(self.fps_var.get())
-        except (TypeError,ValueError):
-            value=APP_FPS_DEFAULT
-        return max(APP_FPS_MIN,min(APP_FPS_MAX,value))
-
-    def toggle_play(self) -> None:
-        if self.is_playing:
-            self.stop()
-        elif self.current is not None:
-            self.is_playing=True
-            self.play_btn.configure(text='停止')
-            self._tick()
-
-    def _tick(self) -> None:
-        if not self.is_playing or self.current is None:
+        opts = _ui_options(node)
+        if not opts:
             return
-        n=int(round(self.index_var.get()))+1
-        if n>=self.current.duration:
-            if self.loop_var.get():
-                n=0
-            else:
-                self.stop()
-                return
-        self.index_var.set(n)
-        self.change_frame()
-        self.timer_id=self.after(max(8,round(1000/self._fps())),self._tick)
-
-    def stop(self) -> None:
-        self.is_playing=False
-        if self.timer_id is not None:
-            self.after_cancel(self.timer_id)
-            self.timer_id=None
-        self.play_btn.configure(text='再生')
-
-    def fit(self) -> None:
-        if self.model is None or self.current is None:
+        pose = _ui_track_pose(opts, movement, frame)
+        if not pose['visible'] or abs(pose['sx'] * pose['sy']) < 0.000001:
             return
-        try:
-            x0,y0,x1,y1=pose_bounds(self.model,self.current)
-        except ValueError as exc:
-            messagebox.showerror(self.title(),str(exc),parent=self)
-            return
-        w=max(self.canvas.winfo_width(),100)
-        h=max(self.canvas.winfo_height(),100)
-        self.camera=((x0+x1)/2,(y0+y1)/2)
-        self.scale=max(MIN_CANVAS_ZOOM,min(MAX_CANVAS_ZOOM,
-             (w-10)/max(1,x1-x0),(h-10)/max(1,y1-y0)))
-        self.draw_scene()
-
-    def actual_size(self) -> None:
-        """Show one logical sprite pixel as one screen pixel."""
-        self.scale = 1.0
-        self.draw_scene()
-        self._status()
-
-    def zoom_by(self,factor:float) -> None:
-        self.scale=max(MIN_CANVAS_ZOOM,min(MAX_CANVAS_ZOOM,self.scale*factor))
-        self.draw_scene()
-
-    def _wheel(self,event:tk.Event) -> None:
-        self.zoom_by(1.2 if event.delta>0 else 1/1.2)
-
-    def _start_pan(self,event:tk.Event) -> None:
-        self._pan_position=(event.x,event.y)
-
-    def _pan(self,event:tk.Event) -> None:
-        if self._pan_position is None:
-            return
-        px,py=self._pan_position
-        dx=(event.x-px)/self.scale
-        dy=(event.y-py)/self.scale
-        camera_y_delta = -dy if self.flip_screen_y.get() else dy
-        self.camera=(self.camera[0]-dx,self.camera[1]+camera_y_delta)
-        self._pan_position=(event.x,event.y)
-        self.draw_scene()
-
-    def draw_scene(self) -> None:
-        start_time = time.perf_counter()
-        if self.model is None or self.current is None:
-            return
-        w=max(1,self.canvas.winfo_width())
-        h=max(1,self.canvas.winfo_height())
-        try:
-            # Render at a bounded resolution in unusually large workspaces.
-            ratio=min(1.0,math.sqrt(RENDER_PIXEL_LIMIT/(w*h)))
-            rw=max(1,int(w*ratio));rh=max(1,int(h*ratio))
-            gpu_success = False
-            if self.gpu_var.get():
-                try:
-                    if self.gpu_renderer is None:
-                        # GPUArmatureRenderer is defined in this same file.
-                        self.gpu_renderer=GPUArmatureRenderer()
-                    placed=compose_pose(self.model,self.current,self.index_var.get(),
-                                        frozenset(self.hidden), self._hair_layer())
-                    flags=(self.flip_uv_y.get(),self.flip_screen_y.get(),
-                           self.flip_uv_x.get())
-                    def affine(item,tw,th):
-                        return sprite_pixel_to_screen(item,tw,th,self.scale*ratio,
-                                                      self.camera,*flags)
-                    image=self.gpu_renderer.render(placed,rw,rh,affine)
-                    y_dir=1.0 if self.flip_screen_y.get() else -1.0
-                    polys=[]
-                    for item in placed:
-                        poly=[(rw/2+(x-self.camera[0])*self.scale*ratio,
-                               rh/2+y_dir*(y-self.camera[1])*self.scale*ratio)
-                              for x,y in image_polygon(item)]
-                        polys.append((item.bone_name,poly))
-                    gpu_success=True
-                    self.gpu_warning=''
-                except Exception as exc:
-                    # A missing OpenGL 3.3 driver or ModernGL dependency should
-                    # not prevent inspection of the data. Switch to CPU once.
-                    self.gpu_var.set(False)
-                    self.gpu_warning=str(exc)
-                    if self.gpu_renderer is not None:
-                        self.gpu_renderer.close()
-                        self.gpu_renderer=None
-            if not gpu_success:
-                image,polys=render_armature(self.model,self.current,self.index_var.get(),
-                                          rw,rh,self.scale*ratio,self.camera,
-                                          self.bounds_var.get(),self.selected,frozenset(self.hidden),
-                                          flip_uv_y=self.flip_uv_y.get(),
-                                          flip_screen_y=self.flip_screen_y.get(),
-                                          flip_uv_x=self.flip_uv_x.get(),
-                                          hair_layer=self._hair_layer(),
-                                          opaque_background=True)
-            if ratio != 1.0:
-                # Upscale the preview to its actual canvas size, keeping hit-test
-                # polygons mapped back from the smaller render resolution.
-                image = image.resize((w,h), RESAMPLE_NEAREST)
-            self.last_image=image
-            self.last_polygons=[(n,[(x/ratio,y/ratio) for x,y in poly]) for n,poly in polys]
-            # Reuse the same Tk photo handle and canvas image across frames.
-            # v12 allocated a new PhotoImage and deleted every canvas item per
-            # frame, adding significant Tk object churn during animation.
-            if (self.rendered is None or self.rendered.width() != w
-                    or self.rendered.height() != h or self._image_canvas_id is None):
-                self.rendered=ImageTk.PhotoImage(image)
-                self.canvas.delete('all')
-                self._image_canvas_id=self.canvas.create_image(
-                    0,0,anchor='nw',image=self.rendered,tags=('scene',))
-            else:
-                self.rendered.paste(image)
-                self.canvas.delete('overlay')
-            if gpu_success:
-                for item,(name,poly) in zip(placed,self.last_polygons):
-                    if not (self.bounds_var.get() or self.selected == name):
-                        continue
-                    color = ('#ffb000' if self.selected == name
-                             else '#ff6363' if item.image is None else '#00d8ff')
-                    coords = [v for p in poly for v in p]
-                    self.canvas.create_line(*coords,poly[0][0],poly[0][1],
-                                            fill=color,width=3 if self.selected==name else 1,
-                                            tags=('overlay',))
-                    if self.bounds_var.get() or self.selected==name:
-                        cx=sum(p[0] for p in poly)/len(poly)
-                        cy=sum(p[1] for p in poly)/len(poly)
-                        self.canvas.create_text(cx+4,cy+4,text=name,fill=color,anchor='nw',tags=('overlay',))
-            elapsed_ms = (time.perf_counter() - start_time) * 1000.0
-            backend = 'GPU' if gpu_success else 'CPU'
-            self.render_time_label.set(f'{backend}: {elapsed_ms:.1f} ms/フレーム')
-            if self.gpu_warning:
-                self.status.set('GPU未使用・CPU描画: '+self.gpu_warning[:120])
-        except (OSError,ValueError,MemoryError) as exc:
-            self.status.set(f'描画エラー: {exc}')
-
-    def save_png(self) -> None:
-        if self.model is None or self.current is None:
-            return
-        path=filedialog.asksaveasfilename(parent=self,title='現在の姿勢を PNG 保存',
-                                          defaultextension='.png',
-                                          initialfile=f'{self.model.name}_{self.current.name}_{int(self.index_var.get()):03d}.png',
-                                          filetypes=[('PNG','*.png')])
-        if not path:
-            return
-        try:
-            image, _=render_armature(self.model,self.current,self.index_var.get(),
-                                    max(1,self.canvas.winfo_width()),
-                                    max(1,self.canvas.winfo_height()),self.scale,self.camera,
-                                    self.bounds_var.get(),None,frozenset(self.hidden),
-                                    flip_uv_y=self.flip_uv_y.get(),
-                                    flip_screen_y=self.flip_screen_y.get(),
-                                    flip_uv_x=self.flip_uv_x.get(),
-                                    hair_layer=self._hair_layer())
-            bbox=image.getbbox()
-            if bbox is not None:
-                image=image.crop(bbox)
-            image.save(path,format='PNG')
-            self.status.set(f'PNG を保存しました: {path}')
-        except (OSError,ValueError,MemoryError) as exc:
-            messagebox.showerror(self.title(),f'保存に失敗しました:\n{exc}',parent=self)
+        angle = -math.radians(pose['rotation'])
+        cs, sn = math.cos(angle), math.sin(angle)
+        local = (pose['sx'] * cs, pose['sx'] * sn,
+                 -pose['sy'] * sn, pose['sy'] * cs,
+                 pose['x'] + parent_offset[0], pose['y'] + parent_offset[1])
+        matrix = matrix_mul(parent_matrix, local)
+        nw = max(1, _ui_value(opts.get('width'), 1))
+        nh = max(1, _ui_value(opts.get('height'), 1))
+        anchor_x = _ui_value(opts.get('anchorPointX'), 0.5)
+        anchor_y = _ui_value(opts.get('anchorPointY'), 0.5)
+        opacity = parent_opacity * max(0, min(255, pose['opacity'])) / 255.0
+        classname = str(node.get('classname', ''))
+        img = _ui_image(model, opts) if classname not in ('Panel', 'Label') else None
+        if classname == 'Label':
+            text = str(opts.get('text') or '')
+            if text:
+                font_size = int(_ui_value(opts.get('fontSize'), 18))
+                img = Image.new('RGBA', (max(2, int(nw)), max(2, int(nh))), (0, 0, 0, 0))
+                draw = ImageDraw.Draw(img)
+                color = (max(0, min(255, int(_ui_value(opts.get('colorR'), 255)))),
+                         max(0, min(255, int(_ui_value(opts.get('colorG'), 255)))),
+                         max(0, min(255, int(_ui_value(opts.get('colorB'), 255)))), 255)
+                draw.text((0, 0), text[:200], fill=color, font=_ui_font(font_size))
+        if img is not None:
+            if classname == 'LoadingBar':
+                percent = min(100, max(0, _ui_value(opts.get('percent'), 100))) / 100
+                clipped_width = max(1, int(img.width * percent))
+                img = img.crop((0, 0, clipped_width, img.height))
+                nw *= percent
+            if opacity > 0 and nw > 0 and nh > 0:
+                alpha = max(0, min(255, int(round(opacity * 255))))
+                item = PlacedSprite(
+                    str(opts.get('name', 'widget')), '',
+                    TextureDef(str(opts.get('name', 'widget')), img.width, img.height, anchor_x, anchor_y),
+                    img,
+                    matrix_mul(matrix, (nw / img.width, 0, 0, nh / img.height, 0, 0)),
+                    _ui_value(opts.get('ZOrder')), BLEND_DEFAULT, (255, 255, 255, alpha))
+                _draw_affine_sprite(output, item, scale, camera)
+        child_offset = (-nw * anchor_x, -nh * anchor_y)
+        children = node.get('children', [])
+        if isinstance(children, list):
+            # ZOrder controls sibling order; parent graphics always precede children.
+            for child in sorted((c for c in children if isinstance(c, dict)),
+                    key=lambda c: _ui_value(_ui_options(c).get('ZOrder'))):
+                visit(child, matrix, child_offset, opacity)
+    visit(model.widget_tree, root_transform, (0, 0), 1.0)
+    return output, []
 
 
-def _ask_initial_source(root: Viewer) -> None:
-    """Choose a .plist or .ExportJson after a double-click/argument-free launch."""
-    if not root.winfo_exists():
-        return
-    filename = filedialog.askopenfilename(
-        parent=root,
-        title='開くファイルを選択（ExportJson / plist）',
-        filetypes=[
-            ('ExportJson / plist', '*.ExportJson *.json *.plist'),
-            ('Cocos Studio ExportJson', '*.ExportJson *.json'),
-            ('テクスチャアトラス plist', '*.plist'),
-            ('すべてのファイル', '*.*'),
-        ],
-    )
-    if not filename or not root.winfo_exists():
-        return
-    path = Path(filename)
-    if path.suffix.lower() in ('.exportjson', '.json'):
-        root.withdraw()
-        try:
-            ArmatureViewer(root, path)
-        except Exception:
-            root.deiconify()
-            raise
-    elif path.suffix.lower() == '.plist':
-        root.open_plist(path, None)
-    else:
-        messagebox.showerror(APP_TITLE, 'ExportJson または plist ファイルを選択してください', parent=root)
+def exportjson_family(path: Path) -> str:
+    path = path.expanduser().resolve()
+    if path.stat().st_size > JSON_SIZE_LIMIT:
+        raise ValueError('ExportJson のサイズが上限を超えています')
+    with path.open('r', encoding='utf-8-sig') as source_file:
+        root = json.load(source_file)
+    if not isinstance(root, dict):
+        raise ValueError('ExportJson のルートは辞書である必要があります')
+    if isinstance(root.get('armature_data'), list):
+        return 'armature'
+    if isinstance(root.get('widgetTree'), dict):
+        return 'ui'
+    raise ValueError('armature_data または widgetTree を持つ ExportJson が必要です')
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
-    parser = argparse.ArgumentParser(description='PLIST / Cocos Studio ExportJson viewer (Python 3.9+)')
-    parser.add_argument('source',nargs='?',type=Path,help='*.plist / *.ExportJson')
-    parser.add_argument('--plist',type=Path,help='ExportJson に使用するアトラス plist')
-    parser.add_argument('--image',type=Path,help='アトラス PNG / WebP / JPEG')
-    parser.add_argument('--fps',type=int,default=APP_FPS_DEFAULT,help='再生 FPS (1〜120)')
-    parser.add_argument('--packed-rotation',choices=('cw','ccw'),default='cw')
-    parser.add_argument('--uv-x',choices=('flip','normal'),default='normal',
-                        help='ExportJson のパーツ内部の U 軸方向 (既定: normal)')
-    parser.add_argument('--uv-y',choices=('flip','normal'),default='normal',
-                        help='ExportJson のパーツ内部の V 軸方向 (既定: normal)')
-    parser.add_argument('--screen-y',choices=('flip','normal'),default='normal',
-                        help='ExportJson の画面 Y 方向 (既定: normal、Y が上方向)')
-    parser.add_argument('--renderer',choices=('auto','gpu','cpu'),default='auto',
-                        help='描画方式: GPU/CPU (auto=GPUを試行し利用できなければCPU)')
-    parser.add_argument('--hair-layer',choices=('original','swap','front','back'),
-                        default='swap',
-                        help='髪の重なり: original=JSON順, swap=頭部装飾と入替 (既定), front=前面, back=背面')
-    args=parser.parse_args(argv)
-    if args.fps < APP_FPS_MIN or args.fps > APP_FPS_MAX:
-        parser.error('--fps は 1〜120 の整数です')
-    if args.source and args.source.suffix.lower() in ('.exportjson','.json'):
-        root=Viewer(None,None,args.packed_rotation)
-        root.withdraw()
-        ArmatureViewer(root,args.source,args.plist,args.image,args.packed_rotation,args.fps,
-                       flip_uv_y=(args.uv_y=='flip'),
-                       flip_screen_y=(args.screen_y=='flip'),
-                       flip_uv_x=(args.uv_x=='flip'),
-                       renderer=args.renderer,
-                       hair_layer=args.hair_layer)
-    else:
-        if args.plist:
-            parser.error('--plist は ExportJson を指定したときに使用します')
-        root=Viewer(args.source,args.image,args.packed_rotation)
-        if args.source is None:
-            root.after(150, lambda: _ask_initial_source(root))
-    root.mainloop()
-    return 0
-
-
-if __name__=='__main__':
-    sys.exit(main())

@@ -1,0 +1,110 @@
+'use strict';
+const assert=require('node:assert/strict');
+const {test}=require('node:test');
+const fs=require('node:fs');
+const path=require('node:path');
+const vm=require('node:vm');
+
+const source=fs.readFileSync(path.join(__dirname,'../web/scene_editor.js'),'utf8');
+const marker='return {render,reset,readEntries,';
+assert.ok(source.includes(marker));
+const instrumented=source.replace(marker,
+ 'return {previewSnapshot,switchPreviewToggle,rewriteAssetReferences,rewriteTargetEvents,normalized,render,reset,readEntries,');
+const show=target=>({type:'show_existing',target});
+const hide=target=>({type:'hide',target});
+const image=name=>({file:'./assets/'+name+'.png',px:12,py:34,sx:1,sy:1,rotate:0});
+const toggle=(on,events=[],group)=>({default:on?'on':'off',events,...(group?{group}:{}),state:{off:image('off'),on:image('on')}});
+const ref=(name,kind='image')=>'ui.'+kind+'.'+name;
+const root=(toggles,images=['a','b','shared'])=>{
+ const ui={image:Object.fromEntries(images.map(name=>[name,image(name)])),
+  'toggle button':toggles,button:{action:{state:{idle:image('a'),'on push':image('b')}}},window:{}};
+ return {assets:{ui,animation:{effect:{file:'./assets/effect.ExportJson',key:'idle'}}},
+  asset_order:[...images.map(name=>ref(name)),...Object.keys(toggles).map(name=>ref(name,'toggle button')),ref('action','button'),'animation.effect'],
+  critical:[ref('a')],prefetch:[ref('b')]};
+};
+const setup=doc=>{
+ const context=vm.createContext({state:{doc:{data:doc}},requestAnimationFrame:()=>{},window:{addEventListener:()=>{}},document:{addEventListener:()=>{}}});
+ vm.runInContext(instrumented,context);
+ const editor=vm.runInContext('SceneStudio',context);
+ const visible=()=>Array.from(editor.previewSnapshot().entries,e=>e.ref);
+ const click=name=>editor.switchPreviewToggle(editor.normalized().find(e=>e.group==='toggle button'&&e.name===name));
+ return {editor,visible,click};
+};
+test('exclusive tabs show existing roots once, with initial state and press switching',()=>{
+ const doc=root({left:toggle(true,[show(ref('a')),show(ref('action','button'))],'tabs'),
+ right:toggle(false,[show(ref('b')),show('animation.effect')],'tabs')});
+ const before=JSON.stringify(doc),{editor,visible,click}=setup(doc);
+ assert.ok(visible().includes(ref('a')));
+ assert.ok(visible().includes(ref('action','button')));
+ assert.ok(!visible().includes(ref('b')));
+ assert.ok(!visible().includes('animation.effect'));
+ assert.deepEqual(Array.from(editor.previewSnapshot().ordered,e=>e.ref),doc.asset_order);
+ click('right');
+ assert.ok(!visible().includes(ref('a')));
+ assert.ok(!visible().includes(ref('action','button')));
+ assert.ok(visible().includes(ref('b')));
+ assert.ok(visible().includes('animation.effect'));
+ click('right');assert.ok(visible().includes(ref('b')));
+ click('left');assert.ok(visible().includes(ref('a')));
+ assert.equal(JSON.stringify(doc),before);
+});
+test('shared assets use OR, existing hide overrides show, deleting last registration restores normal visibility',()=>{
+ const doc=root({first:toggle(false,[show(ref('shared'))]),second:toggle(false,[show(ref('shared'))]),block:toggle(false,[hide(ref('shared'))])});
+ const {visible,click}=setup(doc);
+ assert.ok(!visible().includes(ref('shared')));
+ click('first');click('second');assert.equal(visible().filter(x=>x===ref('shared')).length,1);
+ click('first');assert.ok(visible().includes(ref('shared')));
+ click('block');assert.ok(!visible().includes(ref('shared')));
+ click('block');assert.ok(visible().includes(ref('shared')));
+ click('second');assert.ok(!visible().includes(ref('shared')));
+ doc.assets.ui['toggle button'].first.events=[];
+ doc.assets.ui['toggle button'].second.events=[];
+ assert.ok(visible().includes(ref('shared')));
+});
+test('show gates respect nested owners, hide and scroll group visibility',()=>{
+ const nested=toggle(true,[show(ref('shared'))]);
+ const doc=root({left:toggle(true,[{type:'show',asset:{group:'toggle button',name:'nested',data:nested}}]),
+ blocker:toggle(false,[hide(ref('left','toggle button'))]),
+ viewport:toggle(false,[{type:'show_scroll_group',group:'list'}])});
+ doc.scroll_groups={list:{px:0,py:0,width:100,height:100,scroll_x:false,scroll_y:true,members:[ref('left','toggle button')]}};
+ const {visible,click}=setup(doc);
+ assert.ok(!visible().includes(ref('shared')));
+ click('viewport');assert.ok(visible().includes(ref('shared')));
+ click('blocker');assert.ok(!visible().includes(ref('shared')));
+ click('blocker');assert.ok(visible().includes(ref('shared')));
+ click('left');assert.ok(!visible().includes(ref('shared')));
+});
+test('conditional toggle chains and cycles resolve deterministically',()=>{
+ const doc=root({start:toggle(false,[show(ref('one','toggle button'))]),
+ one:toggle(true,[show(ref('two','toggle button')),show(ref('a'))]),
+ two:toggle(true,[show(ref('one','toggle button')),show(ref('b'))])});
+ const {visible,click}=setup(doc);
+ assert.ok(!visible().includes(ref('one','toggle button')));
+ assert.ok(!visible().includes(ref('a')));
+ click('start');assert.ok(visible().includes(ref('one','toggle button')));
+ assert.ok(visible().includes(ref('two','toggle button')));
+ assert.ok(visible().includes(ref('a'))&&visible().includes(ref('b')));
+ click('start');assert.ok(!visible().includes(ref('a'))&&!visible().includes(ref('b')));
+});
+test('rename/delete/remap update references in root and nested events, not embedded assets',()=>{
+ const child=toggle(true,[show(ref('a')),hide(ref('b'))]);
+ const doc=root({owner:toggle(true,[show(ref('a')),{type:'show',asset:{group:'toggle button',name:'child',data:child}}])});
+ const {editor}=setup(doc);
+ const owner=doc.assets.ui['toggle button'].owner;
+ editor.rewriteAssetReferences(doc,x=>x===ref('a')?ref('renamed'):x);
+ assert.equal(owner.events[0].target,ref('renamed'));
+ assert.equal(child.events[0].target,ref('renamed'));
+ assert.equal(doc.critical[0],ref('renamed'));
+ editor.rewriteAssetReferences(doc,x=>x===ref('renamed')?null:x);
+ assert.equal(owner.events.length,1);assert.equal(owner.events[0].asset.data,child);
+ assert.equal(child.events.length,1);
+ editor.rewriteTargetEvents([owner],x=>x===ref('b')?ref('copied'):x);
+ assert.equal(child.events[0].target,ref('copied'));
+});
+test('existing new-asset show and hide still use initial state, and embedded child is withdrawn',()=>{
+ const doc=root({left:toggle(true,[hide(ref('a')),{type:'show',asset:{group:'image',name:'popup',layer:1,data:image('popup')}}],'tabs'),
+ right:toggle(false,[],'tabs')});
+ const {visible,click}=setup(doc);
+ assert.ok(!visible().includes(ref('a')));assert.ok(visible().includes(ref('popup')));
+ click('right');assert.ok(visible().includes(ref('a')));assert.ok(!visible().includes(ref('popup')));
+});

@@ -1,0 +1,371 @@
+"""Scene v2 preview raster extraction, based on the supplied scene_ui_editor.pyw.
+
+Pure Python, no GUI or HTTP. The source documents remain untouched. The output is
+only transient RGBA pixels for the WebView canvas. The scene still stores original
+./assets/... references, never data URLs. UI positions use Cocos Y-up coordinates.
+"""
+from __future__ import annotations
+
+import base64
+import io
+import math
+from functools import lru_cache
+from pathlib import Path
+from typing import Any
+
+from PIL import Image
+
+from .paths import checked_path
+from .storage import StorageError
+from . import bridge
+
+MAX_SOURCE_PIXELS = 40_000_000
+MAX_OUTPUT_PIXELS = 16_777_216
+MAX_IMAGE_SIDE = 8192
+RESAMPLE = getattr(Image, 'Resampling', Image).BICUBIC
+NEAREST = getattr(Image, 'Resampling', Image).NEAREST
+
+
+def _asset_path(root: Path, raw: Any, *, suffixes: tuple[str, ...] | None = None) -> Path:
+    if not isinstance(raw, str) or not raw.strip() or len(raw) > 4096:
+        raise ValueError('アセットの参照パスが不正です。')
+    from .scene_source_migration import is_generated_path
+    if is_generated_path(raw):
+        raise ValueError('生成素材は使用できません。Scene素材参照変換を実行してください。')
+    normalized = raw.replace('\\', '/')
+    if normalized.startswith('./'):
+        normalized = normalized[2:]
+    target = checked_path(root, 'image' if Path(normalized).suffix.lower() in ('.png','.jpg','.jpeg','.webp') else
+                          'atlas' if Path(normalized).suffix.lower() == '.plist' else 'motion', normalized, must_exist=True)
+    if not normalized.startswith('assets/'):
+        raise StorageError('アセットは ./assets/ 配下のみ指定してください。')
+    if suffixes and target.suffix.lower() not in suffixes:
+        raise ValueError('この項目では指定された素材形式を使用できません。')
+    return target
+
+
+def _load_source_atlas(root: Path, plist: Path):
+    """Use only original, in-root atlas/texture dependencies."""
+    from .storage import safe_relative
+    from .scene_source_migration import is_generated_path
+    relative = plist.relative_to(root.resolve()).as_posix()
+    _asset_path(root, './' + relative, suffixes=('.plist',))
+    atlas = bridge.viewer_core.load_atlas(plist)
+    try:
+        texture = atlas.texture_path.relative_to(root.resolve()).as_posix()
+    except ValueError as exc:
+        raise ValueError('plistのテクスチャはassets配下に必要です。') from exc
+    if not texture.startswith('assets/') or is_generated_path(texture):
+        raise ValueError('plistの生成テクスチャは使用できません。')
+    safe_relative(root, texture, must_exist=True)
+    return atlas
+
+
+def _source_image(root: Path, record: dict) -> Image.Image:
+    if 'source' in record:
+        source = record['source']
+        if not isinstance(source, dict) or source.get('type') != 'plist_sprite':
+            raise ValueError('Sprite参照形式が正しくありません。')
+        plist = _asset_path(root, source.get('plist'), suffixes=('.plist',))
+        sprite = source.get('sprite')
+        if not isinstance(sprite, str) or not sprite or len(sprite) > 512:
+            raise ValueError('Sprite名が不正です。')
+        atlas = _load_source_atlas(root, plist)
+        actual_mode = 'embedded' if atlas.texture_path == atlas.plist_path else 'external'
+        if source.get('texture', actual_mode) != actual_mode:
+            raise ValueError('plistのテクスチャ格納方式が素材と一致しません。')
+        frame = next((f for f in atlas.frames if f.name == sprite), None)
+        if frame is None:
+            raise ValueError('指定したSpriteがplistに存在しません。')
+        if frame.source_width * frame.source_height > MAX_OUTPUT_PIXELS:
+            raise ValueError('Spriteの復元サイズが上限を超えています。')
+        return bridge.viewer_core.extract_sprite(atlas.image, frame)
+    source = _asset_path(root, record.get('file'), suffixes=('.png','.jpg','.jpeg','.webp'))
+    with Image.open(source) as decoded:
+        if decoded.width * decoded.height > MAX_SOURCE_PIXELS:
+            raise ValueError('画像の画素数が上限を超えています。')
+        result = decoded.convert('RGBA')
+    uv = record.get('uv')
+    if uv is not None:
+        # Single authoritative numeric contract, equivalent to source Scene GUI.
+        from .scene_uv import uv_json_to_rect
+        x, y, w, h = uv_json_to_rect(uv, result.size)
+        result = result.crop((x, y, x + w, y + h))
+    return result
+
+
+def _tile_native(tile: Image.Image, width: int, height: int) -> Image.Image:
+    first_w, first_h = min(width, tile.width), min(height, tile.height)
+    area = Image.new('RGBA', (width, height))
+    area.paste(tile.crop((0, 0, first_w, first_h)), (0, 0))
+    filled = first_w
+    while filled < width:
+        chunk = min(filled, width - filled)
+        area.paste(area.crop((0, 0, chunk, first_h)), (filled, 0))
+        filled += chunk
+    filled = first_h
+    while filled < height:
+        chunk = min(filled, height - filled)
+        area.paste(area.crop((0, 0, width, chunk)), (0, filled))
+        filled += chunk
+    return area
+
+
+def _render_slice_region(tile: Image.Image, dest_size: tuple[int, int], fill: str,
+                         tile_x: bool, tile_y: bool) -> Image.Image:
+    width, height = dest_size
+    if fill == 'stretch':
+        return tile.resize((width, height), NEAREST)
+    work = tile
+    if not tile_x and work.width != width:
+        work = work.resize((width, work.height), NEAREST)
+    if not tile_y and work.height != height:
+        work = work.resize((work.width, height), NEAREST)
+    return _tile_native(work, width, height)
+
+
+def _nine_slice(source: Image.Image, record: dict) -> Image.Image:
+    size, slices = record.get('size'), record.get('slice')
+    if not isinstance(size, dict) or not isinstance(slices, dict):
+        raise ValueError('ウィンドウにはsize/sliceが必要です。')
+    from .scene_uv import validate_window_spec, window_output_size, window_slice_mode
+    slice_mode = window_slice_mode(record)
+    validate_window_spec(source.size, size, slices, record.get('fill', 'repeat'), slice_mode)
+    w, h = window_output_size(record)
+    l, r, t, b = (int(slices[key]) for key in ('left', 'right', 'top', 'bottom'))
+    mode = record.get('fill', 'repeat')
+    if mode not in ('repeat', 'stretch'):
+        raise ValueError('スライス画像の描画方式が不正です。')
+    result = Image.new('RGBA', (w, h), (0, 0, 0, 0))
+    if slice_mode == 'horizontal':
+        left = source.crop((0, 0, l, source.height))
+        center = source.crop((l, 0, source.width - r, source.height))
+        right = source.crop((source.width - r, 0, source.width, source.height))
+        result.paste(left.resize((l, h), NEAREST), (0, 0))
+        result.paste(_render_slice_region(center, (w - l - r, h), mode, True, False), (l, 0))
+        result.paste(right.resize((r, h), NEAREST), (w - r, 0))
+        return result
+    if slice_mode == 'vertical':
+        top_tile = source.crop((0, 0, source.width, t))
+        center = source.crop((0, t, source.width, source.height - b))
+        bottom_tile = source.crop((0, source.height - b, source.width, source.height))
+        result.paste(top_tile.resize((w, t), NEAREST), (0, 0))
+        result.paste(_render_slice_region(center, (w, h - t - b), mode, False, True), (0, t))
+        result.paste(bottom_tile.resize((w, b), NEAREST), (0, h - b))
+        return result
+    xs = (0, l, source.width - r, source.width)
+    ys = (0, t, source.height - b, source.height)
+    dx = (0, l, w - r, w)
+    dy = (0, t, h - b, h)
+    for row in range(3):
+        for col in range(3):
+            tile = source.crop((xs[col], ys[row], xs[col + 1], ys[row + 1]))
+            tw, th = dx[col + 1] - dx[col], dy[row + 1] - dy[row]
+            if col in (0, 2) and row in (0, 2):
+                result.paste(tile, (dx[col], dy[row]))
+            else:
+                result.paste(_render_slice_region(tile, (tw, th), mode, col == 1, row == 1), (dx[col], dy[row]))
+    return result
+
+
+@lru_cache(maxsize=3)
+def _ui_animation_cached(path: str, mtime_ns: int):
+    file = Path(path)
+    from .bridge import parse_json
+    with file.open('rb') as stream:
+        raw = stream.read(12_000_001)
+    if len(raw) > 12_000_000:
+        raise ValueError('アニメーションJSONが大きすぎます。')
+    data = parse_json(raw)
+    from engines.motion.animation import viewer_core
+    if not isinstance(data.get('widgetTree'), dict):
+        raise ValueError('Cocos Studio 2.x UIではありません。')
+    return viewer_core.parse_ui_export(file, data)
+
+
+def _fingerprint(paths: tuple[Path, ...]) -> tuple[tuple[str, int, int], ...]:
+    # Include the containing folders so that a previously missing sprite can
+    # become visible after copying it into the source folder.
+    entries = []
+    for path in dict.fromkeys(paths):
+        try:
+            stat = path.stat()
+            entries.append((str(path), stat.st_mtime_ns, stat.st_size))
+        except OSError:
+            entries.append((str(path), -1, -1))
+    return tuple(entries)
+
+
+def _ui_model(path: Path):
+    file = str(path)
+    modified = path.stat().st_mtime_ns
+    model = _ui_animation_cached(file, modified)
+    dependencies = (path, path.parent, *model.loaded_plists, *model.loaded_images)
+    current = _fingerprint(dependencies)
+    if getattr(model, '_dependency_fingerprint', current) != current:
+        # A reference image or plist changed but the ExportJson did not.
+        _ui_animation_cached.cache_clear()
+        model = _ui_animation_cached(file, modified)
+        dependencies = (path, path.parent, *model.loaded_plists, *model.loaded_images)
+        current = _fingerprint(dependencies)
+    model._dependency_fingerprint = current
+    return model
+
+
+def animation_source_signature(root: Path, file: Path) -> tuple[tuple[str, int, int], ...]:
+    """Fingerprint authored animation and its actual referenced textures."""
+    with file.open('rb') as stream:
+        header = stream.read(40000)
+    if b'"widgetTree"' in header:
+        model = _ui_model(file)
+        dependencies = (file, file.parent, *model.loaded_plists, *model.loaded_images)
+    else:
+        model = bridge._cached_model(file, root / 'assets', '')
+        dependencies = (file, *model.loaded_plists, *model.loaded_images,
+                        *model.loaded_particle_plists)
+    from .scene_source_migration import is_generated_path
+    if any(is_generated_path(str(dep)) for dep in dependencies):
+        raise ValueError('ExportJsonが生成素材を参照しています。元素材を指定してください。')
+    return _fingerprint(dependencies)
+
+
+@lru_cache(maxsize=40)
+def _animation_bounds_cached(path: str, modified: int, motion: str, root: str,
+                             dependencies: tuple) -> tuple[float,float,float,float]:
+    """Use the source editor's stable motion bounds in world units (not a thumbnail)."""
+    file=Path(path)
+    from engines.motion.animation import viewer_core
+    with file.open('rb') as stream:
+        header=stream.read(40000)
+    if b'"widgetTree"' in header:
+        model=_ui_model(file)
+        if not any(m.name==motion for m in model.movements):
+            raise ValueError('指定したUI Actionがありません。')
+        return (-model.width/2.0,-model.height/2.0,model.width/2.0,model.height/2.0)
+    model=bridge._cached_model(file,Path(root)/'assets','')
+    movement=next((m for m in model.movements if m.name==motion),None)
+    if movement is None:
+        raise ValueError('指定したMotionが素材にありません。')
+    return viewer_core.pose_bounds(model,movement)
+
+
+def scene_animation_bounds(root: Path, record: dict) -> tuple[float,float,float,float]:
+    file=_asset_path(root,record.get('file'),suffixes=('.exportjson','.json'))
+    motion=record.get('key')
+    if not isinstance(motion,str) or not motion:
+        raise ValueError('Animationにはkeyが必要です。')
+    return _animation_bounds_cached(str(file),file.stat().st_mtime_ns,motion,str(root),
+                                    animation_source_signature(root,file))
+
+
+def scene_animation_info(root: Path, record: dict) -> dict:
+    path = _asset_path(root, record.get('file'), suffixes=('.exportjson', '.json'))
+    animation_source_signature(root, path)
+    from engines.motion.animation import viewer_core
+    with path.open('rb') as stream:
+        header = stream.read(40000)
+    # Inspect the container instead of guessing a Cocos version from its suffix.
+    if b'"widgetTree"' in header:
+        model = _ui_model(path)
+        return {'movements': [{'name': m.name, 'duration': m.duration, 'fps': m.fps, 'loop': m.loop}
+                              for m in model.movements], 'warnings': model.warnings}
+    model = bridge._cached_model(path, root / 'assets', '')
+    return {'movements': [{'name': m.name, 'duration': m.duration, 'fps': 60, 'loop': m.loop}
+                          for m in model.movements], 'warnings': model.warnings}
+
+
+
+def prepare_animation_raster(root: Path, record: dict) -> dict:
+    """Resolve a motion and its native geometry ONCE per sheet, not per frame.
+
+    The model and bound calculation are unchanged from scene_image. This
+    context only contains transient objects and is never written to a scene.
+    """
+    file = _asset_path(root, record.get('file'), suffixes=('.exportjson', '.json'))
+    motion = record.get('key')
+    if not isinstance(motion, str) or not motion:
+        raise ValueError('Animationにはkeyが必要です。')
+    from engines.motion.animation import viewer_core
+    bounds = scene_animation_bounds(root, record)
+    x0, y0, x1, y1 = bounds
+    world_width, world_height = max(1.0, x1-x0), max(1.0, y1-y0)
+    if not all(math.isfinite(v) for v in bounds) or world_width > 1_000_000 or world_height > 1_000_000:
+        raise ValueError('Animationの描画範囲が不正です。')
+    raster_width, raster_height = math.ceil(world_width), math.ceil(world_height)
+    if (raster_width > MAX_IMAGE_SIDE or raster_height > MAX_IMAGE_SIDE or
+            raster_width * raster_height > MAX_OUTPUT_PIXELS):
+        raise ValueError('アニメーションの実寸描画が上限を超えています。画質を下げずに表示を中止しました。')
+    with file.open('rb') as stream:
+        is_ui = b'"widgetTree"' in stream.read(40000)
+    model = _ui_model(file) if is_ui else bridge._cached_model(file, root / 'assets', '')
+    movement = next((m for m in model.movements if m.name == motion), None)
+    if movement is None:
+        raise ValueError('指定したUI Actionがありません。' if is_ui else '指定したMotionが素材にありません。')
+    return {'model': model, 'movement': movement, 'is_ui': is_ui,
+            'width': world_width, 'height': world_height, 'bounds': bounds,
+            'raster_width': raster_width, 'raster_height': raster_height,
+            'camera': ((x0+x1)/2, (y0+y1)/2)}
+
+
+def render_animation_raster(prepared: dict, frame: int) -> Image.Image:
+    """Return an uncompressed native-resolution RGBA frame (caller closes it)."""
+    if type(frame) is not int or not 0 <= frame <= 50000:
+        raise ValueError('AnimationのFrameが不正です。')
+    from engines.motion.animation import viewer_core
+    model, movement = prepared['model'], prepared['movement']
+    actual = min(frame, movement.duration - 1)
+    args = (model, movement, actual, prepared['raster_width'],
+            prepared['raster_height'], 1.0, prepared['camera'])
+    if prepared['is_ui']:
+        frame_image, _ = viewer_core.render_ui_export(*args)
+    else:
+        frame_image, _ = viewer_core.render_armature(*args, opaque_background=False)
+    return frame_image
+
+def scene_image(root: Path, group: str, record: object, state: str = 'normal', frame: int = 0, *, animation_max_side: int | None = None, require_native: bool = False) -> dict[str, object]:
+    """Return preview image and authored dimensions for HTML Canvas.
+
+    UI transforms, flipping, rotation and stacking are applied on Canvas; an
+    original game pixel always occupies an authored scene unit at sx/sy=1.
+    """
+    if not isinstance(record, dict):
+        raise ValueError('画像設定が不正です。')
+    if group not in ('background','image','button','toggle button','window','animation'):
+        raise ValueError('対象の種類が不正です。')
+    if group in ('button','toggle button'):
+        states=record.get('state')
+        if not isinstance(states,dict):
+            raise ValueError('ボタン状態が定義されていません。')
+        from .scene_buttons import appearance_errors, state_key, compose_repeat
+        if group == 'button':
+            errors = appearance_errors(record)
+            if errors:
+                raise ValueError(errors[0])
+        key=('on' if state=='active' else 'off') if group=='toggle button' else state_key(record, state == 'active')
+        selected=states.get(key)
+        if not isinstance(selected,dict):
+            raise ValueError('ボタンの画像状態が不正です。')
+        image=_source_image(root,selected)
+        if group == 'button' and 'repeat_width' in record:
+            layout = selected.get('edge_layout')
+            right_edge = _source_image(root, layout['right']) if layout and layout['mode'] == 'separate' else None
+            image=compose_repeat(image, _source_image(root, selected['repeat']), record['repeat_width'], layout, right_edge)
+    elif group=='animation':
+        prepared = prepare_animation_raster(root, record)
+        image = render_animation_raster(prepared, frame)
+        world_width, world_height = prepared['width'], prepared['height']
+        bounds = prepared['bounds']
+
+    else:
+        image=_source_image(root,record)
+        if group=='window':
+            image=_nine_slice(image,record)
+    width,height=(world_width,world_height) if group=='animation' else image.size
+    if image.width*image.height>MAX_OUTPUT_PIXELS:
+        raise ValueError('画像の実寸描画が上限を超えています。画質を下げずに表示を中止しました。')
+    output=io.BytesIO()
+    image.save(output,format='PNG')
+    return {'image':'data:image/png;base64,'+base64.b64encode(output.getvalue()).decode('ascii'),
+            'width':width,'height':height,'preview_width':image.width,'preview_height':image.height,
+            'approximation': False,
+            'bounds': list(bounds) if group=='animation' else None}

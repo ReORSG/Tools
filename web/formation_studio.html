@@ -1,0 +1,1440 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>編成編集</title>
+<style>[hidden]{display:none!important}
+:root{--bg:#f6f8f8;--surface:#fff;--surface2:#f9fbfb;--ink:#152a32;--muted:#667981;--subtle:#8a9aa1;--line:#e4ebec;--accent:#167d75;--accent2:#dff3ee;--accentdark:#0c5b56;--danger:#bd4e4e;--shadow:0 8px 24px rgba(23,48,55,.045);--radius:16px;--font:Inter,"Noto Sans JP","Hiragino Kaku Gothic ProN","Yu Gothic",Meiryo,system-ui,sans-serif}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.65 var(--font)}button,input,textarea,select{font:inherit}button{cursor:pointer}button:disabled{cursor:not-allowed;opacity:.48}button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px solid #6cc6be;outline-offset:2px}h1,h2,h3,p{margin-top:0}h1{font-size:22px;letter-spacing:-.025em;margin:0;line-height:1.3}h2{font-size:16px;margin:0;font-weight:750;letter-spacing:-.01em}h3{font-size:14px;margin:0}small{font-size:12px}kbd{font-size:11px;background:#eef2f3;border:1px solid #dfe7e8;border-radius:4px;padding:1px 5px;color:#53696f}.topbar{height:76px;border-bottom:1px solid var(--line);background:var(--surface);display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 32px;position:relative;z-index:5}.brand{display:flex;align-items:center;gap:13px;min-width:0}.brand-icon{width:37px;height:37px;display:grid;grid-template-columns:repeat(2,9px);grid-template-rows:repeat(2,9px);gap:4px;align-content:center;justify-content:center;border-radius:11px;background:#e2f1ed;transform:rotate(-9deg)}.brand-icon span{background:#137b72;border-radius:2px}.brand-icon span:nth-child(2){background:#55b8a7}.brand-icon span:nth-child(3){background:#8dcfc2}.brand-icon span:nth-child(4){background:#196b65}.brand-title{font-size:15px;font-weight:800;letter-spacing:-.03em;line-height:1.15}.brand-sub{font-size:10px;letter-spacing:.095em;color:#86989d;font-weight:800;margin-top:4px}.top-actions{display:flex;align-items:center;gap:9px}.btn{appearance:none;border:1px solid var(--line);background:var(--surface);color:#304951;min-height:37px;border-radius:9px;padding:8px 13px;display:inline-flex;align-items:center;justify-content:center;gap:7px;font-size:12px;font-weight:700;white-space:nowrap;transition:background .12s,border-color .12s,transform .12s}.btn:hover:not(:disabled){background:#f3f8f7;border-color:#c6dcd8}.btn:active:not(:disabled){transform:translateY(1px)}.btn-primary{background:var(--accent);border-color:var(--accent);color:#fff}.btn-primary:hover:not(:disabled){background:#116e66;border-color:#116e66}.btn-quiet{background:transparent;border-color:transparent;color:var(--muted)}.btn-quiet:hover:not(:disabled){background:#edf4f3}.btn-danger{color:var(--danger)}.btn-sm{min-height:30px;padding:5px 9px;font-size:12px}.btn-icon{width:34px;padding:0}.btn svg{width:15px;height:15px;flex-shrink:0}.shell{display:grid;grid-template-columns:282px minmax(0,1fr);height:calc(100vh - 76px);min-height:660px}.sidebar{border-right:1px solid var(--line);background:#fbfcfc;display:flex;flex-direction:column;min-height:0}.side-head{padding:25px 17px 16px}.side-title{display:flex;align-items:center;justify-content:space-between;margin:0 3px 16px}.tiny-count{font-size:12px;color:var(--muted);background:#ecf2f1;padding:2px 8px;border-radius:20px;font-weight:700}.search{display:flex;align-items:center;position:relative}.search svg{position:absolute;left:13px;width:15px;height:15px;color:var(--subtle);pointer-events:none}.search input{width:100%;height:39px;border:1px solid var(--line);border-radius:10px;padding:8px 13px 8px 36px;background:var(--surface);font-size:12px;color:var(--ink)}.sidebar-list{overflow:auto;flex:1;padding:3px 11px 24px}.formation-item{width:100%;border:1px solid transparent;border-radius:11px;text-align:left;padding:13px 13px 12px;background:transparent;margin:2px 0 6px;display:block;color:var(--ink)}.formation-item:hover{background:#edf5f3}.formation-item.active{background:#eaf5f1;border-color:#c8e5dc;box-shadow:inset 3px 0 #17877a}.formation-item-head{display:flex;align-items:center;justify-content:space-between;gap:10px}.formation-item-title{font-size:13px;font-weight:750;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.formation-item-id{font-size:10px;font-weight:800;color:var(--accent);background:#d3eae3;border-radius:5px;padding:1px 7px;white-space:nowrap}.formation-item-meta{color:var(--muted);font-size:11px;display:flex;gap:8px;align-items:center;margin-top:7px}.formation-item-meta .dots{display:inline-flex;gap:3px}.formation-item-meta .dot{width:5px;height:5px;background:#d2dedc;border-radius:50%}.formation-item-meta .dot.filled{background:var(--accent)}.sidebar-empty{padding:24px 11px;text-align:center;color:var(--muted);font-size:12px}.side-foot{border-top:1px solid var(--line);padding:16px 20px 19px;color:var(--muted);font-size:11px}.save-status{display:flex;align-items:center;gap:7px;font-weight:650}.status-dot{width:7px;height:7px;border-radius:50%;background:#20a18c;display:inline-block}.status-dot.warn{background:#cd8042}.save-footnote{margin:5px 0 0 14px;font-size:10px;color:#9ba8ac}.content{overflow-y:auto;padding:27px clamp(20px,3vw,44px) 52px}.content-container{max-width:1300px;margin:0 auto}.editor-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:18px}.eyebrow{font-size:10px;letter-spacing:.13em;font-weight:800;color:#739089;margin-bottom:7px}.editor-heading .desc{color:var(--muted);font-size:12px;margin:7px 0 0}.editor-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow)}.details-panel{padding:19px 22px 20px;margin-bottom:17px}.panel-heading{display:flex;align-items:center;justify-content:space-between;margin-bottom:15px;gap:10px}.step-marker{display:inline-flex;align-items:center;justify-content:center;background:#eef6f4;color:var(--accent);height:23px;width:23px;border-radius:7px;font-weight:800;font-size:11px;margin-right:8px}.helper{font-size:11px;color:var(--muted);margin:0}.metadata-grid{display:grid;grid-template-columns:150px minmax(200px,1fr);gap:12px 15px}.form-field{display:flex;flex-direction:column;gap:6px;min-width:0}.form-field.wide{grid-column:1/-1}.form-label{font-size:11px;font-weight:750;color:#536a70}.form-label .req{color:#b65c51;font-size:10px;margin-left:4px}.form-label-count{display:flex;align-items:center;justify-content:space-between;gap:8px}.field-count{color:var(--subtle);font-size:10px;font-weight:650;white-space:nowrap;font-variant-numeric:tabular-nums}.field-count.at-limit{color:var(--accentdark);font-weight:800}.field-count.over-limit{color:var(--danger);font-weight:800}.field-input,.field-textarea,.field-select{border:1px solid #dce5e6;border-radius:9px;background:var(--surface);color:var(--ink);padding:9px 11px;width:100%;height:39px;font-size:13px;outline:0;transition:border-color .12s}.field-input:focus,.field-textarea:focus,.field-select:focus{border-color:#5aaca2;box-shadow:0 0 0 3px #e8f6f2}.field-textarea{min-height:66px;resize:vertical}.stage-layout{display:grid;grid-template-columns:minmax(430px,1.1fr) minmax(290px,.9fr);gap:17px;align-items:stretch}.board-panel,.inspector-panel{padding:21px 23px 22px;min-height:508px}.board-head,.inspector-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:9px}.sub-heading{font-size:11px;color:var(--muted);margin:0}.usage-pill{display:flex;align-items:center;gap:7px;font-size:12px;color:#527269;background:#edf7f4;border-radius:20px;padding:4px 10px;font-weight:750}.usage-pill strong{font-size:16px;color:var(--accent)}.board-core{padding:15px 0 5px;max-width:480px;margin:0 auto}.grid-columns{display:grid;grid-template-columns:55px repeat(3,1fr);gap:8px;align-items:center;margin-bottom:8px;color:#879ba0;font-size:10px;text-align:center;font-weight:800}.grid-row{display:grid;grid-template-columns:55px repeat(3,1fr);gap:8px;align-items:stretch;margin-bottom:9px}.grid-row-label{font-weight:750;color:#6b8086;font-size:11px;display:flex;align-items:center;justify-content:center;flex-direction:column}.grid-row-label span{font-weight:500;color:#99a9ad;font-size:9px}.grid-cell{border:1px solid #dce8e6;border-radius:11px;min-height:92px;background:#f8fbfa;color:#84959a;text-align:left;padding:9px 11px;position:relative;display:flex;flex-direction:column;justify-content:space-between;transition:transform .12s,border-color .12s,background .12s;overflow:hidden}.grid-cell:hover{border-color:#5db3a7;background:#effaf5;transform:translateY(-1px)}.grid-cell.occupied{border-color:#81bdb3;background:#edf8f4;color:#155d56}.grid-cell.chosen{border:2px solid #17877b;background:#e0f2eb;box-shadow:0 0 0 3px #e0f2eb;padding:8px 10px}.grid-cell.no-space{opacity:.57}.grid-num{font-size:12px;font-weight:850;color:#83999d}.grid-cell.occupied .grid-num{color:#206f64}.grid-tag{display:inline-flex;font-size:10px;font-weight:750;align-items:center;gap:4px;color:#167c71}.grid-empty{font-size:11px;color:#b0bebd}.grid-cell:not(.occupied):hover .grid-empty{color:#438f85}.board-bottom{margin-top:9px;border-top:1px solid var(--line);padding-top:16px}.slot-list{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-top:10px}.slot{border:1px solid var(--line);border-radius:9px;background:#fcfdfd;padding:8px 3px;min-height:54px;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.35;color:#a6b3b7}.slot.filled{background:#edf7f4;border-color:#cfe5de;color:var(--accent);cursor:pointer}.slot.filled:hover{border-color:#59a99b}.slot.current{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}.slot .slot-no{font-size:9px;font-weight:750;opacity:.9}.slot .slot-num{font-size:16px;font-weight:850}.empty-inspector{min-height:382px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:25px;color:var(--muted)}.placeholder-grid{display:grid;grid-template-columns:repeat(3,12px);gap:5px;transform:rotate(-8deg);margin-bottom:24px}.placeholder-grid span{width:12px;height:12px;border-radius:3px;background:#e1edea}.placeholder-grid span:nth-child(2),.placeholder-grid span:nth-child(6),.placeholder-grid span:nth-child(8){background:#85c5b9}.empty-inspector strong{font-size:14px;color:#3d6264;margin-bottom:5px}.inspector-position{display:flex;align-items:center;justify-content:space-between;border:1px solid #deebe7;background:#f5fbf8;border-radius:11px;padding:10px 13px;margin:15px 0 16px}.inspector-pos-id{font-size:16px;font-weight:850;color:var(--accent)}.inspector-pos-info{font-size:11px;color:#6a8583}.section-label{font-size:11px;font-weight:800;color:#52726c;margin:15px 0 7px}.effect-inputs{display:grid;grid-template-columns:1fr 1fr;gap:10px}.number-wrapper{position:relative}.number-wrapper input{padding-right:35px}.unit-suffix{pointer-events:none;position:absolute;right:12px;top:50%;transform:translateY(-50%);font-size:11px;color:#84949a;font-weight:700}.inspector-info{border-radius:9px;background:#f5f8f8;font-size:11px;line-height:1.65;color:#667a7e;padding:10px 11px;margin-top:14px}.inspector-footer{border-top:1px solid var(--line);margin-top:16px;padding-top:14px;display:flex;flex-wrap:wrap;gap:7px}.csv-panel{margin-top:17px;padding:19px 22px}.csv-header{display:flex;align-items:center;justify-content:space-between;gap:10px}.code-preview{background:#172d33;color:#d5e9e6;border-radius:10px;padding:16px 18px;margin-top:15px;overflow:auto;max-height:190px;font:11px/1.9 ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;white-space:pre;tab-size:2}.csv-caption{font-size:11px;color:var(--muted);margin:9px 0 0}.welcome{min-height:70vh;display:flex;align-items:center;justify-content:center;text-align:center}.welcome-card{max-width:460px;padding:48px 32px}.welcome-symbol{width:76px;height:76px;border-radius:22px;background:#e8f5f1;display:grid;grid-template-columns:repeat(3,12px);grid-template-rows:repeat(3,12px);align-content:center;justify-content:center;gap:6px;margin:0 auto 26px;transform:rotate(-7deg)}.welcome-symbol i{background:#b8d9d0;border-radius:3px}.welcome-symbol i:nth-child(2),.welcome-symbol i:nth-child(4),.welcome-symbol i:nth-child(9){background:#198c7d}.welcome h2{font-size:23px;margin-bottom:10px}.welcome p{color:var(--muted);margin-bottom:25px}.welcome .btn{padding:12px 24px}.toast{position:fixed;bottom:25px;right:24px;padding:12px 17px;border-radius:10px;background:#17363b;color:#fff;box-shadow:0 8px 24px #1d38384d;z-index:50;font-size:12px;max-width:min(520px,calc(100vw - 32px));pointer-events:none;opacity:0;transform:translateY(12px);transition:opacity .2s,transform .2s;white-space:pre-line}.toast.show{opacity:1;transform:translateY(0)}.toast.error{background:#873f42}dialog{border:1px solid #dfebe9;border-radius:16px;padding:0;width:min(510px,calc(100vw - 30px));box-shadow:0 25px 90px #15313d42;color:var(--ink);background:#fff}dialog::backdrop{background:#071b23a8}.modal-pad{padding:27px 28px}.modal-pad h2{font-size:19px;margin-bottom:7px}.modal-pad p{color:var(--muted);font-size:12px}.modal-summary{background:#f3f8f7;padding:12px;border-radius:9px;font-size:12px;color:#385f5e;margin:16px 0}.modal-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:23px}.file-input{display:none}.spacer{flex:1}.sr-only{position:absolute!important;height:1px;width:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}.warn-inline{font-size:11px;color:var(--danger);margin:6px 0 0}.subtle{color:#84979b}.hintkbd{font-size:10px;color:#9aadad}@media(max-width:1170px){.shell{grid-template-columns:240px minmax(0,1fr)}.content{padding:23px 22px 40px}.stage-layout{grid-template-columns:1fr}.board-panel,.inspector-panel{min-height:0}.board-core{max-width:510px}.empty-inspector{min-height:200px}.grid-cell{min-height:84px}.topbar{padding:0 22px}}@media(max-width:760px){.topbar{height:auto;min-height:72px;padding:13px 17px;align-items:flex-start;flex-wrap:wrap}.top-actions{width:100%;justify-content:flex-end}.shell{display:flex;flex-direction:column;height:auto;min-height:calc(100vh - 100px)}.sidebar{border-right:0;border-bottom:1px solid var(--line);min-height:auto}.side-head{padding:15px 15px 8px}.side-title{margin-bottom:8px}.sidebar-list{display:flex;overflow-x:auto;padding:0 12px 10px;flex:none;gap:5px;scroll-snap-type:x proximity}.formation-item{width:210px;min-width:210px;margin:0;scroll-snap-align:start}.sidebar-empty{padding:10px}.side-foot{padding:6px 16px 10px;border:0}.save-footnote{display:none}.content{padding:20px 15px 34px;overflow:visible}.editor-heading{align-items:flex-start;flex-wrap:wrap}.editor-actions{width:100%;justify-content:flex-end}.metadata-grid{grid-template-columns:100px minmax(0,1fr);gap:11px}.details-panel,.board-panel,.inspector-panel,.csv-panel{padding:17px}.grid-row{grid-template-columns:37px repeat(3,1fr);gap:6px}.grid-columns{grid-template-columns:37px repeat(3,1fr);gap:6px}.grid-cell{min-height:77px;padding:8px}.grid-cell.chosen{padding:7px}.grid-tag{font-size:9px}.grid-row-label{font-size:10px}.toast{bottom:10px;right:10px}}@media(max-width:410px){.top-actions .btn{font-size:11px;padding:7px 9px}.grid-cell{min-height:68px}.grid-tag{font-size:8px}.board-panel,.inspector-panel,.details-panel,.csv-panel{padding:15px}.metadata-grid{grid-template-columns:1fr 2fr}.slot-list{gap:4px}.slot{min-height:48px}}
+
+/* Effect code editor: scope → attribute → 5 typed effects with integer levels 0–10 */
+.effect-inputs{display:flex;flex-direction:column;gap:9px}
+.effect-row{display:grid;grid-template-columns:64px minmax(116px,1.5fr) minmax(70px,.7fr);gap:8px;align-items:center;padding:9px;background:#f8fbfa;border:1px solid var(--line);border-radius:10px}
+.effect-row .form-label{font-size:12px}
+.effect-row .field-input,.effect-row .field-select{height:38px;min-width:0}
+.effect-level{text-align:center;font-weight:800;font-variant-numeric:tabular-nums}
+.effect-group-label{display:flex;align-items:center;gap:10px;font-size:11px;font-weight:800;color:#50736e;border-top:1px solid var(--line);margin-top:6px;padding:12px 2px 0}
+.effect-group-label span{font-size:10px;font-weight:700;color:#688780;background:#eaf4f1;border-radius:5px;padding:2px 7px}
+.effect-row--skill{grid-template-columns:86px minmax(100px,1.5fr) minmax(60px,.7fr)}
+.fixed-direction{font-size:11px;font-weight:750;color:#18766c;background:#e8f5f0;border:1px solid #cfe8e0;border-radius:8px;display:flex;align-items:center;justify-content:center;min-height:38px;padding:3px 4px}
+.direction-select{font-size:12px}
+
+.scope-condition-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:4px 0 17px}
+.effect-code-preview{background:#eaf5f1;border:1px solid #cae4da;border-radius:11px;padding:13px 13px 11px;margin-top:17px}
+.effect-code-heading{display:flex;justify-content:space-between;align-items:center;gap:8px;color:#3a7167;font-size:11px;font-weight:800;margin-bottom:9px}
+.effect-code-preview>code{display:block;overflow-wrap:anywhere;color:#0b544b;background:#fff;border:1px solid #d6e9e2;padding:10px 11px;border-radius:8px;font:600 12px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;user-select:all}
+.effect-code-preview p{margin:8px 0 0;color:#5a7974;font-size:10px}
+.effect-code-preview p code{font:600 10px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.optional-effect{margin-top:14px;border:1px solid var(--line);border-radius:9px;padding:9px 11px;color:var(--muted);font-size:11px}
+.optional-effect summary{cursor:pointer;font-weight:700;color:#526f74}
+.optional-effect .form-field{margin-top:12px;max-width:260px}
+@media(max-width:480px){.scope-condition-grid{grid-template-columns:1fr}.effect-code-heading{flex-wrap:wrap}}
+@media(max-width:360px){.effect-row,.effect-row--skill{grid-template-columns:minmax(69px,1fr) minmax(91px,1.2fr) 62px;gap:5px;padding:7px}}
+.effect-mode-picker{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:5px;background:#f1f5f4;border:1px solid #e0e9e7;border-radius:11px;margin-bottom:14px}.effect-mode-button{border:1px solid transparent;background:transparent;color:#597078;border-radius:8px;min-height:43px;padding:8px;font-size:13px;font-weight:750}.effect-mode-button.active{background:#fff;border-color:#b6dcd2;color:#0c6a60;box-shadow:0 2px 7px rgba(20,70,61,.06)}.effect-mode-button:not(.active):hover{background:#e6f0ed}.effect-none-message{padding:15px;background:#f7faf9;border:1px solid #e1eeea;border-radius:10px;color:#526b6a;font-size:12px;line-height:1.8;margin:0 0 15px}.effect-none-message code{font-size:11px;color:#196e64;background:#eaf4f0;border-radius:4px;padding:2px 5px}.grid-cell.occupied.effectless{border-style:dashed;background:#f8fbfa;color:#526b6a}.grid-cell.occupied.effectless .grid-tag{color:#5e7772}
+
+/* Integrated editor skin: same colors, language, and main-panel priority. */
+:root{color-scheme:dark;--bg:#0b1220;--surface:#151e2f;--surface2:#1b263a;--ink:#f2f6fd;--muted:#bdc9dc;--subtle:#aab9cf;--line:#34425a;--accent:#77baff;--accent2:#233d58;--accentdark:#cce5ff;--danger:#ffb0b7;--shadow:none;--radius:10px}
+body{background:var(--bg);color:var(--ink);font-size:13px;line-height:1.5}
+.topbar{height:40px;padding:3px 12px;background:#151e2f;justify-content:flex-end}
+.brand,#importBtn{display:none}
+.top-actions .btn{min-height:30px;padding:5px 10px;font-size:12px}
+.btn,.btn:not(.btn-primary){background:#202d42;border-color:#586b89;color:#f0f4fb}
+.btn:hover:not(:disabled){background:#2c405b;border-color:#7db0de}
+.btn-primary{background:#28649c!important;border-color:#5d94cb!important;color:#fff!important}
+.btn-quiet{background:transparent!important;border-color:transparent!important;color:#d5e3f2!important}
+.btn-danger{color:#ffb5bd!important}
+.shell{height:calc(100vh - 40px);min-height:0}
+.sidebar{background:#111a29;border-right-color:var(--line)}
+.side-head{padding:10px 10px 9px}.side-title{margin-bottom:7px}.side-foot{padding:6px 12px;border-top-color:var(--line)}
+.sidebar-list{padding:4px 7px 8px}
+.formation-item{color:var(--ink);padding:8px 10px;border-radius:7px;margin:1px 0 3px}
+.formation-item:hover{background:#24364e}
+.formation-item.active{background:#29496a;border-color:#568ac0;box-shadow:inset 3px 0 #76bfff}
+.formation-item-meta,.form-label,.board-head,.sub-heading,.helper,.sidebar-empty,.field-count{color:var(--muted)}
+.formation-item-title{color:var(--ink)}
+.formation-item-id,.tiny-count{background:#294764;color:#d9eafa}
+.search input,.field-input,.field-select,.field-textarea{background:#222f44;color:#fff;border-color:#667a98;border-radius:7px}
+.search input::placeholder,.field-textarea::placeholder,.field-input::placeholder{color:#a9b9cf}
+.content{padding:9px 12px 24px;overflow:auto}
+.content-container{max-width:none}
+#workspace:not([hidden]){display:flex;flex-direction:column;gap:9px}
+.editor-heading{order:0;align-items:center;margin:0 0 2px}
+.editor-heading .eyebrow,.editor-heading .desc{display:none}
+.editor-heading h1{font-size:16px}
+.stage-layout{order:1;grid-template-columns:minmax(340px,1.1fr) minmax(280px,.9fr);gap:10px}
+.details-panel{order:2;padding:12px 14px;margin:0}
+.csv-panel{order:3;padding:12px 14px;margin:0}
+.board-panel,.inspector-panel{min-height:0;padding:13px}
+.board-core{padding:5px 0;max-width:480px}
+.grid-row{gap:5px;margin-bottom:5px}
+.grid-columns{gap:5px;margin-bottom:4px}
+.grid-cell{background:#23334b;border-color:#516887;min-height:61px;color:#dceaf8;padding:6px 9px;border-radius:8px}
+.grid-cell:hover{background:#2a4562;border-color:#80c2ff;transform:none}
+.grid-cell.occupied{background:#23524a;border-color:#58ad9b;color:#e1fff4}
+.grid-cell.occupied.effectless{background:#293d4b;color:#e1ecf4;border-color:#607a8f}
+.grid-cell.chosen{background:#2b5473;border-color:#83c1ff;box-shadow:inset 0 0 0 1px #8ec6ff;color:#fff;padding:5px 8px}
+.grid-num{color:#c5d6e7}.grid-cell.occupied .grid-num{color:#d5fbf0}
+.grid-empty{color:#bdccde}
+.grid-cell:not(.occupied):hover .grid-empty{color:#fff}
+.grid-tag,.grid-cell.occupied.effectless .grid-tag{color:#b7f1dc}
+.grid-cell{min-height:80px;gap:2px;justify-content:space-between}
+.grid-attribute{display:block;font-size:11px;font-weight:750;line-height:1.35;color:#e0ecff;overflow-wrap:anywhere}
+.grid-cell.occupied .grid-attribute{color:#d6fff0}
+.grid-cell.occupied.effectless .grid-attribute{color:#cbd9e5}
+.grid-cell.chosen .grid-attribute{color:#fff}
+
+.board-bottom{padding-top:7px;margin-top:7px}
+.board-bottom h3,.form-label{color:#d4e3f3}
+.slot{min-height:38px;background:#213047;border-color:#536a85;color:#b9cce0}
+.slot.filled{background:#205248;color:#c5ffe9;border-color:#4d9e8c}
+.slot.current{border-color:#9ed3ff}
+.usage-pill{background:#203c54;color:#cde7ff}
+.usage-pill strong{color:#d4ebff}
+.panel,.details-panel,.board-panel,.inspector-panel,.csv-panel{background:var(--surface);border-color:var(--line)}
+.effect-mode-picker{background:#24334a;border-color:#4d627b}
+.effect-mode-button{color:#cedded}
+.effect-mode-button.active{background:#2b5377;border-color:#7db6e7;color:#fff}
+.effect-mode-button:not(.active):hover{background:#2a4562}
+.effect-none-message{background:#203047;border-color:#4b647f;color:#d2e1f0}
+.effect-none-message code{background:#233e58;color:#cbe6ff}
+.code-preview{background:#0b1421}
+.welcome{min-height:55vh}.welcome-card{padding:30px 22px}.welcome-card .welcome-symbol{display:none}.welcome h2{font-size:17px}.welcome p{display:none}
+@media(max-width:1000px){.shell{grid-template-columns:190px minmax(0,1fr)}.content{padding:8px}.stage-layout{grid-template-columns:1fr}.board-core{max-width:450px}}
+.reorder-hint{font-size:10px;line-height:1.3;color:var(--muted);padding:5px 10px 7px}
+.formation-row{display:flex;align-items:stretch;gap:3px;min-width:0;margin:1px 0 4px;border:1px solid transparent;border-radius:8px}
+.formation-row .formation-item{flex:1;min-width:0;width:auto;margin:0}
+/* Keep the compact horizontal catalogue usable regardless of record count. */
+.sidebar-list{min-height:0;overscroll-behavior:contain;scrollbar-gutter:stable}
+@media(max-width:760px){.sidebar-list .formation-row{flex:0 0 240px;scroll-snap-align:start}.sidebar-list{scrollbar-gutter:auto}}
+.formation-order-controls{display:flex;flex:none;flex-direction:column;gap:2px;justify-content:center;padding-right:2px}
+.formation-order-btn{width:23px;height:24px;border:1px solid var(--line);border-radius:5px;background:var(--surface2);color:var(--ink);font-size:12px;line-height:1;padding:0}
+.formation-order-btn:hover:not(:disabled){background:#345a7b;border-color:#80b5e1}
+.formation-order-btn:disabled{opacity:.3;cursor:default}
+.formation-row.dragging{opacity:.4}
+.formation-row.drop-target{outline:2px solid #80b5e1;outline-offset:-2px;background:#233f58}
+#formationId[readonly]{background:var(--surface2);color:var(--muted);cursor:default}
+
+/* Same functional, neutral visual language as the outer editor. */
+:root{
+ color-scheme:dark;--bg:#1c1d20;--surface:#282a2e;--surface2:#303237;
+ --ink:#f0f0f0;--muted:#c0c2c5;--subtle:#b0b3b9;--line:#52555a;
+ --accent:#91c9ff;--accent2:#405361;--accentdark:#d9ecff;
+ --danger:#ffaaaa;--shadow:none;--radius:3px;
+}
+body{background:var(--bg);color:var(--ink);}
+.topbar{background:var(--surface);border-bottom-color:var(--line);}
+.sidebar{background:#222326;}
+.btn,.btn:not(.btn-primary){background:#383b40;border-color:#757980;border-radius:3px;color:#f3f3f3;box-shadow:none;}
+.btn:hover:not(:disabled){background:#494d53;border-color:#b0b4ba;}
+.btn-primary{background:#435f77!important;border-color:#7197b6!important;color:#fff!important;}
+.btn-quiet{background:transparent!important;color:#f0f0f0!important;}
+.search input,.field-input,.field-select,.field-textarea{background:#202226;border-color:#71757b;color:var(--ink);border-radius:2px;}
+input:focus-visible,select:focus-visible,button:focus-visible,textarea:focus-visible{outline:2px solid #b9e0ff;outline-offset:1px;}
+.panel,.details-panel,.board-panel,.inspector-panel,.csv-panel{background:var(--surface);border-color:var(--line);border-radius:3px;box-shadow:none;}
+.formation-row,.formation-item,.formation-order-btn{border-radius:2px;}
+.formation-item{padding:6px 8px;color:var(--ink);}
+.formation-item:hover{background:#3a3d41;}
+.formation-item.active{background:#414f5a;border-color:#8ab3ce;box-shadow:inset 2px 0 #99c4e2;}
+.formation-item-title{color:var(--ink);}
+.formation-item-id,.tiny-count{background:#3c454d;color:var(--ink);}
+.grid-cell{background:#303237;border-color:#6c7278;color:#f1f1f1;border-radius:3px;}
+.grid-cell:hover{background:#3c4147;border-color:#9ba8b1;}
+.grid-cell.occupied{background:#30463b;border-color:#68977e;color:#e2fff0;}
+.grid-cell.occupied.effectless{background:#333a40;border-color:#78858c;color:#e9eef2;}
+.grid-cell.chosen{background:#3c5569;border-color:#add4f2;color:#fff;box-shadow:inset 0 0 0 1px #add4f2;}
+.grid-attribute{color:#e8edf4;}
+.grid-cell.occupied .grid-attribute{color:#e2fff0;}
+.slot,.slot.filled,.slot.current,.usage-pill{border-radius:2px;}
+.slot{background:#303237;border-color:#6c7278;color:#e4e4e4;}
+.slot.filled{background:#30463b;color:#e2fff0;border-color:#68977e;}
+.slot.current{border-color:#add4f2;}
+.usage-pill{background:#3c454d;color:#f0f0f0;}
+.usage-pill strong{color:#f0f0f0;}
+.effect-mode-picker{background:#303237;border-color:var(--line);border-radius:3px;}
+.effect-mode-button{border-radius:2px;color:var(--ink);}
+.effect-mode-button.active{background:#414f5a;border-color:#8ab3ce;color:#fff;box-shadow:none;}
+.effect-mode-button:not(.active):hover{background:#3a3d41;}
+.effect-none-message,.effect-code-preview,.effect-row,.optional-effect{background:var(--surface2);border-color:var(--line);border-radius:3px;color:var(--ink);}
+.effect-code-preview>code{background:#202226;color:var(--ink);border-color:var(--line);border-radius:2px;}
+.effect-code-heading,.effect-group-label,.effect-code-preview p,.effect-group-label span{color:var(--muted);}
+.effect-group-label span{background:#414448;border-radius:2px;}
+.effect-row .form-label,.form-label,.board-bottom h3{color:var(--muted);}
+.fixed-direction{background:var(--surface2);border-color:var(--line);color:var(--ink);border-radius:2px;}
+.effect-none-message code{background:#3b3d42;color:var(--ink);}
+.formation-order-btn{background:var(--surface2);color:var(--ink);border-color:var(--line);}
+.formation-order-btn:hover:not(:disabled){background:#414f5a;border-color:#8ab3ce;}
+.formation-row.drop-target{background:#414f5a;outline-color:#8ab3ce;}
+
+
+
+/* Compact 3x3 placement summary: top row is the back of the formation. */
+.formation-mini-board{display:grid;grid-template-columns:repeat(3,17px);grid-template-rows:repeat(3,17px);gap:2px;flex:none;line-height:1}
+.formation-mini-cell{display:flex;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:2px;background:var(--surface2);font-size:10px;font-style:normal;color:var(--muted)}
+.formation-mini-cell.filled{background:#30463b;border-color:#68977e;color:#e2fff0;font-weight:700}
+.formation-mini-summary{min-width:0;font-size:10px;line-height:1.45}
+.formation-item-meta{display:flex;align-items:center;gap:8px}
+.grid-cell[draggable="true"]{cursor:grab}
+.grid-cell.drag-source{outline:2px dashed #add4f2;outline-offset:-3px}
+.grid-cell.drag-target{outline:2px solid #add4f2;outline-offset:-2px}
+.position-destination{display:flex;align-items:center;gap:10px;margin-bottom:11px}
+.position-destination .form-label{min-width:64px}
+.position-destination .field-select{flex:1;min-width:0}
+</style>
+</head>
+<body>
+<div id="startupStatus" role="status" style="position:fixed;inset:0;z-index:100;display:grid;place-content:center;background:var(--surface);gap:12px;text-align:center"><span id="startupMessage">自動保存を読み込んでいます…</span><button class="btn" id="startupRetry" type="button" hidden>再試行</button></div>
+<header class="topbar">
+  <div class="brand"><div class="brand-icon" aria-hidden="true"><span></span><span></span><span></span><span></span></div><div><div class="brand-title">Formation Studio</div><div class="brand-sub"></div></div></div>
+  <div class="top-actions">
+    <button class="btn" id="importBtn" type="button" title="既存のCSVファイルを読み込む">CSVを読み込む</button>
+    <button class="btn btn-primary" id="exportBtn" type="button" title="すべてのフォーメーションをCSVで保存する">CSVを書き出す <span aria-hidden="true">↗</span></button>
+  </div>
+</header>
+<div class="shell">
+  <aside class="sidebar" aria-label="フォーメーション一覧">
+    <div class="side-head"><div class="side-title"><h2>編成一覧 <span class="tiny-count" id="formationCount">0</span></h2><button id="newBtn" class="btn btn-primary btn-sm" type="button" title="新規作成 (Ctrl+N)">＋ 新規</button></div><label class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m16 16 5 5"></path></svg><input id="searchInput" type="search" placeholder="名前・IDで検索" aria-label="編成一覧を検索" autocomplete="off"></label></div>
+    <div class="reorder-hint">ドラッグまたは ↑ ↓ で並べ替え（ID自動更新）</div><div id="formationList" class="sidebar-list" role="list"></div>
+    <div class="side-foot"><div class="save-status"><span class="status-dot" id="saveDot"></span><span id="saveStatus">自動保存</span></div><div class="save-footnote"></div></div>
+  </aside>
+  <main class="content" id="mainContent"><div class="content-container">
+    <div id="welcome" class="welcome"><div class="welcome-card"><div class="welcome-symbol" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="eyebrow"></div><h2>フォーメーションを作成</h2><button class="btn btn-primary" id="welcomeNewBtn" type="button">＋ 最初のフォーメーションを作成</button></div></div>
+    <div id="workspace" hidden>
+      <div class="editor-heading"><div><div class="eyebrow"> <span id="headerId"></span></div><h1 id="pageTitle">フォーメーション</h1></div><div class="editor-actions"><button class="btn btn-quiet btn-sm" id="undoBtn" type="button" title="元に戻す (Ctrl+Z)">↶ 元に戻す</button><button class="btn btn-quiet btn-sm" id="redoBtn" type="button" title="やり直す (Ctrl+Shift+Z)">↷ やり直す</button><button class="btn btn-sm" id="duplicateBtn" type="button">複製</button><button class="btn btn-quiet btn-danger btn-sm" id="deleteBtn" type="button">削除</button></div></div>
+      <section class="panel details-panel" aria-labelledby="basicHeading"><div class="panel-heading"><h2 id="basicHeading"><span class="step-marker">1</span>基本情報</h2><span class="helper">IDは一覧の順序から自動採番します</span></div><div class="metadata-grid"><label class="form-field"><span class="form-label">ID（自動）</span><input id="formationId" class="field-input" type="text" readonly aria-readonly="true" title="一覧の順序に合わせて自動採番します"></label><label class="form-field"><span class="form-label form-label-count"><span>名前 <span class="req">必須</span></span><span class="field-count" id="nameCounter" aria-live="polite">0 / 20文字</span></span><input id="formationName" class="field-input" type="text" maxlength="20" aria-describedby="nameCounter" placeholder="例: 前衛強化型" autocomplete="off"></label><label class="form-field wide"><span class="form-label form-label-count"><span>説明</span><span class="field-count" id="descriptionCounter" aria-live="polite">0 / 256文字</span></span><textarea id="formationDesc" class="field-textarea" rows="2" maxlength="256" aria-describedby="descriptionCounter" placeholder="特徴・想定用途・補足など（任意）"></textarea></label></div></section>
+      <div class="stage-layout">
+        <section class="panel board-panel" aria-labelledby="gridHeading"><div class="board-head"><h2 id="gridHeading"><span class="step-marker">2</span>配置するマスを選択</h2><span class="usage-pill"><strong id="selectedCount">0</strong> / 5 マス</span></div><p class="sub-heading">配置するだけでも構いません。各マスの効果は任意です。</p><div class="board-core" id="board" aria-label="3×3の配置マス"></div><div class="board-bottom"><h3>出力順序 <span class="subtle" style="font-weight:500;font-size:11px">内部番号の昇順</span></h3><div class="slot-list" id="slotList" aria-label="CSVに出力される5枠"></div></div></section>
+        <section class="panel inspector-panel" aria-labelledby="effectHeading"><div class="inspector-head"><h2 id="effectHeading"><span class="step-marker">3</span>位置ごとの効果</h2></div><div id="inspector"></div></section>
+      </div>
+      <section class="panel csv-panel" aria-labelledby="previewHeading"><div class="csv-header"><div><h2 id="previewHeading">CSVプレビュー</h2><p class="sub-heading" style="margin-top:5px">編集中のフォーメーション1件を表示しています</p></div><button class="btn btn-sm" id="copyBtn" type="button">プレビューをコピー</button></div><pre id="csvPreview" class="code-preview" aria-label="CSV出力プレビュー"></pre><p id="csvValidation" class="csv-caption" aria-live="polite"></p></section>
+    </div>
+  </div></main>
+</div>
+<input id="csvFileInput" class="file-input" type="file" accept=".csv,text/csv,text/plain" aria-label="CSVファイルを選択">
+<dialog id="importDialog"><div class="modal-pad"><h2>CSVを読み込みます</h2><p>読み込んだデータを既存の編成に追加するか、すべて置き換えるか選択してください。</p><div class="modal-summary" id="importSummary"></div><div class="modal-actions"><button type="button" class="btn" id="importCancelBtn">キャンセル</button><button type="button" class="btn" id="importAppendBtn">既存データに追加</button><button type="button" class="btn btn-primary" id="importReplaceBtn">すべて置き換える</button></div></div></dialog>
+<dialog id="confirmDialog"><div class="modal-pad"><h2 id="confirmTitle">確認</h2><p id="confirmMessage"></p><div class="modal-actions"><button class="btn" id="confirmCancelBtn" type="button">キャンセル</button><button class="btn btn-primary" id="confirmOkBtn" type="button">削除する</button></div></div></dialog>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<script>(() => {
+  'use strict';
+
+  const CONFIG = Object.freeze({
+    STORAGE_VERSION: 8,
+    MAX_FORMATION_ID: 4294967295,
+    MAX_POSITIONS: 5,
+    MAX_GRID_ID: 9,
+    MAX_NAME_LENGTH: 20,
+    MAX_DESCRIPTION_LENGTH: 256,
+    MAX_CSV_BYTES: 10 * 1024 * 1024,
+    HISTORY_LIMIT: 50,
+    MAX_EFFECT_AMOUNT: 10,
+    CSV_FILENAME: 'formation.csv',
+    CSV_MIME: 'text/csv;charset=utf-8',
+  });
+  const EFFECT_KEYS = Object.freeze([
+    'enabled', 'scope', 'condition_id', 'attack_correction', 'defense_correction',
+    'speed_correction', 'skill_activation_correction', 'skill_power_correction',
+  ]);
+  const NUMERIC_EFFECT_KEYS = Object.freeze(EFFECT_KEYS.slice(3));
+  const SCOPE_LABELS = Object.freeze({
+    BATTLE: '戦闘中のみ', CB: 'CB時のみ', BOTH: '戦闘中・CB時',
+  });
+  const CONDITION_CODES = Object.freeze(['ALL', 'SLASH', 'PIERCE', 'STRIKE', 'RANGED']);
+  const STAT_CODES = Object.freeze([
+    Object.freeze({ key: 'attack_correction', code: 'ATK', allowDown: true }),
+    Object.freeze({ key: 'defense_correction', code: 'DEF', allowDown: true }),
+    Object.freeze({ key: 'speed_correction', code: 'SPD', allowDown: true }),
+    Object.freeze({ key: 'skill_activation_correction', code: 'SKILLRATE', allowDown: true }),
+    Object.freeze({ key: 'skill_power_correction', code: 'SKILLPOWER', allowDown: true }),
+  ]);
+  const CSV_HEADERS = Object.freeze([
+    'ID', 'Name', 'Description',
+    ...Array.from({ length: CONFIG.MAX_POSITIONS }, (_, index) => [
+      `GridID${index + 1}`, 'Effect',
+    ]).flat(),
+  ]);
+  const CONDITION_LABELS = Object.freeze({
+    0: '条件なし', 1: '斬属性のみ', 2: '突属性のみ', 3: '打属性のみ', 4: '遠属性のみ',
+  });
+  const BOARD_ATTRIBUTE_LABELS = Object.freeze({
+    0: '全属性', 1: '斬', 2: '突', 3: '打', 4: '遠',
+  });
+  const GRID_ROWS = Object.freeze([
+    Object.freeze([9, 8, 7]),
+    Object.freeze([6, 5, 4]),
+    Object.freeze([3, 2, 1]),
+  ]);
+  const GRID_DEPTH = Object.freeze(['奥', '中央', '手前']);
+  const GRID_COLUMNS = Object.freeze(['左', '中', '右']);
+  const DEFAULT_EFFECT = Object.freeze({
+    enabled: false,
+    scope: 'BATTLE',
+    condition_id: 0,
+    attack_correction: 0,
+    defense_correction: 0,
+    speed_correction: 0,
+    skill_activation_correction: 0,
+    skill_power_correction: 0,
+  });
+  const CSV_DANGEROUS_PREFIX = /^[\s]*[=+\-@]/u;
+  const $ = (id) => document.getElementById(id);
+
+  let formations = [];
+  let activeId = null;
+  let selectedGrid = null;
+  let searchTerm = '';
+  let copiedEffect = null;
+  let pendingImport = null;
+  let pendingImportTicket = null, localRevision = 0, startupReady = false;
+  let pendingConfirmAction = null;
+  let toastTimer = null;
+  let fieldStartSnapshot = null;
+  let draggedFormationId = null;
+  let draggedPositionGrid = null;
+  const undoStack = [];
+  const redoStack = [];
+
+  function deepCopy(value) {
+    return JSON.parse(JSON.stringify(value));
+  }
+  function createEffect() {
+    return { ...DEFAULT_EFFECT };
+  }
+  function validId(id) {
+    return Number.isInteger(id) && id >= 0 && id <= CONFIG.MAX_FORMATION_ID;
+  }
+  function validGrid(id) {
+    return Number.isInteger(id) && id >= 1 && id <= CONFIG.MAX_GRID_ID;
+  }
+  function assertFiniteNumber(value, context) {
+    if (typeof value !== 'number' || !Number.isFinite(value)) {
+      throw new Error(`${context}は有限の数値である必要があります。`);
+    }
+    return value;
+  }
+  function normalizeEffect(value, context) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+      throw new Error(`${context}: 効果データの形式が不正です。`);
+    }
+    const keys = Object.keys(value);
+    if (keys.length !== EFFECT_KEYS.length
+        || keys.some((key) => !EFFECT_KEYS.includes(key))
+        || EFFECT_KEYS.some((key) => !Object.hasOwn(value, key))) {
+      throw new Error(`${context}: 効果の有無・対象・条件ID・5つの効果量をすべて指定してください。`);
+    }
+    if (typeof value.enabled !== 'boolean') {
+      throw new Error(`${context}: 効果の有無はtrue/falseで指定してください。`);
+    }
+    const scope = value.scope;
+    if (typeof scope !== 'string' || !Object.hasOwn(SCOPE_LABELS, scope)) {
+      throw new Error(`${context}: 対象はBATTLE / CB / BOTHを指定してください。`);
+    }
+    const condition = value.condition_id;
+    if (!Number.isInteger(condition) || !Object.hasOwn(CONDITION_LABELS, condition)) {
+      throw new Error(`${context}: condition_idは0～4の整数を指定してください。`);
+    }
+    const result = { enabled: value.enabled, scope, condition_id: condition };
+    for (const key of NUMERIC_EFFECT_KEYS) {
+      const amount = assertFiniteNumber(value[key], `${context}の${key}`);
+      if (!Number.isInteger(amount) || Math.abs(amount) > CONFIG.MAX_EFFECT_AMOUNT) {
+        throw new Error(`${context}: ${key}の効果量は0～10の整数にしてください。`);
+      }
+      if (STAT_CODES.some((entry) => entry.key === key && !entry.allowDown) && amount < 0) {
+        throw new Error(`${context}: ${key}はUPのみ指定できます（効果量0～10）。`);
+      }
+      result[key] = amount;
+    }
+    if (!result.enabled && (result.scope !== DEFAULT_EFFECT.scope || result.condition_id !== DEFAULT_EFFECT.condition_id
+      || NUMERIC_EFFECT_KEYS.some((key) => result[key] !== 0))) {
+      throw new Error(`${context}: 効果なしのマスに効果設定が残っています。`);
+    }
+    return result;
+  }
+  function encodeEffect(position) {
+    const normalized = normalizeEffect(
+      Object.fromEntries(EFFECT_KEYS.map((key) => [key, position[key]])), 'Effect');
+    const segments = [];
+    for (const stat of STAT_CODES) {
+      const signedAmount = normalized[stat.key];
+      if (signedAmount === 0) continue;
+      const direction = stat.allowDown && signedAmount < 0 ? 'DOWN' : 'UP';
+      segments.push(`${stat.code}${direction}${Math.abs(signedAmount)}`);
+    }
+    if (segments.length === 0) return 'NONE';
+    return `${normalized.scope}_${CONDITION_CODES[normalized.condition_id]}_${segments.join('|')}`;
+  }
+  function decodeEffect(code, context) {
+    if (code === 'NONE') return createEffect();
+    if (typeof code !== 'string' || code.length > 100 || !/^[A-Z0-9_|]+$/.test(code)) {
+      throw new Error(`${context}: Effectコードに使用できない文字があります。`);
+    }
+    const parts = code.split('_');
+    if (parts.length !== 3) {
+      throw new Error(`${context}: Effectは「対象_属性_効果」で指定してください。`);
+    }
+    const [scope, conditionCode, effects] = parts;
+    if (!Object.hasOwn(SCOPE_LABELS, scope)) {
+      throw new Error(`${context}: 対象はBATTLE / CB / BOTHのみです。`);
+    }
+    const condition = CONDITION_CODES.indexOf(conditionCode);
+    if (condition === -1) {
+      throw new Error(`${context}: 属性はALL / SLASH / PIERCE / STRIKE / RANGEDのみです。`);
+    }
+    if (effects === 'NONE') {
+      throw new Error(`${context}: 効果なしの場合はEffect列全体をNONEにしてください。`);
+    }
+    const parsed = { ...createEffect(), enabled: true, scope, condition_id: condition };
+    const tokens = effects.split('|');
+    if (tokens.length < 1 || tokens.length > STAT_CODES.length) {
+      throw new Error(`${context}: 効果は1～5種類を指定してください。`);
+    }
+    const used = new Set();
+    for (const token of tokens) {
+      const match = /^(ATK|DEF|SPD|SKILLRATE|SKILLPOWER)(UP|DOWN)(10|[0-9])$/.exec(token);
+      if (!match) throw new Error(`${context}: 効果「${token}」はATKUP5／SKILLRATEUP5等の形式で、効果量0～10を指定してください。`);
+      const [, codeName, direction, amountCode] = match;
+      if (used.has(codeName)) throw new Error(`${context}: ${codeName}が重複しています。`);
+      used.add(codeName);
+      const stat = STAT_CODES.find((entry) => entry.code === codeName);
+      if (!stat.allowDown && direction === 'DOWN') {
+        throw new Error(`${context}: ${codeName}はUPのみ指定できます。`);
+      }
+      const amount = Number(amountCode);
+      // レベル0は無補正です。再出力時には当該効果を省略します。
+      parsed[stat.key] = amount === 0 ? 0 : (direction === 'UP' ? amount : -amount);
+    }
+    return parsed;
+  }
+  function normalizePosition(value, context) {
+    if (!value || typeof value !== 'object') {
+      throw new Error(`${context}: 位置情報が不正です。`);
+    }
+    const grid = value.grid;
+    if (!validGrid(grid)) {
+      throw new Error(`${context}: マス番号は1～9の整数を指定してください。`);
+    }
+    const effectData = Object.fromEntries(EFFECT_KEYS.map((key) => [key, value[key]]));
+    return { grid, ...normalizeEffect(effectData, context) };
+  }
+  function normalizeFormation(value, context, requirePositions) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+      throw new Error(`${context}: 編成情報が不正です。`);
+    }
+    if (!validId(value.id)) {
+      throw new Error(`${context}: IDは0～4294967295の整数を指定してください。`);
+    }
+    if (typeof value.name !== 'string' || (requirePositions && !value.name.trim()) || value.name.length > CONFIG.MAX_NAME_LENGTH) {
+      throw new Error(`${context}: 名前は1～20文字で指定してください。`);
+    }
+    if (typeof value.description !== 'string' || value.description.length > CONFIG.MAX_DESCRIPTION_LENGTH) {
+      throw new Error(`${context}: 説明は256文字以内で指定してください。`);
+    }
+    if (!Array.isArray(value.positions) || value.positions.length > CONFIG.MAX_POSITIONS || (requirePositions && value.positions.length < 1)) {
+      throw new Error(`${context}: 配置は${requirePositions ? '1～' : '0～'}5マスにしてください。`);
+    }
+    const usedGrids = new Set();
+    const positions = value.positions.map((position, index) => {
+      const normalized = normalizePosition(position, `${context}の位置${index + 1}`);
+      if (usedGrids.has(normalized.grid)) {
+        throw new Error(`${context}: マス${normalized.grid}が重複しています。`);
+      }
+      usedGrids.add(normalized.grid);
+      return normalized;
+    });
+    positions.sort((a, b) => a.grid - b.grid);
+    return { id: value.id, name: value.name, description: value.description, positions };
+  }
+  function normalizeFormations(values, requirePositions) {
+    if (!Array.isArray(values)) {
+      throw new Error('編成データが配列ではありません。');
+    }
+    const usedIds = new Set();
+    return values.map((value, index) => {
+      const normalized = normalizeFormation(value, `${index + 1}件目`, requirePositions);
+      if (usedIds.has(normalized.id)) {
+        throw new Error(`ID ${normalized.id}が複数の編成で重複しています。`);
+      }
+      usedIds.add(normalized.id);
+      return normalized;
+    });
+  }
+  function getActive() {
+    return formations.find((formation) => formation.id === activeId) || null;
+  }
+  function getSortedPositions(formation) {
+    return [...formation.positions].sort((a, b) => a.grid - b.grid);
+  }
+  // IDs are always one-based, contiguous, and derived from the displayed order.
+  // The object reference preserves selection when its ID changes after reordering.
+  function renumberFormations(selected = getActive()) {
+    if (formations.length > CONFIG.MAX_FORMATION_ID) {
+      throw new Error('編成数がIDの上限を超えています。');
+    }
+    formations.forEach((formation, index) => { formation.id = index + 1; });
+    activeId = selected ? selected.id : null;
+  }
+  function moveFormation(id, direction) {
+    if (searchTerm.trim()) return;
+    const from = formations.findIndex((formation) => formation.id === id);
+    const to = from + direction;
+    if (from < 0 || to < 0 || to >= formations.length) return;
+    const moved = formations[from];
+    if (commit(() => {
+      [formations[from], formations[to]] = [formations[to], formations[from]];
+      renumberFormations(moved);
+    })) notify('編成の順序とIDを更新しました。');
+  }
+  function reorderFormation(sourceId, targetId) {
+    if (searchTerm.trim() || sourceId === targetId) return;
+    const from = formations.findIndex((formation) => formation.id === sourceId);
+    const to = formations.findIndex((formation) => formation.id === targetId);
+    if (from < 0 || to < 0) return;
+    if (commit(() => {
+      const [moved] = formations.splice(from, 1);
+      formations.splice(to, 0, moved);
+      renumberFormations(moved);
+    })) notify('編成の順序とIDを更新しました。');
+  }
+  function snapshot() {
+    return JSON.stringify({ formations, activeId, selectedGrid });
+  }
+  function loadSnapshot(data) {
+    const parsed = JSON.parse(data);
+    formations = normalizeFormations(parsed.formations, false);
+    activeId = formations.some((formation) => formation.id === parsed.activeId)
+      ? parsed.activeId : (formations[0]?.id ?? null);
+    const active = getActive();
+    selectedGrid = active && active.positions.some((position) => position.grid === parsed.selectedGrid)
+      ? parsed.selectedGrid : null;
+  }
+  function putHistory(before) {
+    if (before === snapshot()) return;
+    undoStack.push(before);
+    if (undoStack.length > CONFIG.HISTORY_LIMIT) undoStack.shift();
+    redoStack.length = 0;
+  }
+  function commit(update) {
+    const before = snapshot();
+    try {
+      update();
+    } catch (error) {
+      notify(error.message, true);
+      return false;
+    }
+    putHistory(before);
+    saveData();
+    renderAll();
+    return true;
+  }
+  function undo() {
+    if (!undoStack.length) return;
+    const current = snapshot();
+    loadSnapshot(undoStack.pop());
+    redoStack.push(current);
+    saveData();
+    renderAll();
+    notify('直前の変更を元に戻しました。');
+  }
+  function redo() {
+    if (!redoStack.length) return;
+    const current = snapshot();
+    loadSnapshot(redoStack.pop());
+    undoStack.push(current);
+    saveData();
+    renderAll();
+    notify('変更をやり直しました。');
+  }
+  function saveData() {
+    localRevision++;
+    const payload = { version: CONFIG.STORAGE_VERSION, formations, activeId, selectedGrid };
+    window.parent.postMessage({ type: 'formation_autosave_save', data: payload }, '*');
+    $('saveDot').classList.remove('warn');
+    $('saveStatus').textContent = '自動保存中…';
+  }
+  function restoreState(parsed) {
+    if (!parsed) return true;
+    try {
+      if (parsed.version !== CONFIG.STORAGE_VERSION) throw new Error('保存形式のバージョンが一致しません。');
+      formations = normalizeFormations(parsed.formations, false);
+      activeId = formations.some((f) => f.id === parsed.activeId) ? parsed.activeId : (formations[0]?.id ?? null);
+      selectedGrid = getActive()?.positions.some((p) => p.grid === parsed.selectedGrid)
+        ? parsed.selectedGrid : null;
+      renderAll();
+      $('saveDot').classList.remove('warn');
+      $('saveStatus').textContent = '自動保存から復元しました';return true;
+    } catch (error) {
+      $('startupMessage').textContent=`保存データを読み込めませんでした: ${error.message}`;$('startupRetry').hidden=false;return false;
+    }
+  }
+  function loadData() {
+    $('startupMessage').textContent='自動保存を読み込んでいます…';$('startupRetry').hidden=true;
+    window.parent.postMessage({ type: 'formation_autosave_load' }, '*');
+  }
+  function notify(message, isError = false) {
+    const element = $('toast');
+    element.textContent = message;
+    element.classList.toggle('error', isError);
+    element.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => element.classList.remove('show'), isError ? 5500 : 2700);
+  }
+  function makeElement(tag, className = '', textContent = '') {
+    const element = document.createElement(tag);
+    if (className) element.className = className;
+    element.textContent = textContent;
+    return element;
+  }
+  function renderList() {
+    const list = $('formationList');
+    list.replaceChildren();
+    $('formationCount').textContent = formations.length;
+    const query = searchTerm.trim().toLocaleLowerCase('ja-JP');
+    const filtered = Boolean(query);
+    const results = formations.filter((formation) =>
+      !query || formation.name.toLocaleLowerCase('ja-JP').includes(query)
+      || String(formation.id).includes(query)
+      || formation.description.toLocaleLowerCase('ja-JP').includes(query));
+    if (results.length === 0) {
+      list.append(makeElement('div', 'sidebar-empty', formations.length ? '一致する編成がありません。' : 'まだ編成がありません。'));
+      return;
+    }
+    for (const formation of results) {
+      const row = makeElement('div', 'formation-row');
+      row.dataset.rowId = String(formation.id);
+      row.draggable = !filtered;
+      row.setAttribute('role', 'listitem');
+      const button = makeElement('button', `formation-item${formation.id === activeId ? ' active' : ''}`);
+      button.type = 'button';
+      button.dataset.formationId = String(formation.id);
+      button.setAttribute('aria-current', formation.id === activeId ? 'true' : 'false');
+      const heading = makeElement('span', 'formation-item-head');
+      heading.append(makeElement('span', 'formation-item-title', formation.name));
+      heading.append(makeElement('span', 'formation-item-id', `#${formation.id}`));
+      const meta = makeElement('span', 'formation-item-meta');
+      const mini = makeElement('span', 'formation-mini-board');
+      mini.setAttribute('aria-hidden', 'true');
+      const cells = new Set(formation.positions.map((position) => position.grid));
+      for (const grid of GRID_ROWS.flat()) {
+        const occupied = cells.has(grid);
+        const cell = makeElement('i', `formation-mini-cell${occupied ? ' filled' : ''}`, occupied ? String(grid) : '');
+        cell.title = `マス${grid} ${gridPositionLabel(grid)}：${occupied ? '配置済み' : '未配置'}`;
+        mini.append(cell);
+      }
+      const count = makeElement('span', 'formation-mini-summary', `${formation.positions.length} / 5 マス`);
+      meta.append(mini, count);
+      const placement = getSortedPositions(formation).map((position) => position.grid).join('、') || 'なし';
+      button.setAttribute('aria-label', `${formation.name}、ID ${formation.id}、配置マス ${placement}`);
+      button.title = `配置マス：${placement}（上段：奥／下段：手前）`;
+      button.append(heading, meta);
+      const controls = makeElement('span', 'formation-order-controls');
+      const index = formations.indexOf(formation);
+      for (const [direction, symbol, label] of [[-1, '↑', '上へ'], [1, '↓', '下へ']]) {
+        const control = makeElement('button', 'formation-order-btn', symbol);
+        control.type = 'button';
+        control.dataset.move = String(direction);
+        control.dataset.id = String(formation.id);
+        control.title = `${formation.name}を${label}移動`;
+        control.setAttribute('aria-label', control.title);
+        control.disabled = filtered || index + direction < 0 || index + direction >= formations.length;
+        controls.append(control);
+      }
+      row.append(button, controls);
+      list.append(row);
+    }
+  }
+  function gridPositionLabel(grid) {
+    for (let row = 0; row < GRID_ROWS.length; row += 1) {
+      const col = GRID_ROWS[row].indexOf(grid);
+      if (col !== -1) return `${GRID_DEPTH[row]}・${GRID_COLUMNS[col]}`;
+    }
+    return '';
+  }
+  function summarizeEffect(position) {
+    const summaries = [];
+    const names = { attack_correction: '攻', defense_correction: '防', speed_correction: '速', skill_activation_correction: '発動', skill_power_correction: '威力' };
+    for (const key of NUMERIC_EFFECT_KEYS) {
+      const amount = position[key];
+      if (amount !== 0) {
+        summaries.push(`${names[key]}${amount > 0 ? 'UP' : 'DOWN'}${Math.abs(amount)}`);
+      }
+    }
+    return summaries.slice(0, 2).join('  ') || '効果なし';
+  }
+  function renderBoard() {
+    const board = $('board');
+    board.replaceChildren();
+    const formation = getActive();
+    if (!formation) return;
+    const columns = makeElement('div', 'grid-columns');
+    columns.append(makeElement('div'));
+    for (const column of GRID_COLUMNS) columns.append(makeElement('div', '', `${column}列`));
+    board.append(columns);
+    for (let row = 0; row < GRID_ROWS.length; row += 1) {
+      const line = makeElement('div', 'grid-row');
+      const label = makeElement('div', 'grid-row-label', GRID_DEPTH[row]);
+
+      line.append(label);
+      for (const grid of GRID_ROWS[row]) {
+        const position = formation.positions.find((entry) => entry.grid === grid);
+        const occupied = Boolean(position);
+        const chosen = grid === selectedGrid;
+        const cell = makeElement('button', `grid-cell${occupied ? ' occupied' : ''}${occupied && encodeEffect(position) === 'NONE' ? ' effectless' : ''}${chosen ? ' chosen' : ''}${!occupied && formation.positions.length >= CONFIG.MAX_POSITIONS ? ' no-space' : ''}`);
+        cell.type = 'button';
+        cell.dataset.grid = String(grid);
+        cell.draggable = occupied;
+        cell.setAttribute('aria-pressed', chosen ? 'true' : 'false');
+        cell.setAttribute('aria-label', `マス${grid} ${gridPositionLabel(grid)}、${occupied ? (encodeEffect(position) === 'NONE' ? '配置済み、効果なし' : `${SCOPE_LABELS[position.scope]}、${CONDITION_LABELS[position.condition_id]}、${summarizeEffect(position)}`) : '未配置。追加する'}`);
+        const attribute = occupied && position.enabled
+          ? BOARD_ATTRIBUTE_LABELS[position.condition_id] : 'なし';
+        cell.append(makeElement('span', 'grid-num', String(grid)));
+        cell.append(makeElement('span', 'grid-attribute', `属性：${attribute}`));
+        cell.append(makeElement('span', occupied ? 'grid-tag' : 'grid-empty', occupied ? summarizeEffect(position) : '＋ 配置'));
+        line.append(cell);
+      }
+      board.append(line);
+    }
+    $('selectedCount').textContent = String(formation.positions.length);
+  }
+  function renderSlots() {
+    const list = $('slotList');
+    list.replaceChildren();
+    const formation = getActive();
+    if (!formation) return;
+    const positions = getSortedPositions(formation);
+    for (let index = 0; index < CONFIG.MAX_POSITIONS; index += 1) {
+      const position = positions[index];
+      const item = makeElement(position ? 'button' : 'div', `slot${position ? ' filled' : ''}${position?.grid === selectedGrid ? ' current' : ''}`);
+      if (position) {
+        item.type = 'button';
+        item.dataset.slotGrid = String(position.grid);
+        item.setAttribute('aria-label', `出力枠${index + 1}、マス${position.grid}を編集`);
+      }
+      item.append(makeElement('span', 'slot-no', `${index + 1}枠`));
+      item.append(makeElement('span', 'slot-num', position ? String(position.grid) : '—'));
+      list.append(item);
+    }
+  }
+  function renderInspector() {
+    const host = $('inspector');
+    const formation = getActive();
+    const position = formation?.positions.find((entry) => entry.grid === selectedGrid);
+    if (!position) {
+      host.innerHTML = '<div class="empty-inspector"><div class="placeholder-grid" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div><strong>編集するマスを選択</strong><span>左の盤面からマスをクリックしてください。<br>選択した位置の条件・効果をここで設定します。</span></div>';
+      return;
+    }
+    host.innerHTML = `
+      <div class="inspector-position"><div><div class="inspector-pos-id" id="inspectorPosId"></div><div class="inspector-pos-info" id="inspectorPosLabel"></div></div><button class="btn btn-sm btn-quiet btn-danger" type="button" data-action="remove-position">配置解除</button></div>
+      <label class="position-destination"><span class="form-label">配置先</span><select id="positionDestination" class="field-select" aria-label="選択中のマスの移動先"></select></label>
+      <p class="sub-heading">空きマスへ移動、使用中のマスとは入れ替えます。盤面からドラッグしても変更できます。</p>
+      <div class="effect-mode-picker" role="group" aria-label="このマスの効果の有無">
+        <button type="button" class="effect-mode-button${!position.enabled ? ' active' : ''}" data-action="disable-effect" aria-pressed="${!position.enabled}">効果なし</button>
+        <button type="button" class="effect-mode-button${position.enabled ? ' active' : ''}" data-action="enable-effect" aria-pressed="${position.enabled}">効果を設定する</button>
+      </div>
+      <p class="effect-none-message" id="effectNoneMessage" ${position.enabled ? 'hidden' : ''}>このマスは配置済みです。補正効果は付けず、CSVでは <code>GridID=${position.grid}</code>・<code>Effect=NONE</code> として出力します。</p>
+      <div id="effectEditSection" ${position.enabled ? '' : 'hidden'}>
+      <div class="scope-condition-grid">
+        <label class="form-field"><span class="form-label">対象</span><select class="field-select" id="effectScope"><option value="BATTLE">戦闘中のみ</option><option value="CB">CB時のみ</option><option value="BOTH">戦闘中・CB時の両方</option></select></label>
+        <label class="form-field"><span class="form-label">属性制限</span><select class="field-select" id="effectCondition"><option value="0">全属性</option><option value="1">斬属性のみ</option><option value="2">突属性のみ</option><option value="3">打属性のみ</option><option value="4">遠属性のみ</option></select></label>
+      </div>
+      <p class="section-label">効果設定 <span class="helper">全5項目でUP／DOWNを指定できます。効果量は0～10の整数で、複数併用できます。</span></p>
+      <div class="effect-inputs">
+        <div class="effect-row"><label class="form-label" for="effect-atk">攻撃</label><select class="field-select direction-select" data-direction="attack_correction" aria-label="攻撃の方向"><option value="UP">UP（上昇）</option><option value="DOWN">DOWN（下降）</option></select><input class="field-input effect-level" id="effect-atk" type="number" inputmode="numeric" min="0" max="10" step="1" data-effect="attack_correction" aria-label="攻撃の効果量（0～10）"></div>
+        <div class="effect-row"><label class="form-label" for="effect-def">防御</label><select class="field-select direction-select" data-direction="defense_correction" aria-label="防御の方向"><option value="UP">UP（上昇）</option><option value="DOWN">DOWN（下降）</option></select><input class="field-input effect-level" id="effect-def" type="number" inputmode="numeric" min="0" max="10" step="1" data-effect="defense_correction" aria-label="防御の効果量（0～10）"></div>
+        <div class="effect-row"><label class="form-label" for="effect-spd">速度</label><select class="field-select direction-select" data-direction="speed_correction" aria-label="速度の方向"><option value="UP">UP（上昇）</option><option value="DOWN">DOWN（下降）</option></select><input class="field-input effect-level" id="effect-spd" type="number" inputmode="numeric" min="0" max="10" step="1" data-effect="speed_correction" aria-label="速度の効果量（0～10）"></div>
+        <div class="effect-group-label">スキル効果 <span>UPのみ</span></div>
+        <div class="effect-row effect-row--skill"><label class="form-label" for="effect-skillrate">スキル発動率</label><select class="field-select direction-select" data-direction="skill_activation_correction" aria-label="補正方向"><option value="UP">UP（上昇）</option><option value="DOWN">DOWN（下降）</option></select><input class="field-input effect-level" id="effect-skillrate" type="number" inputmode="numeric" min="0" max="10" step="1" data-effect="skill_activation_correction" aria-label="スキル発動率アップの効果量（0～10）"></div>
+        <div class="effect-row effect-row--skill"><label class="form-label" for="effect-skillpower">スキル威力</label><select class="field-select direction-select" data-direction="skill_power_correction" aria-label="補正方向"><option value="UP">UP（上昇）</option><option value="DOWN">DOWN（下降）</option></select><input class="field-input effect-level" id="effect-skillpower" type="number" inputmode="numeric" min="0" max="10" step="1" data-effect="skill_power_correction" aria-label="スキル威力アップの効果量（0～10）"></div>
+      </div>
+      </div>
+      <div class="effect-code-preview"><div class="effect-code-heading"><span>出力されるEffectコード</span><button class="btn btn-sm" type="button" data-action="copy-effect-code">コードをコピー</button></div><code id="effectCode" aria-live="polite"></code><p>効果あり：対象_属性制限_効果 ／ 効果なし：<code>NONE</code>（単独）</p></div>
+      <div class="inspector-info" ${position.enabled ? '' : 'hidden'}>効果量は0～10の整数レベルです。0の項目は省略し、すべて0ならEffectは<code>NONE</code>になります。</div>
+      <div class="inspector-footer"><button class="btn btn-sm" type="button" data-action="copy-effect">効果をコピー</button><button class="btn btn-sm" type="button" data-action="paste-effect" id="pasteEffectBtn">貼り付け</button><span class="spacer"></span><button class="btn btn-quiet btn-sm" type="button" data-action="reset-effect" ${position.enabled ? '' : 'hidden'}>効果なしに戻す</button></div>
+    `;
+    $('inspectorPosId').textContent = `マス ${position.grid}`;
+    $('inspectorPosLabel').textContent = gridPositionLabel(position.grid);
+    const destination = $('positionDestination');
+    for (const grid of GRID_ROWS.flat()) {
+      const inUse = formation.positions.some((entry) => entry.grid === grid && entry !== position);
+      const label = `マス${grid}（${gridPositionLabel(grid)}）${inUse ? '・入れ替え' : ''}`;
+      const option = new Option(label, String(grid));
+      destination.append(option);
+    }
+    destination.value = String(position.grid);
+    $('effectScope').value = position.scope;
+    $('effectCondition').value = String(position.condition_id);
+    host.querySelectorAll('[data-effect]').forEach((input) => {
+      const key = input.dataset.effect;
+      input.value = String(Math.abs(position[key]));
+      const direction = host.querySelector(`[data-direction="${key}"]`);
+      if (direction) direction.value = position[key] < 0 ? 'DOWN' : 'UP';
+    });
+    $('pasteEffectBtn').disabled = !copiedEffect;
+    updateEffectCodeDisplay(position);
+  }
+  function updateEffectCodeDisplay(position) {
+    const code = $('effectCode');
+    if (code) code.textContent = encodeEffect(position);
+  }
+  function encodeCSVField(value) {
+    const text = String(value);
+    return /[,\r\n"]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+  }
+  function safeText(value) {
+    return CSV_DANGEROUS_PREFIX.test(value) ? `'${value}` : value;
+  }
+  function restoreText(value) {
+    return value.startsWith("'") && CSV_DANGEROUS_PREFIX.test(value.slice(1)) ? value.slice(1) : value;
+  }
+  function serializeCSV(values, includeBOM) {
+    const lines = [CSV_HEADERS.map(encodeCSVField).join(',')];
+    for (const formation of values) {
+      const name = safeText(formation.name), description = safeText(formation.description);
+      if (name.length > CONFIG.MAX_NAME_LENGTH || description.length > CONFIG.MAX_DESCRIPTION_LENGTH) {
+        throw new Error(`編成 #${formation.id}: 数式対策後の名前・説明が文字数上限を超えています。`);
+      }
+      const cells = [formation.id, name, description];
+      const positions = getSortedPositions(formation);
+      for (let index = 0; index < CONFIG.MAX_POSITIONS; index += 1) {
+        const position = positions[index];
+        if (!position) {
+          cells.push('', '');
+        } else {
+          cells.push(position.grid, encodeEffect(position));
+        }
+      }
+      lines.push(cells.map(encodeCSVField).join(','));
+    }
+    return `${includeBOM ? '\uFEFF' : ''}${lines.join('\r\n')}\r\n`;
+  }
+  function renderPreview() {
+    const formation = getActive();
+    if (!formation) return;
+    $('csvPreview').textContent = serializeCSV([formation], false);
+    const message = $('csvValidation');
+    try {
+      normalizeFormation(formation, '編集中の編成', true);
+      message.textContent = `出力形式: ${CSV_HEADERS.length}列固定・UTF-8（BOM付き）・${formation.positions.length}/5マス。1～5マスで保存できます。`;
+      message.classList.remove('warn-inline');
+    } catch (error) {
+      message.textContent = `出力前の確認: ${error.message}`;
+      message.classList.add('warn-inline');
+    }
+  }
+  function updateTextCounters() {
+    for (const [fieldId, counterId, maxLength] of [
+      ['formationName', 'nameCounter', CONFIG.MAX_NAME_LENGTH],
+      ['formationDesc', 'descriptionCounter', CONFIG.MAX_DESCRIPTION_LENGTH],
+    ]) {
+      const value = $(fieldId).value;
+      const length = safeText(value).length;
+      const counter = $(counterId);
+      counter.textContent = `${length} / ${maxLength}文字`;
+      counter.classList.toggle('at-limit', length === maxLength);
+      counter.classList.toggle('over-limit', length > maxLength);
+    }
+  }
+  function renderHeader() {
+    const formation = getActive();
+    if (!formation) return;
+    $('headerId').textContent = `/ #${formation.id}`;
+    $('pageTitle').textContent = formation.name || '無題のフォーメーション';
+    $('formationId').value = String(formation.id);
+    $('formationName').value = formation.name;
+    $('formationDesc').value = formation.description;
+    updateTextCounters();
+    $('undoBtn').disabled = undoStack.length === 0;
+    $('redoBtn').disabled = redoStack.length === 0;
+  }
+  function renderAll() {
+    renderList();
+    const hasActive = Boolean(getActive());
+    $('welcome').hidden = hasActive;
+    $('workspace').hidden = !hasActive;
+    if (hasActive) {
+      renderHeader();
+      renderBoard();
+      renderSlots();
+      renderInspector();
+      renderPreview();
+    }
+    $('exportBtn').disabled = formations.length === 0;
+  }
+  function createFormation() {
+    commit(() => {
+      const id = formations.length + 1;
+      formations.push({ id, name: `フォーメーション ${id}`, description: '', positions: [] });
+      activeId = id;
+      selectedGrid = null;
+      searchTerm = '';
+      $('searchInput').value = '';
+    });
+  }
+  function duplicateFormation() {
+    const source = getActive();
+    if (!source) return;
+    commit(() => {
+      const duplicated = deepCopy(source);
+      duplicated.id = formations.length + 1;
+      const suffix = ' のコピー';
+      duplicated.name = `${source.name.slice(0, CONFIG.MAX_NAME_LENGTH - suffix.length)}${suffix}`;
+      formations.push(duplicated);
+      activeId = duplicated.id;
+      selectedGrid = duplicated.positions[0]?.grid ?? null;
+      searchTerm = '';
+      $('searchInput').value = '';
+    });
+    notify('編成を複製しました。');
+  }
+  function selectFormation(id) {
+    if (id === activeId) return;
+    const formation = formations.find((entry) => entry.id === id);
+    if (!formation) return;
+    activeId = id;
+    selectedGrid = getSortedPositions(formation)[0]?.grid ?? null;
+    saveData();
+    renderAll();
+  }
+  function selectGrid(grid) {
+    const formation = getActive();
+    if (!formation) return;
+    const existing = formation.positions.find((entry) => entry.grid === grid);
+    if (existing) {
+      selectedGrid = grid;
+      saveData();
+      renderBoard();
+      renderSlots();
+      renderInspector();
+      return;
+    }
+    if (formation.positions.length >= CONFIG.MAX_POSITIONS) {
+      notify('配置できるのは5マスまでです。既存のマスを配置解除してください。', true);
+      return;
+    }
+    commit(() => {
+      formation.positions.push({ grid, ...createEffect() });
+      formation.positions.sort((a, b) => a.grid - b.grid);
+      selectedGrid = grid;
+    });
+  }
+  function moveSelectedPosition(targetGrid, sourceGrid = selectedGrid) {
+    const formation = getActive();
+    if (!formation || !validGrid(targetGrid) || !validGrid(sourceGrid) || targetGrid === sourceGrid) return false;
+    const source = formation.positions.find((entry) => entry.grid === sourceGrid);
+    if (!source) return false;
+    const destination = formation.positions.find((entry) => entry.grid === targetGrid);
+    const fromGrid = source.grid;
+    const changed = commit(() => {
+      // Move the whole position, including its correction settings; swapping keeps both effects.
+      if (destination) destination.grid = fromGrid;
+      source.grid = targetGrid;
+      formation.positions.sort((a, b) => a.grid - b.grid);
+      selectedGrid = targetGrid;
+    });
+    if (changed) notify(destination ? '配置を入れ替えました。' : '配置を移動しました。');
+    return changed;
+  }
+  function clearBoardDrag() {
+    draggedPositionGrid = null;
+    $('board').querySelectorAll('.drag-source, .drag-target').forEach((cell) => {
+      cell.classList.remove('drag-source', 'drag-target');
+    });
+  }
+  function removeSelectedPosition() {
+    const formation = getActive();
+    if (!formation || selectedGrid === null) return;
+    commit(() => {
+      formation.positions = formation.positions.filter((entry) => entry.grid !== selectedGrid);
+      selectedGrid = getSortedPositions(formation)[0]?.grid ?? null;
+    });
+  }
+  function applyEffectChange(key, input, finalCommit) {
+    const position = getActive()?.positions.find((entry) => entry.grid === selectedGrid);
+    if (!position || !position.enabled || !NUMERIC_EFFECT_KEYS.includes(key)) return;
+    const raw = input.value.trim();
+    const amount = raw === '' ? NaN : Number(raw);
+    if (!Number.isInteger(amount) || amount < 0 || amount > CONFIG.MAX_EFFECT_AMOUNT) {
+      if (finalCommit) {
+        input.value = String(Math.abs(position[key]));
+        notify('効果量は0～10の整数を指定してください。', true);
+      }
+      return;
+    }
+    const stat = STAT_CODES.find((entry) => entry.key === key);
+    const direction = stat.allowDown ? $('inspector').querySelector(`[data-direction="${key}"]`)?.value : 'UP';
+    if (direction !== 'UP' && direction !== 'DOWN') return;
+    const signedAmount = amount === 0 ? 0 : (direction === 'UP' ? amount : -amount);
+    if (position[key] === signedAmount) return;
+    position[key] = signedAmount;
+    updateEffectCodeDisplay(position);
+    saveData();
+    renderBoard();
+    renderSlots();
+    renderPreview();
+  }
+  function exportCSV() {
+    if (formations.length === 0) {
+      notify('出力するフォーメーションがありません。', true);
+      return;
+    }
+    try {
+      const validated = normalizeFormations(formations, true);
+      const text = serializeCSV(validated, true);
+      if (window.parent !== window) {
+        window.parent.postMessage({ type: 'formation_save', csv: text }, '*');
+        notify('共通ワークスペースへ保存要求を送信しました。');
+        return;
+      }
+      const blob = new Blob([text], { type: CONFIG.CSV_MIME });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = CONFIG.CSV_FILENAME;
+      document.body.append(anchor);
+      anchor.click();
+      anchor.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      notify(`${validated.length}件のCSVを書き出しました。`);
+    } catch (error) {
+      notify(`CSV出力前の確認: ${error.message}`, true);
+    }
+  }
+  function parseCSV(text) {
+    const source = text.replace(/^\uFEFF/, '');
+    const rows = [];
+    let cells = [];
+    let current = '';
+    let quoted = false;
+    let closedQuote = false;
+    for (let index = 0; index < source.length; index += 1) {
+      const char = source[index];
+      if (quoted) {
+        if (char === '"') {
+          if (source[index + 1] === '"') {
+            current += '"';
+            index += 1;
+          } else {
+            quoted = false;
+            closedQuote = true;
+          }
+        } else {
+          current += char;
+        }
+        continue;
+      }
+      if (char === '"') {
+        if (closedQuote || current !== '') throw new Error(`CSVの引用符が不正です（${rows.length + 1}行目）。`);
+        quoted = true;
+      } else if (char === ',') {
+        cells.push(current);
+        current = '';
+        closedQuote = false;
+      } else if (char === '\n' || char === '\r') {
+        if (char === '\r' && source[index + 1] === '\n') index += 1;
+        cells.push(current);
+        if (cells.some((cell) => cell !== '')) rows.push(cells);
+        cells = [];
+        current = '';
+        closedQuote = false;
+      } else {
+        if (closedQuote) throw new Error(`引用符の直後に不正な文字があります（${rows.length + 1}行目）。`);
+        current += char;
+      }
+    }
+    if (quoted) throw new Error('CSVの引用符が閉じられていません。');
+    if (current !== '' || cells.length > 0 || closedQuote) {
+      cells.push(current);
+      if (cells.some((cell) => cell !== '')) rows.push(cells);
+    }
+    return rows;
+  }
+  function deserializeCSV(text) {
+    const rows = parseCSV(text);
+    if (rows.length < 2) throw new Error('ヘッダーと1件以上の編成行が必要です。');
+    if (rows[0].length !== CSV_HEADERS.length || !CSV_HEADERS.every((header, index) => header === rows[0][index])) {
+      throw new Error(`CSVヘッダーが一致しません。必要な列は「${CSV_HEADERS.join(',')}」です。`);
+    }
+    const formationsFromFile = [];
+    for (let rowIndex = 1; rowIndex < rows.length; rowIndex += 1) {
+      const cells = rows[rowIndex];
+      const rowContext = `CSV ${rowIndex + 1}行目`;
+      if (cells.length !== CSV_HEADERS.length) {
+        throw new Error(`${rowContext}: 列数が${cells.length}列です。${CSV_HEADERS.length}列必要です。`);
+      }
+      const idText = cells[0].trim();
+      if (!/^(0|[1-9]\d*)$/.test(idText)) throw new Error(`${rowContext}: IDが整数ではありません。`);
+      const id = Number(idText);
+      const positions = [];
+      for (let index = 0; index < CONFIG.MAX_POSITIONS; index += 1) {
+        const gridText = cells[3 + index * 2].trim();
+        const effectText = cells[4 + index * 2].trim();
+        if (!gridText && !effectText) continue;
+        if (!/^[1-9]$/.test(gridText) || !effectText) {
+          throw new Error(`${rowContext}: GridID${index + 1}とEffectは両方指定してください。`);
+        }
+        const effect = decodeEffect(effectText, `${rowContext}のEffect ${index + 1}`);
+        positions.push({ grid: Number(gridText), ...effect });
+      }
+      formationsFromFile.push({
+        id,
+        name: restoreText(cells[1]),
+        description: restoreText(cells[2]),
+        positions,
+      });
+    }
+    return formationsFromFile.map((item, index) => normalizeFormation(item, `CSV ${index + 2}行目`, true));
+  }
+  function openDialog(element) {
+    if (typeof element.showModal === 'function') element.showModal();
+    else element.setAttribute('open', '');
+  }
+  function closeDialog(element) {
+    if (typeof element.close === 'function') element.close();
+    else element.removeAttribute('open');
+  }
+  window.addEventListener('message', (event) => {
+    if (event.source !== window.parent) return;
+    if (event.data?.type === 'formation_autosave_restore') {
+      // A delayed startup restore must not replace newer local edits.
+      if (localRevision === 0 && !restoreState(event.data.state)) return;
+      startupReady=true;$('startupStatus').style.display='none';document.querySelector('.topbar').inert=false;document.querySelector('.shell').inert=false;
+      window.parent.postMessage({type:'formation_ready'},'*');
+      return;
+    }
+    if(event.data?.type === 'formation_autosave_load_error'){
+      $('startupMessage').textContent=event.data.message||'自動保存を読み込めませんでした。';$('startupRetry').hidden=false;return;
+    }
+    if (event.data?.type === 'formation_autosave_saved') {
+      $('saveDot').classList.remove('warn');
+      $('saveStatus').textContent = '自動保存済み';
+      return;
+    }
+    if (event.data?.type === 'formation_autosave_error') {
+      $('saveDot').classList.add('warn');
+      $('saveStatus').textContent = '自動保存できません（CSVを出力してください）';
+      return;
+    }
+    if (
+        !event.data || event.data.type !== 'formation_import') return;
+    try {
+      const parsed = deserializeCSV(String(event.data.csv || ''));
+      pendingImport = parsed;
+      pendingImportTicket = event.data.importTicket ?? null;
+      $('importSummary').textContent = `読み込み: ${parsed.length}件 / 現在: ${formations.length}件。追加・置換時はCSV行順でIDを自動採番します。`;
+      openDialog($('importDialog'));
+    } catch (error) {
+      notify(`CSVの確認に失敗しました: ${error.message}`, true);
+    }
+  });
+  async function loadCSVFile(file) {
+    if (!file) return;
+    if (file.size > CONFIG.MAX_CSV_BYTES) {
+      notify('CSVは10MB以下のファイルを選択してください。', true);
+      return;
+    }
+    try {
+      const parsed = deserializeCSV(await file.text());
+      pendingImport = parsed;pendingImportTicket = null;
+      $('importSummary').textContent = `読み込み: ${parsed.length}件 / 現在: ${formations.length}件。追加・置換時はCSV行順でIDを自動採番します。`;
+      openDialog($('importDialog'));
+    } catch (error) {
+      notify(`読み込みに失敗しました: ${error.message}`, true);
+    }
+  }
+  function acceptImport(replace) {
+    if (!pendingImport) return;
+    const incoming = deepCopy(pendingImport);
+    const ok = commit(() => {
+      formations = replace ? incoming : [...formations, ...incoming];
+      renumberFormations(incoming[0] ?? formations[0] ?? null);
+      selectedGrid = getActive()?.positions[0]?.grid ?? null;
+      searchTerm = '';
+      $('searchInput').value = '';
+    });
+    if (ok) {
+      if(pendingImportTicket !== null) window.parent.postMessage({type:'formation_import_accepted',importTicket:pendingImportTicket},'*');
+      pendingImport = null;pendingImportTicket = null;
+      closeDialog($('importDialog'));
+      notify(`${incoming.length}件を${replace ? '読み込んで置き換えました' : '末尾に追加しました'}。IDは一覧順に再採番しました。`);
+    }
+  }
+  function confirmAction(title, message, callback) {
+    $('confirmTitle').textContent = title;
+    $('confirmMessage').textContent = message;
+    pendingConfirmAction = callback;
+    openDialog($('confirmDialog'));
+  }
+  async function copyText(value, successMessage) {
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(value);
+      } else {
+        const helper = document.createElement('textarea');
+        helper.value = value;
+        helper.style.position = 'fixed';
+        helper.style.left = '-9999px';
+        document.body.append(helper);
+        helper.select();
+        const copied = document.execCommand('copy');
+        helper.remove();
+        if (!copied) throw new Error('コピー機能を利用できません。');
+      }
+      notify(successMessage);
+    } catch (error) {
+      notify('クリップボードにコピーできませんでした。画面上のコードを選択してコピーしてください。', true);
+    }
+  }
+  async function copyPreview() {
+    await copyText($('csvPreview').textContent, '編集中のCSVをコピーしました。');
+  }
+
+  function bindEvents() {
+    $('newBtn').addEventListener('click', createFormation);
+    $('welcomeNewBtn').addEventListener('click', createFormation);
+    $('importBtn').addEventListener('click', () => $('csvFileInput').click());
+    $('exportBtn').addEventListener('click', exportCSV);
+    $('copyBtn').addEventListener('click', copyPreview);
+    $('undoBtn').addEventListener('click', undo);
+    $('redoBtn').addEventListener('click', redo);
+    $('duplicateBtn').addEventListener('click', duplicateFormation);
+    $('deleteBtn').addEventListener('click', () => {
+      const current = getActive();
+      if (!current) return;
+      confirmAction('編成を削除', `「${current.name}」（ID: ${current.id}）を削除します。削除後も「元に戻す」で復元できます。`, () => {
+        commit(() => {
+          formations = formations.filter((entry) => entry !== current);
+          renumberFormations(formations[0] ?? null);
+          selectedGrid = getActive()?.positions[0]?.grid ?? null;
+        });
+        notify('編成を削除しました。');
+      });
+    });
+    $('formationList').addEventListener('click', (event) => {
+      const moveButton = event.target.closest('[data-move]');
+      if (moveButton) {
+        moveFormation(Number(moveButton.dataset.id), Number(moveButton.dataset.move));
+        return;
+      }
+      const target = event.target.closest('[data-formation-id]');
+      if (target) selectFormation(Number(target.dataset.formationId));
+    });
+    $('formationList').addEventListener('dragstart', (event) => {
+      const row = event.target.closest('[data-row-id]');
+      if (!row || searchTerm.trim()) { event.preventDefault(); return; }
+      draggedFormationId = Number(row.dataset.rowId);
+      if (event.dataTransfer) {
+        event.dataTransfer.effectAllowed = 'move';
+        event.dataTransfer.setData('text/plain', String(draggedFormationId));
+      }
+      row.classList.add('dragging');
+    });
+    $('formationList').addEventListener('dragover', (event) => {
+      const row = event.target.closest('[data-row-id]');
+      if (!row || draggedFormationId === null || searchTerm.trim()) return;
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+      $('formationList').querySelectorAll('.drop-target').forEach((node) => node.classList.remove('drop-target'));
+      if (Number(row.dataset.rowId) !== draggedFormationId) row.classList.add('drop-target');
+    });
+    $('formationList').addEventListener('drop', (event) => {
+      event.preventDefault();
+      const row = event.target.closest('[data-row-id]');
+      const sourceId = draggedFormationId;
+      draggedFormationId = null;
+      if (row && sourceId !== null) reorderFormation(sourceId, Number(row.dataset.rowId));
+      $('formationList').querySelectorAll('.drop-target, .dragging').forEach((node) => node.classList.remove('drop-target', 'dragging'));
+    });
+    $('formationList').addEventListener('dragend', () => {
+      draggedFormationId = null;
+      $('formationList').querySelectorAll('.drop-target, .dragging').forEach((node) => node.classList.remove('drop-target', 'dragging'));
+    });
+    $('searchInput').addEventListener('input', (event) => {
+      searchTerm = event.target.value;
+      draggedFormationId = null;
+      renderList();
+    });
+    $('board').addEventListener('click', (event) => {
+      const target = event.target.closest('[data-grid]');
+      if (target) selectGrid(Number(target.dataset.grid));
+    });
+    $('board').addEventListener('dragstart', (event) => {
+      const source = event.target.closest('[data-grid]');
+      if (!source || !getActive()?.positions.some((item) => item.grid === Number(source.dataset.grid))) {
+        event.preventDefault();
+        return;
+      }
+      draggedPositionGrid = Number(source.dataset.grid);
+      if (event.dataTransfer) {
+        event.dataTransfer.effectAllowed = 'move';
+        event.dataTransfer.setData('text/plain', String(draggedPositionGrid));
+      }
+      source.classList.add('drag-source');
+    });
+    $('board').addEventListener('dragover', (event) => {
+      const target = event.target.closest('[data-grid]');
+      if (!target || draggedPositionGrid === null) return;
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+      $('board').querySelectorAll('.drag-target').forEach((item) => item.classList.remove('drag-target'));
+      if (Number(target.dataset.grid) !== draggedPositionGrid) target.classList.add('drag-target');
+    });
+    $('board').addEventListener('drop', (event) => {
+      const target = event.target.closest('[data-grid]');
+      const fromGrid = draggedPositionGrid;
+      if (!target || fromGrid === null) return;
+      event.preventDefault();
+      const toGrid = Number(target.dataset.grid);
+      clearBoardDrag();
+      moveSelectedPosition(toGrid, fromGrid);
+    });
+    $('board').addEventListener('dragend', clearBoardDrag);
+    $('slotList').addEventListener('click', (event) => {
+      const target = event.target.closest('[data-slot-grid]');
+      if (target) selectGrid(Number(target.dataset.slotGrid));
+    });
+    $('formationName').addEventListener('input', (event) => {
+      const formation = getActive();
+      if (!formation) return;
+      formation.name = event.target.value;
+      updateTextCounters();
+      $('pageTitle').textContent = formation.name || '無題のフォーメーション';
+      renderList();
+      renderPreview();
+      saveData();
+    });
+    $('formationDesc').addEventListener('input', (event) => {
+      const formation = getActive();
+      if (!formation) return;
+      formation.description = event.target.value;
+      updateTextCounters();
+      renderList();
+      renderPreview();
+      saveData();
+    });
+    const focusableFields = new Set(['formationName', 'formationDesc']);
+    document.addEventListener('focusin', (event) => {
+      if (focusableFields.has(event.target.id) || event.target.hasAttribute('data-effect')) {
+        fieldStartSnapshot = snapshot();
+      }
+    });
+    document.addEventListener('focusout', (event) => {
+      if (focusableFields.has(event.target.id) || event.target.hasAttribute('data-effect')) {
+        if (fieldStartSnapshot !== null) putHistory(fieldStartSnapshot);
+        fieldStartSnapshot = null;
+        $('undoBtn').disabled = undoStack.length === 0;
+        $('redoBtn').disabled = redoStack.length === 0;
+      }
+    });
+    $('inspector').addEventListener('change', (event) => {
+      const formation = getActive();
+      const position = formation?.positions.find((entry) => entry.grid === selectedGrid);
+      if (!position) return;
+      if (event.target.id === 'positionDestination') {
+        moveSelectedPosition(Number(event.target.value));
+      } else if (event.target.id === 'effectScope' && position.enabled) {
+        commit(() => { position.scope = event.target.value; });
+      } else if (event.target.id === 'effectCondition' && position.enabled) {
+        commit(() => { position.condition_id = Number(event.target.value); });
+      } else if (event.target.dataset.direction && position.enabled) {
+        const key = event.target.dataset.direction;
+        if (!STAT_CODES.some((entry) => entry.key === key && entry.allowDown)) return;
+        const amount = Math.abs(position[key]);
+        if (amount > 0) {
+          commit(() => { position[key] = event.target.value === 'DOWN' ? -amount : amount; });
+        }
+      } else if (event.target.dataset.effect) {
+        applyEffectChange(event.target.dataset.effect, event.target, true);
+      }
+    });
+    $('inspector').addEventListener('input', (event) => {
+      if (event.target.dataset.effect) applyEffectChange(event.target.dataset.effect, event.target, false);
+    });
+    $('inspector').addEventListener('click', (event) => {
+      const button = event.target.closest('[data-action]');
+      if (!button) return;
+      const position = getActive()?.positions.find((entry) => entry.grid === selectedGrid);
+      if (!position) return;
+      switch (button.dataset.action) {
+        case 'enable-effect':
+          if (!position.enabled) commit(() => { position.enabled = true; });
+          break;
+        case 'disable-effect':
+          if (position.enabled) commit(() => Object.assign(position, createEffect()));
+          break;
+        case 'remove-position':
+          removeSelectedPosition();
+          break;
+        case 'copy-effect-code':
+          copyText(encodeEffect(position), 'Effectコードをコピーしました。');
+          break;
+        case 'copy-effect':
+          copiedEffect = Object.fromEntries(EFFECT_KEYS.map((key) => [key, position[key]]));
+          renderInspector();
+          notify(`マス${position.grid}の効果をコピーしました。`);
+          break;
+        case 'paste-effect':
+          if (copiedEffect) {
+            commit(() => Object.assign(position, deepCopy(copiedEffect)));
+            notify('選択したマスへ効果を貼り付けました。');
+          }
+          break;
+        case 'reset-effect':
+          commit(() => Object.assign(position, createEffect()));
+          notify('選択したマスの効果を初期化しました。');
+          break;
+        default: break;
+      }
+    });
+    $('csvFileInput').addEventListener('change', async (event) => {
+      const file = event.target.files?.[0];
+      event.target.value = '';
+      await loadCSVFile(file);
+    });
+    $('importCancelBtn').addEventListener('click', () => {
+      pendingImport = null;
+      closeDialog($('importDialog'));
+    });
+    $('importAppendBtn').addEventListener('click', () => acceptImport(false));
+    $('importReplaceBtn').addEventListener('click', () => acceptImport(true));
+    $('confirmCancelBtn').addEventListener('click', () => {
+      pendingConfirmAction = null;
+      closeDialog($('confirmDialog'));
+    });
+    $('confirmOkBtn').addEventListener('click', () => {
+      const callback = pendingConfirmAction;
+      pendingConfirmAction = null;
+      closeDialog($('confirmDialog'));
+      if (callback) callback();
+    });
+    $('importDialog').addEventListener('close', () => { pendingImport = null; pendingImportTicket = null; });
+    $('confirmDialog').addEventListener('close', () => { pendingConfirmAction = null; });
+    document.addEventListener('keydown', (event) => {
+      if(!startupReady||event.isComposing||document.querySelector('dialog[open]'))return;
+      const editable = event.target.matches('input,textarea,select,[contenteditable="true"]');
+      const modifier = event.ctrlKey || event.metaKey;
+      if (window.parent !== window && ((modifier && event.key.toLowerCase() === 'k') || event.key === 'F1')) {
+        event.preventDefault();
+        if(!event.repeat)window.parent.postMessage({type:'formation_workspace_shortcut',command:event.key==='F1'?'help':'find'},'*');
+      } else if (modifier && event.key.toLowerCase() === 's') {
+        event.preventDefault();
+        if(!event.repeat && !$('exportBtn').disabled) exportCSV();
+      } else if (modifier && event.key.toLowerCase() === 'n') {
+        event.preventDefault();
+        createFormation();
+      } else if (modifier && !editable && event.key.toLowerCase() === 'z') {
+        event.preventDefault();
+        if (event.shiftKey) redo();
+        else undo();
+      } else if (modifier && !editable && event.key.toLowerCase() === 'y') {
+        event.preventDefault();
+        redo();
+      }
+    });
+  }
+
+  bindEvents();
+  $('startupRetry').onclick=loadData;document.querySelector('.topbar').inert=true;document.querySelector('.shell').inert=true;
+  loadData();
+  renderAll();
+})();
+</script>
+</body>
+</html>

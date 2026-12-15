@@ -451,6 +451,34 @@ def choose_texture(plist_path: Path, metadata: Mapping[str, Any],
     raise FileNotFoundError("テクスチャ画像がありません。--image で画像を指定してください")
 
 
+def _embedded_atlas_texture(root: Mapping[str, Any], metadata: Mapping[str, Any]) -> Optional[Image.Image]:
+    """Decode plist-embedded PNG/TIFF/JPEG or base64/gzip texture without materializing a file."""
+    for mapping in (metadata, root):
+        for key in ("textureImageData", "textureData", "imageData"):
+            value = mapping.get(key)
+            if value is None or value == "":
+                continue
+            if isinstance(value, str):
+                if len(value) > PARTICLE_EMBEDDED_MAX_BYTES * 3:
+                    raise ValueError(f"{key}: 埋め込み画像が大きすぎます")
+                try:
+                    value = base64.b64decode(value, validate=True)
+                except (ValueError, base64.binascii.Error) as exc:
+                    raise ValueError(f"{key}: Base64データが不正です") from exc
+            if not isinstance(value, bytes) or len(value) > PARTICLE_EMBEDDED_MAX_BYTES:
+                raise ValueError(f"{key}: 埋め込み画像のデータが不正です")
+            if value[:2] == b"\x1f\x8b":
+                inflater = zlib.decompressobj(16 + zlib.MAX_WBITS)
+                value = inflater.decompress(value, PARTICLE_EMBEDDED_MAX_BYTES + 1)
+                if not inflater.eof or len(value) > PARTICLE_EMBEDDED_MAX_BYTES:
+                    raise ValueError(f"{key}: 展開後の画像が大きすぎます")
+            with Image.open(io.BytesIO(value)) as decoded:
+                if decoded.width * decoded.height > MAX_TEXTURE_PIXELS:
+                    raise ValueError("埋め込み画像の画素数が上限を超えています")
+                return decoded.convert("RGBA")
+    return None
+
+
 def load_atlas(plist_path: Path, image_path: Optional[Path] = None) -> Atlas:
     plist_path = plist_path.expanduser().resolve()
     with plist_path.open("rb") as source:
@@ -464,12 +492,20 @@ def load_atlas(plist_path: Path, image_path: Optional[Path] = None) -> Atlas:
     if not isinstance(metadata, dict):
         raise ValueError("metadata は辞書である必要があります")
     entries, warnings, image_names = _frame_entries(raw_frames)
-    texture_path = choose_texture(plist_path, metadata, image_path, image_names)
-    with Image.open(texture_path) as source:
-        width, height = source.size
-        if width * height > MAX_TEXTURE_PIXELS:
-            raise ValueError(f"画像の画素数が上限を超えています ({MAX_TEXTURE_PIXELS:,} pixels)")
-        image = source.convert("RGBA")
+    # Embedded texture is authoritative; an unrelated same-name PNG must not
+    # silently override the pixels held in the plist.
+    image = _embedded_atlas_texture(root, metadata)
+    if image is not None:
+        # The plist itself is the only persistent texture resource.
+        texture_path = plist_path
+        width, height = image.size
+    else:
+        texture_path = choose_texture(plist_path, metadata, image_path, image_names)
+        with Image.open(texture_path) as source:
+            width, height = source.size
+            if width * height > MAX_TEXTURE_PIXELS:
+                raise ValueError(f"画像の画素数が上限を超えています ({MAX_TEXTURE_PIXELS:,} pixels)")
+            image = source.convert("RGBA")
     frames: list[Frame] = []
     for name, item in entries:
         try:
@@ -582,6 +618,7 @@ class ParticleDef:
     plist_path: Path
     settings: Mapping[str, Any]
     image: Image.Image
+    texture_source: str = "external"  # embedded -> textureImageData bytes stored inside plist
 
 
 @dataclass(frozen=True)
@@ -771,12 +808,12 @@ def classify_plist(root: Any) -> str:
     return 'unknown'
 
 
-def decode_particle_embedded_image(encoded: str) -> Image.Image:
-    """Decode embedded base64(gzip(PNG/TIFF)) without writing an external file."""
-    if not isinstance(encoded, str) or len(encoded) > PARTICLE_EMBEDDED_MAX_BYTES * 2:
+def decode_particle_embedded_image(encoded: str | bytes) -> Image.Image:
+    """Decode embedded PNG/TIFF bytes or base64(gzip(...)) entirely in memory."""
+    if not isinstance(encoded, (str, bytes)) or len(encoded) > PARTICLE_EMBEDDED_MAX_BYTES * 2:
         raise ValueError('パーティクル画像のデータサイズが不正です')
     try:
-        compressed = base64.b64decode(encoded, validate=True)
+        compressed = base64.b64decode(encoded, validate=True) if isinstance(encoded, str) else encoded
         if len(compressed) > PARTICLE_EMBEDDED_MAX_BYTES:
             raise ValueError('圧縮パーティクル画像が大きすぎます')
         if compressed[:2] == b'\x1f\x8b':
@@ -805,17 +842,19 @@ def load_particle_definition(plist_path: Path, sheet: Mapping[str, Any],
     """Load particle parameters and an external or embedded texture image."""
     if classify_plist(sheet) != 'particle':
         raise ValueError('パーティクル設定ファイルではありません')
-    if external_png is not None and external_png.is_file():
-        image = _load_limited_image(external_png)
-    elif isinstance(sheet.get('textureImageData'), str) and sheet['textureImageData']:
+    texture_source = "external"
+    if isinstance(sheet.get('textureImageData'), (str, bytes)) and sheet['textureImageData']:
         image = decode_particle_embedded_image(sheet['textureImageData'])
+        texture_source = "embedded"
+    elif external_png is not None and external_png.is_file():
+        image = _load_limited_image(external_png)
     else:
         reference = sheet.get('textureFileName')
         png = _relative_texture_path(plist_path, reference) if isinstance(reference, str) else None
         if png is None:
             raise FileNotFoundError('パーティクル画像がありません (textureFileName / textureImageData)')
         image = _load_limited_image(png)
-    return ParticleDef(plist_path, sheet, image)
+    return ParticleDef(plist_path, sheet, image, texture_source)
 
 
 def _particle_number(settings: Mapping[str, Any], key: str, default: float = 0.0) -> float:
@@ -2102,12 +2141,14 @@ class GPUArmatureRenderer:
 """16:9 Cocos Studio UI scene editor (Python 3.9+, Tkinter + Pillow).
 
 Uses the reference viewer's validated TexturePacker/Cocos Studio decoder.
-Scene coordinates: center=(0,0), +X right, +Y up, design size 1920x1080.
+Scene coordinates: center=(0,0), +X right, +Y up, design size 1280x720.
 GUI rotation: counterclockwise in degrees; scene JSON uses rotate in radians (Y-up).
 Scene assets support independent flip_x/flip_y flags (JSON booleans).
 """
 
 import copy
+from contextlib import contextmanager
+from functools import wraps
 import hashlib
 import json
 import math
@@ -2135,8 +2176,8 @@ import array
 
 
 APP_NAME = "シーン UI エディター"
-DESIGN_W = 1920
-DESIGN_H = 1080
+DESIGN_W = 1280
+DESIGN_H = 720
 ASPECT = DESIGN_W / DESIGN_H
 DEFAULT_SCENE = "home"
 DEFAULT_FPS = 60.0       # Source Cocos Studio animation frame rate.
@@ -2166,7 +2207,7 @@ AUDIO_MAX_DECODED_BYTES = 200 * 1024 * 1024
 AUDIO_SE_VOICE_LIMIT = 8
 AUDIO_POLL_MS = 150
 VGMSTREAM_RELATIVE_EXE = Path("vgmstream-win64") / "vgmstream-cli.exe"
-TOOL_DIR = Path(__file__).resolve().parent
+TOOL_DIR = Path(__file__).resolve().parent.parent
 ASSET_ROOT = (TOOL_DIR / "assets").resolve()
 SCENE_OUTPUT_DIR = TOOL_DIR / "out" / "scene"
 AUDIO_MANAGER_SIZE = (720, 450)
@@ -2261,6 +2302,8 @@ def ensure_asset_path(path: Path) -> Path:
             f"アセットはツールと同じ階層の assets フォルダー配下から選択してください。\n"
             f"対象: {candidate}\n配置先: {ASSET_ROOT}"
         ) from exc
+    if any(part.casefold() in ('scene_generated', '.scene_generated') for part in relative.parts):
+        raise ValueError('生成素材は使用できません。統合ツールのScene素材参照変換を実行してください。')
     if not relative.parts:
         raise ValueError("アセットには assets フォルダー内のファイルを指定してください。")
     return candidate
@@ -2361,42 +2404,39 @@ def png_uv_state(path: Path, rect: Optional[tuple[int, int, int, int]]) -> dict[
                 "uv": uv_rect_to_json(validate_uv_rect(bounds, image.size), image.size)}
 
 
-def generated_sprite_png(image: Image.Image) -> Path:
-    """Materialize a trimmed/rotated plist sprite as a standalone state texture.
-
-    A plist sprite key cannot be represented by file+UV alone (trim offsets and
-    packed rotations lose information). Save the restored image instead.
-    """
-    rgba = image.convert("RGBA")
-    identifier = hashlib.sha256(f"{rgba.width}x{rgba.height}:".encode("ascii") +
-                                rgba.tobytes()).hexdigest()[:32]
-    directory = ASSET_ROOT / ".scene_generated"
-    directory.mkdir(parents=True, exist_ok=True)
-    ensure_asset_path(directory / f"{identifier}.png")
-    target = directory / f"{identifier}.png"
-    if not target.is_file():
-        temporary = directory / f".{identifier}.{uuid.uuid4().hex}.tmp"
-        try:
-            with temporary.open("wb") as output:
-                rgba.save(output, format="PNG")
-                output.flush()
-                os.fsync(output.fileno())
-            # Content address means identical images share a single output.
-            temporary.replace(target)
-        finally:
-            if temporary.exists():
-                temporary.unlink()
-    return ensure_asset_path(target)
-
-
 def atlas_sprite_state(path: Path, key: str) -> dict[str, Any]:
-    """Represent a plist sprite as an extracted PNG with full 0..1 UV."""
-    atlas = load_atlas(ensure_asset_path(path))
-    frame = next((item for item in atlas.frames if item.name == key), None)
-    if frame is None:
+    """Persist the original plist and sprite key; never export a temporary PNG."""
+    path = ensure_asset_path(path)
+    atlas = load_atlas(path)
+    if not any(item.name == key for item in atlas.frames):
         raise ValueError(f"plistスプライトがありません: {key}")
-    sprite = extract_sprite(atlas.image, frame)
-    return png_uv_state(generated_sprite_png(sprite), None)
+    return {"source": {"type": "plist_sprite", "plist": reference_name(path),
+                       "sprite": key,
+                       "texture": "embedded" if atlas.texture_path == atlas.plist_path else "external"}}
+
+
+def read_plist_sprite_state(record: Mapping[str, Any], scene_dir: Path,
+                            label: str) -> tuple[Path, str]:
+    """Validate a reusable plist sprite descriptor and return its source identity."""
+    if not isinstance(record, Mapping) or set(record) != {"source"}:
+        raise ValueError(f"{label}: sourceのみを指定してください")
+    value = record["source"]
+    if not isinstance(value, Mapping) or not {"type", "plist", "sprite"} <= set(value) or set(value) - {"type", "plist", "sprite", "texture"}:
+        raise ValueError(f"{label}.source: type/plist/sprite/textureが必要です")
+    if value["type"] != "plist_sprite" or value.get("texture", "embedded") not in ("embedded", "external"):
+        raise ValueError(f"{label}.source: plist_spriteとテクスチャ格納方式が必要です")
+    if not isinstance(value["sprite"], str) or not value["sprite"]:
+        raise ValueError(f"{label}.source.sprite: スプライト名が必要です")
+    path = resolve_reference(value["plist"], scene_dir)
+    if path.suffix.casefold() != ".plist":
+        raise ValueError(f"{label}.source.plist: plistを指定してください")
+    atlas = load_atlas(path)
+    actual = "embedded" if atlas.texture_path == atlas.plist_path else "external"
+    if actual != value.get("texture", actual):
+        raise ValueError(f"{label}: 指定された画像格納方式とplistの実データが一致しません")
+    if not any(frame.name == value["sprite"] for frame in atlas.frames):
+        raise ValueError(f"{label}: plist内にスプライト '{value['sprite']}' が見つかりません")
+    return path, value["sprite"]
 
 
 WINDOW_MODES = ("repeat", "stretch")
@@ -2481,6 +2521,69 @@ def render_nine_slice(source: Image.Image, width: int, height: int,
     return result
 
 
+SCENE_CONDITION_PATTERN = re.compile(r"[A-Za-z_]+\Z")
+MAX_SCENE_ROUTES = 64
+
+
+def validate_scene_transition(value: Any, label: str = "scene_transition") -> Optional[dict[str, Any]]:
+    """Validate an optional button transition; never accept arbitrary paths."""
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise ValueError(f"{label}: transition はオブジェクトで指定してください。")
+    mode = value.get("mode")
+    if mode == "normal":
+        if set(value) != {"mode", "scene"}:
+            raise ValueError(f"{label}: 通常遷移には mode と scene が必要です。")
+        return {"mode": "normal", "scene": safe_scene_name(value["scene"])}
+    if mode == "conditional":
+        if set(value) != {"mode", "routes"}:
+            raise ValueError(f"{label}: 条件付き遷移には mode と routes が必要です。")
+        routes = value["routes"]
+        if not isinstance(routes, list) or not 1 <= len(routes) <= MAX_SCENE_ROUTES:
+            raise ValueError(f"{label}: 条件付き遷移には1～{MAX_SCENE_ROUTES}件の条件が必要です。")
+        names: set[str] = set()
+        checked: list[dict[str, str]] = []
+        for index, route in enumerate(routes):
+            if not isinstance(route, dict) or set(route) != {"condition", "scene"}:
+                raise ValueError(f"{label}.routes[{index}]: condition と scene が必要です。")
+            condition = route["condition"]
+            if (not isinstance(condition, str) or len(condition) > 128 or
+                    SCENE_CONDITION_PATTERN.fullmatch(condition) is None):
+                raise ValueError("条件名には英字（A-Z/a-z）とアンダースコアのみ使用できます。")
+            if condition in names:
+                raise ValueError(f"{label}: 条件名が重複しています: {condition}")
+            names.add(condition)
+            checked.append({"condition": condition, "scene": safe_scene_name(route["scene"])})
+        return {"mode": "conditional", "routes": checked}
+    raise ValueError(f"{label}: mode は normal / conditional のいずれかにしてください。")
+
+
+def available_scene_names() -> list[str]:
+    """Scene transition choices: only saved JSONs in the fixed out/scene folder."""
+    prepare_scene_output_dir()
+    names: list[str] = []
+    for path in SCENE_OUTPUT_DIR.glob("*.json"):
+        if not path.is_file() or path.is_symlink():
+            continue
+        try:
+            name = safe_scene_name(path.stem)
+            if path.resolve() == scene_output_path(name).resolve():
+                names.append(name)
+        except (OSError, ValueError):
+            continue
+    return sorted(set(names), key=str.casefold)
+
+
+def preview_scene_scoped(handler):
+    """Run preview-only interactions against the active preview scene, not the editor."""
+    @wraps(handler)
+    def wrapper(self, *args, **kwargs):
+        with self._use_preview_scene():
+            return handler(self, *args, **kwargs)
+    return wrapper
+
+
 def read_asset_flip(record: Mapping[str, Any], key: str, label: str) -> bool:
     """Read only JSON booleans; strings such as "false" must not mean True."""
     value = record.get(key, False)
@@ -2541,36 +2644,45 @@ def read_new_scene_assets(resources: Mapping[str, Any], critical: set[str],
                 if any(name in record for name in ("idle", "on push", "off", "on")):
                     raise ValueError(f"{label}: 状態情報はstate内にのみ記載してください。")
                 idle, push = states[idle_name], states[push_name]
-                for state_name, state in ((idle_name, idle), (push_name, push)):
-                    if not isinstance(state, dict) or set(state) != {"file", "uv"}:
-                        raise ValueError(f"{label}.state.{state_name}: file と uv のみを指定してください。")
-                source = resolve_reference(idle["file"], scene_dir)
-                pressed_source = resolve_reference(push["file"], scene_dir)
-                if source.suffix.casefold() not in (".png", ".jpg", ".jpeg") or \
-                        pressed_source.suffix.casefold() not in (".png", ".jpg", ".jpeg"):
-                    raise ValueError(f"{label}: ボタン状態にはPNG/JPGが必要です。")
-                with Image.open(source) as image:
-                    uv_rect = uv_json_to_rect(idle["uv"], image.size, strict_numeric=strict_numeric)
-                with Image.open(pressed_source) as image:
-                    pressed_uv_rect = uv_json_to_rect(push["uv"], image.size, strict_numeric=strict_numeric)
+                def parse_state(state_name: str, state: Any) -> tuple[Path, Optional[tuple[int, int, int, int]], str]:
+                    if not isinstance(state, dict):
+                        raise ValueError(f"{label}.state.{state_name}: オブジェクトが必要です")
+                    if "source" in state:
+                        path, frame_key = read_plist_sprite_state(state, scene_dir, f"{label}.state.{state_name}")
+                        return path, None, frame_key
+                    if set(state) != {"file", "uv"}:
+                        raise ValueError(f"{label}.state.{state_name}: file/uv または source を指定してください")
+                    path = resolve_reference(state["file"], scene_dir)
+                    if path.suffix.casefold() not in (".png", ".jpg", ".jpeg"):
+                        raise ValueError(f"{label}.state.{state_name}: PNG/JPG画像が必要です")
+                    with Image.open(path) as image:
+                        rect = uv_json_to_rect(state["uv"], image.size, strict_numeric=strict_numeric)
+                    return path, rect, ""
+                source, uv_rect, sprite_key = parse_state(idle_name, idle)
+                pressed_source, pressed_uv_rect, pressed_key = parse_state(push_name, push)
                 kind = "toggle_uv" if toggle else "button_uv"
-                sprite_key = ""
             else:
-                source = resolve_reference(record.get("file"), scene_dir)
-                if group == "window" and source.suffix.casefold() not in (".png", ".jpg", ".jpeg"):
-                    raise ValueError(f"{label}: ウィンドウにはPNG/JPGを指定してください。")
                 pressed_source = None
                 pressed_uv_rect = None
+                pressed_key = None
                 kind = group
-                sprite_key = record.get("key", "") if group == "animation" else ""
-                if group == "animation" and (not isinstance(sprite_key, str) or not sprite_key):
-                    raise ValueError(f"{label}: アニメーションのkeyが必要です。")
-                if group == "image" and source.suffix.casefold() not in (".png", ".jpg", ".jpeg"):
-                    raise ValueError(f"{label}: 画像はPNG/JPGで指定してください。")
-                uv_rect = None
-                if group == "image" and "uv" in record:
-                    with Image.open(source) as image:
-                        uv_rect = uv_json_to_rect(record["uv"], image.size, strict_numeric=strict_numeric)
+                if group == "image" and "source" in record:
+                    source, sprite_key = read_plist_sprite_state(
+                        {"source": record["source"]}, scene_dir, label)
+                    if "file" in record or "uv" in record:
+                        raise ValueError(f"{label}: plist sourceとfile/uvは併用できません")
+                    uv_rect = None
+                else:
+                    source = resolve_reference(record.get("file"), scene_dir)
+                    sprite_key = record.get("key", "") if group == "animation" else ""
+                    if group == "animation" and (not isinstance(sprite_key, str) or not sprite_key):
+                        raise ValueError(f"{label}: アニメーションのkeyが必要です。")
+                    if group in ("image", "window") and source.suffix.casefold() not in (".png", ".jpg", ".jpeg"):
+                        raise ValueError(f"{label}: PNG/JPGで指定してください。")
+                    uv_rect = None
+                    if group == "image" and "uv" in record:
+                        with Image.open(source) as image:
+                            uv_rect = uv_json_to_rect(record["uv"], image.size, strict_numeric=strict_numeric)
             audio_link = record.get("se") if group in ("button", "toggle button", "animation") else None
             if audio_link is not None:
                 audio_link = safe_asset_key(audio_link)
@@ -2579,6 +2691,7 @@ def read_new_scene_assets(resources: Mapping[str, Any], critical: set[str],
             asset = Asset(name=key, kind=kind, source=source, key=sprite_key,
                 uv_rect=uv_rect, pressed_uv_rect=pressed_uv_rect,
                 pressed_source=pressed_source,
+                pressed_key=pressed_key,
                 button_se=audio_link if group in ("button", "toggle button") else None,
                 toggle_default=default_state if group == "toggle button" else "off",
                 toggle_group=(validated_toggle_group_name(record["group"], label)
@@ -2594,6 +2707,10 @@ def read_new_scene_assets(resources: Mapping[str, Any], critical: set[str],
                                 min_value=MIN_SCALE, max_value=MAX_SCALE),
                 rotation=scene_number(record.get("rotate", 0), f"{label}.rotate", strict_numeric=strict_numeric),
                 critical=label in critical, prefetch=label in prefetch)
+            if group == "button":
+                asset.scene_transition = validate_scene_transition(record.get("transition"), label)
+            elif "transition" in record:
+                raise ValueError(f"{label}: シーン遷移は通常ボタンにのみ指定できます。")
             if group == "window":
                 sizes = record.get("size")
                 slices = record.get("slice")
@@ -2619,6 +2736,8 @@ def read_new_scene_assets(resources: Mapping[str, Any], critical: set[str],
                 with Image.open(source) as window_source:
                     validate_window_spec(window_source.size, asset.window_width, asset.window_height,
                                          asset.window_slices, asset.window_mode)
+            if "isometric" in record:
+                read_image_isometric(record, asset, label, strict_numeric=strict_numeric)
             load_visual(asset)
             if group == "window" and (asset.sx < window_min_scales(asset)[0] or
                                       asset.sy < window_min_scales(asset)[1]):
@@ -2766,6 +2885,75 @@ def transform_local(asset: "Asset", x: float, y: float) -> tuple[float, float]:
             asset.py + sn * asset.sx * x + cs * asset.sy * y)
 
 
+# Isometric image positions use a 2:1 diamond. This is position projection,
+# not an affine deformation of the sprite itself. Scene/world Y points up.
+ISO_DEFAULT_TILE_WIDTH = 128.0
+ISO_DEFAULT_TILE_HEIGHT = 64.0
+ISO_MAX_COORD = 100_000.0
+ISO_MAX_TILE = 4096.0
+
+
+def isometric_to_world(x: float, y: float, height: float,
+                       tile_width: float, tile_height: float) -> tuple[float, float]:
+    if not (1.0 <= tile_width <= ISO_MAX_TILE and 1.0 <= tile_height <= ISO_MAX_TILE):
+        raise ValueError("等角グリッドの幅・高さは1～4096にしてください。")
+    return ((x - y) * tile_width / 2.0,
+            -(x + y) * tile_height / 2.0 + height * tile_height)
+
+
+def world_to_isometric(px: float, py: float, height: float,
+                       tile_width: float, tile_height: float) -> tuple[float, float]:
+    if not (1.0 <= tile_width <= ISO_MAX_TILE and 1.0 <= tile_height <= ISO_MAX_TILE):
+        raise ValueError("等角グリッドの幅・高さは1～4096にしてください。")
+    a = 2.0 * px / tile_width      # x - y
+    b = -2.0 * (py - height * tile_height) / tile_height  # x + y
+    return ((a + b) / 2.0, (b - a) / 2.0)
+
+
+def sync_image_iso_from_world(asset: "Asset", *, snap: bool = False) -> None:
+    """Synchronize editable diamond-grid coordinates after normal scene dragging."""
+    if asset.kind != "image" or not asset.iso_enabled:
+        return
+    x, y = world_to_isometric(asset.px, asset.py, asset.iso_z,
+                              asset.iso_tile_width, asset.iso_tile_height)
+    if snap and asset.iso_snap:
+        x, y = float(round(x)), float(round(y))
+        asset.px, asset.py = isometric_to_world(
+            x, y, asset.iso_z, asset.iso_tile_width, asset.iso_tile_height)
+    asset.iso_x, asset.iso_y = x, y
+
+
+def read_image_isometric(record: dict[str, Any], asset: "Asset", label: str,
+                         *, strict_numeric: bool = False) -> None:
+    if "isometric" not in record:
+        return
+    info = record["isometric"]
+    if asset.kind != "image":
+        raise ValueError(f"{label}: 等角座標は画像にのみ使用できます。")
+    if not isinstance(info, dict) or set(info) != {
+            "x", "y", "z", "tile_width", "tile_height", "snap"}:
+        raise ValueError(f"{label}.isometric: x/y/z/tile_width/tile_height/snap が必要です。")
+    for field_name in ("x", "y", "z"):
+        setattr(asset, "iso_" + field_name,
+                scene_number(info[field_name], f"{label}.isometric.{field_name}",
+                             strict_numeric=strict_numeric, min_value=-ISO_MAX_COORD,
+                             max_value=ISO_MAX_COORD))
+    for field_name in ("tile_width", "tile_height"):
+        setattr(asset, "iso_" + field_name,
+                scene_number(info[field_name], f"{label}.isometric.{field_name}",
+                             strict_numeric=strict_numeric, min_value=1.0,
+                             max_value=ISO_MAX_TILE))
+    if type(info["snap"]) is not bool:
+        raise ValueError(f"{label}.isometric.snap はboolにしてください。")
+    asset.iso_enabled = True
+    asset.iso_snap = info["snap"]
+    # The isometric coordinates are authoritative. px/py remain projected
+    # scene coordinates for old renderers, hit tests, and scroll viewports.
+    asset.px, asset.py = isometric_to_world(
+        asset.iso_x, asset.iso_y, asset.iso_z,
+        asset.iso_tile_width, asset.iso_tile_height)
+
+
 @dataclass
 class ScrollGroup:
     """Viewport and member IDs. Scroll displacement is preview-only and not persisted."""
@@ -2866,6 +3054,7 @@ class Asset:
     button_se: Optional[str] = None  # Refers to assets.se.<key> for buttons.
     toggle_default: str = "off"   # Toggle only: initial state, either off or on.
     toggle_group: Optional[str] = None  # Exclusive group ID.  Only one member may be ON.
+    scene_transition: Optional[dict[str, Any]] = None  # Normal buttons only; saved target scene(s).
     event_owner_uid: Optional[str] = None  # A show-event asset is embedded in its toggle.
     event_layer: Optional[int] = None  # Absolute stack index for JSON round-trips.
     events: list[dict[str, str]] = field(default_factory=list)  # Toggle: show/hide; buttons: show/hide/toggle_scroll_group.
@@ -2877,6 +3066,13 @@ class Asset:
     rotation: float = 0.0       # CCW radians in Y-up coordinates.
     flip_x: bool = False       # Mirror final local image horizontally (including both button states).
     flip_y: bool = False       # Mirror final local image vertically.
+    iso_enabled: bool = False  # Only image assets can use diamond-grid coordinates.
+    iso_x: float = 0.0
+    iso_y: float = 0.0
+    iso_z: float = 0.0         # Tile-height units; positive raises the image.
+    iso_tile_width: float = ISO_DEFAULT_TILE_WIDTH
+    iso_tile_height: float = ISO_DEFAULT_TILE_HEIGHT
+    iso_snap: bool = False     # Optional integer-grid snapping on solo drag.
     critical: bool = False
     prefetch: bool = False
     animation_se: Optional[str] = None  # Refers to assets.se.<key>; animation assets only.
@@ -3436,12 +3632,21 @@ def load_visual(asset: Asset) -> None:
             if frame is None:
                 raise ValueError(f"スプライト '{asset.key}' が存在しません。")
             asset.image = extract_sprite(atlas.image, frame)
-            if asset.kind == "button":
+            if asset.kind in ("button", "button_uv", "toggle_uv"):
                 pressed_key = asset.pressed_key or asset.key
-                pressed_frame = next((f for f in atlas.frames if f.name == pressed_key), None)
-                if pressed_frame is None:
-                    raise ValueError(f"押下中スプライト '{pressed_key}' が存在しません。")
-                asset.pressed_image = extract_sprite(atlas.image, pressed_frame)
+                pressed_path = asset.pressed_source or asset.source
+                if pressed_path.suffix.casefold() == ".plist":
+                    pressed_atlas = atlas if pressed_path == asset.source else load_atlas(pressed_path)
+                    pressed_frame = next((f for f in pressed_atlas.frames if f.name == pressed_key), None)
+                    if pressed_frame is None:
+                        raise ValueError(f"押下中スプライト '{pressed_key}' が存在しません。")
+                    asset.pressed_image = extract_sprite(pressed_atlas.image, pressed_frame)
+                else:
+                    with Image.open(pressed_path) as pressed_src:
+                        bounds = validate_uv_rect(asset.pressed_uv_rect or
+                              (0, 0, *pressed_src.size), pressed_src.size)
+                        x, y, w, h = bounds
+                        asset.pressed_image = pressed_src.crop((x, y, x + w, y + h)).convert("RGBA")
         elif suffix in (".png", ".jpg", ".jpeg") and asset.kind in ("image", "button_uv", "toggle_uv", "window"):
             with Image.open(asset.source) as source:
                 if source.width * source.height > MAX_IMAGE_PIXELS:
@@ -3457,11 +3662,19 @@ def load_visual(asset: Asset) -> None:
                     nx, ny, nw, nh = validate_uv_rect(asset.uv_rect, original_size)
                     asset.image = source.crop((nx, ny, nx + nw, ny + nh)).convert("RGBA")
                     pressed_path = ensure_asset_path(asset.pressed_source or asset.source)
-                    with Image.open(pressed_path) as pressed_src:
-                        if pressed_src.width * pressed_src.height > MAX_IMAGE_PIXELS:
-                            raise ValueError("押下中画像の画素数が上限を超えています。")
-                        px, py, pw, ph = validate_uv_rect(asset.pressed_uv_rect, pressed_src.size)
-                        asset.pressed_image = pressed_src.crop((px, py, px + pw, py + ph)).convert("RGBA")
+                    if pressed_path.suffix.casefold() == ".plist":
+                        atlas = load_atlas(pressed_path)
+                        pressed_key = asset.pressed_key or asset.key
+                        frame = next((f for f in atlas.frames if f.name == pressed_key), None)
+                        if frame is None:
+                            raise ValueError(f"押下中スプライト '{pressed_key}' がありません")
+                        asset.pressed_image = extract_sprite(atlas.image, frame)
+                    else:
+                        with Image.open(pressed_path) as pressed_src:
+                            if pressed_src.width * pressed_src.height > MAX_IMAGE_PIXELS:
+                                raise ValueError("押下中画像の画素数が上限を超えています。")
+                            px, py, pw, ph = validate_uv_rect(asset.pressed_uv_rect, pressed_src.size)
+                            asset.pressed_image = pressed_src.crop((px, py, px + pw, py + ph)).convert("RGBA")
                 elif asset.uv_rect is not None:
                     x, y, w, h = validate_uv_rect(asset.uv_rect, original_size)
                     asset.image = source.crop((x, y, x + w, y + h)).convert("RGBA")
@@ -4846,7 +5059,7 @@ class AudioPlayer:
     @staticmethod
     def _vgmstream_path() -> Optional[Path]:
         """Only use the explicitly supplied local decoder, never shell/PATH search."""
-        script_folder = Path(__file__).resolve().parent
+        script_folder = TOOL_DIR
         candidates = [script_folder / VGMSTREAM_RELATIVE_EXE]
         # Also support launching from a dedicated working directory.
         working_candidate = Path.cwd().resolve() / VGMSTREAM_RELATIVE_EXE
@@ -5090,7 +5303,7 @@ class AudioPlayer:
             if needs_vgmstream:
                 decoder = self._vgmstream_path()
                 if decoder is None:
-                    expected = Path(__file__).resolve().parent / VGMSTREAM_RELATIVE_EXE
+                    expected = TOOL_DIR / VGMSTREAM_RELATIVE_EXE
                     messagebox.showerror(
                         APP_NAME + " - HCA再生",
                         "HCAの再生にはvgmstream-cli.exeが必要です。\n\n"
@@ -5750,6 +5963,212 @@ class ToggleEventWindow(tk.Toplevel):
             self.editor.edit_canvas.focus_set()
 
 
+def parse_background_button_spec(value: Any, label: str = "assets.background.main.button"
+                                 ) -> tuple[bool, Optional[str], Optional[dict[str, Any]]]:
+    """Validate the optional scene-wide background hit region (schema v2 extension).
+
+    This is not a visual sprite; the background remains painted only once.
+    """
+    if value is None:
+        return False, None, None
+    if not isinstance(value, dict) or set(value) - {"se", "transition"}:
+        raise ValueError(f"{label}: se / transition のみ指定してください。")
+    sound = value.get("se")
+    if sound is not None:
+        if not isinstance(sound, str):
+            raise ValueError(f"{label}.se: 登録済みSE名を文字列で指定してください。")
+        sound = safe_asset_key(sound)
+        if sound.startswith("se."):
+            raise ValueError(f"{label}.se: SE名のみ指定してください。")
+    transition = validate_scene_transition(value.get("transition"), label + ".transition")
+    return True, sound, transition
+
+
+class SceneTransitionDialog(tk.Toplevel):
+    """Scene transition registration for normal / conditional button navigation."""
+    def __init__(self, editor: "SceneEditor", owner_uid: str) -> None:
+        super().__init__(editor)
+        self.editor, self.owner_uid = editor, owner_uid
+        self.is_background = owner_uid == "__background_button__"
+        owner = None if self.is_background else editor._asset_by_uid(owner_uid)
+        self.title("背景全体ボタンの設定" if self.is_background else
+                   "シーン遷移登録 — " + (owner.name if owner else ""))
+        self.transient(editor)
+        self.minsize(560, 475)
+        self.geometry("670x540")
+        config = (copy.deepcopy(editor.background_button_transition) if self.is_background else
+                  copy.deepcopy(owner.scene_transition) if owner else None)
+        self.mode_var = tk.StringVar(value=config["mode"] if config else "normal")
+        self.normal_scene_var = tk.StringVar(value=config.get("scene", "") if config else "")
+        self.condition_var = tk.StringVar()
+        self.route_scene_var = tk.StringVar()
+        self.routes: list[dict[str, str]] = copy.deepcopy(config.get("routes", [])) if config else []
+        self.scene_names = available_scene_names()
+        container = ttk.Frame(self, padding=12)
+        container.pack(fill="both", expand=True)
+        ttk.Label(container, text=("背景全体のクリック動作" if self.is_background else
+                                  "ボタン押下時のシーン遷移"),
+                  font=("", 11, "bold")).pack(anchor="w")
+        ttk.Label(container, text="遷移先は ./out/scene に保存済みのシーンから選択します。",
+                  foreground="#6c7682").pack(anchor="w", pady=(3, 8))
+        if self.is_background:
+            controls = ttk.LabelFrame(container, text="背景全体ボタン", padding=8)
+            controls.pack(fill="x", pady=(0, 8))
+            self.background_enabled_var = tk.BooleanVar(value=True)
+            ttk.Checkbutton(controls, text="シーン背景の全領域をボタンにする",
+                            variable=self.background_enabled_var).pack(anchor="w")
+            se_line = ttk.Frame(controls)
+            se_line.pack(fill="x", pady=(4, 0))
+            ttk.Label(se_line, text="クリック時のSE:").pack(side="left")
+            self.background_se_var = tk.StringVar(value=editor.background_button_se or "（なし）")
+            ttk.Combobox(se_line, textvariable=self.background_se_var, state="readonly",
+                         values=["（なし）", *sorted(editor.audio["se"])], width=25).pack(side="left", padx=6)
+            ttk.Label(controls, text="通常のボタンが優先されます。背景画像は描画し直しません。",
+                      foreground="#6c7682").pack(anchor="w", pady=(4, 0))
+        modes = ttk.Frame(container)
+        modes.pack(fill="x")
+        for mode, label in (("normal", "通常（遷移先1件）"), ("conditional", "条件付き（条件と遷移先の組）")):
+            ttk.Radiobutton(modes, text=label, variable=self.mode_var, value=mode,
+                            command=self._update_mode).pack(side="left", padx=(0, 15))
+        self.normal_panel = ttk.LabelFrame(container, text="通常遷移", padding=10)
+        ttk.Label(self.normal_panel, text="遷移先シーン:").pack(side="left")
+        self.normal_combo = ttk.Combobox(self.normal_panel, textvariable=self.normal_scene_var,
+                                         state="readonly", values=self.scene_names, width=31)
+        self.normal_combo.pack(side="left", fill="x", expand=True, padx=(8, 5))
+        self.conditional_panel = ttk.LabelFrame(container, text="条件付き遷移（最大64件）", padding=9)
+        table_box = ttk.Frame(self.conditional_panel)
+        table_box.pack(fill="both", expand=True)
+        self.table = ttk.Treeview(table_box, columns=("condition", "scene"), show="headings",
+                                   selectmode="browse", height=8)
+        self.table.heading("condition", text="条件名（英字と_）")
+        self.table.heading("scene", text="遷移先シーン")
+        self.table.column("condition", width=200)
+        self.table.column("scene", width=280)
+        self.table.pack(side="left", fill="both", expand=True)
+        scroller = ttk.Scrollbar(table_box, orient="vertical", command=self.table.yview)
+        scroller.pack(side="right", fill="y")
+        self.table.configure(yscrollcommand=scroller.set)
+        self.table.bind("<<TreeviewSelect>>", self._select_row)
+        inputs = ttk.Frame(self.conditional_panel)
+        inputs.pack(fill="x", pady=(8, 4))
+        ttk.Label(inputs, text="条件名:").pack(side="left")
+        ttk.Entry(inputs, textvariable=self.condition_var, width=19).pack(side="left", padx=(3, 8))
+        ttk.Label(inputs, text="遷移先:").pack(side="left")
+        self.route_combo = ttk.Combobox(inputs, textvariable=self.route_scene_var,
+                                        state="readonly", width=22, values=self.scene_names)
+        self.route_combo.pack(side="left", fill="x", expand=True, padx=(5, 0))
+        actions = ttk.Frame(self.conditional_panel)
+        actions.pack(fill="x")
+        ttk.Button(actions, text="追加 / 選択行を更新", command=self._upsert).pack(side="left")
+        ttk.Button(actions, text="選択解除", command=self._clear_selection).pack(side="left", padx=5)
+        ttk.Button(actions, text="選択行を削除", command=self._remove).pack(side="left")
+        ttk.Button(actions, text="遷移先一覧を更新", command=self._reload_scenes).pack(side="right")
+        footer = ttk.Frame(container)
+        footer.pack(side="bottom", fill="x", pady=(10, 0))
+        ttk.Button(footer, text="保存", command=self._save).pack(side="right")
+        ttk.Button(footer, text="キャンセル", command=self.destroy).pack(side="right", padx=(0, 8))
+        ttk.Button(footer, text=("背景ボタンを解除" if self.is_background else "遷移登録を解除"),
+                   command=self._clear).pack(side="left")
+        self._update_mode()
+        self._refresh_table()
+        editor._place_child_window(self, editor, (670, 620 if self.is_background else 550))
+
+    def _reload_scenes(self) -> None:
+        self.scene_names = available_scene_names()
+        self.normal_combo.configure(values=self.scene_names)
+        self.route_combo.configure(values=self.scene_names)
+
+    def _update_mode(self) -> None:
+        self.normal_panel.pack_forget()
+        self.conditional_panel.pack_forget()
+        if self.mode_var.get() == "normal":
+            self.normal_panel.pack(fill="x", pady=(10, 0))
+        else:
+            self.conditional_panel.pack(fill="both", expand=True, pady=(10, 0))
+
+    def _refresh_table(self) -> None:
+        self.table.delete(*self.table.get_children())
+        for index, route in enumerate(self.routes):
+            self.table.insert("", "end", iid=str(index), values=(route["condition"], route["scene"]))
+
+    def _select_row(self, _event=None) -> None:
+        chosen = self.table.selection()
+        if not chosen:
+            return
+        route = self.routes[int(chosen[0])]
+        self.condition_var.set(route["condition"])
+        self.route_scene_var.set(route["scene"])
+
+    def _clear_selection(self) -> None:
+        self.table.selection_remove(*self.table.selection())
+        self.condition_var.set("")
+        self.route_scene_var.set("")
+
+    def _upsert(self) -> None:
+        condition = self.condition_var.get().strip()
+        destination = self.route_scene_var.get()
+        if not SCENE_CONDITION_PATTERN.fullmatch(condition) or len(condition) > 128:
+            messagebox.showerror(APP_NAME, "条件名は英字（A-Z/a-z）と_のみ使用できます。", parent=self)
+            return
+        if destination not in available_scene_names():
+            messagebox.showerror(APP_NAME, "保存済みの遷移先シーンを選択してください。", parent=self)
+            return
+        selected = self.table.selection()
+        index = int(selected[0]) if selected else None
+        if any(route["condition"] == condition for i, route in enumerate(self.routes) if i != index):
+            messagebox.showerror(APP_NAME, "同じ条件名は複数登録できません。", parent=self)
+            return
+        if index is None:
+            if len(self.routes) >= MAX_SCENE_ROUTES:
+                messagebox.showerror(APP_NAME, "条件は最大64件です。", parent=self)
+                return
+            self.routes.append({"condition": condition, "scene": destination})
+            index = len(self.routes) - 1
+        else:
+            self.routes[index] = {"condition": condition, "scene": destination}
+        self._refresh_table()
+        self.table.selection_set(str(index))
+        self.table.see(str(index))
+        self._clear_selection()
+
+    def _remove(self) -> None:
+        selected = self.table.selection()
+        if not selected:
+            return
+        self.routes.pop(int(selected[0]))
+        self._refresh_table()
+        self._clear_selection()
+
+    def _save(self) -> None:
+        try:
+            if self.mode_var.get() == "normal":
+                spec = ({"mode": "normal", "scene": self.normal_scene_var.get()}
+                        if self.normal_scene_var.get() else None)
+            else:
+                spec = ({"mode": "conditional", "routes": copy.deepcopy(self.routes)}
+                        if self.routes else None)
+            if not self.is_background and spec is None:
+                raise ValueError("遷移先シーンまたは条件付き遷移を指定してください。")
+            if self.is_background:
+                self.editor.set_background_button_config(
+                    self.background_enabled_var.get(),
+                    None if self.background_se_var.get() == "（なし）" else self.background_se_var.get(),
+                    spec)
+            else:
+                self.editor.set_button_scene_transition(self.owner_uid, spec)
+        except (OSError, ValueError, TypeError) as exc:
+            messagebox.showerror(APP_NAME, str(exc), parent=self)
+            return
+        self.destroy()
+
+    def _clear(self) -> None:
+        if self.is_background:
+            self.editor.set_background_button_config(False, None, None)
+        else:
+            self.editor.set_button_scene_transition(self.owner_uid, None)
+        self.destroy()
+
+
 class ButtonScrollEventWindow(tk.Toplevel):
     """Configure persistent scroll-group commands on a regular button press.
 
@@ -6056,6 +6475,19 @@ class ExclusiveToggleGroupDialog(tk.Toplevel):
             self.refresh_list()
 
     def _select_uv(self, asset: Asset) -> bool:
+        if asset.source.suffix.casefold() == ".plist":
+            picker = PlistButtonStateDialog(self, asset.source, asset.key,
+                asset.pressed_key or asset.key, asset.button_se,
+                self.editor.audio["se"], toggle_mode=True)
+            if picker.result is None:
+                return False
+            off, on, se, _ = picker.result
+            asset.key, asset.pressed_key = off, on
+            asset.button_se = se
+            asset.pressed_source = asset.source
+            asset.uv_rect = asset.pressed_uv_rect = None
+            load_visual(asset)
+            return True
         dialog = ButtonUVDialog(self, asset.source,
             normal=asset.uv_rect, pressed=asset.pressed_uv_rect,
             se=asset.button_se, se_keys=self.editor.audio["se"],
@@ -6099,13 +6531,9 @@ class ExclusiveToggleGroupDialog(tk.Toplevel):
                 if picker.result is None:
                     return
                 off_key, on_key, se, _ = picker.result
-                by_name = {frame.name: frame for frame in atlas.frames}
-                off_image = extract_sprite(atlas.image, by_name[off_key])
-                on_image = extract_sprite(atlas.image, by_name[on_key])
-                source = generated_sprite_png(off_image)
-                on_path = generated_sprite_png(on_image)
-                off_rect = (0, 0, *off_image.size)
-                on_rect = (0, 0, *on_image.size)
+                off_rect = on_rect = None
+                on_path = source
+                selected_keys = (off_key, on_key)
                 name_hint = Path(off_key).stem
             else:
                 with Image.open(source) as image:
@@ -6123,7 +6551,9 @@ class ExclusiveToggleGroupDialog(tk.Toplevel):
             name = self._unique_member_name(name_hint)
             asset = Asset(name=name, kind="toggle_uv", source=source,
                           uv_rect=off_rect, pressed_uv_rect=on_rect,
-                          pressed_source=on_path, button_se=se, toggle_default="off")
+                          pressed_source=on_path, button_se=se, toggle_default="off",
+                          key=selected_keys[0] if source.suffix.casefold() == ".plist" else "",
+                          pressed_key=selected_keys[1] if source.suffix.casefold() == ".plist" else None)
             load_visual(asset)
             if asset.missing:
                 raise ValueError(asset.missing)
@@ -6554,7 +6984,7 @@ class ScrollWorkspaceDialog(tk.Toplevel):
     """Unclipped, zoomable placement view for scroll-group children.
 
     Coordinates are the *original scene coordinates*.  Assets can be positioned
-    beyond the 1920x1080 scene and the group clip without any scene-size clamp.
+    beyond the 1280x720 scene and the group clip without any scene-size clamp.
     The viewport and scene borders are guides only; runtime preview still clips.
     """
     MIN_ZOOM, MAX_ZOOM = 0.035, 5.0
@@ -6624,6 +7054,8 @@ class ScrollWorkspaceDialog(tk.Toplevel):
                         command=self.request_draw).pack(side='left', padx=(0, 10))
         ttk.Checkbutton(snap_row, text='等間隔スナップ', variable=self.editor.spacing_snap_enabled,
                         command=self.request_draw).pack(side='left')
+        ttk.Button(snap_row, text='やり直す (Ctrl+Y)', command=self.redo).pack(side='right', padx=3)
+        ttk.Button(snap_row, text='元に戻す (Ctrl+Z)', command=self.undo).pack(side='right', padx=3)
         hint = ttk.Label(self,text="左ドラッグ: 配置 / ハンドル: 拡縮・回転 / 空白ドラッグ: 範囲選択 / Ctrl・Shift: 複数選択 / ホイール: ズーム / 中・右ドラッグ: パン / 矢印: 移動",
                          foreground="#687887",padding=(11,4))
         hint.pack(anchor="w")
@@ -6650,6 +7082,8 @@ class ScrollWorkspaceDialog(tk.Toplevel):
         self.canvas.bind("<Button-5>",self.wheel)
         self.canvas.bind("<Escape>",self.escape)
         self.canvas.bind("<Control-z>",self.undo)
+        self.canvas.bind("<Control-y>",self.redo)
+        self.canvas.bind("<Control-Shift-Z>",self.redo)
         for key in ("Left","Right","Up","Down"):
             self.canvas.bind(f"<{key}>",self.arrow)
             self.canvas.bind(f"<Shift-{key}>",self.arrow)
@@ -6677,6 +7111,8 @@ class ScrollWorkspaceDialog(tk.Toplevel):
         ttk.Button(controls,text="座標・倍率・回転を反映",command=self.apply_numbers).grid(
             row=5,column=0,columnspan=2,sticky="ew",pady=7)
         ttk.Button(side,text="画像・UV設定を編集…",command=self.edit_uv).pack(
+            fill="x",padx=8,pady=3)
+        ttk.Button(side,text="画像のアイソメトリック座標…",command=self.edit_iso).pack(
             fill="x",padx=8,pady=3)
         ttk.Button(side,text="グループの所属アセットを編集…",command=self.edit_group).pack(
             fill="x",padx=8,pady=3)
@@ -6797,6 +7233,18 @@ class ScrollWorkspaceDialog(tk.Toplevel):
             c.create_rectangle(vx0,vy0,vx1,vy1,outline='#28ddf0',dash=(7,4),width=2)
             primary=self._asset(self.primary)
             if primary is not None and len(self.selected)==1:
+                if primary.kind == "image" and primary.iso_enabled:
+                    ground_y = primary.py - primary.iso_z * primary.iso_tile_height
+                    half_w, half_h = primary.iso_tile_width / 2, primary.iso_tile_height / 2
+                    corners = [self._map(primary.px, ground_y+half_h),
+                               self._map(primary.px+half_w, ground_y),
+                               self._map(primary.px, ground_y-half_h),
+                               self._map(primary.px-half_w, ground_y)]
+                    c.create_polygon(*sum(([x,y] for x,y in corners), []),
+                                     outline="#69dbf4", dash=(4,3), fill="", width=2)
+                    c.create_line(*self._map(primary.px,ground_y),
+                                  *self._map(primary.px,primary.py),
+                                  fill="#69dbf4", dash=(3,2))
                 handles=self._handles(primary)
                 c.create_line(*handles['n'],*handles['rotate'],fill=SELECTION_COLOR,width=2)
                 for label,(x,y) in handles.items():
@@ -7009,6 +7457,7 @@ class ScrollWorkspaceDialog(tk.Toplevel):
                 px,py,_,_,_=d['originals'][a.uid]
                 a.px=px+delta[0]
                 a.py=py+delta[1]
+                sync_image_iso_from_world(a, snap=(len(d['members']) == 1))
         elif mode=='rotate':
             a=d['asset']
             px,py,_,_,rot=d['originals'][a.uid]
@@ -7043,6 +7492,7 @@ class ScrollWorkspaceDialog(tk.Toplevel):
             a.sx,a.sy=nsx,nsy
             a.px=ox-(cs*nsx*olx-sn*nsy*oly)
             a.py=oy-(sn*nsx*olx+cs*nsy*oly)
+            sync_image_iso_from_world(a)
         d['changed']=True
         self._sync_numbers()
         self.request_draw()
@@ -7080,6 +7530,7 @@ class ScrollWorkspaceDialog(tk.Toplevel):
         if d:
             for a in d.get('members',[]):
                 a.px,a.py,a.sx,a.sy,a.rotation=d['originals'][a.uid]
+                sync_image_iso_from_world(a)
             self.drag=None
             self.request_draw()
         else:
@@ -7147,6 +7598,7 @@ class ScrollWorkspaceDialog(tk.Toplevel):
         for a in self._members():
             if a.uid in self.selected:
                 a.px+=dx;a.py+=dy
+                sync_image_iso_from_world(a)
         self.editor.request_draw('both')
         self._sync_numbers();self.request_draw()
         return 'break'
@@ -7169,8 +7621,25 @@ class ScrollWorkspaceDialog(tk.Toplevel):
         if (a.px,a.py,a.sx,a.sy,a.rotation)==updated:return
         self.editor._push_undo()
         a.px,a.py,a.sx,a.sy,a.rotation=updated
+        sync_image_iso_from_world(a)
         self.editor.request_draw('both')
         self._sync_numbers();self.request_draw()
+
+    def edit_iso(self)->None:
+        a=self._asset(self.primary)
+        if a is None or a.kind != "image":
+            messagebox.showinfo(APP_NAME, "画像アセットを選択してください。", parent=self)
+            return
+        self.editor.select(a.uid)
+        self.editor.edit_selected_isometric(a.uid)
+        dialog = next((child for child in reversed(self.editor.winfo_children())
+                       if isinstance(child, tk.Toplevel) and child.winfo_exists()
+                       and child.title().startswith("アイソメトリック座標")), None)
+        if dialog is not None:
+            self.wait_window(dialog)
+        if self.winfo_exists():
+            self._sync_numbers()
+            self.request_draw()
 
     def edit_uv(self)->None:
         a=self._asset(self.primary)
@@ -7202,6 +7671,14 @@ class ScrollWorkspaceDialog(tk.Toplevel):
 
     def undo(self,_e:Any=None)->str:
         self.editor.undo()
+        if self.name not in self.editor.scroll_groups:
+            self.close()
+        else:
+            self._refresh_members()
+        return 'break'
+
+    def redo(self,_e:Any=None)->str:
+        self.editor.redo()
         if self.name not in self.editor.scroll_groups:
             self.close()
         else:
@@ -7257,6 +7734,10 @@ class SceneEditor(tk.Tk):
         self.background_image: Optional[Image.Image] = None
         self.background_critical = True
         self.background_prefetch = False
+        self.background_button_enabled = False
+        self.background_button_se: Optional[str] = None
+        self.background_button_transition: Optional[dict[str, Any]] = None
+        self._background_button_press: Optional[tuple[float, float]] = None
         self.bg_critical_var = tk.BooleanVar(value=True)
         self.bg_prefetch_var = tk.BooleanVar(value=False)
         self.audio: dict[str, dict[str, dict[str, str]]] = {"bgm": {}, "se": {}}
@@ -7293,12 +7774,25 @@ class SceneEditor(tk.Tk):
         self.pressed_button_uid: Optional[str] = None
         self.toggle_states: dict[str, str] = {}  # preview state; persisted initial state lives on Asset
         self.button_scroll_states: dict[str, bool] = {}  # preview-only latched button commands, by group name
+        # Other-scene preview state stays separate from the editable scene and undo history.
+        self._preview_scene_state: Optional[dict[str, Any]] = None
+        self._preview_context_depth = 0
+        self._preview_scene_name: Optional[str] = None
+        self._preview_history: list[Optional[str]] = []
+        self.preview_scene_label = tk.StringVar(value="編集中のシーン")
+        self.preview_condition_var = tk.StringVar(value="（条件未選択）")
         self._tick_job: Optional[str] = None
         self._property_updating = False
         # Property numbers are adjusted with the wheel rather than label dragging.
 
         # Editing state snapshots hold references to decoded images; never duplicate pixel buffers.
         self._undo_stack: list[dict[str, Any]] = []
+        self._redo_stack: list[dict[str, Any]] = []
+        self.asset_search_var = tk.StringVar(value="")
+        self.asset_filter_var = tk.StringVar(value="すべて")
+        self.asset_count_var = tk.StringVar(value="0 件")
+        self._saved_signature: Optional[str] = None
+        self._dirty_refresh_job: Optional[str] = None
         self._asset_clipboard: Optional[Asset] = None  # Internal clipboard; share decoded image buffers.
         self._asset_clipboard_scroll_group: Optional[str] = None
         self._asset_row_drag_source: Optional[str] = None
@@ -7317,30 +7811,47 @@ class SceneEditor(tk.Tk):
         self._background_cache: dict[tuple[int, int, int], Image.Image] = {}
         self._audio_refresh: Optional[Any] = None
         self._make_ui()
-        self.bind("<Control-z>", self.undo)
-        self.bind("<Control-c>", self.copy_selected)
-        self.bind("<Control-v>", self.paste_asset)
+        self.bind("<Control-z>", self._shortcut_undo)
+        self.bind("<Control-c>", self._shortcut_copy)
+        self.bind("<Control-v>", self._shortcut_paste)
         self.bind("<Control-s>", lambda _: self.save_scene())
         self.bind("<Control-Shift-S>", lambda _: self.save_as_scene())
+        self.bind("<Control-y>", self._shortcut_redo)
+        self.bind("<Control-Shift-Z>", self._shortcut_redo)
+        self.bind("<Control-o>", lambda _: self.open_scene())
+        self.bind("<Control-n>", lambda _: self.new_scene())
+        self.bind("<Control-f>", self.focus_asset_search)
+        self.bind("<F3>", self.focus_asset_search)
+        self.bind("<F1>", self.show_keyboard_help)
+        self.scene_name.trace_add("write", lambda *_: self._schedule_dirty_indicator())
+        self.asset_search_var.trace_add("write", lambda *_: self._on_asset_filter_change())
+        self.asset_filter_var.trace_add("write", lambda *_: self._on_asset_filter_change())
+        self._mark_document_clean()
         self._startup_draw_job: Optional[str] = self.after(120, self._startup_draw)
+        self.after_idle(self._refresh_preview_conditions)
         self.protocol("WM_DELETE_WINDOW", self.quit_app)
 
     def _make_ui(self) -> None:
-        toolbar = ttk.Frame(self, padding=(9, 8))
+        top_toolbar = ttk.Frame(self, padding=(9, 6))
+        top_toolbar.pack(fill="x")
+        toolbar = ttk.Frame(top_toolbar)
         toolbar.pack(fill="x")
         ttk.Label(toolbar, text="シーン名:").pack(side="left")
         scene_entry = ttk.Entry(toolbar, textvariable=self.scene_name, width=18)
         scene_entry.pack(side="left", padx=(4, 12))
         ttk.Button(toolbar, text="新規", command=self.new_scene).pack(side="left", padx=2)
         ttk.Button(toolbar, text="元に戻す (Ctrl+Z)", command=self.undo).pack(side="left", padx=2)
+        ttk.Button(toolbar, text="やり直す (Ctrl+Y)", command=self.redo).pack(side="left", padx=2)
         ttk.Button(toolbar, text="コピー", command=lambda: self.copy_selected(force=True)).pack(side="left", padx=2)
         ttk.Button(toolbar, text="貼り付け", command=lambda: self.paste_asset(force=True)).pack(side="left", padx=2)
         ttk.Button(toolbar, text="開く", command=self.open_scene).pack(side="left", padx=2)
         ttk.Button(toolbar, text="保存", command=self.save_scene).pack(side="left", padx=2)
         ttk.Button(toolbar, text="別名保存", command=self.save_as_scene).pack(side="left", padx=2)
-        ttk.Separator(toolbar, orient="vertical").pack(side="left", fill="y", padx=9)
+        toolbar = ttk.Frame(top_toolbar)
+        toolbar.pack(fill="x", pady=(4, 0))
         ttk.Button(toolbar, text="背景を設定", command=self.pick_background).pack(side="left", padx=2)
         ttk.Button(toolbar, text="背景を削除", command=self.remove_background).pack(side="left", padx=2)
+        ttk.Button(toolbar, text="背景全体ボタン…", command=self.edit_background_button).pack(side="left", padx=2)
         ttk.Checkbutton(toolbar, text="背景 critical", variable=self.bg_critical_var,
                         command=self.apply_background_flags).pack(side="left", padx=(8, 1))
         ttk.Checkbutton(toolbar, text="prefetch", variable=self.bg_prefetch_var,
@@ -7348,6 +7859,7 @@ class SceneEditor(tk.Tk):
         ttk.Button(toolbar, text="BGM / SE", command=self.edit_audio).pack(side="left", padx=(12, 2))
         ttk.Button(toolbar, text="BGM再生", command=self.play_primary_bgm).pack(side="left", padx=2)
         ttk.Button(toolbar, text="BGM停止", command=lambda: self.audio_player.stop("bgm")).pack(side="left", padx=2)
+        ttk.Button(toolbar, text="操作ガイド (F1)", command=self.show_keyboard_help).pack(side="left", padx=(18, 2))
 
         main = ttk.PanedWindow(self, orient="horizontal")
         main.pack(fill="both", expand=True, padx=8, pady=(0, 6))
@@ -7355,10 +7867,19 @@ class SceneEditor(tk.Tk):
         right_shell = ttk.Frame(main)
         main.add(left, weight=7)
         main.add(right_shell, weight=4)
-        # Scrollable inspector keeps all editing controls accessible on 720p screens.
-        self.inspector_canvas = tk.Canvas(right_shell, highlightthickness=0, borderwidth=0,
+        # Preview and inspector are independently resizable. The preview stays
+        # visible while scrolling the potentially very long asset inspector.
+        self.right_panes = ttk.PanedWindow(right_shell, orient="vertical")
+        self.right_panes.pack(fill="both", expand=True)
+        preview_area = ttk.Frame(self.right_panes)
+        inspector_holder = ttk.Frame(self.right_panes)
+        self.right_panes.add(preview_area, weight=4)
+        self.right_panes.add(inspector_holder, weight=5)
+        # Only the lower inspector scrolls. The preview no longer pushes
+        # the asset list completely below the fold on smaller displays.
+        self.inspector_canvas = tk.Canvas(inspector_holder, highlightthickness=0, borderwidth=0,
                                           bg="#f0f0f0", width=445)
-        inspector_scroll = ttk.Scrollbar(right_shell, orient="vertical",
+        inspector_scroll = ttk.Scrollbar(inspector_holder, orient="vertical",
                                          command=self.inspector_canvas.yview)
         inspector_scroll.pack(side="right", fill="y")
         self.inspector_canvas.pack(side="left", fill="both", expand=True)
@@ -7402,6 +7923,7 @@ class SceneEditor(tk.Tk):
         self.edit_canvas.bind("<ButtonRelease-1>", self.editor_release)
         self.edit_canvas.bind("<Button-3>", self.editor_context)
         self.edit_canvas.bind("<Delete>", lambda _: self.delete_selected())
+        self.edit_canvas.bind("<Control-a>", self.select_all_assets)
         self.edit_canvas.bind("<Control-d>", lambda _: self.duplicate_selected())
         self.edit_canvas.bind("<Escape>", self._escape_editor)
         self.edit_canvas.bind("<Motion>", self._editor_hover)
@@ -7412,14 +7934,30 @@ class SceneEditor(tk.Tk):
                          foreground="#6c7682", padding=(3, 6))
         hint.pack(anchor="w")
 
-        preview_header = ttk.Frame(right)
+        preview_header = ttk.Frame(preview_area)
         preview_header.pack(fill="x")
         ttk.Label(preview_header, text="プレビュー（16:9）", padding=(3, 5)).pack(side="left")
         ttk.Checkbutton(preview_header, text="編集表示と同期",
                         variable=self.preview_sync_visibility,
                         command=self._on_preview_visibility_sync_change).pack(side="right", padx=(2, 4))
-        self.preview_canvas = tk.Canvas(right, bg="#181d26", height=285, highlightthickness=0)
-        self.preview_canvas.pack(fill="x", padx=(5, 2))
+        preview_scene_row = ttk.Frame(preview_area, padding=(5, 2))
+        preview_scene_row.pack(fill="x")
+        ttk.Label(preview_scene_row, text="プレビュー中:").pack(side="left")
+        ttk.Label(preview_scene_row, textvariable=self.preview_scene_label,
+                  width=14, anchor="w").pack(side="left", padx=(2, 5))
+        self.preview_back_button = ttk.Button(preview_scene_row, text="前のシーン", width=10,
+                                              command=self.preview_scene_back, state="disabled")
+        self.preview_back_button.pack(side="left", padx=2)
+        ttk.Button(preview_scene_row, text="編集シーンへ戻る", command=self.reset_preview_scene).pack(side="right", padx=2)
+        preview_condition_row = ttk.Frame(preview_area, padding=(5, 2))
+        preview_condition_row.pack(fill="x")
+        ttk.Label(preview_condition_row, text="条件付き遷移の確認:").pack(side="left", padx=(0, 5))
+        self.preview_condition_combo = ttk.Combobox(preview_condition_row, width=19, state="readonly",
+                                                     textvariable=self.preview_condition_var,
+                                                     values=("（条件未選択）",))
+        self.preview_condition_combo.pack(side="left", fill="x", expand=True)
+        self.preview_canvas = tk.Canvas(preview_area, bg="#181d26", height=200, highlightthickness=0)
+        self.preview_canvas.pack(fill="both", expand=True, padx=(5, 2))
         self.preview_canvas.bind("<Configure>", lambda _: self.request_draw("preview"))
         self.preview_canvas.bind("<ButtonPress-1>", self.preview_click)
         self.preview_canvas.bind("<ButtonRelease-1>", self.preview_release)
@@ -7429,7 +7967,7 @@ class SceneEditor(tk.Tk):
         self.preview_canvas.bind("<Button-4>", self.preview_wheel)
         self.preview_canvas.bind("<Button-5>", self.preview_wheel)
         # Editor-local preview gain controls. These are never part of serialize().
-        preview_audio_row = ttk.Frame(right, padding=(5, 3))
+        preview_audio_row = ttk.Frame(preview_area, padding=(5, 3))
         preview_audio_row.pack(fill='x')
         for kind, caption, var in (
             ('bgm', 'BGM音量', self.preview_bgm_volume_var),
@@ -7448,6 +7986,19 @@ class SceneEditor(tk.Tk):
         asset_header = ttk.Frame(right, padding=(5, 1))
         asset_header.pack(fill="x")
         ttk.Label(asset_header, text="配置アセット（上ほど手前）  |  Ctrl / Shift で複数選択").pack(side="left")
+        ttk.Label(asset_header, textvariable=self.asset_count_var, foreground="#5f6c7a").pack(side="right")
+        search_row = ttk.Frame(right, padding=(5, 2))
+        search_row.pack(fill="x")
+        ttk.Label(search_row, text="検索:").pack(side="left", padx=(0, 3))
+        self.asset_search_entry = ttk.Entry(search_row, textvariable=self.asset_search_var, width=19)
+        self.asset_search_entry.pack(side="left", fill="x", expand=True)
+        self.asset_search_entry.bind("<Escape>", self.clear_asset_search)
+        self.asset_search_entry.bind("<Return>", self.select_first_filtered_asset)
+        ttk.Button(search_row, text="消去", width=4, command=self.clear_asset_search).pack(side="left", padx=3)
+        self.asset_filter_combo = ttk.Combobox(search_row, state="readonly", width=13,
+            textvariable=self.asset_filter_var, values=("すべて", "画像", "ボタン", "トグル", "ウィンドウ",
+            "アニメーション", "表示のみ", "非表示のみ", "イベント内のみ", "スクロール所属のみ"))
+        self.asset_filter_combo.pack(side="left", padx=(3, 0))
         visibility_row = ttk.Frame(right, padding=(5, 2))
         visibility_row.pack(fill="x")
         self.visibility_buttons: dict[str, ttk.Button] = {}
@@ -7489,6 +8040,8 @@ class SceneEditor(tk.Tk):
         self.tree.configure(yscrollcommand=scrollbar.set)
         self.tree.bind("<<TreeviewSelect>>", self.tree_select)
         self.tree.bind("<Delete>", lambda event: self.delete_selected())
+        self.tree.bind("<Control-a>", self.select_all_assets)
+        self.tree.bind("<Control-d>", lambda _: self.duplicate_selected())
         self.tree.bind("<Escape>", lambda event: self.select(None))
         self.tree.bind("<Double-1>", self._tree_double_click)
         self.tree.bind("<Button-3>", self._tree_context)
@@ -7516,8 +8069,9 @@ class SceneEditor(tk.Tk):
         # The name and angle occupy compact full-width rows instead of
         # shifting Y onto the next row beside an unrelated scale field.
         ttk.Label(props, text="名前").grid(row=0, column=0, sticky="w", pady=(4, 2))
-        ttk.Entry(props, textvariable=self.vars["name"], width=18).grid(
-            row=0, column=1, sticky="ew", padx=(0, 12), pady=(4, 2))
+        name_entry = ttk.Entry(props, textvariable=self.vars["name"], width=18)
+        name_entry.grid(row=0, column=1, sticky="ew", padx=(0, 12), pady=(4, 2))
+        name_entry.bind("<Return>", lambda _: self.apply_properties())
         for label_row, left_field, right_field in (
             (1, ("px", "X（px）"), ("py", "Y（px）")),
             (3, ("sx", "倍率 X"), ("sy", "倍率 Y")),
@@ -7527,6 +8081,7 @@ class SceneEditor(tk.Tk):
                 wheel_label.grid(row=label_row, column=column, sticky="w", padx=(0, 10), pady=(4, 1))
                 wheel_entry = ttk.Entry(props, textvariable=self.vars[key], width=18)
                 wheel_entry.grid(row=label_row + 1, column=column, sticky="ew", padx=(0, 12))
+                wheel_entry.bind("<Return>", lambda _: self.apply_properties())
                 for widget in (wheel_label, wheel_entry):
                     for sequence in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
                         widget.bind(sequence, lambda e, n=key: self._property_wheel(e, n))
@@ -7534,6 +8089,7 @@ class SceneEditor(tk.Tk):
         angle_label.grid(row=5, column=0, sticky="w", pady=(5, 2))
         angle_entry = ttk.Entry(props, textvariable=self.vars["degrees"], width=18)
         angle_entry.grid(row=5, column=1, sticky="ew", padx=(0, 12), pady=(5, 2))
+        angle_entry.bind("<Return>", lambda _: self.apply_properties())
         for widget in (angle_label, angle_entry):
             for sequence in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
                 widget.bind(sequence, lambda e: self._property_wheel(e, "degrees"))
@@ -7552,6 +8108,12 @@ class SceneEditor(tk.Tk):
         self.uv_edit_button.pack(side="left", padx=(10, 2))
         self.window_edit_button = ttk.Button(row, text="ウィンドウ設定", command=self.edit_selected_window)
         self.window_edit_button.pack(side="left", padx=(2, 0))
+        iso_row = ttk.Frame(right, padding=(7, 3))
+        iso_row.pack(fill="x")
+        self.iso_edit_button = ttk.Button(iso_row, text="画像のアイソメトリック座標…",
+                                          command=self.edit_selected_isometric)
+        self.iso_edit_button.pack(side="left")
+        ttk.Label(iso_row, text="画像のみ / 2:1等角投影", foreground="#667688").pack(side="left", padx=8)
         sound_row = ttk.Frame(right, padding=(7, 3))
         sound_row.pack(fill="x")
         ttk.Label(sound_row, text="アニメーション / ボタンSE:").pack(side="left")
@@ -7571,6 +8133,154 @@ class SceneEditor(tk.Tk):
         ttk.Label(right, text="アセット一覧をドラッグすると重なり順を変更できます。",
                   foreground="#6c7682", padding=(7, 4)).pack(anchor="w")
         ttk.Label(self, textvariable=self.status_text, padding=(10, 5), anchor="w").pack(fill="x")
+
+    def _document_signature(self) -> str:
+        """Semantic signature: excludes caches, preview state, and temporary visibility.
+
+        This does not read or hash external image data. It detects modifications
+        to the scene document without treating editor-only UI state as unsaved.
+        """
+        fields = ("name", "kind", "source", "window_width", "window_height",
+                  "window_slices", "window_mode", "key", "uv_rect", "pressed_uv_rect",
+                  "pressed_key", "pressed_source", "button_se", "toggle_default",
+                  "toggle_group", "scene_transition", "event_owner_uid", "event_layer",
+                  "events", "px", "py", "sx", "sy", "rotation", "flip_x", "flip_y",
+                  "critical", "prefetch", "animation_se", "uid")
+        content = {
+            "scene": self.scene_name.get(),
+            "assets": [[getattr(a, field_name) for field_name in fields] for a in self.assets],
+            "scroll_groups": {name: {"px": g.px, "py": g.py, "width": g.width,
+                 "height": g.height, "scroll_x": g.scroll_x, "scroll_y": g.scroll_y,
+                 "members": sorted(g.members)} for name, g in self.scroll_groups.items()},
+            "background": str(self.background_file) if self.background_file else None,
+            "background_flags": (self.background_critical, self.background_prefetch),
+            "background_button": (self.background_button_enabled, self.background_button_se,
+                                  self.background_button_transition),
+            "audio": self.audio, "audio_flags": self.audio_flags,
+        }
+        return json.dumps(content, ensure_ascii=False, sort_keys=True, default=str)
+
+    def _mark_document_clean(self) -> None:
+        self._saved_signature = self._document_signature()
+        self._update_dirty_indicator()
+
+    def _has_unsaved_changes(self) -> bool:
+        return self._saved_signature != self._document_signature()
+
+    def _schedule_dirty_indicator(self) -> None:
+        if self._dirty_refresh_job is None and hasattr(self, "_saved_signature"):
+            self._dirty_refresh_job = self.after(180, self._update_dirty_indicator)
+
+    def _update_dirty_indicator(self) -> None:
+        self._dirty_refresh_job = None
+        if self._saved_signature is None:
+            return
+        marker = " *" if self._has_unsaved_changes() else ""
+        self.title(f"{APP_NAME} — {self.scene_name.get()}{marker}")
+
+    def _commit_pending_inspector_changes(self) -> bool:
+        """Apply changed inspector fields before saving or replacing a scene.
+
+        Merely typing into an Entry does not update the Asset object. Without
+        this guard Ctrl+S/new/open/exit could miss the uncommitted field edits.
+        """
+        asset = self.get_selected()
+        if asset is None or not hasattr(self, "vars"):
+            return True
+        pending = (
+            self.vars["name"].get() != asset.name
+            or self.vars["px"].get() != jnum(asset.px)
+            or self.vars["py"].get() != jnum(asset.py)
+            or self.vars["sx"].get() != jnum(asset.sx)
+            or self.vars["sy"].get() != jnum(asset.sy)
+            or self.vars["degrees"].get() != jnum(math.degrees(asset.rotation))
+        )
+        return self.apply_properties() if pending else True
+
+    def _confirm_discard_or_save(self) -> bool:
+        """True means it is safe to proceed, False means the user cancelled."""
+        if not self._commit_pending_inspector_changes():
+            return False
+        if not self._has_unsaved_changes():
+            return True
+        answer = messagebox.askyesnocancel(
+            APP_NAME, "現在のシーンに未保存の変更があります。\n"
+                      "保存してから続行しますか？\n\n"
+                      "はい：保存して続行 / いいえ：保存せず続行 / キャンセル：戻る",
+            parent=self, default=messagebox.CANCEL)
+        if answer is None:
+            return False
+        if answer is False:
+            return True
+        try:
+            path = scene_output_path(self.scene_name.get())
+        except ValueError as exc:
+            messagebox.showerror(APP_NAME, str(exc), parent=self)
+            return False
+        if not self._confirm_scene_overwrite(path):
+            return False
+        return bool(self._write_json(path))
+
+    def show_keyboard_help(self, _event: Any = None) -> str:
+        """A compact in-app command reference, without editing scene data."""
+        dialog = tk.Toplevel(self)
+        dialog.title("操作ガイド / ショートカット")
+        dialog.geometry("660x550")
+        dialog.transient(self)
+        body = ttk.Frame(dialog, padding=12)
+        body.pack(fill="both", expand=True)
+        guide = tk.Text(body, wrap="word", relief="flat", padx=8, pady=8,
+                        font=("TkDefaultFont", 10), height=20)
+        scrollbar = ttk.Scrollbar(body, orient="vertical", command=guide.yview)
+        guide.configure(yscrollcommand=scrollbar.set)
+        guide.pack(side="left", fill="both", expand=True)
+        scrollbar.pack(side="right", fill="y")
+        guide.insert("1.0", """【シーンと編集履歴】
+Ctrl+N  新規シーン       Ctrl+O  シーンを開く
+Ctrl+S  保存             Ctrl+Shift+S  別名保存
+Ctrl+Z  元に戻す       Ctrl+Y / Ctrl+Shift+Z  やり直す
+
+【アセットを探す・選ぶ】
+Ctrl+F / F3  アセット検索に移動
+検索欄 Enter  最初の検索結果を選択
+検索欄 Esc  検索語を消去
+Ctrl+A  一覧の結果をすべて選択 / 編集キャンバス内のアセットを選択
+Ctrl / Shift + クリック  複数選択
+空白部分をドラッグ  範囲選択
+
+【アセットを編集】
+左ドラッグ  移動         ハンドルをドラッグ  拡縮・回転
+矢印キー  1px移動       Shift+矢印キー  10px移動
+Ctrl+C / Ctrl+V  コピー・貼り付け
+Ctrl+D  複製             Delete  削除
+アセット一覧をドラッグ  レイヤー順変更（絞り込み中は無効）
+
+【画像のアイソメトリック配置】
+画像を右クリック → 「アイソメトリック座標を設定…」で等角X/Y/Zとグリッド幅・高さを指定。
+2:1投影で位置を決め、画像自体の形状や透明度は変更しません。
+ドラッグや矢印キーで移動すると等角X/Yを逆算し、オプションで整数グリッドへ吸着できます。
+
+【背景全体ボタン】
+「背景を設定」→「背景全体ボタン…」で、全面クリックのSE／シーン遷移を設定できます。
+通常のUIボタンを押した場合は、背景ボタンは反応しません。
+
+【スクロールグループ】
+編集対象を「スクロールグループ」にすると枠を選択・編集できます。
+所属アセットの配置には専用配置画面を使用します。
+プレビュー：ホイールで縦、Shift+ホイールで横、ドラッグでスクロール。
+
+【プレビュー同期】
+「プレビュー表示と同期」：プレビューの表示状態を編集画面へ反映。
+「編集表示と同期」：編集画面で手動非表示にしたものをプレビューへ反映。
+BGM / SE音量はプレビュー専用で、シーンJSONには出力しません。
+
+【データ】
+シーンJSONは ./out/scene/ に保存されます。
+編集画面だけの非表示・検索・選択状態はJSONに保存されません。
+""")
+        guide.configure(state="disabled")
+        dialog.bind("<Escape>", lambda _: dialog.destroy())
+        return "break"
 
     def _dialog_initial_dir(self, kind: str) -> str:
         """Scene opens default to ./out/scene; assets default to ./assets."""
@@ -7625,6 +8335,7 @@ class SceneEditor(tk.Tk):
     def _asset_state_copy(asset: Asset) -> Asset:
         copied = copy.copy(asset)
         copied.events = [dict(item) for item in asset.events]
+        copied.scene_transition = copy.deepcopy(asset.scene_transition)
         copied.raster_cache = {}
         return copied
 
@@ -7641,14 +8352,19 @@ class SceneEditor(tk.Tk):
             "background_image": self.background_image,
             "background_critical": self.background_critical,
             "background_prefetch": self.background_prefetch,
+            "background_button_enabled": self.background_button_enabled,
+            "background_button_se": self.background_button_se,
+            "background_button_transition": copy.deepcopy(self.background_button_transition),
             "audio": copy.deepcopy(self.audio),
             "audio_flags": dict(self.audio_flags),
         }
 
     def _push_undo(self, state: Optional[dict[str, Any]] = None) -> None:
         self._undo_stack.append(state if state is not None else self._snapshot())
+        self._redo_stack.clear()
         if len(self._undo_stack) > UNDO_MAX_STEPS:
             del self._undo_stack[0]
+        self._schedule_dirty_indicator()
 
     def undo(self, _event: Any = None) -> str:
         """Undo a completed editing action, not each intermediate mouse-move event."""
@@ -7659,6 +8375,28 @@ class SceneEditor(tk.Tk):
             self.status_text.set("取り消せる編集操作はありません。")
             return "break"
         state = self._undo_stack.pop()
+        self._redo_stack.append(self._snapshot())
+        self._restore_undo_state(state)
+        self.status_text.set("直前の編集操作を取り消しました。")
+        self._schedule_dirty_indicator()
+        return "break"
+
+    def redo(self, _event: Any = None) -> str:
+        if self._drag is not None:
+            self.editor_release(None)
+        if not self._redo_stack:
+            self.status_text.set("やり直せる操作はありません。")
+            return "break"
+        state = self._redo_stack.pop()
+        self._undo_stack.append(self._snapshot())
+        if len(self._undo_stack) > UNDO_MAX_STEPS:
+            del self._undo_stack[0]
+        self._restore_undo_state(state)
+        self.status_text.set("取り消した編集操作をやり直しました。")
+        self._schedule_dirty_indicator()
+        return "break"
+
+    def _restore_undo_state(self, state: dict[str, Any]) -> None:
         self.stop_animations()
         self.audio_player.stop()
         # Re-copy the records so future edits cannot mutate a saved snapshot.
@@ -7684,6 +8422,10 @@ class SceneEditor(tk.Tk):
         self.background_image = state["background_image"]
         self.background_critical = state["background_critical"]
         self.background_prefetch = state["background_prefetch"]
+        self.background_button_enabled = state.get("background_button_enabled", False)
+        self.background_button_se = state.get("background_button_se")
+        self.background_button_transition = copy.deepcopy(state.get("background_button_transition"))
+        self._background_button_press = None
         self.bg_critical_var.set(self.background_critical)
         self.bg_prefetch_var.set(self.background_prefetch)
         self.audio = copy.deepcopy(state["audio"])
@@ -7692,12 +8434,11 @@ class SceneEditor(tk.Tk):
         self._reset_toggle_states()
         self._refresh_event_windows()
         self.refresh_tree()
+        self._refresh_preview_conditions()
         self.select(self.selected_uid, selection=self.selected_uids)
         if self._audio_refresh is not None:
             self._audio_refresh()
         self.request_draw("both")
-        self.status_text.set("直前の編集操作を取り消しました。")
-        return "break"
 
     def _asset_by_uid(self, uid: str) -> Optional[Asset]:
         return next((item for item in self.assets if item.uid == uid), None)
@@ -7821,6 +8562,275 @@ class SceneEditor(tk.Tk):
             if window.winfo_exists():
                 window.destroy()
         self._event_windows.clear()
+
+    def edit_background_button(self) -> None:
+        if self.background_file is None:
+            messagebox.showinfo(APP_NAME, "先に『背景を設定』から背景画像を選択してください。", parent=self)
+            return
+        SceneTransitionDialog(self, "__background_button__")
+
+    def set_background_button_config(self, enabled: bool, se: Optional[str],
+                                     transition: Optional[dict[str, Any]]) -> None:
+        if enabled and self.background_file is None:
+            raise ValueError("先に背景画像を設定してください。")
+        spec = validate_scene_transition(transition, "背景全体ボタン") if enabled else None
+        if se is not None and enabled:
+            se = safe_asset_key(se)
+            if se not in self.audio["se"]:
+                raise ValueError(f"SE '{se}' が登録されていません。")
+        else:
+            se = None
+        if spec is not None:
+            destinations = ([spec["scene"]] if spec["mode"] == "normal" else
+                            [route["scene"] for route in spec["routes"]])
+            missing = [name for name in destinations if name not in available_scene_names()]
+            if missing:
+                raise ValueError("シーンファイルが見つかりません: " + ", ".join(missing))
+        if (enabled == self.background_button_enabled and se == self.background_button_se and
+                spec == self.background_button_transition):
+            return
+        self._push_undo()
+        self.background_button_enabled = bool(enabled)
+        self.background_button_se = se
+        self.background_button_transition = copy.deepcopy(spec)
+        self._background_button_press = None
+        self._refresh_preview_conditions()
+        self.request_draw("preview")
+        self.status_text.set("背景全体ボタンを" + ("設定しました。" if enabled else "解除しました。"))
+
+    def edit_scene_transition(self, button_uid: Optional[str] = None) -> None:
+        asset = self._asset_by_uid(button_uid or self.selected_uid or "")
+        if asset is None or asset.kind not in ("button", "button_uv"):
+            return
+        SceneTransitionDialog(self, asset.uid)
+
+    def set_button_scene_transition(self, button_uid: str, value: Optional[dict[str, Any]]) -> None:
+        asset = self._asset_by_uid(button_uid)
+        if asset is None or asset.kind not in ("button", "button_uv"):
+            raise ValueError("通常ボタンを選択してください。")
+        checked = validate_scene_transition(value, asset.name)
+        if checked is not None:
+            targets = ([checked["scene"]] if checked["mode"] == "normal"
+                       else [item["scene"] for item in checked["routes"]])
+            missing = [name for name in targets if name not in available_scene_names()]
+            if missing:
+                raise ValueError("シーンファイルが見つかりません: " + ", ".join(missing))
+        if asset.scene_transition == checked:
+            return
+        self._push_undo()
+        asset.scene_transition = checked
+        self._refresh_preview_conditions()
+        self.status_text.set(f"{asset.name}: シーン遷移を{'解除' if checked is None else '登録'}しました。")
+
+    @contextmanager
+    def _use_preview_scene(self):
+        """Temporarily expose preview-only resources to the legacy renderer/handlers.
+
+        All assignments are restored before Tk can process another UI event.
+        Mutation-by-rebinding is captured back into the runtime dictionary.
+        """
+        if self._preview_scene_state is None or self._preview_context_depth:
+            yield
+            return
+        state = self._preview_scene_state
+        fields = ("assets", "scroll_groups", "scroll_offsets", "toggle_states",
+                  "button_scroll_states", "playing", "last_frame", "pressed_button_uid",
+                  "_scroll_press", "_scroll_dispatch_click", "_button_pointer_inside",
+                  "background_image", "background_file", "background_button_enabled",
+                  "background_button_se", "background_button_transition",
+                  "_background_button_press", "audio")
+        previous = {field: getattr(self, field, None) for field in fields}
+        self._preview_context_depth += 1
+        try:
+            for field in fields:
+                setattr(self, field, state[field])
+            yield
+        finally:
+            for field in fields:
+                state[field] = getattr(self, field, None)
+            for field, value in previous.items():
+                setattr(self, field, value)
+            self._preview_context_depth -= 1
+
+    def _load_preview_scene_document(self, name: str) -> dict[str, Any]:
+        """Validate and load a saved scene without changing editable state."""
+        name = safe_scene_name(name)
+        path = scene_output_path(name)
+        if path.is_symlink() or not path.is_file():
+            raise ValueError(f"遷移先のシーンが見つかりません: {name}")
+        if path.stat().st_size > MAX_SCENE_JSON_BYTES:
+            raise ValueError("シーンJSONがサイズ上限を超えています。")
+        with path.open("r", encoding="utf-8-sig") as reader:
+            root = json.load(reader)
+        if not isinstance(root, dict) or type(root.get("version")) is not int or root["version"] not in (1, 2, 3):
+            raise ValueError("遷移先のシーンJSONのversionが不正です。")
+        if safe_scene_name(root.get("scene", "")) != name:
+            raise ValueError(f"シーンファイル名とscene名が一致しません: {name}")
+        resources = root.get("assets")
+        if not isinstance(resources, dict):
+            raise ValueError("遷移先にassetsがありません。")
+        critical, prefetch = root.get("critical", []), root.get("prefetch", [])
+        if not isinstance(critical, list) or not isinstance(prefetch, list):
+            raise ValueError("critical/prefetchは配列にしてください。")
+        strict = root["version"] in (1, 2)
+        main, warnings = read_new_scene_assets(resources, set(critical), set(prefetch), path.parent,
+                                                strict_numeric=strict)
+        all_assets, extra_warnings = read_toggle_events(resources, main, path.parent,
+                                                        strict_numeric=strict)
+        warnings.extend(extra_warnings)
+        asset_order = root.get("asset_order")
+        if asset_order is not None:
+            if (not isinstance(asset_order, list) or
+                    len(asset_order) != len(set(asset_order)) or
+                    set(asset_order) != {asset.full_key for asset in main}):
+                raise ValueError("遷移先のasset_orderが不正です。")
+            indices = {ref: i for i, ref in enumerate(asset_order)}
+            main.sort(key=lambda a: indices[a.full_key])
+            children = [a for a in all_assets if a.event_owner_uid]
+            ordered: list[Optional[Asset]] = [None] * len(all_assets)
+            for child in children:
+                if child.event_layer is None:
+                    continue
+                if child.event_layer >= len(ordered) or ordered[child.event_layer] is not None:
+                    raise ValueError("遷移先のイベントレイヤーが重複しています。")
+                ordered[child.event_layer] = child
+            remaining = iter(main + [a for a in children if a.event_layer is None])
+            all_assets = [a if a is not None else next(remaining) for a in ordered]
+        if asset_order is None:
+            children = [a for a in all_assets if a.event_owner_uid is not None]
+            if children and all(a.event_layer is not None for a in children):
+                ordered = [None] * len(all_assets)
+                for child in children:
+                    if child.event_layer >= len(ordered) or ordered[child.event_layer] is not None:
+                        raise ValueError("遷移先のイベントレイヤーが重複しています。")
+                    ordered[child.event_layer] = child
+                roots = iter(main)
+                all_assets = [a if a is not None else next(roots) for a in ordered]
+        scroll_groups = read_scroll_groups(root.get("scroll_groups"), all_assets,
+                                           strict_numeric=strict)
+        validate_scroll_toggle_events(all_assets, scroll_groups)
+        audio: dict[str, dict[str, dict[str, str]]] = {"bgm": {}, "se": {}}
+        for kind in ("bgm", "se"):
+            entries = resources.get(kind, {})
+            if not isinstance(entries, dict):
+                raise ValueError(f"遷移先のassets.{kind}が不正です。")
+            for key, entry in entries.items():
+                safe_asset_key(key)
+                audio[kind][key] = {"file": str(resolve_reference(entry["file"], path.parent))}
+        bg_image = None
+        bg_path = None
+        bg_entries = resources.get("background", {})
+        if not isinstance(bg_entries, dict):
+            raise ValueError("遷移先のbackgroundが不正です。")
+        preview_bg_button = (False, None, None)
+        if "main" in bg_entries:
+            preview_bg_button = parse_background_button_spec(bg_entries["main"].get("button"))
+            bg_path = resolve_reference(bg_entries["main"]["file"], path.parent)
+            with Image.open(bg_path) as src:
+                if src.width * src.height > MAX_IMAGE_PIXELS:
+                    raise ValueError("背景画像が画素上限を超えています。")
+                bg_image = src.convert("RGBA")
+        return {"assets": all_assets, "scroll_groups": scroll_groups,
+                "scroll_offsets": {}, "toggle_states": {
+                    a.uid: a.toggle_default for a in all_assets if a.kind == "toggle_uv"},
+                "button_scroll_states": {}, "playing": {}, "last_frame": {},
+                "pressed_button_uid": None, "_scroll_press": None,
+                "_scroll_dispatch_click": False, "_button_pointer_inside": False,
+                "background_image": bg_image, "background_file": bg_path,
+                "background_button_enabled": preview_bg_button[0],
+                "background_button_se": preview_bg_button[1],
+                "background_button_transition": preview_bg_button[2],
+                "_background_button_press": None,
+                "audio": audio, "warnings": warnings}
+
+    def _refresh_preview_conditions(self) -> None:
+        active_assets = (self._preview_scene_state["assets"]
+                         if self._preview_scene_state is not None else self.assets)
+        transitions = [a.scene_transition for a in active_assets
+                       if a.kind in ("button", "button_uv") and a.scene_transition]
+        bg_transition = (self._preview_scene_state["background_button_transition"]
+                         if self._preview_scene_state is not None else self.background_button_transition)
+        if bg_transition is not None:
+            transitions.append(bg_transition)
+        names = sorted({route["condition"] for t in transitions
+                        if t["mode"] == "conditional" for route in t["routes"]}, key=str.casefold)
+        choices = ["（条件未選択）", *names]
+        current = self.preview_condition_var.get()
+        self.preview_condition_combo.configure(values=choices)
+        if current not in choices:
+            self.preview_condition_var.set(choices[0])
+
+    def _set_preview_scene(self, scene: str, *, add_history: bool = True) -> None:
+        """Switch only the preview renderer; preserve unsaved editor scene and undo."""
+        if self._preview_context_depth:
+            self.after_idle(lambda: self._set_preview_scene(scene, add_history=add_history))
+            return
+        try:
+            state = self._load_preview_scene_document(scene)
+        except (OSError, ValueError, TypeError, KeyError, StopIteration,
+                json.JSONDecodeError, MemoryError) as exc:
+            messagebox.showerror(APP_NAME, f"プレビューのシーン遷移に失敗しました:\n{exc}", parent=self)
+            return
+        if add_history:
+            self._preview_history.append(self._preview_scene_name)
+        self.audio_player.stop("bgm")
+        self.audio_player.stop("se")
+        self._preview_scene_state = state
+        self._preview_scene_name = scene
+        self.preview_scene_label.set(scene)
+        self.preview_shapes.clear()
+        self._background_button_press = None
+        self.preview_back_button.configure(state="normal" if self._preview_history else "disabled")
+        self._refresh_preview_conditions()
+        self.request_draw("preview")
+        self.status_text.set(f"プレビューをシーン '{scene}' に切り替えました。編集シーンは変更していません。")
+        if state["warnings"]:
+            messagebox.showwarning(APP_NAME, "シーン読込時の注意:\n"+"\n".join(state["warnings"][:8]), parent=self)
+
+    def reset_preview_scene(self, *, clear_history: bool = True) -> None:
+        if self._preview_context_depth:
+            self.after_idle(lambda: self.reset_preview_scene(clear_history=clear_history))
+            return
+        if self._preview_scene_state is not None:
+            self.audio_player.stop("bgm")
+            self.audio_player.stop("se")
+        self._preview_scene_state = None
+        self._preview_scene_name = None
+        if clear_history:
+            self._preview_history.clear()
+        self.preview_scene_label.set("編集中のシーン")
+        self.preview_shapes.clear()
+        self._background_button_press = None
+        self.preview_back_button.configure(state="normal" if self._preview_history else "disabled")
+        self._refresh_preview_conditions()
+        self.request_draw("preview")
+
+    def preview_scene_back(self) -> None:
+        if not self._preview_history:
+            return
+        old = self._preview_history.pop()
+        if old is None:
+            self.reset_preview_scene(clear_history=False)
+        else:
+            self._set_preview_scene(old, add_history=False)
+        self.preview_back_button.configure(state="normal" if self._preview_history else "disabled")
+
+    def _run_button_scene_transition(self, asset: Asset) -> None:
+        self._run_transition_spec(asset.scene_transition, asset.name)
+
+    def _run_transition_spec(self, config: Optional[dict[str, Any]], label: str) -> None:
+        if not config:
+            return
+        if config["mode"] == "normal":
+            destination = config["scene"]
+        else:
+            chosen = self.preview_condition_var.get()
+            destination = next((route["scene"] for route in config["routes"]
+                                if route["condition"] == chosen), None)
+            if destination is None:
+                self.status_text.set(f"{label}: 遷移条件が一致しません。プレビューの『遷移条件』を選択してください。")
+                return
+        self.after_idle(lambda name=destination: self._set_preview_scene(name))
 
     def edit_button_scroll_events(self, button_uid: Optional[str] = None) -> None:
         owner = self._asset_by_uid(button_uid or self.selected_uid or "")
@@ -8190,6 +9200,7 @@ class SceneEditor(tk.Tk):
                 child.name = self._unique_asset_name(child)
                 child.px += offset
                 child.py += y_offset
+                sync_image_iso_from_world(child)
                 self.assets.append(child)
                 if child.kind == "toggle_uv":
                     self.toggle_states[child.uid] = child.toggle_default
@@ -8233,6 +9244,7 @@ class SceneEditor(tk.Tk):
         self.request_draw("both")
 
     def request_draw(self, which: str = "both") -> None:
+        self._schedule_dirty_indicator()
         if self._needs_draw is None:
             self._needs_draw = which
             self._draw_job = self.after(12, self._flush_draw)
@@ -8355,6 +9367,9 @@ class SceneEditor(tk.Tk):
         return output
 
     def draw_canvas(self, key: str) -> None:
+        if key == "preview" and self._preview_scene_state is not None and self._preview_context_depth == 0:
+            with self._use_preview_scene():
+                return self.draw_canvas(key)
         canvas = self.edit_canvas if key == "edit" else self.preview_canvas
         viewport = self.viewport(canvas)
         self.viewports[key] = viewport
@@ -8389,6 +9404,18 @@ class SceneEditor(tk.Tk):
                 canvas.create_polygon(*sum(([x, y] for x, y in polygon), []),
                                       outline=border, fill="", width=2 if asset.uid in self.selected_uids else 1)
                 if asset.uid == self.selected_uid and len(self.selected_uids) == 1:
+                    if asset.kind == "image" and asset.iso_enabled:
+                        # One diamond at the projected ground-plane footpoint.
+                        ground_y = asset.py - asset.iso_z * asset.iso_tile_height
+                        w, h = asset.iso_tile_width / 2, asset.iso_tile_height / 2
+                        vertices = [(asset.px, ground_y+h), (asset.px+w, ground_y),
+                                    (asset.px, ground_y-h), (asset.px-w, ground_y)]
+                        pts = [self.world_to_screen("edit", px, py) for px,py in vertices]
+                        canvas.create_polygon(*sum(([px,py] for px,py in pts), []),
+                                              outline="#69dbf4", dash=(4,3), fill="", width=2)
+                        center = self.world_to_screen("edit", asset.px, ground_y)
+                        top = self.world_to_screen("edit", asset.px, asset.py)
+                        canvas.create_line(*center, *top, fill="#69dbf4", dash=(3,2))
                     self._draw_handles(canvas, asset, key)
         if key == "edit":
             self._draw_scroll_group_overlays()
@@ -8425,6 +9452,91 @@ class SceneEditor(tk.Tk):
                                         x + HANDLE_RADIUS, y + HANDLE_RADIUS,
                                         outline="#253245", fill=SELECTION_COLOR, tags=tags)
 
+    @staticmethod
+    def _asset_kind_caption(asset: Asset) -> str:
+        if asset.kind == "image" and asset.iso_enabled:
+            return "画像（等角座標）"
+        return {"image": "画像", "button": "ボタン", "button_uv": "ボタン",
+                "toggle_uv": "トグル", "window": "ウィンドウ",
+                "animation": "アニメ"}.get(asset.kind, asset.kind)
+
+    def _asset_matches_filter(self, asset: Asset) -> bool:
+        query = self.asset_search_var.get().strip().casefold()
+        owner = self._asset_by_uid(asset.event_owner_uid) if asset.event_owner_uid else None
+        group = self._scroll_group_of(asset.uid)
+        if query and not any(query in str(v).casefold() for v in (
+                asset.name, asset.source, asset.full_key, self._asset_kind_caption(asset),
+                owner.name if owner else "", group.name if group else "",
+                asset.toggle_group or "")):
+            return False
+        category = self.asset_filter_var.get()
+        if category == "画像": return asset.kind == "image"
+        if category == "ボタン": return asset.kind in ("button", "button_uv")
+        if category == "トグル": return asset.kind == "toggle_uv"
+        if category == "ウィンドウ": return asset.kind == "window"
+        if category == "アニメーション": return asset.kind == "animation"
+        if category == "表示のみ": return asset.uid not in self.editor_hidden_uids
+        if category == "非表示のみ": return asset.uid in self.editor_hidden_uids
+        if category == "イベント内のみ": return asset.event_owner_uid is not None
+        if category == "スクロール所属のみ": return group is not None
+        return True
+
+    @staticmethod
+    def _text_input_focused(event: tk.Event) -> bool:
+        widget = getattr(event, "widget", None)
+        return isinstance(widget, (tk.Entry, ttk.Entry, tk.Text, ttk.Combobox, tk.Spinbox))
+
+    def _shortcut_undo(self, event: tk.Event) -> Optional[str]:
+        return None if self._text_input_focused(event) else self.undo(event)
+
+    def _shortcut_redo(self, event: tk.Event) -> Optional[str]:
+        return None if self._text_input_focused(event) else self.redo(event)
+
+    def _shortcut_copy(self, event: tk.Event) -> Optional[str]:
+        return None if self._text_input_focused(event) else self.copy_selected(event)
+
+    def _shortcut_paste(self, event: tk.Event) -> Optional[str]:
+        return None if self._text_input_focused(event) else self.paste_asset(event)
+
+    def focus_asset_search(self, _event: Any = None) -> str:
+        self.asset_search_entry.focus_set()
+        self.asset_search_entry.selection_range(0, tk.END)
+        return "break"
+
+    def clear_asset_search(self, _event: Any = None) -> str:
+        self.asset_search_var.set("")
+        self.asset_search_entry.focus_set()
+        return "break"
+
+    def select_first_filtered_asset(self, _event: Any = None) -> str:
+        items = self.tree.get_children()
+        if items:
+            uid = items[0]
+            self.select(uid)
+            self.tree.focus_set()
+            self.tree.see(uid)
+        return "break"
+
+    def select_all_assets(self, _event: Any = None) -> str:
+        # Search filters restrict Ctrl+A in the list to the visible results.
+        if _event is not None and _event.widget == self.tree:
+            matched = set(self.tree.get_children())
+        else:
+            matched = (self._editor_visible_uids() if self.selection_mode.get() == "asset"
+                       else set())
+        primary = next((a.uid for a in reversed(self.assets) if a.uid in matched), None)
+        self.select(primary, selection=matched)
+        return "break"
+
+    def _on_asset_filter_change(self) -> None:
+        """Avoid batch actions on entries hidden by the current search filter."""
+        matched = {asset.uid for asset in self.assets if self._asset_matches_filter(asset)}
+        if not self.selected_uids.issubset(matched):
+            remaining = self.selected_uids & matched
+            primary = self.selected_uid if self.selected_uid in remaining else next(iter(remaining), None)
+            self.select(primary, selection=remaining)
+        self.refresh_tree()
+
     def refresh_tree(self) -> None:
         previous = set(self.selected_uids)
         scroll = self.tree.yview()
@@ -8434,7 +9546,11 @@ class SceneEditor(tk.Tk):
                 self.tree.delete(child)
             preview_shown = (self._preview_visible_uids()
                              if self.editor_sync_preview_visibility.get() else None)
+            visible_rows = 0
             for a in reversed(self.assets):
+                if not self._asset_matches_filter(a):
+                    continue
+                visible_rows += 1
                 owner = self._asset_by_uid(a.event_owner_uid) if a.event_owner_uid else None
                 label = f"↳ {a.name} [追加表示: {owner.name if owner else '不明'}]" if owner else a.name
                 if a.toggle_group:
@@ -8448,7 +9564,7 @@ class SceneEditor(tk.Tk):
                           "非表示" if manual_hidden else
                           "非表示（プレビュー）" if preview_hidden else "表示")
                 self.tree.insert("", "end", iid=a.uid, text=label,
-                                 values=(status, "動作" if a.category == "animation" else "UI", a.source.name),
+                                 values=(status, self._asset_kind_caption(a), a.source.name),
                                  tags=("hidden",) if manual_hidden or preview_hidden else ())
             self.tree.tag_configure("hidden", foreground="#8c939e")
             retained = [uid for uid in previous if self.tree.exists(uid)]
@@ -8458,6 +9574,7 @@ class SceneEditor(tk.Tk):
             self._syncing_tree_selection = False
         if scroll:
             self.tree.yview_moveto(scroll[0])
+        self.asset_count_var.set(f"{visible_rows} / {len(self.assets)} 件")
         self._update_layer_buttons()
 
     def _update_layer_buttons(self) -> None:
@@ -8531,6 +9648,8 @@ class SceneEditor(tk.Tk):
         """Record a candidate row; click and double-click remain ordinary selection."""
         self._asset_row_drag_source = None
         self._asset_row_drag_changed = False
+        if self.asset_search_var.get().strip() or self.asset_filter_var.get() != "すべて":
+            return  # A filtered subset is not a valid complete layer permutation.
         if event.state & (0x1 | 0x4) or len(self.selected_uids) > 1:
             return  # Preserve Ctrl/Shift multi-selection instead of reordering rows.
         if self.tree.identify_region(event.x, event.y) not in ("cell", "tree"):
@@ -8670,6 +9789,10 @@ class SceneEditor(tk.Tk):
             menu.add_command(label="選択したアセットの表示を反転",
                              command=self.toggle_selected_editor_visibility)
             menu.add_separator()
+        if asset.kind == "image":
+            menu.add_command(label="アイソメトリック座標を設定…",
+                             command=lambda uid=uid: self.edit_selected_isometric(uid))
+            menu.add_separator()
         if asset.kind == "toggle_uv" and asset.toggle_group:
             menu.add_command(label="複数トグルスイッチのグループを編集",
                 command=lambda group=asset.toggle_group: self.edit_exclusive_toggle_group(group))
@@ -8677,6 +9800,8 @@ class SceneEditor(tk.Tk):
         if asset.kind in ("button", "button_uv"):
             menu.add_command(label="押下時のスクロールイベント…",
                              command=lambda: self.edit_button_scroll_events(uid))
+            menu.add_command(label="シーン遷移登録",
+                             command=lambda uid=uid: self.edit_scene_transition(uid))
             menu.add_separator()
         elif asset.kind == "toggle_uv":
             menu.add_command(label="イベントの追加", command=lambda: self.edit_toggle_events(uid))
@@ -8741,6 +9866,7 @@ class SceneEditor(tk.Tk):
             self.toggle_default_var.set(asset.toggle_default if asset is not None
                                         and asset.kind == "toggle_uv" else "off")
             self.window_edit_button.configure(state="normal" if asset is not None and asset.kind == "window" else "disabled")
+            self.iso_edit_button.configure(state="normal" if asset is not None and asset.kind == "image" else "disabled")
             self.uv_edit_button.configure(state="normal" if asset is not None
                 and asset.kind in ("image", "button_uv", "toggle_uv")
                 and asset.source.suffix.casefold() in (".png", ".jpg", ".jpeg")
@@ -8801,6 +9927,7 @@ class SceneEditor(tk.Tk):
         self.preview_volume_text[kind].set(f"{volume}%")
         self.audio_player.set_volume(kind, volume)
 
+    @preview_scene_scoped
     def play_primary_bgm(self) -> None:
         collection = self.audio["bgm"]
         if not collection:
@@ -8817,10 +9944,10 @@ class SceneEditor(tk.Tk):
                 self._push_undo()
                 asset.critical, asset.prefetch = values
 
-    def apply_properties(self) -> None:
+    def apply_properties(self) -> bool:
         asset = self.get_selected()
         if asset is None:
-            return
+            return True
         try:
             name = safe_asset_key(self.vars["name"].get())
             if any(other is not asset and other.name == name and other.category == asset.category
@@ -8839,7 +9966,7 @@ class SceneEditor(tk.Tk):
                     raise ValueError("ウィンドウの描画サイズが上限を超えています。")
         except ValueError as exc:
             messagebox.showerror(APP_NAME, str(exc), parent=self)
-            return
+            return False
         next_values = (name, px, py, sx, sy, math.radians(degrees),
                        self.flags["critical"].get(), self.flags["prefetch"].get())
         old_values = (asset.name, asset.px, asset.py, asset.sx, asset.sy, asset.rotation,
@@ -8848,10 +9975,12 @@ class SceneEditor(tk.Tk):
             self._push_undo()
         (asset.name, asset.px, asset.py, asset.sx, asset.sy, asset.rotation,
          asset.critical, asset.prefetch) = next_values
+        sync_image_iso_from_world(asset)
         self.refresh_tree()
         self._refresh_event_windows()
         self.select(asset.uid)
         self.request_draw("both")
+        return True
 
     def _property_wheel(self, event: tk.Event, field_name: str) -> str:
         steps = wheel_steps(event)
@@ -8900,6 +10029,7 @@ class SceneEditor(tk.Tk):
         self._push_undo()
         asset.px = next_values["px"]
         asset.py = next_values["py"]
+        sync_image_iso_from_world(asset)
         asset.sx = next_values["sx"]
         asset.sy = next_values["sy"]
         asset.rotation = math.radians(next_values["degrees"])
@@ -8982,6 +10112,8 @@ class SceneEditor(tk.Tk):
             if target.kind == "window":
                 menu.add_command(label="ウィンドウ設定を編集", command=self.edit_selected_window)
             if target.kind == "image":
+                menu.add_command(label="アイソメトリック座標を設定…",
+                                 command=lambda uid=target.uid: self.edit_selected_isometric(uid))
                 menu.add_command(label="ボタンへの変更", command=self.convert_selected_to_button)
             elif target.kind in ("button_uv", "button", "toggle_uv"):
                 image_menu = tk.Menu(menu, tearoff=False)
@@ -9005,8 +10137,12 @@ class SceneEditor(tk.Tk):
             elif target.kind in ("button", "button_uv"):
                 menu.add_command(label="押下時のスクロールイベント…",
                                  command=lambda uid=target.uid: self.edit_button_scroll_events(uid))
+                menu.add_command(label="シーン遷移登録",
+                                 command=lambda uid=target.uid: self.edit_scene_transition(uid))
             if target.kind in ("image", "button_uv", "toggle_uv") and target.source.suffix.casefold() in (".png", ".jpg", ".jpeg"):
                 menu.add_command(label="UV範囲を編集", command=self.edit_selected_uv)
+            elif target.kind in ("button", "button_uv", "toggle_uv") and target.source.suffix.casefold() == ".plist":
+                menu.add_command(label="plistの状態画像を編集", command=self.edit_selected_uv)
             if target.kind in ("button_uv", "button", "toggle_uv"):
                 sound_menu = tk.Menu(menu, tearoff=False)
                 sound_menu.add_command(label="なし", command=lambda uid=target.uid: self.set_button_se_from_menu(uid, None))
@@ -9029,12 +10165,15 @@ class SceneEditor(tk.Tk):
             menu.add_command(label="複製", command=self.duplicate_selected)
             menu.add_command(label="削除", command=self.delete_selected)
         else:
+            menu.add_command(label="背景全体ボタン…", command=self.edit_background_button)
+            menu.add_separator()
             menu.add_command(label="スクロールグループを作成 / 管理…", command=self.edit_scroll_groups)
             menu.add_separator()
             menu.add_command(label="複数トグルスイッチを配置（2個以上・排他）",
                              command=lambda: self.edit_exclusive_toggle_group())
             menu.add_command(label="ウィンドウの追加（9スライス / PNG / JPG）", command=lambda: self.add_asset("window"))
             menu.add_command(label="画像を配置（PNG / JPG / plist）", command=lambda: self.add_asset("image"))
+            menu.add_command(label="画像をアイソメトリック座標で配置…", command=self.add_isometric_image)
             menu.add_command(label="画像をUVで配置（PNG / JPG）", command=lambda: self.add_asset("image_uv"))
             menu.add_command(label="ボタンをUVで配置（PNG / JPG）", command=lambda: self.add_asset("button_uv"))
             menu.add_command(label="トグルボタンを配置（PNG / JPG / plist）", command=lambda: self.add_asset("toggle_uv"))
@@ -9101,8 +10240,7 @@ class SceneEditor(tk.Tk):
     def convert_button_toggle(self, uid: str, to_toggle: bool) -> None:
         """Switch button type while preserving states, SE, transform and layer.
 
-        A plist button is extracted to state PNGs because toggles use separate
-        per-state file/UV records. Event deletion is confirmed and undoable.
+        Plist state identity is kept as plist path + sprite key, without PNG extraction.
         """
         asset = self._asset_by_uid(uid)
         if asset is None:
@@ -9130,30 +10268,14 @@ class SceneEditor(tk.Tk):
             if not accepted:
                 return
         try:
-            # Complete potentially failing texture conversion before editing the model.
-            if to_toggle and asset.kind == "button":
-                atlas = load_atlas(ensure_asset_path(asset.source))
-                by_name = {frame.name: frame for frame in atlas.frames}
-                normal_frame = by_name.get(asset.key)
-                pushed_frame = by_name.get(asset.pressed_key or asset.key)
-                if normal_frame is None or pushed_frame is None:
-                    raise ValueError("変換元のplistスプライトが見つかりません。")
-                idle_image = extract_sprite(atlas.image, normal_frame)
-                on_image = extract_sprite(atlas.image, pushed_frame)
-                new_source = generated_sprite_png(idle_image)
-                new_pressed = generated_sprite_png(on_image)
-                normal_rect = (0, 0, *idle_image.size)
-                pushed_rect = (0, 0, *on_image.size)
             self._push_undo()
             if to_toggle:
                 if asset.kind == "button":
-                    asset.source = new_source
-                    asset.pressed_source = new_pressed
-                    asset.uv_rect = normal_rect
-                    asset.pressed_uv_rect = pushed_rect
-                    asset.key = ""
-                    asset.pressed_key = None
+                    asset.pressed_source = asset.source
+                    asset.uv_rect = None
+                    asset.pressed_uv_rect = None
                 asset.kind = "toggle_uv"
+                asset.scene_transition = None
                 asset.toggle_default = "off"
                 asset.events = [dict(e) for e in asset.events if e["type"] == "show_scroll_group"]
                 self.toggle_states[asset.uid] = "off"
@@ -9208,21 +10330,29 @@ class SceneEditor(tk.Tk):
             asset.events.clear()
             self._refresh_event_windows()
         if asset.kind in ("button_uv", "toggle_uv"):
-            selected_uv = asset.uv_rect if state == "normal" else asset.pressed_uv_rect
-            if selected_uv is None:
-                self.undo()
-                messagebox.showerror(APP_NAME, "UV範囲が設定されていません。", parent=self)
-                return
-            if state == "pressed" and asset.pressed_source is not None:
-                asset.source = asset.pressed_source
-            asset.uv_rect = selected_uv
+            if asset.source.suffix.casefold() == ".plist":
+                if state == "pressed":
+                    asset.source = asset.pressed_source or asset.source
+                    asset.key = asset.pressed_key or asset.key
+                asset.uv_rect = None
+            else:
+                selected_uv = asset.uv_rect if state == "normal" else asset.pressed_uv_rect
+                if selected_uv is None:
+                    self.undo()
+                    messagebox.showerror(APP_NAME, "UV範囲が設定されていません。", parent=self)
+                    return
+                if state == "pressed" and asset.pressed_source is not None:
+                    asset.source = asset.pressed_source
+                asset.uv_rect = selected_uv
             asset.pressed_uv_rect = None
             asset.pressed_source = None
+            asset.pressed_key = None
         else:
             if state == "pressed":
                 asset.key = asset.pressed_key or asset.key
             asset.pressed_key = None
         asset.kind = "image"
+        asset.scene_transition = None
         asset.toggle_group = None
         self._repair_toggle_groups()
         self.toggle_states.pop(asset.uid, None)
@@ -9368,8 +10498,7 @@ class SceneEditor(tk.Tk):
                 source = picker_window.source_path
             elif kind in ("button_uv", "toggle_uv"):
                 if kind == "toggle_uv" and source.suffix.casefold() == ".plist":
-                    # State records require file+UV. Preserve trimmed/rotated
-                    # atlas frames by exporting each chosen sprite as a PNG.
+                    # Store original plist + frame keys. PNGs are for preview only.
                     atlas = load_atlas(source)
                     if not atlas.frames:
                         raise ValueError("plist内に選択できるスプライトがありません。")
@@ -9381,13 +10510,10 @@ class SceneEditor(tk.Tk):
                         return
                     off_key, on_key, button_se, toggle_default = picker_plist.result
                     frames_by_name = {frame.name: frame for frame in atlas.frames}
-                    off_image = extract_sprite(atlas.image, frames_by_name[off_key])
-                    on_image = extract_sprite(atlas.image, frames_by_name[on_key])
                     name_hint = Path(off_key).stem
-                    source = generated_sprite_png(off_image)
-                    pressed_source = generated_sprite_png(on_image)
-                    uv_rect = (0, 0, *off_image.size)
-                    pressed_uv_rect = (0, 0, *on_image.size)
+                    key, pressed_key = off_key, on_key
+                    pressed_source = source
+                    uv_rect = pressed_uv_rect = None
                 else:
                     if source.suffix.casefold() not in (".png", ".jpg", ".jpeg"):
                         raise ValueError("UVボタンにはPNG / JPG、トグルボタンにはplistも指定できます。")
@@ -9495,6 +10621,121 @@ class SceneEditor(tk.Tk):
         self._refresh_event_windows()
         return asset
 
+    def add_isometric_image(self) -> None:
+        """Create an ordinary image source, then configure its iso position."""
+        asset = self.add_asset("image")
+        if asset is not None:
+            self.edit_selected_isometric(asset.uid, start_enabled=True)
+
+    def edit_selected_isometric(self, uid: Optional[str] = None,
+                                *, start_enabled: bool = False) -> None:
+        """Image-only isometric position editor; does not warp the image raster."""
+        asset = self._asset_by_uid(uid) if uid else self.get_selected()
+        if asset is None or asset.kind != "image":
+            return
+        dialog = tk.Toplevel(self)
+        dialog.title(f"アイソメトリック座標 — {asset.name}")
+        dialog.geometry("470x440")
+        dialog.minsize(415, 390)
+        dialog.transient(self)
+        panel = ttk.Frame(dialog, padding=14)
+        panel.pack(fill="both", expand=True)
+        enable = tk.BooleanVar(value=asset.iso_enabled or start_enabled)
+        snap = tk.BooleanVar(value=asset.iso_snap)
+        defaults = {"x": asset.iso_x, "y": asset.iso_y, "z": asset.iso_z,
+                    "tile_width": asset.iso_tile_width, "tile_height": asset.iso_tile_height}
+        if not asset.iso_enabled:
+            defaults["x"], defaults["y"] = world_to_isometric(
+                asset.px, asset.py, defaults["z"], defaults["tile_width"], defaults["tile_height"])
+        fields = {key: tk.StringVar(value=jnum(value)) for key, value in defaults.items()}
+        ttk.Checkbutton(panel, text="この画像をアイソメトリック座標で配置する",
+                        variable=enable).pack(anchor="w", pady=(0, 9))
+        field_panel = ttk.Frame(panel)
+        field_panel.pack(fill="x")
+        for row, (key, caption) in enumerate((
+                ("x", "等角 X（グリッド単位）"), ("y", "等角 Y（グリッド単位）"),
+                ("z", "高さ Z（グリッド高の倍数）"),
+                ("tile_width", "グリッド幅（シーン単位）"),
+                ("tile_height", "グリッド高（シーン単位）"))):
+            ttk.Label(field_panel, text=caption).grid(row=row, column=0, sticky="w", pady=4)
+            ttk.Entry(field_panel, textvariable=fields[key], width=20).grid(
+                row=row, column=1, sticky="ew", padx=(12, 0), pady=4)
+        field_panel.columnconfigure(1, weight=1)
+        ttk.Checkbutton(panel, text="画像をドラッグした際、等角X/Yを整数グリッドへ吸着",
+                        variable=snap).pack(anchor="w", pady=(9, 5))
+        projected = tk.StringVar()
+        ttk.Label(panel, textvariable=projected, foreground="#3b6478").pack(anchor="w", pady=(4, 6))
+
+        def numbers() -> dict[str, float]:
+            values = {}
+            for key, variable in fields.items():
+                lower = 1.0 if key.startswith("tile_") else -ISO_MAX_COORD
+                upper = ISO_MAX_TILE if key.startswith("tile_") else ISO_MAX_COORD
+                values[key] = checked_float(variable.get(), key, min_value=lower, max_value=upper)
+            return values
+
+        def update_projection(*_args: Any) -> None:
+            try:
+                v = numbers()
+                px, py = isometric_to_world(v["x"], v["y"], v["z"],
+                                             v["tile_width"], v["tile_height"])
+                projected.set(f"シーン座標への投影: X = {px:.2f} / Y = {py:.2f}")
+            except ValueError:
+                projected.set("有効な数値を入力してください。")
+
+        def use_current_position() -> None:
+            try:
+                v = numbers()
+                x, y = world_to_isometric(asset.px, asset.py, v["z"],
+                                           v["tile_width"], v["tile_height"])
+                fields["x"].set(jnum(x))
+                fields["y"].set(jnum(y))
+            except ValueError as exc:
+                messagebox.showerror(APP_NAME, str(exc), parent=dialog)
+
+        def commit() -> None:
+            try:
+                v = numbers()
+                new_px, new_py = isometric_to_world(
+                    v["x"], v["y"], v["z"], v["tile_width"], v["tile_height"])
+                if abs(new_px) > 10_000_000 or abs(new_py) > 10_000_000:
+                    raise ValueError("投影後の座標が大きすぎます。")
+            except ValueError as exc:
+                messagebox.showerror(APP_NAME, str(exc), parent=dialog)
+                return
+            old = (asset.iso_enabled, asset.iso_x, asset.iso_y, asset.iso_z,
+                   asset.iso_tile_width, asset.iso_tile_height, asset.iso_snap,
+                   asset.px, asset.py)
+            next_state = (bool(enable.get()), v["x"], v["y"], v["z"],
+                          v["tile_width"], v["tile_height"], bool(snap.get()),
+                          new_px if enable.get() else asset.px,
+                          new_py if enable.get() else asset.py)
+            if old != next_state:
+                self._push_undo()
+                (asset.iso_enabled, asset.iso_x, asset.iso_y, asset.iso_z,
+                 asset.iso_tile_width, asset.iso_tile_height, asset.iso_snap,
+                 asset.px, asset.py) = next_state
+                self._drag_static_cache = None
+                self.refresh_tree()
+                self.select(asset.uid)
+                self.request_draw("both")
+            dialog.destroy()
+
+        for var in fields.values():
+            var.trace_add("write", update_projection)
+        update_projection()
+        ttk.Label(panel, text="座標変換: sceneX=(X−Y)×幅/2, sceneY=−(X+Y)×高/2+Z×高",
+                  foreground="#68788a", wraplength=425).pack(anchor="w", pady=(5, 6))
+        buttons = ttk.Frame(panel)
+        buttons.pack(side="bottom", fill="x", pady=(9, 0))
+        ttk.Button(buttons, text="現在の位置からX/Yを逆算",
+                   command=use_current_position).pack(side="left")
+        ttk.Button(buttons, text="キャンセル", command=dialog.destroy).pack(side="right", padx=3)
+        ttk.Button(buttons, text="適用して閉じる", command=commit).pack(side="right", padx=3)
+        dialog.bind("<Escape>", lambda _e: dialog.destroy())
+        dialog.grab_set()
+        dialog.focus_set()
+
     def edit_selected_window(self) -> None:
         asset = self.get_selected()
         if asset is None or asset.kind != "window":
@@ -9523,7 +10764,38 @@ class SceneEditor(tk.Tk):
     def edit_selected_uv(self) -> None:
         """Adjust an existing PNG/JPG source region without affecting its scene transform."""
         asset = self.get_selected()
-        if asset is None or asset.kind not in ("image", "button_uv", "toggle_uv") or asset.source.suffix.casefold() not in (".png", ".jpg", ".jpeg"):
+        if asset is None or asset.kind not in ("image", "button", "button_uv", "toggle_uv"):
+            return
+        if asset.source.suffix.casefold() == ".plist" and asset.kind in ("button", "button_uv", "toggle_uv"):
+            try:
+                dialog = PlistButtonStateDialog(self, asset.source, asset.key,
+                    asset.pressed_key or asset.key, asset.button_se,
+                    self.audio["se"], toggle_mode=(asset.kind == "toggle_uv"),
+                    default_state=asset.toggle_default)
+            except (OSError, ValueError, TypeError, MemoryError) as exc:
+                messagebox.showerror(APP_NAME, f"plist状態編集画面を開けませんでした:\n{exc}", parent=self)
+                return
+            if dialog.result is None:
+                return
+            if asset.kind == "toggle_uv":
+                off, on, se, default = dialog.result
+            else:
+                off, on, se = dialog.result
+                default = asset.toggle_default
+            if (off, on, se, default) == (asset.key, asset.pressed_key or asset.key,
+                                          asset.button_se, asset.toggle_default):
+                return
+            self._push_undo()
+            asset.key, asset.pressed_key, asset.button_se = off, on, se
+            asset.toggle_default = default
+            asset.pressed_source = asset.source
+            if asset.kind == "toggle_uv":
+                self.toggle_states[asset.uid] = default
+                self.toggle_default_var.set(default)
+            load_visual(asset)
+            self.request_draw("both")
+            return
+        if asset.source.suffix.casefold() not in (".png", ".jpg", ".jpeg"):
             return
         try:
             if asset.kind in ("button_uv", "toggle_uv"):
@@ -10025,6 +11297,7 @@ class SceneEditor(tk.Tk):
         for asset in drag["members"]:
             px, py = drag["origins"][asset.uid]
             asset.px, asset.py = px + dx + sx, py + dy + sy
+            sync_image_iso_from_world(asset)
         if self.get_selected() is not None:
             self._sync_selected_fields(self.get_selected())
         self._update_group_drag_visual(drag["members"])
@@ -10165,6 +11438,7 @@ class SceneEditor(tk.Tk):
                         spacing_guides.append(candidate)
             asset.px += shift_x
             asset.py += shift_y
+            sync_image_iso_from_world(asset, snap=True)
         elif d["mode"] == "rotate":
             angle = math.atan2(world[1] - d["py"], world[0] - d["px"])
             diff = math.atan2(math.sin(angle - d["start_angle"]),
@@ -10203,6 +11477,8 @@ class SceneEditor(tk.Tk):
                 # Preserve the opposite resize handle as the fixed anchor.
                 asset.px = ox - (cs * asset.sx * olx - sn * asset.sy * oly)
                 asset.py = oy - (sn * asset.sx * olx + cs * asset.sy * oly)
+        if d["mode"] == "resize":
+            sync_image_iso_from_world(asset)
         self._sync_selected_fields(asset)
         # No full-scene or preview recomposition while moving the mouse.
         self._update_drag_visual(asset, rebuild_bitmap=d["mode"] != "move",
@@ -10257,6 +11533,7 @@ class SceneEditor(tk.Tk):
             if item.uid in self.selected_uids:
                 item.px += delta[0]
                 item.py += delta[1]
+                sync_image_iso_from_world(item)
         self._drag_static_cache = None
         self._sync_selected_fields(asset)
         self.request_draw("both")
@@ -10667,6 +11944,7 @@ class SceneEditor(tk.Tk):
         self.request_draw("preview")
         return True
 
+    @preview_scene_scoped
     def preview_wheel(self, event: tk.Event) -> str:
         group=self._scroll_group_at(event.x,event.y)
         if group is None:
@@ -10686,14 +11964,56 @@ class SceneEditor(tk.Tk):
             self._scroll_by(group,0,clicks*56)
         return "break"
 
+    def _preview_background_hit(self, x: float, y: float) -> bool:
+        """Full scene hitbox, behind every interactive UI item and scroll viewport."""
+        if not self.background_button_enabled or self.background_image is None:
+            return False
+        viewport = self.viewports.get("preview")
+        if viewport is None:
+            return False
+        vx, vy, w, h, _ = viewport
+        return vx <= x <= vx + w and vy <= y <= vy + h
+
+    def _play_background_button_se(self) -> None:
+        sound = self.background_button_se
+        if not sound:
+            return
+        record = self.audio["se"].get(sound)
+        if record:
+            self.audio_player.play("se", sound, Path(record["file"]))
+        else:
+            messagebox.showwarning(APP_NAME, f"背景ボタンのSE '{sound}' が未登録です。", parent=self)
+
+    def _play_preview_button_se(self, asset: Asset) -> None:
+        """Play a normal button's SE only when its click is confirmed."""
+        if not asset.button_se:
+            return
+        se_info = self.audio["se"].get(asset.button_se)
+        if se_info:
+            self.audio_player.play("se", asset.button_se, Path(se_info["file"]))
+        else:
+            messagebox.showwarning(APP_NAME,
+                f"ボタン {asset.name} のSE '{asset.button_se}' が未登録です。", parent=self)
+
+    @preview_scene_scoped
     def preview_click(self, event: tk.Event) -> None:
-        if not self._scroll_dispatch_click:
-            group=self._scroll_group_at(event.x,event.y)
-            if group is not None:
-                self._scroll_press={"group":group.name,"x":event.x,"y":event.y,
-                                    "last_x":event.x,"last_y":event.y,"moved":False}
-                return
+        # Interactive assets in a scroll viewport must receive ButtonPress
+        # immediately, otherwise their pressed-state UV/frame is never drawn:
+        # the old scroll handler deferred *all* clicks until ButtonRelease.
+        # Keep the viewport's drag candidate so a drag can still scroll the
+        # list instead of activating the button.
         asset = self._hit_asset("preview", event.x, event.y)
+        if not self._scroll_dispatch_click:
+            group = self._scroll_group_at(event.x, event.y)
+            if group is not None:
+                interactive = (asset is not None and
+                               asset.kind in ("button_uv", "button", "toggle_uv"))
+                self._scroll_press = {"group": group.name, "x": event.x, "y": event.y,
+                                      "last_x": event.x, "last_y": event.y,
+                                      "moved": False,
+                                      "pressed_uid": asset.uid if interactive else None}
+                if not interactive:
+                    return
         if asset is not None and asset.kind == "toggle_uv":
             self.pressed_button_uid = asset.uid
             self._button_pointer_inside = True
@@ -10704,13 +12024,11 @@ class SceneEditor(tk.Tk):
             self._button_pointer_inside = True
             self.request_draw("preview")
             self.status_text.set(f"押下中: {asset.name}")
-            if asset.button_se:
-                se_info = self.audio["se"].get(asset.button_se)
-                if se_info:
-                    self.audio_player.play("se", asset.button_se, Path(se_info["file"]))
-                else:
-                    messagebox.showwarning(APP_NAME,
-                        f"ボタン {asset.name} のSE '{asset.button_se}' が未登録です。", parent=self)
+            # For buttons inside a scroll viewport, delay SE until release:
+            # a gesture that turns into scrolling must not sound like a click.
+            if (self._scroll_press is None or
+                    self._scroll_press.get("pressed_uid") != asset.uid):
+                self._play_preview_button_se(asset)
             return
         if asset and asset.kind == "animation" and asset.movement is not None:
             if asset.uid in self.playing:
@@ -10731,23 +12049,50 @@ class SceneEditor(tk.Tk):
                 if self._tick_job is None:
                     self._tick_job = self.after(TICK_MILLISECONDS, self._tick)
             self.request_draw("preview")
+            return
+        # Non-interactive decoration does not prevent clicking the background.
+        # A scroll viewport always owns its empty area for scrolling instead.
+        if self._preview_background_hit(event.x, event.y) and self._scroll_group_at(event.x, event.y) is None:
+            self._background_button_press = (event.x, event.y)
+            self.status_text.set("背景全体ボタンを押下中")
 
+    @preview_scene_scoped
     def preview_drag_held(self, event: tk.Event) -> None:
         if self._scroll_press is not None:
-            drag=self._scroll_press
-            group=self.scroll_groups.get(drag["group"])
+            drag = self._scroll_press
+            group = self.scroll_groups.get(drag["group"])
             if group is None:
-                self._scroll_press=None
+                self._scroll_press = None
+                self.pressed_button_uid = None
+                self._button_pointer_inside = False
+                self.request_draw("preview")
                 return
-            if math.hypot(event.x-drag["x"],event.y-drag["y"])>5:
-                drag["moved"]=True
+            if math.hypot(event.x - drag["x"], event.y - drag["y"]) > 5:
+                if not drag["moved"] and drag.get("pressed_uid") is not None:
+                    # A gesture beginning on a button becomes scrolling after
+                    # the threshold; cancel its held frame and click action.
+                    self.pressed_button_uid = None
+                    self._button_pointer_inside = False
+                    self.request_draw("preview")
+                drag["moved"] = True
             if drag["moved"]:
-                scale=self.viewports["preview"][4]
-                self._scroll_by(group, (event.x-drag["last_x"])/scale if group.scroll_x else 0.0,
-                                -(event.y-drag["last_y"])/scale if group.scroll_y else 0.0)
-                drag["last_x"],drag["last_y"]=event.x,event.y
+                scale = self.viewports["preview"][4]
+                self._scroll_by(group,
+                                (event.x - drag["last_x"]) / scale if group.scroll_x else 0.0,
+                                -(event.y - drag["last_y"]) / scale if group.scroll_y else 0.0)
+                drag["last_x"], drag["last_y"] = event.x, event.y
+            elif drag.get("pressed_uid") is not None:
+                target = self._hit_asset("preview", event.x, event.y)
+                inside = target is not None and target.uid == drag["pressed_uid"]
+                if inside != getattr(self, "_button_pointer_inside", True):
+                    self._button_pointer_inside = inside
+                    self.request_draw("preview")
             return
         if self.pressed_button_uid is None:
+            if self._background_button_press is not None:
+                x0, y0 = self._background_button_press
+                if math.hypot(event.x - x0, event.y - y0) > 6:
+                    self._background_button_press = None
             return
         target = self._hit_asset("preview", event.x, event.y)
         active = target is not None and target.uid == self.pressed_button_uid
@@ -10755,20 +12100,43 @@ class SceneEditor(tk.Tk):
             self._button_pointer_inside = active
             self.request_draw("preview")
 
+    @preview_scene_scoped
     def preview_release(self, event: tk.Event) -> None:
+        scroll_pressed_uid: Optional[str] = None
         if self._scroll_press is not None:
-            drag=self._scroll_press
-            self._scroll_press=None
-            if not drag["moved"]:
-                self._scroll_dispatch_click=True
+            drag = self._scroll_press
+            self._scroll_press = None
+            if drag["moved"]:
+                # Dragging scroll content must never fire a button action.
+                if self.pressed_button_uid is not None:
+                    self.pressed_button_uid = None
+                    self._button_pointer_inside = False
+                    self.request_draw("preview")
+                return
+            if drag.get("pressed_uid") is None:
+                # A non-button item keeps its original click-on-release
+                # semantics (animations etc.).
+                self._scroll_dispatch_click = True
                 try:
                     self.preview_click(event)
                     self.preview_release(event)
                 finally:
-                    self._scroll_dispatch_click=False
-            return
+                    self._scroll_dispatch_click = False
+                return
+            # The button already saw ButtonPress and displayed its pressed
+            # texture. Continue with the regular release/toggle/event logic.
+            scroll_pressed_uid = drag["pressed_uid"]
         uid = self.pressed_button_uid
         if uid is None:
+            started = self._background_button_press
+            self._background_button_press = None
+            if (started is not None and
+                    math.hypot(event.x - started[0], event.y - started[1]) <= 6 and
+                    self._preview_background_hit(event.x, event.y) and
+                    self._scroll_group_at(event.x, event.y) is None):
+                self._play_background_button_se()
+                self._run_transition_spec(self.background_button_transition, "背景全体ボタン")
+                self.status_text.set("背景全体ボタンをクリックしました。")
             return
         asset = next((item for item in self.assets if item.uid == uid), None)
         if asset is not None and asset.kind == "toggle_uv":
@@ -10795,11 +12163,15 @@ class SceneEditor(tk.Tk):
         if asset is not None and asset.kind in ("button", "button_uv"):
             hit = self._hit_asset("preview", event.x, event.y)
             if hit is not None and hit.uid == uid:
+                if scroll_pressed_uid == uid:
+                    self._play_preview_button_se(asset)
                 self._run_button_scroll_events(asset)
+                self._run_button_scene_transition(asset)
         self.pressed_button_uid = None
         self._button_pointer_inside = False
         self._preview_visibility_changed()
 
+    @preview_scene_scoped
     def _tick(self) -> None:
         self._tick_job = None
         now = time.monotonic()
@@ -10902,6 +12274,7 @@ class SceneEditor(tk.Tk):
             next_paste = self._paste_count + 1
             clone.px = original.px + 32.0 * next_paste
             clone.py = original.py - 32.0 * next_paste
+            sync_image_iso_from_world(clone)
             self._push_undo()
             self.assets.append(clone)
             if self._asset_clipboard_scroll_group in self.scroll_groups:
@@ -10931,6 +12304,7 @@ class SceneEditor(tk.Tk):
         duplicated.raster_cache = {}
         duplicated.px += 32
         duplicated.py -= 32
+        sync_image_iso_from_world(duplicated)
         used = {a.name for a in self.assets if a.category == asset.category}
         n = 2
         while f"{asset.name}_{n}" in used:
@@ -11004,7 +12378,12 @@ class SceneEditor(tk.Tk):
         self._push_undo()
         self.background_file = None
         self.background_image = None
+        self.background_button_enabled = False
+        self.background_button_se = None
+        self.background_button_transition = None
+        self._background_button_press = None
         self._background_cache.clear()
+        self._refresh_preview_conditions()
         self.request_draw("both")
 
     def _place_child_window(self, child: tk.Toplevel, parent: tk.Misc,
@@ -11256,18 +12635,29 @@ class SceneEditor(tk.Tk):
         if asset.kind == "animation":
             entry: dict[str, Any] = {"file": reference_name(asset.source),
                                      "key": asset.key, **transform}
+            # Particle Designer plists can carry base64(gzip(PNG/TIFF)) in
+            # textureImageData. Keep the original plist as the durable source;
+            # do not represent those pixels as an extracted temporary PNG.
+            if isinstance(asset.model, ArmatureModel):
+                embedded = sorted({reference_name(effect.plist_path)
+                    for effect in asset.model.particle_effects.values()
+                    if effect.texture_source == "embedded"})
+                if embedded:
+                    entry["embedded_textures"] = [
+                        {"type": "plist_embedded", "plist": path,
+                         "field": "textureImageData"} for path in embedded]
             if asset.animation_se:
                 if asset.animation_se not in self.audio["se"]:
                     raise ValueError(f"{asset.name}: SE '{asset.animation_se}' が未登録です。")
                 entry["se"] = asset.animation_se
         elif asset.kind in ("button", "button_uv", "toggle_uv"):
-            if asset.kind == "button":
-                idle = atlas_sprite_state(asset.source, asset.key)
-                pressed = atlas_sprite_state(asset.source, asset.pressed_key or asset.key)
-            else:
-                idle = png_uv_state(asset.source, asset.uv_rect)
-                pressed = png_uv_state(asset.pressed_source or asset.source,
-                                       asset.pressed_uv_rect)
+            idle = (atlas_sprite_state(asset.source, asset.key)
+                    if asset.source.suffix.casefold() == ".plist" else
+                    png_uv_state(asset.source, asset.uv_rect))
+            pressed_source = asset.pressed_source or asset.source
+            pressed = (atlas_sprite_state(pressed_source, asset.pressed_key or asset.key)
+                       if pressed_source.suffix.casefold() == ".plist" else
+                       png_uv_state(pressed_source, asset.pressed_uv_rect))
             if asset.kind == "toggle_uv":
                 if asset.toggle_default not in ("off", "on"):
                     raise ValueError(f"{asset.name}: 初期状態が不正です。")
@@ -11309,6 +12699,8 @@ class SceneEditor(tk.Tk):
                     entry["events"] = events
             else:
                 entry = {**transform, "state": {"idle": idle, "on push": pressed}}
+                if asset.scene_transition is not None:
+                    entry["transition"] = validate_scene_transition(asset.scene_transition, asset.name)
                 if asset.events:
                     command_events = []
                     for event in asset.events:
@@ -11342,12 +12734,21 @@ class SceneEditor(tk.Tk):
                 if asset.uv_rect is not None:
                     image["uv"] = png_uv_state(asset.source, asset.uv_rect)["uv"]
             entry = {**image, **transform}
+            if asset.iso_enabled:
+                # The placement is defined by isometric x/y/z; px/py are its
+                # projection to the normal scene plane for compatible clients.
+                entry["isometric"] = {
+                    "x": json_number(asset.iso_x), "y": json_number(asset.iso_y),
+                    "z": json_number(asset.iso_z),
+                    "tile_width": json_number(asset.iso_tile_width),
+                    "tile_height": json_number(asset.iso_tile_height),
+                    "snap": bool(asset.iso_snap)}
         else:
             raise ValueError(f"未対応のアセット種別: {asset.kind}")
         return entry
 
     def serialize(self, output_path: Path) -> dict[str, Any]:
-        """Pre-release schema 1 with nested toggle events and numeric coordinates."""
+        """Schema 2: plist sprite provenance + embedded texture metadata."""
         scene = safe_scene_name(self.scene_name.get())
         audio_output: dict[str, dict[str, Any]] = {"bgm": {}, "se": {}}
         for kind, collection in self.audio.items():
@@ -11357,6 +12758,16 @@ class SceneEditor(tk.Tk):
         if self.background_file is not None:
             background["main"] = {"file": reference_name(self.background_file),
                                   "sha256": digest_file(self.background_file)}
+            if self.background_button_enabled:
+                button: dict[str, Any] = {}
+                if self.background_button_se:
+                    if self.background_button_se not in self.audio["se"]:
+                        raise ValueError(f"背景全体ボタンのSE '{self.background_button_se}' が未登録です。")
+                    button["se"] = self.background_button_se
+                if self.background_button_transition is not None:
+                    button["transition"] = validate_scene_transition(
+                        self.background_button_transition, "背景全体ボタン")
+                background["main"]["button"] = button
         ui: dict[str, dict[str, Any]] = {"button": {}, "image": {}, "toggle button": {}, "window": {}}
         animations: dict[str, Any] = {}
         critical: list[str] = []
@@ -11403,7 +12814,7 @@ class SceneEditor(tk.Tk):
                               "width":json_number(group.width),"height":json_number(group.height),
                               "scroll_x":bool(group.scroll_x),"scroll_y":bool(group.scroll_y),
                               "members":member_refs}
-        return {"version": 1, "scene": scene,
+        return {"version": 2, "scene": scene,
                 **({"scroll_groups":scroll_json} if scroll_json else {}),
                 "assets": {**audio_output, "background": background,
                            "ui": ui, "animation": animations},
@@ -11418,6 +12829,8 @@ class SceneEditor(tk.Tk):
 
     def save_scene(self) -> None:
         """Ctrl+S: write <scene>.json directly to ./out/scene without a dialog."""
+        if not self._commit_pending_inspector_changes():
+            return
         try:
             target = scene_output_path(self.scene_name.get())
         except ValueError as exc:
@@ -11429,6 +12842,8 @@ class SceneEditor(tk.Tk):
 
     def save_as_scene(self) -> None:
         """Ctrl+Shift+S: choose a new scene *name*, never another folder."""
+        if not self._commit_pending_inspector_changes():
+            return
         current_name = self.scene_name.get()
         proposed = simpledialog.askstring(
             APP_NAME, "別名保存するシーン名を入力してください。\n保存先: ./out/scene/",
@@ -11468,6 +12883,7 @@ class SceneEditor(tk.Tk):
                 if temporary.exists():
                     temporary.unlink()
             self.saved_path = path
+            self._mark_document_clean()
             ui_count = sum(len(part) for part in payload["assets"]["ui"].values())
             self.status_text.set(f"保存しました: {path}　(UI {ui_count}件 / 動作 {len(payload['assets']['animation'])}件)")
             return True
@@ -11476,12 +12892,13 @@ class SceneEditor(tk.Tk):
             return False
 
     def new_scene(self) -> None:
-        if (self.assets or self.scroll_groups or self.background_file or any(self.audio.values())) and not messagebox.askyesno(
-                APP_NAME, "現在のシーンを破棄して新規作成しますか？", parent=self):
+        if not self._confirm_discard_or_save():
             return
+        self.reset_preview_scene()
         self.stop_animations()
         self.audio_player.stop()
         self._undo_stack.clear()
+        self._redo_stack.clear()
         self._close_event_windows()
         if self._scroll_workspace is not None and self._scroll_workspace.winfo_exists():
             self._scroll_workspace.close()
@@ -11499,6 +12916,10 @@ class SceneEditor(tk.Tk):
         self.audio_flags.clear()
         self.background_file = None
         self.background_image = None
+        self.background_button_enabled = False
+        self.background_button_se = None
+        self.background_button_transition = None
+        self._background_button_press = None
         self.background_critical = True
         self.background_prefetch = False
         self.bg_critical_var.set(True)
@@ -11507,9 +12928,12 @@ class SceneEditor(tk.Tk):
         self.scene_name.set(DEFAULT_SCENE)
         self.select(None)
         self.refresh_tree()
+        self._mark_document_clean()
         self.request_draw("both")
 
     def open_scene(self) -> None:
+        if not self._confirm_discard_or_save():
+            return
         filename = filedialog.askopenfilename(
             parent=self, title="シーン JSON を開く",
             initialdir=self._dialog_initial_dir("scene"),
@@ -11522,9 +12946,9 @@ class SceneEditor(tk.Tk):
                 raise ValueError("シーンJSONのサイズ上限を超えています。")
             with path.open("r", encoding="utf-8-sig") as reader:
                 root = json.load(reader)
-            if not isinstance(root, dict) or type(root.get("version")) is not int or root["version"] not in (1, 3):
-                raise ValueError("version: 1 のシーンJSONが必要です（以前のversion: 3も読み込み可能）。")
-            strict_numeric = root["version"] == 1
+            if not isinstance(root, dict) or type(root.get("version")) is not int or root["version"] not in (1, 2, 3):
+                raise ValueError("version: 2 のシーンJSONが必要です（従来のversion: 1 / 3も読み込み可能）。")
+            strict_numeric = root["version"] in (1, 2)
             name = safe_scene_name(root.get("scene", ""))
             resources = root.get("assets")
             if not isinstance(resources, dict):
@@ -11596,8 +13020,12 @@ class SceneEditor(tk.Tk):
             background = resources.get("background", {})
             if not isinstance(background, dict):
                 raise ValueError("background はオブジェクトにしてください。")
+            new_background_button = (False, None, None)
             if "main" in background:
                 entry = background["main"]
+                new_background_button = parse_background_button_spec(entry.get("button"))
+                if new_background_button[1] and new_background_button[1] not in new_audio["se"]:
+                    warnings.append(f"背景全体ボタン: SE '{new_background_button[1]}' が未登録です。")
                 new_bg = resolve_reference(entry["file"], path.parent)
                 try:
                     with Image.open(new_bg) as source:
@@ -11609,9 +13037,11 @@ class SceneEditor(tk.Tk):
                         warnings.append("背景画像のSHA-256がJSONと一致しません。")
                 except (OSError, ValueError) as exc:
                     warnings.append(f"背景: {exc}")
+            self.reset_preview_scene()
             self.stop_animations()
             self.audio_player.stop()
             self._undo_stack.clear()
+            self._redo_stack.clear()
             self._close_event_windows()
             if self._scroll_workspace is not None and self._scroll_workspace.winfo_exists():
                 self._scroll_workspace.close()
@@ -11628,6 +13058,10 @@ class SceneEditor(tk.Tk):
             self._reset_toggle_states()
             self.audio, self.audio_flags = new_audio, new_flags
             self.background_file, self.background_image = new_bg, bg_image
+            self.background_button_enabled = new_background_button[0]
+            self.background_button_se = new_background_button[1]
+            self.background_button_transition = new_background_button[2]
+            self._background_button_press = None
             self.background_critical = "background.main" in critical
             self.background_prefetch = "background.main" in prefetch
             self.bg_critical_var.set(self.background_critical)
@@ -11639,7 +13073,9 @@ class SceneEditor(tk.Tk):
             self._remember_loaded_asset_dirs(new_assets, new_bg, new_audio)
             self.select(None)
             self.refresh_tree()
+            self._refresh_preview_conditions()
             self.request_draw("both")
+            self._mark_document_clean()
             self.status_text.set(f"読み込みました: {path.name}　アセット {len(new_assets)} 件")
             if warnings:
                 messagebox.showwarning(APP_NAME, "読み込みに関する注意事項:\n" +
@@ -11648,6 +13084,9 @@ class SceneEditor(tk.Tk):
             messagebox.showerror(APP_NAME, f"シーンの読み込みに失敗しました:\n{exc}", parent=self)
 
     def quit_app(self) -> None:
+        if not self._confirm_discard_or_save():
+            return
+        self.reset_preview_scene()
         self._close_event_windows()
         if self._scroll_workspace is not None and self._scroll_workspace.winfo_exists():
             self._scroll_workspace.close()
@@ -11665,7 +13104,7 @@ class SceneEditor(tk.Tk):
 
 def main() -> int:
     if len(sys.argv) > 1 and sys.argv[1] in ("--help", "-h"):
-        print("シーンUIエディター: 編集画面のアセット非表示・独立した位置/等間隔スナップ / JSON version 1")
+        print("シーンUIエディター: 編集画面のアセット非表示・独立した位置/等間隔スナップ / JSON version 2")
         return 0
     app = SceneEditor()
     app.mainloop()

@@ -1,0 +1,105 @@
+"""Scene file naming and conflict-aware renaming.
+
+Every saved scene lives in out/scene/<scene>.json. No filesystem path
+from scene data is trusted as a destination except the validated scene key.
+"""
+from __future__ import annotations
+
+import re
+import os
+import time
+import uuid
+from pathlib import Path
+
+from .storage import StorageError, atomic_write, safe_relative, sha256
+
+SCENE_KEY = re.compile(r"[a-z][a-z0-9_]{0,127}\Z")
+WINDOWS_RESERVED = re.compile(r"^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)", re.I)
+SCENE_FOLDER = 'out/scene'
+
+
+def valid_scene_name(name: object) -> bool:
+    return (isinstance(name, str) and SCENE_KEY.fullmatch(name) is not None
+            and name != 'scene_index'
+            and not WINDOWS_RESERVED.match(name))
+
+
+def scene_path(name: object) -> str:
+    if not valid_scene_name(name):
+        raise StorageError('シーン名は半角小文字英字で始まる英小文字・数字・_（1～128文字、scene_indexは予約名）にしてください。')
+    return f'{SCENE_FOLDER}/{name}.json'
+
+
+def _assert_unique_target(folder: Path, target: Path, original: Path) -> None:
+    """Reject case-insensitive collisions, even on case-sensitive development OSs."""
+    for candidate in folder.iterdir():
+        if candidate.name.casefold() == target.name.casefold() and candidate != original:
+            raise StorageError('同名のシーンファイルが既に存在します。別のシーン名を指定してください。')
+
+
+def save_scene_document(root: Path, original_relative: str, document: dict, *,
+                        expected_hash: str | None, overwrite: bool) -> dict:
+    from .native_bridge import _json_bytes
+    target_relative = scene_path(document.get('scene'))
+    target = safe_relative(root, target_relative)
+    original = safe_relative(root, original_relative)
+    if original.parent != target.parent or original.suffix.lower() != '.json':
+        raise StorageError('シーンの保存先が不正です。')
+    _assert_unique_target(target.parent, target, original)
+    encoded = _json_bytes(document)
+    if original == target:
+        return atomic_write(root, target_relative, encoded,
+                            expected_hash=expected_hash, overwrite=overwrite)
+    source_exists = original.is_file()
+    if source_exists:
+        if not overwrite or expected_hash is None:
+            raise StorageError('保存中のシーンを変更するには元ファイルの確認情報が必要です。')
+        if sha256(original.read_bytes()) != expected_hash:
+            raise StorageError('元シーンが外部で変更されています。再読込後に保存してください。')
+    elif expected_hash is not None:
+        raise StorageError('元シーンが見つかりません。再読込してください。')
+    # Explicit backup preserves original bytes when the scene is renamed.
+    backup = None
+    if source_exists:
+        stamp = time.strftime('%Y%m%d_%H%M%S')
+        for number in range(100):
+            candidate = original.with_name(f'{original.name}.{stamp}.{number:02}.bak')
+            try:
+                with candidate.open('xb') as handle:
+                    handle.write(original.read_bytes())
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                backup = candidate
+                break
+            except FileExistsError:
+                continue
+        if backup is None:
+            raise StorageError('シーン名変更前のバックアップを作成できません。')
+    # Case-only renames on Windows need a staging name because the target may
+    # compare equal to the source on the filesystem.
+    case_only = source_exists and original.name.casefold() == target.name.casefold()
+    staging = None
+    if case_only:
+        staging = original.with_name(f'.scene_rename_{uuid.uuid4().hex}.tmp')
+        os.replace(original, staging)
+    try:
+        if target.exists():
+            raise StorageError('同名のシーンファイルが既に存在します。')
+        saved = atomic_write(root, target_relative, encoded, overwrite=False)
+        try:
+            old = staging if staging else original
+            if source_exists:
+                if sha256(old.read_bytes()) != expected_hash:
+                    raise StorageError('元シーンが外部で変更されています。再読込してください。')
+                old.unlink()
+        except Exception:
+            target.unlink(missing_ok=True)
+            raise
+    except Exception:
+        if staging and staging.exists():
+            os.replace(staging, original)
+        raise
+    if backup:
+        saved['backup'] = backup.relative_to(root).as_posix()
+    saved['renamed_from'] = original_relative if expected_hash is not None else None
+    return saved
