@@ -132,13 +132,12 @@ def scene_buttons(raw: bytes) -> tuple[list[str], list[str]]:
     ui = assets.get('ui') if type(assets) is dict else None
     if type(ui) is not dict or type(ui.get('button')) is not dict or type(ui.get('toggle button', {})) is not dict:
         raise StorageError('quest_selectのボタン定義が不正です。')
-    identifiers = {}
     occurrences = []
 
     def add(name, record):
         if type(name) is not str or not name.strip() or type(record) is not dict:
             raise StorageError('Sceneのボタン名・定義が不正です。')
-        occurrences.append(identifiers.setdefault(name, len(identifiers)))
+        occurrences.append(name)
 
     for name, record in ui['button'].items():
         add(name, record)
@@ -162,15 +161,11 @@ def scene_buttons(raw: bytes) -> tuple[list[str], list[str]]:
                 pending.append((data, depth + 1))
     if not occurrences:
         return [], []
-    # Use integer identifiers on the bridge. Exact authored names remain in Python,
-    # including Unicode and JSON escape sequences.
-    encoded = '\n'.join(map(str, occurrences)).encode('ascii')
     try:
-        unique, ambiguous = scene_logic.call('classify-buttons', encoded)
+        unique, ambiguous = scene_logic.call('classify-buttons', occurrences)
     except ValueError as error:
         raise StorageError(f'Sceneのボタン参照を検証できませんでした: {error}') from error
-    names = list(identifiers)
-    return sorted(names[index] for index in unique), sorted(names[index] for index in ambiguous)
+    return unique, ambiguous
 
 
 def _scene(root: Path) -> tuple[list[str], list[str], str | None]:
