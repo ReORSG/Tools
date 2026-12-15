@@ -336,8 +336,8 @@ class NativeBridge:
             from .scene_load_diagnostics import resource_findings
             from .scene_migration import read_preview_scene
 
-            scene = read_preview_scene(root, _obj(data).get('name'))
-            return {'data': scene, 'findings': resource_findings(root, scene)}
+            preview = read_preview_scene(root, _obj(data).get('name'))
+            return {**preview, 'findings': resource_findings(root, preview['data'])}
         if operation == '/api/document/open':
             obj = _obj(data)
             tool, path = obj.get('tool'), obj.get('path')

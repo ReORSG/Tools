@@ -20,7 +20,12 @@ pub fn preview_document(input: &str, limit: usize) -> Result<String, String> {
     scene
         .scroll_group_bindings()
         .map_err(|error| format!("Invalid Scene scroll group: {error:?}"))?;
-    Ok(document.to_string())
+    let layers: Vec<_> = layout
+        .layers
+        .iter()
+        .map(|reference| reference.as_str())
+        .collect();
+    Ok(json!({"data": document, "layers": layers}).to_string())
 }
 
 pub fn generated_references(input: &str) -> Result<String, String> {

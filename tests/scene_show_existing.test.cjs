@@ -75,7 +75,7 @@ test('preview navigation with no selected BGM keeps music and stops effects',asy
  const {editor}=setup(doc,{Audio,setTimeout,clearTimeout,notice(){},
   document:{addEventListener(){},getElementById(){return null;}},
   state:{route:'scene',doc:{data:doc}},
-  api:async (operation,request)=>operation==='/api/scene/preview-open'?{data:{...root({}),scene:request.name}}:
+  api:async (operation,request)=>operation==='/api/scene/preview-open'?{data:{...root({}),scene:request.name},layers:root({}).asset_order}:
    {uri:'data:audio/wav;base64,AA==',sha256:'a'.repeat(64)},
  });
  await editor.playSceneSound('theme','bgm');
@@ -107,7 +107,7 @@ test('preview navigation adopts selected BGM only after preparation succeeds',as
     const result=root({},[request.name]);
     result.scene=request.name;
     result.assets.bgm={[request.name]:{file:`./assets/${request.name}.wav`}};
-    return {data:result};
+    return {data:result,layers:result.asset_order};
    }
    if(request.name==='broken')throw Error('cannot decode');
    return {uri:'data:audio/wav;base64,AA==',sha256:(request.name==='different'?'b':'a').repeat(64)};
@@ -146,7 +146,7 @@ test('an explicit play resumes only the current preview BGM after permission den
     const result=root({},[request.name]);
     result.scene=request.name;
     result.assets.bgm={[request.name]:{file:`./assets/${request.name}.wav`}};
-    return {data:result};
+    return {data:result,layers:result.asset_order};
    }
    reads++;
    return {uri:'data:audio/wav;base64,AA==',sha256:(request.name==='theme'?'a':'b').repeat(64)};
@@ -191,7 +191,7 @@ test('button preview resolves conditions and loads only the preview Scene',async
    requests.push([path,data.name]);
    if(data.name==='first_scene')return new Promise(resolve=>{finishFirst=resolve;});
    if(data.name==='missing_scene')throw Error('destination unavailable');
-   return {data:destination,findings:[{severity:'warning',message:'ゲーム用の素材が不足しています。'}]};
+   return {data:destination,layers:[...destination.asset_order].reverse(),findings:[{severity:'warning',message:'ゲーム用の素材が不足しています。'}]};
   },
   document:{addEventListener(){},getElementById:id=>id==='scene-preview-condition'?field:null}});
  const click=navigate=>editor.applyInteraction(editor.readEntries().find(entry=>entry.name==='action'),navigate);
@@ -218,6 +218,7 @@ test('button preview resolves conditions and loads only the preview Scene',async
  await old;
  assert.deepEqual(requests,[['/api/scene/preview-open','first_scene'],['/api/scene/preview-open','another_scene']]);
  assert.ok(Array.from(editor.previewSnapshot().entries,entry=>entry.ref).includes(ref('destination')));
+ assert.deepEqual(Array.from(editor.previewSnapshot().ordered,entry=>entry.ref),[...destination.asset_order].reverse());
  assert.ok(!editor.readEntries().some(entry=>entry.ref===ref('destination')));
  assert.deepEqual(state,before);
  editor.returnToEditedPreview();
