@@ -1238,7 +1238,7 @@ def frame_state(frames: tuple[Mapping[str, Any], ...], index: float) -> Optional
 
 
 def armature_raster_tracks(model: ArmatureModel, bones: list[BoneDef], movement: MovementDef,
-                          frames: list[int]) -> list[dict]:
+                          frames: Sequence[int | float]) -> list[dict]:
     def components(node: Mapping[str, Any]) -> list[float]:
         return [_numeric(node, field, default) for field, default in
                 (('x', 0), ('y', 0), ('cX', 1), ('cY', 1), ('kX', 0), ('kY', 0))]
@@ -1537,7 +1537,7 @@ ArmatureRasterDraw = tuple[
 
 
 def armature_bone_draws(model: ArmatureModel, movement: MovementDef,
-                        frames: list[int]) -> dict[int, dict[str, ArmatureRasterDraw]]:
+                        frames: Sequence[int | float]) -> dict[int | float, dict[str, ArmatureRasterDraw]]:
     from server import scene_logic
 
     bones = {bone.name: bone for bone in model.bones}
@@ -1693,21 +1693,17 @@ def compose_pose(model: ArmatureModel, movement: MovementDef, frame: float,
                  hidden: frozenset[str] = frozenset(),
                  hair_layer: str = 'original', *,
                  bone_draws: Mapping[str, ArmatureRasterDraw] | None = None) -> list[PlacedSprite]:
-    """Resolve an integer-frame pose through SceneLogic or the pose cache.
-
-    A Tk slider can also produce fractional positions. Such subframes keep the
-    original tween calculation, rather than silently rounding to a nearby pose.
-    """
+    """Resolve the authored frame through SceneLogic, reusing cached integer poses."""
     if bone_draws is not None:
         return _compose_pose_uncached(model, movement, frame, hidden, hair_layer, bone_draws=bone_draws)
     frame_map = model.pose_cache.get(id(movement))
     # Use the same key as the animation frames (no quantization drift).
     base = None
-    if isinstance(frame, (int, float)) and 0 <= frame <= 0xffffffff and frame == int(frame):
-        index = int(frame)
-        base = frame_map.get(index) if frame_map is not None else None
+    if isinstance(frame, (int, float)) and 0 <= frame <= 0xffffffff:
+        if frame_map is not None and frame == int(frame):
+            base = frame_map.get(int(frame))
         if base is None:
-            draws = armature_bone_draws(model, movement, [index])[index]
+            draws = armature_bone_draws(model, movement, [frame])[frame]
             return _compose_pose_uncached(model, movement, frame, hidden, hair_layer, bone_draws=draws)
     if base is None:
         return _compose_pose_uncached(model, movement, frame, hidden, hair_layer)

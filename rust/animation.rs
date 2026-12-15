@@ -240,13 +240,14 @@ pub fn bone_draws(input: &str) -> Result<String, String> {
         .iter()
         .enumerate()
         .map(|(index, frame)| {
-            let frame = frame
-                .as_u64()
-                .and_then(|frame| u32::try_from(frame).ok())
+            let authored_frame = frame
+                .as_f64()
+                .filter(|frame| (0.0..=f64::from(u32::MAX)).contains(frame))
                 .ok_or("Invalid bone frame")?;
+            let frame = authored_frame.ceil() as u32;
             let segments = tracks
                 .iter()
-                .map(|track| bone_segment(track, index, frame))
+                .map(|track| bone_segment(track, index, authored_frame, frame))
                 .collect::<Result<Vec<_>, _>>()?;
             let bones = parents
                 .iter()
@@ -325,6 +326,7 @@ fn bone_transform(components: &serde_json::Value) -> Result<Transform, &'static 
 fn bone_segment(
     track: &serde_json::Value,
     index: usize,
+    authored_frame: f64,
     frame: u32,
 ) -> Result<Vec<Keyframe>, &'static str> {
     let key = |entry: &serde_json::Value, frame, tween| {
@@ -345,19 +347,19 @@ fn bone_segment(
         return Ok(vec![key(components, 0.0, None)?]);
     }
     let keys = track["keys"].as_array().ok_or("Invalid bone keys")?;
+    // Move both keys by the same amount as the sample to preserve
+    // (sample - start) / (end - start) with the integer-only pose interface.
+    let offset = f64::from(frame) - authored_frame;
     // At duplicate times use the last current key and the first following key.
-    let next = keys.partition_point(|key| {
-        key["frame"]
-            .as_f64()
-            .is_some_and(|at| at <= f64::from(frame))
-    });
+    let next =
+        keys.partition_point(|key| key["frame"].as_f64().is_some_and(|at| at <= authored_frame));
     keys.iter()
         .skip(next.saturating_sub(1))
         .take(if next == 0 { 1 } else { 2 })
         .map(|entry| {
             key(
                 entry,
-                entry["frame"].as_f64().ok_or("Invalid bone key time")?,
+                entry["frame"].as_f64().ok_or("Invalid bone key time")? + offset,
                 entry["tween"].as_f64(),
             )
         })
