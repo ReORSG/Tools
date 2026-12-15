@@ -224,9 +224,9 @@ def _frame_request(name: str, item: Mapping[str, Any]) -> dict:
     else:
         source_width, source_height = trimmed_width, trimmed_height
 
-    expected_rect = (trimmed_height, trimmed_width) if rect_key == "frameRect" and rotated else (trimmed_width, trimmed_height)
-    if (rect_width, rect_height) != expected_rect:
-        raise ValueError(f"{name}: 配置矩形と spriteSize の寸法が一致しません")
+    if rect_width <= 0 or rect_height <= 0:
+        raise ValueError(f"{name}: 配置矩形の寸法が不正です")
+    # An explicit spriteSize supplies the logical trim even when the stored rectangle differs.
     request = {
         "frame": [x, y, trimmed_width, trimmed_height], "rotated": rotated,
         "spriteSize": [trimmed_width, trimmed_height],
