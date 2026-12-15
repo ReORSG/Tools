@@ -2,6 +2,9 @@
 mod preview_audio;
 
 #[cfg(target_arch = "wasm32")]
+mod audio_policy;
+
+#[cfg(target_arch = "wasm32")]
 mod isometric;
 
 #[cfg(target_arch = "wasm32")]

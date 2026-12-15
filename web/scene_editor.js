@@ -246,7 +246,11 @@ const SceneStudio=(()=>{
  function updateAudioControls(){
   const select=el('preview-bgm');if(!select)return;
   const names=Object.keys(state.doc?.data?.assets?.bgm||{});
-  if(!names.includes(previewBgmName))previewBgmName=names.length===1?names[0]:'';
+  if(!names.includes(previewBgmName)){
+   const core=clock();
+   writePreviewLayoutInput(core,JSON.stringify([names,null]));
+   previewBgmName=names[core.preview_bgm_select()]??'';
+  }
   const choices=names.length===1?names:['',...names];
   if(JSON.stringify([...select.options].map(o=>o.value))!==JSON.stringify(choices))
    select.replaceChildren(...choices.map(name=>new Option(name||(names.length?'選択してください':'未登録'),name)));

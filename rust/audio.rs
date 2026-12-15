@@ -1,4 +1,5 @@
-use scene_logic::audio::{Audio, BgmIntent, BgmSelection, BgmTarget, Track, Volume, select_bgm};
+use super::audio_policy::selection_index;
+use scene_logic::audio::{Audio, BgmIntent, Track, Volume};
 
 pub fn select_registration(input: &str) -> Result<String, String> {
     let request = scene_logic::json::parse_value(input)?;
@@ -8,20 +9,13 @@ pub fn select_registration(input: &str) -> Result<String, String> {
         .iter()
         .map(|value| value.as_str().ok_or("Invalid BGM registration name"))
         .collect::<Result<Vec<_>, _>>()?;
-    let names = entries.iter().copied().collect();
-    let selection = if request["name"].is_null() {
-        BgmSelection::Automatic
+    let requested = if request["name"].is_null() {
+        None
     } else {
-        BgmSelection::Named(request["name"].as_str().ok_or("Invalid BGM selection")?)
+        Some(request["name"].as_str().ok_or("Invalid BGM selection")?)
     };
-    match select_bgm(&names, selection).map_err(|error| format!("{error:?}"))? {
-        BgmTarget::Play(name) => entries
-            .iter()
-            .position(|entry| *entry == name)
-            .map(|index| index.to_string())
-            .ok_or_else(|| "Unknown BGM registration".into()),
-        BgmTarget::Keep | BgmTarget::Silence => Ok("null".into()),
-    }
+    let selected = selection_index(&entries, requested).map_err(|error| format!("{error:?}"))?;
+    serde_json::to_string(&selected).map_err(|error| error.to_string())
 }
 
 pub fn retain_bgm(input: &str) -> Result<String, String> {

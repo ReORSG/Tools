@@ -4,6 +4,7 @@ use std::process::ExitCode;
 mod animation;
 mod atlas;
 mod audio;
+mod audio_policy;
 mod button;
 mod controls;
 mod edit;

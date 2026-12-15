@@ -2,6 +2,22 @@ use scene_logic::audio::{MAX_SIMULTANEOUS_EFFECTS, Volume};
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 
+#[unsafe(no_mangle)]
+pub extern "C" fn preview_bgm_select() -> i32 {
+    super::preview_layout::with_input(|bytes| {
+        let Ok((names, requested)) = serde_json::from_slice::<(Vec<String>, Option<String>)>(bytes)
+        else {
+            return -2;
+        };
+        let names: Vec<_> = names.iter().map(String::as_str).collect();
+        match super::audio_policy::selection_index(&names, requested.as_deref()) {
+            Ok(Some(index)) => i32::try_from(index).unwrap_or(-2),
+            Ok(None) => -1,
+            Err(_) => -2,
+        }
+    })
+}
+
 struct EffectSlots {
     serial: u32,
     reserved: BTreeSet<u32>,
