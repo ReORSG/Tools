@@ -45,15 +45,19 @@ def files_under(folder: Path) -> list[Path]:
 
 
 def create_archive(destination: Path, root: Path, prefix: str, bridge: Path | None = None,
-                   preview_wasm: Path | None = None) -> int:
+                   preview_wasm: Path | None = None, tools_core: Path | None = None) -> int:
     bridge_path = bundled_path()
+    core_path = bundled_path('tools-core')
     files = [(file, file.relative_to(root), 0o100644) for file in files_under(root)
              if (bridge is None or file.relative_to(root) != bridge_path)
-             and (preview_wasm is None or file.relative_to(root) != MODULE_PATH)]
+             and (preview_wasm is None or file.relative_to(root) != MODULE_PATH)
+             and (tools_core is None or file.relative_to(root) != core_path)]
     if bridge is not None:
         files.append((bridge, bridge_path, 0o100755))
     if preview_wasm is not None:
         files.append((preview_wasm, MODULE_PATH, 0o100644))
+    if tools_core is not None:
+        files.append((tools_core, core_path, 0o100755))
     with ZipFile(destination, "w", ZIP_DEFLATED, compresslevel=COMPRESSION_LEVEL, allowZip64=True) as zf:
         for file, relative, mode in files:
             name = f"{prefix}/{relative.as_posix()}"
@@ -68,25 +72,30 @@ def create_archive(destination: Path, root: Path, prefix: str, bridge: Path | No
 
 
 def build_bridge() -> Path:
+    return build_native('scene-tools-bridge', PROJECT_DIR / 'Cargo.toml')
+
+
+def build_native(binary: str, manifest: Path) -> Path:
     command = ('cargo', 'build', '--release', '--offline', '--locked', '--bin',
-               'scene-tools-bridge', '--message-format=json-render-diagnostics')
+               binary, '--manifest-path', str(manifest), '--message-format=json-render-diagnostics')
     process = subprocess.run(command, cwd=PROJECT_DIR, check=False, capture_output=True, text=True,
                              encoding='utf-8')
     if process.returncode:
-        raise RuntimeError(f'SceneLogic のビルドに失敗しました。\n{process.stderr}\n{process.stdout}')
+        raise RuntimeError(f'{binary} のビルドに失敗しました。\n{process.stderr}\n{process.stdout}')
     for line in process.stdout.splitlines():
         message = json.loads(line)
         if (message.get('reason') == 'compiler-artifact' and message.get('executable')
-                and message['target']['name'] == 'scene-tools-bridge'):
+                and message['target']['name'] == binary):
             return Path(message['executable'])
-    raise RuntimeError('SceneLogic の実行ファイルが見つかりません。')
+    raise RuntimeError(f'{binary} の実行ファイルが見つかりません。')
 
 
 def main() -> None:
     suite = OUTPUT_DIR / SUITE_FILENAME
     docs = OUTPUT_DIR / DOCS_FILENAME
     count = create_archive(suite, PROJECT_DIR, ARCHIVE_ROOT,
-                           bridge=build_bridge(), preview_wasm=build_preview_wasm())
+                           bridge=build_bridge(), preview_wasm=build_preview_wasm(),
+                           tools_core=build_native('tools-core', PROJECT_DIR / 'rust_core' / 'Cargo.toml'))
     doc_count = create_archive(docs, PROJECT_DIR / DOCS_DIRNAME, DOCS_DIRNAME)
     print(f"{suite} ({count} files)")
     print(f"{docs} ({doc_count} files)")

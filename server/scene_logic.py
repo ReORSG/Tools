@@ -12,8 +12,8 @@ from engines.json_encoding import compact_json_bytes
 MANIFEST = Path(__file__).resolve().parent.parent / 'Cargo.toml'
 
 
-def bundled_path() -> Path:
-    name = 'scene-tools-bridge.exe' if sys.platform == 'win32' else 'scene-tools-bridge'
+def bundled_path(binary: str = 'scene-tools-bridge') -> Path:
+    name = f'{binary}.exe' if sys.platform == 'win32' else binary
     return Path('native') / f'{sys.platform}-{platform.machine().lower()}' / name
 
 
