@@ -107,6 +107,15 @@ mod browser {
     pub extern "C" fn clip_index(frame: f64, duration: u32, looping: u32) -> u32 {
         frame_at(frame, 1.0, duration, looping != 0).expect("invalid preview clip")
     }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn next_clip_index(current: f64, duration: u32, looping: u32) -> f64 {
+        let next = current + 1.0;
+        if looping == 0 && next >= f64::from(duration) {
+            return f64::NAN;
+        }
+        frame_at(next, 1.0, duration, looping != 0).map_or(f64::NAN, f64::from)
+    }
 }
 
 fn main() {}
