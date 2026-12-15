@@ -5,6 +5,7 @@ from browser_support import chromium_path
 
 import base64
 import io
+import json
 import plistlib
 import shutil
 from pathlib import Path
@@ -117,6 +118,37 @@ def test_widget_rejects_ambiguous_atlas_sprites_and_keeps_unique_images(tmp_path
     assert viewer_core._ui_image(model, {'texture': 'shared.png'}) is None
     assert viewer_core._ui_image(model, {'texture': 'unique.png'}) is not None
     assert 'shared.png' not in {path.name for path in model.loaded_images}
+
+
+@pytest.mark.integration
+def test_armature_scopes_each_display_to_its_authored_atlas(tmp_path):
+    from engines.motion.animation import viewer_core
+
+    for page, color in [('left', 'red'), ('right', 'blue')]:
+        (tmp_path / f'{page}.plist').write_bytes(plistlib.dumps({
+            'frames': {'hero.png': {'frame': '{0,0,1,1}'}}
+        }))
+        with Image.new('RGBA', (1, 1), color) as image:
+            image.save(tmp_path / f'{page}.png')
+    source = tmp_path / 'scoped.ExportJson'
+    source.write_text(json.dumps({
+        'armature_data': [{'name': 'unit', 'bone_data': [
+            {'name': 'override', 'display_data': [{'name': 'hero.png', 'plist': 'left.plist'}]},
+            {'name': 'default', 'display_data': [{'name': 'hero.png'}]},
+            {'name': 'missing', 'display_data': [{'name': 'hero.png', 'plist': 'missing.plist'}]},
+        ]}],
+        'texture_data': [{'name': 'hero.png', 'width': 1, 'height': 1, 'plistFile': 'right.plist'}],
+    }), encoding='utf-8')
+    model = viewer_core.parse_exportjson(source)
+    viewer_core.resolve_armature_images(model, allowed_root=tmp_path)
+    assert viewer_core._armature_image(model, 'hero', 'left.plist').getpixel((0, 0)) == (255, 0, 0, 255)
+    assert viewer_core._armature_image(model, 'hero', 'right.plist').getpixel((0, 0)) == (0, 0, 255, 255)
+    assert viewer_core._armature_image(model, 'hero', 'missing.plist') is None
+    placed = viewer_core._compose_pose_uncached(model, model.movements[0], 0)
+    by_bone = {sprite.bone_name: sprite.image for sprite in placed}
+    assert by_bone['override'].getpixel((0, 0)) == (255, 0, 0, 255)
+    assert by_bone['default'].getpixel((0, 0)) == (0, 0, 255, 255)
+    assert by_bone.get('missing') is None
 
 
 @pytest.mark.integration

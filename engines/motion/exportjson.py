@@ -23,12 +23,17 @@ def exportjson_family(path: Path) -> str:
 
 
 def ambiguous_sprite_names(pages: list[list[str]]) -> set[str]:
+    return sprite_ambiguities(pages)[0]
+
+
+def sprite_ambiguities(pages: list[list[str]]) -> tuple[set[str], list[set[str]]]:
     if not pages:
-        return set()
+        return set(), []
     from server.scene_logic import call
-    return set(call('ambiguous-animation-sprites', [
+    result = call('ambiguous-animation-sprites', [
         [f'{name}.png' for name in page if name] for page in pages
-    ]))
+    ])
+    return set(result['overall']), [set(names) for names in result['pages']]
 
 
 @lru_cache(maxsize=40)

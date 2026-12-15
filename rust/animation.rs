@@ -11,9 +11,11 @@ pub fn ambiguous_sprites(input: &str) -> Result<String, String> {
         .collect();
     let mut names = BTreeSet::new();
     let mut sprites = Vec::new();
+    let mut scoped_names = Vec::new();
     for (page, identity) in pages.iter().zip(&identities) {
         let atlas =
             AssetPath::new(identity, PathUse::Runtime).map_err(|_| "Invalid atlas identity")?;
+        let mut page_names = BTreeSet::new();
         for name in page.as_array().ok_or("Invalid sprite page")? {
             // Tools supplies the preview's normalized names with a synthetic
             // extension so an authored dot within a name remains significant.
@@ -22,16 +24,28 @@ pub fn ambiguous_sprites(input: &str) -> Result<String, String> {
                 .filter(|name| name.ends_with(".png") && name.len() > 4)
                 .ok_or("Invalid sprite name")?;
             names.insert(frame);
+            page_names.insert(frame);
             sprites.push(Sprite { atlas, frame });
         }
+        scoped_names.push((atlas, page_names));
     }
     let index = SpriteIndex::new(sprites);
-    let ambiguous: Vec<_> = names
+    let ambiguous = |names: BTreeSet<&str>, scope| {
+        names
+            .into_iter()
+            .filter(|name| index.resolve(name, scope) == Err(ExportError::AmbiguousSprite))
+            .map(|name| {
+                name.strip_suffix(".png")
+                    .expect("validated sprite suffix")
+                    .to_owned()
+            })
+            .collect::<Vec<_>>()
+    };
+    let scoped: Vec<_> = scoped_names
         .into_iter()
-        .filter(|name| index.resolve(name, None) == Err(ExportError::AmbiguousSprite))
-        .map(|name| name.strip_suffix(".png").expect("validated sprite suffix"))
+        .map(|(atlas, names)| ambiguous(names, Some(atlas)))
         .collect();
-    serde_json::to_string(&ambiguous).map_err(|error| error.to_string())
+    Ok(serde_json::json!({"overall":ambiguous(names, None),"pages":scoped}).to_string())
 }
 
 pub fn classify_exportjson(input: &str) -> Result<String, String> {

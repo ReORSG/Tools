@@ -22,7 +22,7 @@ from typing import Any, Mapping, Optional, Sequence
 
 from PIL import Image, UnidentifiedImageError
 
-from ..exportjson import JSON_SIZE_LIMIT, ambiguous_sprite_names, classify_document
+from ..exportjson import JSON_SIZE_LIMIT, ambiguous_sprite_names, classify_document, sprite_ambiguities
 from ..plist import load as load_plist
 from ..plist import choose_atlas_texture, load_atlas_document
 
@@ -486,6 +486,7 @@ class TextureDef:
     height: int
     pivot_x: float
     pivot_y: float
+    plist: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -493,6 +494,7 @@ class DisplayDef:
     name: str
     kind: int
     skin: Mapping[str, Any]
+    plist: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -545,6 +547,8 @@ class ArmatureModel:
     pose_cache_frames: int = 0
     pose_cache_sprites: int = 0
     pose_cache_seconds: float = 0.0
+    atlas_scopes: dict[str, Optional[Path]] = field(default_factory=dict)
+    atlas_sprites: dict[Path, dict[str, Image.Image]] = field(default_factory=dict)
 
 
 # Affine (a, b, c, d, tx, ty): (x,y)->(ax+cy+tx, bx+dy+ty)
@@ -880,15 +884,42 @@ def _export_array(value: Any, field: str) -> list[Any]:
 
 
 def _armature_sprite_names(model: ArmatureModel) -> tuple[str, ...]:
-    """Names from texture_data and bone displays (which may be all we have)."""
-    names = dict.fromkeys(model.textures)
+    """Names eligible for lookup outside an explicitly selected atlas."""
+    names = {}
+    displayed = set()
     for bone in model.bones:
         for display in bone.displays:
             if display.kind == 0 and display.name:
                 name = _normal_name(display.name)
                 if name:
-                    names.setdefault(name, None)
+                    displayed.add(name)
+                    if _display_atlas(display, model.textures.get(name)) is None:
+                        names.setdefault(name, None)
+    for name, texture in model.textures.items():
+        if name not in displayed and texture.plist is None:
+            names.setdefault(name, None)
     return tuple(names)
+
+
+def _display_atlas(display: DisplayDef, texture: Optional[TextureDef]) -> Optional[str]:
+    if display.plist is not None:
+        return display.plist
+    return texture.plist if texture is not None else None
+
+
+def _armature_image(model: ArmatureModel, name: str, scope: Optional[str]) -> Optional[Image.Image]:
+    if scope is None:
+        return model.sprites.get(name)
+    path = model.atlas_scopes.get(scope)
+    return model.atlas_sprites.get(path, {}).get(name) if path is not None else None
+
+
+def _plist_reference(value: Any) -> Optional[str]:
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ValueError('アトラス参照には plist のパスを指定してください。')
+    return value
 
 
 def parse_exportjson(path: Path, armature_name: Optional[str] = None) -> ArmatureModel:
@@ -930,7 +961,8 @@ def parse_exportjson(path: Path, armature_name: Optional[str] = None) -> Armatur
             kind = int(item.get('displayType', 0))
             # Particle displays refer to their emitter plist, not a sprite name.
             reference = item.get('plist', '') if kind == 2 else item.get('name', '')
-            displays.append(DisplayDef(str(reference), kind, skin))
+            scope = _plist_reference(item.get('plist')) if kind == 0 else None
+            displays.append(DisplayDef(str(reference), kind, skin, scope))
         bones.append(BoneDef(name, str(raw.get('parent', '')), raw,
                              _numeric(raw, 'z'), int(raw.get('dI', 0)), tuple(displays)))
     if not bones:
@@ -947,7 +979,8 @@ def parse_exportjson(path: Path, armature_name: Optional[str] = None) -> Armatur
         if w <= 0 or h <= 0 or w*h > MAX_TEXTURE_PIXELS:
             warnings.append(f'画像寸法を省略: {name}')
             continue
-        textures[name] = TextureDef(name, w, h, _numeric(item, 'pX', 0.5), _numeric(item, 'pY', 0.5))
+        textures[name] = TextureDef(name, w, h, _numeric(item, 'pX', 0.5),
+                                    _numeric(item, 'pY', 0.5), _plist_reference(item.get('plistFile')))
     movements = []
     raw_anims = _export_array(root.get('animation_data'), 'animation_data')
     for anim in raw_anims:
@@ -1000,6 +1033,12 @@ def resolve_armature_images(model: ArmatureModel,
     Missing assets leave visible placeholders and a diagnostic warning.
     """
     model.sprites.clear()
+    model.atlas_scopes.clear()
+    model.atlas_sprites.clear()
+    model.pose_cache.clear()
+    model.pose_cache_frames = 0
+    model.pose_cache_sprites = 0
+    model.pose_cache_seconds = 0.0
     model.loaded_plists = ()
     model.loaded_images = ()
     model.particle_effects.clear()
@@ -1030,6 +1069,14 @@ def resolve_armature_images(model: ArmatureModel,
         missing_plists = [name for name, path in resolved_plists if path is None]
         if missing_plists:
             model.warnings.append('参照ファイル: plist が見つかりません: ' + ', '.join(missing_plists))
+    requested_scopes = dict.fromkeys(
+        scope for bone in model.bones for display in bone.displays
+        if display.kind == 0 and display.name
+        if (scope := _display_atlas(display, model.textures.get(_normal_name(display.name)))) is not None
+    )
+    model.atlas_scopes.update(
+        (scope, _find_export_asset(base, scope, allowed_root)) for scope in requested_scopes
+    )
     if explicit_image is not None:
         image_paths = [validated_override(explicit_image)]
     else:
@@ -1050,6 +1097,8 @@ def resolve_armature_images(model: ArmatureModel,
         match = _find_export_asset(base, f'{prefix}0.png', allowed_root)
         if match is not None:
             image_paths.append(match)
+    if explicit_plist is None:
+        plist_paths.extend(path for path in model.atlas_scopes.values() if path is not None)
 
     # Classify each referenced plist before trying to interpret it as a sprite
     # atlas. Cocos Studio includes Particle Designer emitters in the same
@@ -1104,6 +1153,8 @@ def resolve_armature_images(model: ArmatureModel,
             model.warnings.append(f'パーティクル: {plist_path.name}: {exc}')
     model.loaded_particle_plists = tuple(loaded_particles)
     sprite_pages = []
+    sprite_atlases = []
+    scoped_paths = set(model.atlas_scopes.values())
     for plist_path in atlas_paths:
         # The corresponding page image uses the same stem as the plist.
         match = next((p for p in image_paths if p.stem.casefold() == plist_path.stem.casefold()), None)
@@ -1123,19 +1174,39 @@ def resolve_armature_images(model: ArmatureModel,
         model.warnings.extend(f'アトラス: {w}' for w in atlas.warnings[:20])
         names = [_normal_name(frame.name) for frame in atlas.frames]
         sprite_pages.append(names)
+        sprite_atlases.append(atlas.plist_path)
+        keep_scoped = atlas.plist_path in scoped_paths
+        page = model.atlas_sprites.setdefault(atlas.plist_path, {}) if keep_scoped else {}
         for key, frame in zip(names, atlas.frames):
-            if key not in model.sprites:
+            if key not in page and (keep_scoped or key not in model.sprites):
                 try:
-                    model.sprites[key] = extract_sprite(atlas.image, frame, rotation)
+                    image = extract_sprite(atlas.image, frame, rotation)
+                    page[key] = image
+                    model.sprites.setdefault(key, image)
                 except ValueError as exc:
                     model.warnings.append(f'アトラス: {exc}')
 
-    ambiguous = ambiguous_sprite_names(sprite_pages)
+    ambiguous, scoped_duplicates = sprite_ambiguities(sprite_pages)
+    for atlas, duplicates in zip(sprite_atlases, scoped_duplicates):
+        page = model.atlas_sprites.get(atlas)
+        if page is None:
+            continue
+        for name in duplicates:
+            page.pop(name, None)
     for name in sorted(ambiguous):
-        sprite = model.sprites.pop(name, None)
-        if sprite is not None:
-            sprite.close()
+        model.sprites.pop(name, None)
         model.warnings.append(f'アトラス: スプライト名が一意ではありません: {name}')
+
+    for bone in model.bones:
+        for display in bone.displays:
+            if display.kind != 0 or not display.name:
+                continue
+            name = _normal_name(display.name)
+            scope = _display_atlas(display, model.textures.get(name))
+            if scope is not None and _armature_image(model, name, scope) is None:
+                message = f'未解決画像: {name} ({scope})'
+                if message not in model.warnings:
+                    model.warnings.append(message)
 
     for tex_name in _armature_sprite_names(model):
         if tex_name in model.sprites or tex_name in ambiguous:
@@ -1521,7 +1592,7 @@ def _compose_pose_uncached(model: ArmatureModel, movement: MovementDef, frame: f
             continue
         name = _normal_name(display.name)
         texture = model.textures.get(name)
-        image = model.sprites.get(name)
+        image = _armature_image(model, name, _display_atlas(display, texture))
         if texture is None:
             if image is None:
                 continue
