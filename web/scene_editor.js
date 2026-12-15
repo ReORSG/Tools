@@ -193,19 +193,18 @@ const SceneStudio=(()=>{
   const stillCurrent=()=>state.route==='scene'&&state.doc===current&&generation===audioGeneration[type]&&audioSource(name,type)===source;
   let player=null;
   try{
-   const existing=type==='bgm'&&[...playingAudio].find(([p,entry])=>entry.type==='bgm'&&entry.sha256&&!p.paused);
    const result=type==='bgm'?await api('/api/scene/bgm-preview',{
-    bgm:current.data.assets.bgm,name,playing:existing?.[1].sha256,allow_hca:allowHcaDecoder,
+    bgm:current.data.assets.bgm,name,allow_hca:allowHcaDecoder,
    },{quiet:true}):await audioPreviewData(source);
    if(!stillCurrent())return;
    if(!result)return;
    let musicTicket=0;
    if(type==='bgm'){
+    const existing=[...playingAudio].find(([p,entry])=>entry.type==='bgm'&&entry.sha256&&!p.paused);
     const core=clock();writePreviewLayoutInput(core,result.sha256);
-    musicTicket=core.prepare_preview_bgm();
+    musicTicket=core.prepare_preview_bgm(Number(!existing));
     if(!musicTicket)throw Error('BGMの再生要求を準備できません。');
-    if(result.retain_bgm&&existing&&playingAudio.get(existing[0])===existing[1]&&!existing[0].paused){
-     if(!core.finish_preview_bgm(musicTicket))return;
+    if(existing&&core.retain_preview_bgm(musicTicket)){
      existing[1].name=name;existing[1].source=source;activeBgmName=name;activeBgmSource=source;return;
     }
    }
@@ -214,7 +213,7 @@ const SceneStudio=(()=>{
     player.loop=true;await prepareAudio(player,request);
     if(!stillCurrent())return;
     await player.play();
-    if(!stillCurrent()||!clock().finish_preview_bgm(musicTicket))return;
+    if(!stillCurrent()||clock().finish_preview_bgm(musicTicket)!==2)return;
     for(const [old,entry] of playingAudio)if(entry.type==='bgm'){playingAudio.delete(old);releasePlayer(old);}
     activeBgmName=name;activeBgmSource=source;
     if(pendingBgm===request)pendingBgm=null;

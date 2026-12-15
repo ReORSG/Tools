@@ -31,7 +31,7 @@ thread_local! {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn prepare_preview_bgm() -> u32 {
+pub extern "C" fn prepare_preview_bgm(reset_playing: u32) -> u32 {
     super::preview_layout::with_input(|bytes| {
         let Ok(hash) = std::str::from_utf8(bytes) else {
             return 0;
@@ -40,6 +40,10 @@ pub extern "C" fn prepare_preview_bgm() -> u32 {
             return 0;
         }
         MUSIC.with_borrow_mut(|(audio, pending)| {
+            if reset_playing != 0 {
+                *pending = None;
+                audio.silence();
+            }
             let track = OwnedTrack {
                 content_id: hash.to_owned(),
                 looped: true,
@@ -51,6 +55,21 @@ pub extern "C" fn prepare_preview_bgm() -> u32 {
             *pending = Some(token);
             u32::try_from(token.sequence()).unwrap_or(0)
         })
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn retain_preview_bgm(sequence: u32) -> u32 {
+    MUSIC.with_borrow_mut(|(audio, pending)| {
+        let Some(token) = pending.filter(|token| token.sequence() == u64::from(sequence)) else {
+            return 0;
+        };
+        if matches!(audio.finish_bgm(token, false), Ok(BgmCommand::Keep)) {
+            *pending = None;
+            1
+        } else {
+            0
+        }
     })
 }
 
