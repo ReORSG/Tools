@@ -33,7 +33,7 @@ const setup=()=>{
    cwd:path.join(__dirname,'..'),input:JSON.stringify(request),encoding:'utf8'
   }));
  };
- const context=vm.createContext({state:{doc:{data:doc}},requestAnimationFrame:()=>{},atob,
+ const context=vm.createContext({state:{doc:{data:doc}},TextEncoder,requestAnimationFrame:()=>{},atob,
   window:{__SCENE_PREVIEW_WASM_B64__:wasm,addEventListener:()=>{}},document:{addEventListener:()=>{}},api});
  vm.runInContext(instrumented,context);
  const editor=vm.runInContext('SceneStudio',context);

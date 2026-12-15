@@ -28,7 +28,7 @@ const root=(toggles,images=['a','b','shared'])=>{
   critical:[ref('a')],prefetch:[ref('b')]};
 };
 const setup=(doc,globals={})=>{
- const context=vm.createContext({state:{doc:{data:doc}},requestAnimationFrame:()=>{},atob,
+ const context=vm.createContext({state:{doc:{data:doc}},TextEncoder,requestAnimationFrame:()=>{},atob,
   window:{__SCENE_PREVIEW_WASM_B64__:wasm,addEventListener:()=>{}},document:{addEventListener:()=>{}},...globals});
  vm.runInContext(instrumented,context);
  const editor=vm.runInContext('SceneStudio',context);
