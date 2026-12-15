@@ -647,7 +647,7 @@ const SceneStudio=(()=>{
  // states. A hide event is not a permanent command, and initial ON toggles
  // must affect the first preview frame. Event children can contain toggles.
  function toggleIsOn(entry){return toggleStates.has(entry.key)?toggleStates.get(entry.key):entry.item.default==='on'}
- let previewEventTree='',previewEventChildren=[],previewLayerInput='';
+ let previewEventTree='',previewEventChildren=[],previewLayerInput='',previewVisibilityInput='';
  function drawnEntries(entries){
   const core=clock();
   const tree=JSON.stringify(entries.map(entry=>entry.group==='toggle button'?entry.item.events:null),
@@ -684,37 +684,20 @@ const SceneStudio=(()=>{
  // gated by references, not by a copied event-owned asset.
  function previewSnapshot(entries=normalized()){
   const ordered=drawnEntries(entries),indexByKey=new Map(ordered.map((entry,index)=>[entry.key,index]));
-  const rootByRef=new Map(entries.map(entry=>[entry.ref,entry.key]));
-  const groupNames=Object.keys(scrollGroups()),groupIndices=new Map(groupNames.map((name,index)=>[name,index]));
-  const indicesByRef=new Map();
-  const core=clock();
-  core.reach_start();
-  for(const name of groupNames)core.reach_group(groupVisibility.has(name)?Number(groupVisibility.get(name)):-1);
-  ordered.forEach((entry,index)=>{
-   if(!indicesByRef.has(entry.ref))indicesByRef.set(entry.ref,[]);
-   indicesByRef.get(entry.ref).push(index);
-   core.reach_node(entry.eventChild?indexByKey.get(entry.ownerKey):-1,
-    groupIndices.get(parentScrollGroup(entry.ref)?.[0])??-1,
-    Number(entry.group==='toggle button'),Number(toggleIsOn(entry)));
-  });
-  ordered.forEach((entry,index)=>{
-   for(const event of entry.item.events||[]){
-    if(entry.group==='toggle button'){
-     if(event.type==='show_existing'){
-      const target=rootByRef.get(event.target);
-      if(target&&target!==entry.key)core.reach_link(index,indexByKey.get(target),0);
-     }else if(event.type==='hide'){
-      for(const target of indicesByRef.get(event.target)||[])core.reach_link(index,target,1);
-     }
-    }
-    const group=groupIndices.get(event.group);
-    if(group===undefined)continue;
-    if(entry.group==='toggle button'&&event.type==='show_scroll_group')core.reach_group_gate(group,index);
-    if(entry.group==='button'&&['show_scroll_group','toggle_scroll_group'].includes(event.type))
-     core.reach_group_gate(group,-1);
-   }
-  });
-  if(!core.reach_run())throw Error('Scene の表示参照を解決できません。');
+  const groups=Object.entries(scrollGroups()),groupNames=groups.map(([name])=>name),core=clock();
+  const input=[ordered.map(entry=>{
+   const events=Array.isArray(entry.item.events)?entry.item.events.filter(event=>event&&typeof event==='object')
+    .map(({type,target,group})=>({type,target,group})):[];
+   return [entry.ref,entry.eventChild?indexByKey.get(entry.ownerKey):null,
+    entry.group==='toggle button',entry.group==='button',toggleIsOn(entry),events];
+  }),groups.map(([name,group])=>[name,groupVisibility.get(name)??null,
+   Array.isArray(group.members)?group.members.filter(member=>typeof member==='string'):[]])];
+  const serialized=JSON.stringify(input);
+  if(serialized!==previewVisibilityInput){
+   writePreviewLayoutInput(core,serialized);
+   if(!core.reach_run())throw Error('Scene の表示参照を解決できません。');
+   previewVisibilityInput=serialized;
+  }
   const visibleEntries=ordered.filter((_,index)=>core.reach_visible(index));
   return {ordered,visibleKeys:new Set(visibleEntries.map(entry=>entry.key)),
    visibleGroups:new Set(groupNames.filter((_,index)=>core.reach_open(index))),entries:visibleEntries};

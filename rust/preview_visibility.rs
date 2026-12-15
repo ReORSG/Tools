@@ -1,4 +1,5 @@
 use scene_logic::visibility::{Graph, Node, Toggle, ToggleEvent};
+use serde_json::Value;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -19,86 +20,169 @@ struct Group {
     toggle_owners: BTreeSet<usize>,
 }
 
-#[derive(Default)]
 struct Preview {
     entries: Vec<Entry>,
     groups: Vec<Group>,
-    visible: Vec<bool>,
-    open: Vec<bool>,
+}
+
+struct Input {
+    entries: Vec<InputEntry>,
+    groups: Vec<InputGroup>,
+}
+
+struct InputEntry {
+    reference: String,
+    owner: Option<usize>,
+    toggle: bool,
+    button: bool,
+    on: bool,
+    events: Vec<Value>,
+}
+
+struct InputGroup {
+    name: String,
+    latched: Option<bool>,
+    members: Vec<String>,
 }
 
 thread_local! {
-    static PREVIEW: RefCell<Preview> = RefCell::new(Preview::default());
+    static VISIBLE: RefCell<Vec<bool>> = const { RefCell::new(Vec::new()) };
+    static OPEN: RefCell<Vec<bool>> = const { RefCell::new(Vec::new()) };
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn reach_start() {
-    PREVIEW.set(Preview::default());
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn reach_node(owner: i32, group: i32, toggle: u32, on: u32) {
-    PREVIEW.with_borrow_mut(|preview| {
-        preview.entries.push(Entry {
-            owner: usize::try_from(owner).ok(),
-            group: usize::try_from(group).ok(),
-            toggle: toggle != 0,
-            on: on != 0,
-            targets: BTreeSet::new(),
-            hides: BTreeSet::new(),
-        })
-    });
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn reach_group(latched: i32) {
-    PREVIEW.with_borrow_mut(|preview| {
-        preview.groups.push(Group {
-            latched: match latched {
-                0 => Some(false),
-                1 => Some(true),
-                _ => None,
-            },
-            button_gate: false,
-            toggle_owners: BTreeSet::new(),
-        })
-    });
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn reach_link(owner: usize, target: usize, hide: u32) {
-    PREVIEW.with_borrow_mut(|preview| {
-        let entry = &mut preview.entries[owner];
-        if hide == 0 {
-            entry.targets.insert(target);
-        } else {
-            entry.hides.insert(target);
-        }
-    });
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn reach_group_gate(group: usize, owner: i32) {
-    PREVIEW.with_borrow_mut(|preview| {
-        let group = &mut preview.groups[group];
-        if let Ok(owner) = usize::try_from(owner) {
-            group.toggle_owners.insert(owner);
-        } else {
-            group.button_gate = true;
-        }
-    });
+fn read_input(bytes: &[u8]) -> Result<Input, serde_json::Error> {
+    type EntryRow = (String, Option<usize>, bool, bool, bool, Vec<Value>);
+    type GroupRow = (String, Option<bool>, Vec<String>);
+    let (entries, groups) = serde_json::from_slice::<(Vec<EntryRow>, Vec<GroupRow>)>(bytes)?;
+    Ok(Input {
+        entries: entries
+            .into_iter()
+            .map(
+                |(reference, owner, toggle, button, on, events)| InputEntry {
+                    reference,
+                    owner,
+                    toggle,
+                    button,
+                    on,
+                    events,
+                },
+            )
+            .collect(),
+        groups: groups
+            .into_iter()
+            .map(|(name, latched, members)| InputGroup {
+                name,
+                latched,
+                members,
+            })
+            .collect(),
+    })
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn reach_run() -> u32 {
-    PREVIEW.with_borrow_mut(|preview| {
-        let Ok((visible, open)) = resolve(preview) else {
+    super::preview_layout::with_input(|bytes| {
+        let Ok(input) = read_input(bytes) else {
             return 0;
         };
-        preview.visible = visible;
-        preview.open = open;
+        let Some(preview) = assemble(&input) else {
+            return 0;
+        };
+        let Ok((visible, open)) = resolve(&preview) else {
+            return 0;
+        };
+        VISIBLE.replace(visible);
+        OPEN.replace(open);
         1
     })
+}
+
+fn assemble(input: &Input) -> Option<Preview> {
+    let mut group_indices = BTreeMap::new();
+    let mut membership = BTreeMap::new();
+    let mut groups: Vec<_> = input
+        .groups
+        .iter()
+        .enumerate()
+        .map(|(index, group)| {
+            group_indices.insert(group.name.as_str(), index);
+            for member in &group.members {
+                // While a draft is edited, the first authored group retains ownership.
+                membership.entry(member.as_str()).or_insert(index);
+            }
+            Group {
+                latched: group.latched,
+                button_gate: false,
+                toggle_owners: BTreeSet::new(),
+            }
+        })
+        .collect();
+    let mut roots = BTreeMap::new();
+    let mut by_reference: BTreeMap<_, Vec<_>> = BTreeMap::new();
+    for (index, entry) in input.entries.iter().enumerate() {
+        if entry
+            .owner
+            .is_some_and(|owner| owner >= input.entries.len())
+        {
+            return None;
+        }
+        if entry.owner.is_none() {
+            roots.insert(entry.reference.as_str(), index);
+        }
+        by_reference
+            .entry(entry.reference.as_str())
+            .or_default()
+            .push(index);
+    }
+    let entries = input
+        .entries
+        .iter()
+        .enumerate()
+        .map(|(index, input)| {
+            let mut entry = Entry {
+                owner: input.owner,
+                group: membership.get(input.reference.as_str()).copied(),
+                toggle: input.toggle,
+                on: input.on,
+                targets: BTreeSet::new(),
+                hides: BTreeSet::new(),
+            };
+            for event in &input.events {
+                let target = event["target"].as_str();
+                let group = event["group"]
+                    .as_str()
+                    .and_then(|name| group_indices.get(name).copied());
+                match event["type"].as_str() {
+                    Some("show_existing") if input.toggle => {
+                        if let Some(&target) = target
+                            .and_then(|name| roots.get(name))
+                            .filter(|&&target| target != index)
+                        {
+                            entry.targets.insert(target);
+                        }
+                    }
+                    Some("hide") if input.toggle => {
+                        if let Some(targets) = target.and_then(|name| by_reference.get(name)) {
+                            entry.hides.extend(targets);
+                        }
+                    }
+                    Some("show_scroll_group") if input.toggle => {
+                        if let Some(group) = group {
+                            groups[group].toggle_owners.insert(index);
+                        }
+                    }
+                    Some("show_scroll_group" | "toggle_scroll_group") if input.button => {
+                        if let Some(group) = group {
+                            groups[group].button_gate = true;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            entry
+        })
+        .collect();
+    Some(Preview { entries, groups })
 }
 
 fn resolve(preview: &Preview) -> Result<(Vec<bool>, Vec<bool>), ()> {
@@ -228,10 +312,10 @@ fn resolve_groups(
 
 #[unsafe(no_mangle)]
 pub extern "C" fn reach_visible(index: usize) -> u32 {
-    PREVIEW.with_borrow(|preview| u32::from(preview.visible[index]))
+    VISIBLE.with_borrow(|visible| u32::from(visible[index]))
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn reach_open(index: usize) -> u32 {
-    PREVIEW.with_borrow(|preview| u32::from(preview.open[index]))
+    OPEN.with_borrow(|open| u32::from(open[index]))
 }
