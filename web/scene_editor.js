@@ -5,18 +5,23 @@
  */
 const SceneStudio=(()=>{
  const W=1280,H=720,ROOT='assets/';
- const ISO={tileWidth:128,tileHeight:64,maxCoordinate:100000,maxTile:4096};
- function isoWorld(iso){return {px:(iso.x-iso.y)*iso.tile_width/2,
-  py:-(iso.x+iso.y)*iso.tile_height/2+iso.z*iso.tile_height};}
- function syncIsoFromWorld(record){
-  const iso=record?.isometric;if(!iso)return;
-  const diff=2*Number(record.px||0)/iso.tile_width;
-  const sum=-2*(Number(record.py||0)-iso.z*iso.tile_height)/iso.tile_height;
-  iso.x=(diff+sum)/2;iso.y=(sum-diff)/2;
-  if(iso.snap){iso.x=Math.round(iso.x);iso.y=Math.round(iso.y);Object.assign(record,isoWorld(iso));}
+ const ISO={maxCoordinate:100000,maxTile:4096};
+ function updateIsometric(record,iso,fromWorld,px=record.px,py=record.py){
+  if(!iso){record.px=px;record.py=py;return true;}
+  const core=clock();
+  if(!core.iso_calculate(iso.x,iso.y,iso.z,iso.tile_width,iso.tile_height,Number(iso.snap),
+   Number(fromWorld),Number(px??0),Number(py??0)))return false;
+  const [x,y,z,outX,outY]=Array.from({length:5},(_,index)=>core.iso_value(index));
+  Object.assign(record,{isometric:{...iso,x,y,z},px:outX,py:outY});
+  return true;
  }
- function createIsoAtWorld(px,py){const iso={x:0,y:0,z:0,tile_width:ISO.tileWidth,tile_height:ISO.tileHeight,snap:false};
-  const temp={px,py,isometric:iso};syncIsoFromWorld(temp);return iso;}
+ function syncIsoFromWorld(record,px,py){return updateIsometric(record,record.isometric,true,px,py);}
+ function createIsoAtWorld(px,py){
+  const core=clock(),record={px,py};
+  const iso={x:0,y:0,z:0,tile_width:core.iso_default_tile(0),tile_height:core.iso_default_tile(1),snap:false};
+  if(!updateIsometric(record,iso,true))throw Error('等角座標の範囲外です。');
+  return record.isometric;
+ }
 
  const LABELS={'image':'画像','button':'ボタン','toggle button':'トグル','window':'スライス画像','animation':'アニメーション'};
  let imageCache=new Map(),visible=new Set(),toggleStates=new Map(),pressedButtons=new Set(),selected='',selectedKeys=new Set(),marquee=null,pan={x:0,y:0},zoom=1,
@@ -1269,8 +1274,11 @@ const SceneStudio=(()=>{
  function duplicateAsset(){const entry=normalized().find(e=>e.key===selected);if(!entry)return;
   const current=entry.name;askText('要素を複製','新しい名前',current+'_copy',name=>{
    if(!/^[\p{L}\p{N}_.-]{1,128}$/u.test(name)||groupData(state.doc.data,entry.group)[name]){notice('名前が重複しているか使用できない文字を含みます。',true);return false;}
-   mutate(d=>{const copy=clone(entry.item);
-    copy.px=value(entry,'px')+32;copy.py=value(entry,'py')-32;syncIsoFromWorld(copy);
+   const copy=clone(entry.item);
+   if(!syncIsoFromWorld(copy,value(entry,'px')+32,value(entry,'py')-32)){
+    notice('等角座標の範囲外です。',true);return false;
+   }
+   mutate(d=>{
     if(entry.group==='toggle button')delete copy.group;
     groupData(d,entry.group)[name]=copy;
     const ref=(entry.group==='animation'?'animation.':'ui.'+entry.group+'.')+name;
@@ -1290,21 +1298,25 @@ const SceneStudio=(()=>{
  function pasteAsset(){
   if(!assetClipboard?.length){notice('先に配置要素をコピーしてください。',true);return false;}
   // One paste creates all members as a single Undo/Redo transaction.
-  const step=++pasteCount,assigned=new Map(),taken=new Set();
+  const step=pasteCount+1,assigned=new Map(),taken=new Set();
   for(const entry of assetClipboard){
    const existing=groupData(state.doc.data,entry.group);
    let index=2,name;
    do{name=`${entry.name}_${index++}`;}while(Object.hasOwn(existing,name)||taken.has(entry.group+'/'+name));
    if(index>10001)throw Error('要素名の上限に達しました。');
    taken.add(entry.group+'/'+name);
-   assigned.set(entry.ref,{...entry,name,ref:(entry.group==='animation'?'animation.':'ui.'+entry.group+'.')+name});
+   const record=clone(entry.item);
+   if(!syncIsoFromWorld(record,Number(record.px||0)+step*32,Number(record.py||0)-step*32)){
+    notice('等角座標の範囲外です。',true);return false;
+   }
+   assigned.set(entry.ref,{...entry,name,record,ref:(entry.group==='animation'?'animation.':'ui.'+entry.group+'.')+name});
   }
+  pasteCount=step;
   mutate(d=>{
    const remap=new Map([...assigned].map(([ref,item])=>[ref,item.ref]));
    const existingRefs=new Set(readEntries(d).map(e=>e.ref));
    for(const target of assigned.values()){
-    const record=clone(target.item);
-    record.px=Number(record.px||0)+step*32;record.py=Number(record.py||0)-step*32;syncIsoFromWorld(record);
+    const {record}=target;
     if(target.group==='toggle button')delete record.group;
     rewriteTargetEvents([record],ref=>remap.get(ref)??(existingRefs.has(ref)?ref:null));
     groupData(d,target.group)[target.name]=record;
@@ -1355,12 +1367,11 @@ const SceneStudio=(()=>{
    if(field){
     const typed=Number(event.target.value);
     if(!event.target.value.trim()||!Number.isFinite(typed)||Math.abs(typed)>POSITION_LIMIT){endNudge();return true;}
-    next[field]=typed;syncIsoFromWorld(next);
+    if(!syncIsoFromWorld(next,field==='px'?typed:next.px,field==='py'?typed:next.py)){endNudge();return true;}
    }
    const desiredX=next.px+moveX,desiredY=next.py+moveY;
-   next.px=desiredX;next.py=desiredY;syncIsoFromWorld(next);
-   if(!Number.isFinite(next.px)||!Number.isFinite(next.py)||Math.abs(next.px)>POSITION_LIMIT||Math.abs(next.py)>POSITION_LIMIT||
-      (next.isometric&&['x','y'].some(k=>!Number.isFinite(next.isometric[k])||Math.abs(next.isometric[k])>ISO.maxCoordinate))||
+   if(!syncIsoFromWorld(next,desiredX,desiredY)||
+      !Number.isFinite(next.px)||!Number.isFinite(next.py)||Math.abs(next.px)>POSITION_LIMIT||Math.abs(next.py)>POSITION_LIMIT||
       Math.abs(next.px-desiredX)>1e-6||Math.abs(next.py-desiredY)>1e-6){
     endNudge();if(!event.repeat)notice('座標範囲または等角座標の吸着間隔により、この方向へ一括移動できません。',true);return true;
    }
@@ -2754,7 +2765,13 @@ const SceneStudio=(()=>{
    input.onchange=()=>{
    const n=Number(input.value);if(!input.value.trim()||!Number.isFinite(n)||Math.abs(n)>1e6||(k==='sx'||k==='sy')&&(!(n>=.02)||n>32)){notice('有限数を入力してください。倍率は0.02〜32です。',true);refreshTransformFields();return}
    if(e.group==='window'&&(k==='sx'||k==='sy')){const error=windowGeometryError({...r,[k]:n});if(error){notice(error,true);refreshTransformFields();return;}}
-   endNudge();changeDoc(d=>{const raw=groupData(d,e.group)[e.name];if(k==='degrees')raw.rotate=n*Math.PI/180;else raw[k]=n;if(k==='px'||k==='py')syncIsoFromWorld(raw);});refreshTransformFields();updateToolbar();drawSoon();
+   const next={...r};
+   if(k==='px'||k==='py'){
+    if(!syncIsoFromWorld(next,k==='px'?n:r.px,k==='py'?n:r.py)){
+     notice('等角座標の範囲外です。',true);refreshTransformFields();return;
+    }
+   }else next[k==='degrees'?'rotate':k]=k==='degrees'?n*Math.PI/180:n;
+   endNudge();changeDoc(d=>Object.assign(groupData(d,e.group)[e.name],next));refreshTransformFields();updateToolbar();drawSoon();
   }});
   host.querySelectorAll('[data-check]').forEach(x=>x.onchange=()=>mutate(d=>{
    const key=x.dataset.check;if(key==='critical'||key==='prefetch'){
@@ -2803,17 +2820,17 @@ const SceneStudio=(()=>{
    },{full:false});
    if(r.isometric){
     el('iso-snap').onchange=x=>mutate(d=>{const item=groupData(d,e.group)[e.name];
-     item.isometric.snap=x.target.checked;
-     if(x.target.checked){item.isometric.x=Math.round(item.isometric.x);item.isometric.y=Math.round(item.isometric.y);Object.assign(item,isoWorld(item.isometric));}
+     if(x.target.checked){
+      if(!updateIsometric(item,{...item.isometric,snap:true},false))throw Error('等角座標の範囲外です。');
+     }else item.isometric.snap=false;
     },{full:false});
     Object.keys(r.isometric).filter(k=>el('iso-'+k)).forEach(k=>el('iso-'+k).onchange=x=>{
      const raw=x.target.value.trim(),n=Number(raw);
      const max=k.startsWith('tile_')?ISO.maxTile:ISO.maxCoordinate;
      const min=k.startsWith('tile_')?1:-ISO.maxCoordinate;
      if(!raw||!Number.isFinite(n)||n<min||n>max){notice(`等角座標の${k}は${min}～${max}で指定してください。`,true);drawInspector();return;}
-     mutate(d=>{const item=groupData(d,e.group)[e.name];item.isometric[k]=n;
-      if(item.isometric.snap){item.isometric.x=Math.round(item.isometric.x);item.isometric.y=Math.round(item.isometric.y);}
-      Object.assign(item,isoWorld(item.isometric));
+     mutate(d=>{const item=groupData(d,e.group)[e.name];
+      if(!updateIsometric(item,{...item.isometric,[k]:n},false))throw Error('等角座標の範囲外です。');
      },{full:false});
     });
    }
@@ -2986,11 +3003,19 @@ const SceneStudio=(()=>{
    if(target){target.item.px=origin.px;target.item.py=origin.py;}
   }
   if(ctx.moved&&Object.keys(result).some(key=>Math.abs(result[key]-ctx[key])>1e-7)){
+   const updates=[];
+   if(moved)for(const origin of ctx.origins){
+    const raw=groupData(state.doc.data,origin.group)[origin.name];
+    const next={isometric:raw.isometric};
+    if(!syncIsoFromWorld(next,origin.px+deltas.x,origin.py+deltas.y)){
+     notice('等角座標の範囲外です。',true);snapGuides=[];drawSoon();drawInspector();return;
+    }
+    if(!next.isometric)delete next.isometric;
+    updates.push([origin,next]);
+   }
    mutate(d=>{
-    if(moved)for(const origin of ctx.origins){
-     const raw=groupData(d,origin.group)[origin.name];
-     raw.px=origin.px+deltas.x;raw.py=origin.py+deltas.y;syncIsoFromWorld(raw);
-    }else Object.assign(groupData(d,item.group)[item.name],result);
+    if(moved)for(const [origin,next] of updates)Object.assign(groupData(d,origin.group)[origin.name],next);
+    else Object.assign(groupData(d,item.group)[item.name],result);
    },{full:false});
   }
   snapGuides=[];drawSoon();drawInspector();
