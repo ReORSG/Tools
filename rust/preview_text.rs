@@ -76,10 +76,10 @@ pub extern "C" fn text_corner(index: usize, axis: usize) -> f64 {
 #[unsafe(no_mangle)]
 pub extern "C" fn text_hit(x: f64, y: f64) -> u32 {
     let geometry = LABEL.get().expect("missing label geometry");
-    u32::from(geometry.matrix.unproject([x, y]).is_some_and(|point| {
-        point.into_iter().enumerate().all(|(axis, value)| {
-            let start = geometry.bounds.origin[axis];
-            (start..=start + geometry.bounds.size[axis]).contains(&value)
-        })
-    }))
+    u32::from(
+        geometry
+            .matrix
+            .unproject([x, y])
+            .is_some_and(|point| geometry.bounds.contains(point)),
+    )
 }
