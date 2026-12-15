@@ -1243,6 +1243,21 @@ const SceneStudio=(()=>{
   const next=clone(doc);
   const keys=new Set(entries.map(e=>e.key));
   const ordered=drawnEntries(readEntries(next));
+  if(next.version===2){
+   const selected=new Set(entries.map(entry=>entry.ref)),initialChoices=Object.create(null);
+   for(const [name,item] of Object.entries(next.assets?.ui?.['toggle button']??{})){
+    if(item?.group&&!selected.has('ui.toggle button.'+name)&&!Object.hasOwn(initialChoices,item.group))
+     initialChoices[item.group]=name;
+   }
+   next.asset_order=ordered.filter(entry=>!entry.eventChild).map(entry=>entry.ref);
+   const updated=await api('/api/scene/delete-assets',{
+    document:next,selected:[...selected],initial_choices:initialChoices
+   },{quiet:true});
+   if(updated){
+    const remaining=new Set(drawnEntries(readEntries(updated)).map(entry=>entry.ref));
+    return {next:updated,removedKeys:new Set(ordered.filter(entry=>!remaining.has(entry.ref)).map(entry=>entry.key))};
+   }
+  }
   const indexByKey=new Map(ordered.map((entry,index)=>[entry.key,index]));
   const [removedIndices,unlink]=await api('/api/scene/delete-plan',{
    entries:ordered.map(entry=>[entry.ref,entry.eventChild?indexByKey.get(entry.ownerKey):null,keys.has(entry.key)])

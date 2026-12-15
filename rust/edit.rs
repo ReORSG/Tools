@@ -237,13 +237,44 @@ pub fn rename_scene_asset(input: &str) -> Result<String, String> {
         .ok_or("InvalidSource")?;
     let name = request["name"].as_str().ok_or("InvalidTarget")?;
     let raw = &request["document"];
-    let Some(scene) = raw["scene"].as_str().and_then(SceneName::new) else {
+    let Some(document) = editable_scene(raw) else {
         return Ok("null".into());
     };
-    let Ok(document) = SceneDocument::parse(&raw.to_string(), scene) else {
+    asset_edit_response(raw, document.rename_asset(&source, name))
+}
+
+pub fn delete_scene_assets(input: &str) -> Result<String, String> {
+    let request = scene_logic::json::parse_value(input)?;
+    let raw = &request["document"];
+    let Some(document) = editable_scene(raw) else {
         return Ok("null".into());
     };
-    match document.rename_asset(&source, name) {
+    let selected = request["selected"]
+        .as_array()
+        .ok_or("InvalidAssets")?
+        .iter()
+        .map(|value| {
+            value
+                .as_str()
+                .and_then(AssetRef::parse)
+                .ok_or("InvalidAssetSelection")
+        })
+        .collect::<Result<BTreeSet<_>, _>>()?;
+    let initial_choices = serde_json::from_value(request["initial_choices"].clone())
+        .map_err(|_| "InvalidInitialChoices")?;
+    asset_edit_response(raw, document.delete_assets(&selected, &initial_choices))
+}
+
+fn editable_scene(raw: &serde_json::Value) -> Option<SceneDocument> {
+    let name = SceneName::new(raw["scene"].as_str()?)?;
+    SceneDocument::parse(&raw.to_string(), name).ok()
+}
+
+fn asset_edit_response(
+    raw: &serde_json::Value,
+    result: Result<SceneDocument, DocumentEditError>,
+) -> Result<String, String> {
+    match result {
         Ok(next) => {
             let mut result = serde_json::to_value(next).map_err(|error| error.to_string())?;
             if raw.get("scroll_groups").is_some() && result.get("scroll_groups").is_none() {

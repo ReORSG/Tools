@@ -33,6 +33,7 @@ WRITE_OPERATIONS = frozenset({
     '/api/scene/window-defaults',
     '/api/scene/convert-root',
     '/api/scene/duplicate-root',
+    '/api/scene/delete-assets',
     '/api/scene/paste-roots',
     '/api/scene/reorder-roots',
     '/api/scene/bgm-preview',
@@ -151,8 +152,8 @@ class NativeBridge:
             except (TypeError, ValueError, OverflowError):
                 return {'ok': False, 'detail': '入力データの形式が不正です。'}
             if len(encoded) > MAX_BRIDGE_REQUEST:
-                if operation == '/api/scene/rename-asset':
-                    # Large drafts can still submit their reference slots for renaming.
+                if operation in ('/api/scene/rename-asset', '/api/scene/delete-assets'):
+                    # Large drafts can still submit a smaller reference plan.
                     return {'ok': True, 'data': None}
                 return {'ok': False, 'detail': '入力データが大きすぎます。'}
         try:
@@ -786,6 +787,11 @@ class NativeBridge:
             obj = _obj(data)
             _require(set(obj) == {'entries'}, '削除計画の入力項目が不正です。')
             return scene_logic.call('delete-plan', obj)
+        if operation == '/api/scene/delete-assets':
+            from . import scene_logic
+            obj = _obj(data)
+            _require(set(obj) == {'document', 'selected', 'initial_choices'}, '削除計画の入力項目が不正です。')
+            return scene_logic.call('delete-scene-assets', obj)
         if operation == '/api/scene/configure-toggle-group':
             from . import scene_logic
             obj = _obj(data)

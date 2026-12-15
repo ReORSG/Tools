@@ -108,6 +108,7 @@ fn run() -> io::Result<()> {
         Some("rename-references") => edit::rename_references(&input),
         Some("rename-scene-asset") => edit::rename_scene_asset(&input),
         Some("delete-plan") => edit::delete_plan(&input),
+        Some("delete-scene-assets") => edit::delete_scene_assets(&input),
         Some("reorder-roots") => edit::reorder_roots(&input),
         Some("duplicate-root") => edit::duplicate_root(&input),
         Some("paste-roots") => edit::paste_roots(&input),
