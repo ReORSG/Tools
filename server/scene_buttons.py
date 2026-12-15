@@ -8,12 +8,14 @@ render transform, not a change to the stored layout or hit area.
 from __future__ import annotations
 
 import math
+from functools import lru_cache
 from PIL import Image, ImageOps
+
+from . import scene_logic
 
 MIN_PRESS_SCALE = 0.02
 DEFAULT_PRESS_SCALE = 0.9
 MAX_WIDTH = 8192
-MAX_PIXELS = 16_777_216
 STATE_KEYS = ('idle', 'on push')
 EDGE_MODES = ('left', 'right', 'both', 'separate')
 
@@ -76,65 +78,65 @@ def state_key(record, active):
     return 'on push' if active and 'press_scale' not in record else 'idle'
 
 
-def edge_widths(edge_width, layout=None, right_width=None):
-    """Resolve cap widths in pixels after UV cropping / Sprite restoration."""
-    if layout is None:
-        return edge_width, edge_width
-    if not valid_edge_layout(layout):
+@lru_cache(maxsize=128)
+def _shared_patches(edge_size, tile_size, width, mode, left, right, right_size):
+    try:
+        return scene_logic.call('button-geometry', {
+            'edge': edge_size, 'repeat': tile_size, 'width': width,
+            'mode': mode, 'left': left, 'right': right, 'right_texture': right_size,
+        })
+    except ValueError as error:
+        labels = {
+            'Crop': '端画像または反復画像の描画サイズが不正です。',
+            'HeightMismatch': '端画像と反復画像の高さを一致させてください。',
+            'SizeLimit': '可変長ボタンの描画サイズが上限を超えています。',
+            'Edges': '端画像の左右の幅が不正です。',
+            'EmptyMiddle': '可変長ボタンには左右の端に加えて中央1px以上が必要です。',
+            'MissingRight': '右端画像が必要です。',
+        }
+        message = labels.get(str(error))
+        if message is None:
+            raise
+        raise ValueError(message) from error
+
+
+def _repeat_patches(edge_size, tile_size, width, layout, right_size):
+    if not valid_width(width):
+        raise ValueError('可変長ボタンの幅は1〜8192の整数で指定してください。')
+    if layout is not None and not valid_edge_layout(layout):
         raise ValueError('端画像の方式または左右の幅が不正です。')
-    if layout['mode'] == 'separate':
-        if type(right_width) is not int or right_width < 1:
-            raise ValueError('右端画像が必要です。')
-        return edge_width, right_width
-    if layout['mode'] != 'both':
-        return edge_width, edge_width
-    left, right = layout['left'], layout['right']
-    if left + right > edge_width:
-        raise ValueError(f'左右の端幅の合計は選択画像の幅{edge_width}px以下にしてください。')
-    return left, right
+    if right_size is not None and right_size[1] != edge_size[1]:
+        raise ValueError('左端・右端・反復画像の高さを一致させてください。')
+    layout = layout or {}
+    mode = layout.get('mode', 'left')
+    left, right = (layout['left'], layout['right']) if mode == 'both' else (None, None)
+    return _shared_patches(tuple(edge_size), tuple(tile_size), width,
+                           mode, left, right,
+                           tuple(right_size) if right_size is not None else None)
 
 
 def repeat_geometry(edge_size, tile_size, width, layout=None, right_size=None):
-    ew, eh = edge_size
-    tw, th = tile_size
-    if not valid_width(width):
-        raise ValueError('可変長ボタンの幅は1〜8192の整数で指定してください。')
-    if eh != th:
-        raise ValueError('端画像と反復画像の高さを一致させてください。')
-    if right_size is not None and right_size[1] != eh:
-        raise ValueError('左端・右端・反復画像の高さを一致させてください。')
-    left, right = edge_widths(ew, layout, right_size[0] if right_size is not None else None)
-    if width < left + right + 1:
-        raise ValueError(f'可変長ボタンの幅は{left + right + 1}px以上必要です。')
-    if eh > MAX_WIDTH or width * eh > MAX_PIXELS or min(ew, eh, tw, th) < 1:
-        raise ValueError('可変長ボタンの描画サイズが上限を超えています。')
-    return width - left - right
+    return _repeat_patches(edge_size, tile_size, width, layout, right_size)[1][2]
 
 
 def compose_repeat(edge: Image.Image, tile: Image.Image, width: int, layout=None, right_edge: Image.Image | None = None) -> Image.Image:
-    middle = repeat_geometry(edge.size, tile.size, width, layout, right_edge.size if right_edge is not None else None)
-    left, right = edge_widths(edge.width, layout, right_edge.width if right_edge is not None else None)
-    mode = layout['mode'] if layout else 'left'
-    if mode == 'separate':
-        left_image, right_image = edge, right_edge
-    elif mode == 'both':
-        left_image = edge.crop((0, 0, left, edge.height))
-        right_image = edge.crop((edge.width - right, 0, edge.width, edge.height))
-    elif mode == 'right':
-        left_image, right_image = ImageOps.mirror(edge), edge
-    else:
-        left_image, right_image = edge, ImageOps.mirror(edge)
+    patches = _repeat_patches(edge.size, tile.size, width, layout, right_edge.size if right_edge is not None else None)
     result = Image.new('RGBA', (width, edge.height))
-    result.paste(left_image, (0, 0))
-    # Doubling avoids thousands of tiny paste calls for narrow strips.
-    filled = min(middle, tile.width)
-    result.paste(tile.crop((0, 0, filled, tile.height)), (left, 0))
-    while filled < middle:
-        count = min(filled, middle - filled)
-        result.paste(result.crop((left, 0, left + count, edge.height)),
-                     (left + filled, 0))
-        filled += count
-    result.paste(right_image, (width - right, 0))
+    sources = (edge, tile, right_edge)
+    for role, x, span, crop, flip in patches:
+        source = sources[role].crop(tuple(crop))
+        if flip:
+            source = ImageOps.mirror(source)
+        if role != 1:
+            result.paste(source, (x, 0))
+            continue
+        # Doubling avoids thousands of tiny paste calls for narrow strips.
+        filled = min(span, source.width)
+        result.paste(source.crop((0, 0, filled, source.height)), (x, 0))
+        while filled < span:
+            count = min(filled, span - filled)
+            result.paste(result.crop((x, 0, x + count, source.height)), (x + filled, 0))
+            filled += count
     return result
 
 

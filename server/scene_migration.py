@@ -6,13 +6,7 @@ this conversion only adds optional v2 containers and explicit layer order.
 """
 from __future__ import annotations
 
-import json
-import subprocess
-from pathlib import Path
-
-from engines.json_encoding import compact_json_bytes
-
-MANIFEST = Path(__file__).resolve().parent.parent / 'Cargo.toml'
+from . import scene_logic
 
 
 def upgrade_scene(document: dict) -> tuple[dict, bool]:
@@ -23,14 +17,4 @@ def upgrade_scene(document: dict) -> tuple[dict, bool]:
     if document['version'] == 2:
         return document, False
 
-    try:
-        process = subprocess.run(
-            ('cargo', 'run', '--quiet', '--offline', '--locked', '--manifest-path', str(MANIFEST)),
-            input=compact_json_bytes(document), capture_output=True, check=False,
-            cwd=MANIFEST.parent,
-        )
-    except OSError as error:
-        raise ValueError(f'SceneLogic migration could not start: {error}') from error
-    if process.returncode:
-        raise ValueError(process.stderr.decode('utf-8', errors='replace').strip())
-    return json.loads(process.stdout), True
+    return scene_logic.call('upgrade-scene', document), True

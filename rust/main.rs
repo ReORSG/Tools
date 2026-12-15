@@ -1,15 +1,32 @@
 use std::io::{self, Read, Write};
+use std::process::ExitCode;
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+mod button;
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("{error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run() -> io::Result<()> {
     let mut input = String::new();
     let limit = scene_logic::json::MAX_JSON_BYTES;
     io::stdin()
         .take(limit as u64 + 1)
         .read_to_string(&mut input)?;
-    let (document, _) = scene_logic::migration::upgrade_document(&input)
-        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, format!("{error:?}")))?;
-    io::stdout()
-        .lock()
-        .write_all(document.to_string().as_bytes())?;
+    let output = match std::env::args().nth(1).as_deref() {
+        Some("button-geometry") => button::geometry(&input),
+        None | Some("upgrade-scene") => scene_logic::migration::upgrade_document(&input)
+            .map(|(document, _)| document.to_string())
+            .map_err(|error| format!("{error:?}")),
+        Some(_) => Err("Unknown SceneLogic operation".into()),
+    }
+    .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+    io::stdout().lock().write_all(output.as_bytes())?;
     Ok(())
 }
