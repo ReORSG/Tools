@@ -182,10 +182,11 @@ def atlas_png(path: Path) -> bytes:
     return output.getvalue()
 
 def sprite_png(path: Path, name: str, max_side: int=420) -> bytes:
+    from .scene_atlas import restore_sprite
     atlas=viewer_core.load_atlas(path)
     frame=next((f for f in atlas.frames if f.name==name),None)
     if frame is None:raise ValueError('スプライトが見つかりません。')
-    image=viewer_core.extract_sprite(atlas.image,frame)
+    image=restore_sprite(atlas.image,frame)
     image.thumbnail((max_side,max_side))
     out=io.BytesIO();image.save(out,'PNG')
     return out.getvalue()

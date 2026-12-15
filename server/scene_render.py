@@ -79,7 +79,8 @@ def _source_image(root: Path, record: dict) -> Image.Image:
             raise ValueError('指定したSpriteがplistに存在しません。')
         if frame.source_width * frame.source_height > MAX_OUTPUT_PIXELS:
             raise ValueError('Spriteの復元サイズが上限を超えています。')
-        return bridge.viewer_core.extract_sprite(atlas.image, frame)
+        from .scene_atlas import restore_sprite
+        return restore_sprite(atlas.image, frame)
     source = _asset_path(root, record.get('file'), suffixes=('.png','.jpg','.jpeg','.webp'))
     with Image.open(source) as decoded:
         if decoded.width * decoded.height > MAX_SOURCE_PIXELS:
