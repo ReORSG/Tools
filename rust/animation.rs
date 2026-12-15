@@ -1,7 +1,41 @@
 use scene_logic::animation::{Bone, Timeline, Transform, frame_at, pose};
 use scene_logic::asset::{AssetPath, PathUse};
-use scene_logic::export::{ExportError, Kind, Sprite, SpriteIndex, classify};
+use scene_logic::export::{Catalog, ExportError, Kind, Sprite, SpriteIndex, classify};
 use std::collections::BTreeSet;
+
+fn dependency_path(value: &serde_json::Value) -> Result<AssetPath<'_>, &'static str> {
+    let path = value.as_str().ok_or("Invalid dependency path")?;
+    AssetPath::new(path, PathUse::Authoring).map_err(|_| "Invalid dependency path")
+}
+
+pub fn dependencies(input: &str) -> Result<String, String> {
+    let request = scene_logic::json::parse_value(input)?;
+    let base = request["base"].as_str().ok_or("Invalid animation path")?;
+    let base = AssetPath::new(base, PathUse::Authoring).map_err(|_| "Invalid animation path")?;
+    let paths = request["paths"]
+        .as_array()
+        .ok_or("Invalid dependency paths")?
+        .iter()
+        .map(dependency_path)
+        .collect::<Result<Vec<_>, _>>()?;
+    let catalog = Catalog::new(base, paths).map_err(|error| format!("{error:?}"))?;
+    let references = request["references"]
+        .as_array()
+        .ok_or("Invalid animation references")?;
+    let results: Vec<_> = references
+        .iter()
+        .map(|value| {
+            let Some(reference) = value.as_str() else {
+                return serde_json::json!({"error":"InvalidReference"});
+            };
+            match catalog.resolve(reference) {
+                Ok(path) => serde_json::json!({"path":path.map(AssetPath::relative)}),
+                Err(error) => serde_json::json!({"error":format!("{error:?}")}),
+            }
+        })
+        .collect();
+    Ok(serde_json::json!(results).to_string())
+}
 
 pub fn ambiguous_sprites(input: &str) -> Result<String, String> {
     let request = scene_logic::json::parse_value(input)?;

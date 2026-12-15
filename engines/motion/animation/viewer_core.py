@@ -22,7 +22,8 @@ from typing import Any, Mapping, Optional, Sequence
 
 from PIL import Image, UnidentifiedImageError
 
-from ..exportjson import JSON_SIZE_LIMIT, ambiguous_sprite_names, classify_document, sprite_ambiguities
+from ..exportjson import (JSON_SIZE_LIMIT, RESOURCE_FOLDERS, ambiguous_sprite_names,
+                          classify_document, resolve_dependencies, sprite_ambiguities)
 from ..plist import load as load_plist
 from ..plist import choose_atlas_texture, load_atlas_document
 
@@ -615,13 +616,6 @@ def _asset_file(base: Path, value: str) -> Optional[Path]:
     return None
 
 
-EXPORT_ASSET_DIR_HINTS = frozenset((
-    "export", "exportjson", "json", "armature", "armatures", "animation",
-    "animations", "res", "resources", "texture", "textures", "atlas", "atlases",
-    "image", "images", "sprites", "assets",
-))
-
-
 def _find_export_asset(base: Path, reference: str, allowed_root: Optional[Path] = None) -> Optional[Path]:
     """Locate a file named by ExportJson without interpreting arbitrary paths.
 
@@ -646,7 +640,7 @@ def _find_export_asset(base: Path, reference: str, allowed_root: Optional[Path] 
                             key=lambda d: d.name.casefold())[:128])
     except OSError:
         pass
-    if base.name.casefold() in EXPORT_ASSET_DIR_HINTS:
+    if base.name.casefold() in RESOURCE_FOLDERS:
         parent = base.parent
         paths.append(parent)
         try:
@@ -1063,8 +1057,8 @@ def resolve_armature_images(model: ArmatureModel,
             model.warnings.append('参照 plist が ExportJson の指定と異なります: '
                                   + plist_paths[0].name + ' / ' + ', '.join(sorted(requested)))
     else:
-        resolved_plists = [(name, _find_export_asset(base, name, allowed_root))
-                           for name in model.config_plists]
+        resolved_plists = list(zip(model.config_plists, resolve_dependencies(
+            base, list(model.config_plists), allowed_root, model.warnings)))
         plist_paths = [path for _, path in resolved_plists if path is not None]
         missing_plists = [name for name, path in resolved_plists if path is None]
         if missing_plists:
@@ -1074,14 +1068,13 @@ def resolve_armature_images(model: ArmatureModel,
         if display.kind == 0 and display.name
         if (scope := _display_atlas(display, model.textures.get(_normal_name(display.name)))) is not None
     )
-    model.atlas_scopes.update(
-        (scope, _find_export_asset(base, scope, allowed_root)) for scope in requested_scopes
-    )
+    model.atlas_scopes.update(zip(requested_scopes, resolve_dependencies(
+        base, list(requested_scopes), allowed_root, model.warnings)))
     if explicit_image is not None:
         image_paths = [validated_override(explicit_image)]
     else:
-        resolved_images = [(name, _find_export_asset(base, name, allowed_root))
-                           for name in model.config_images]
+        resolved_images = list(zip(model.config_images, resolve_dependencies(
+            base, list(model.config_images), allowed_root, model.warnings)))
         image_paths = [path for _, path in resolved_images if path is not None]
         missing_images = [name for name, path in resolved_images if path is None]
         if missing_images:
@@ -1090,11 +1083,11 @@ def resolve_armature_images(model: ArmatureModel,
     # ExportJson's exact basename, never the first arbitrary image in a folder.
     prefix = model.json_path.stem
     if not plist_paths and not model.config_plists:
-        match = _find_export_asset(base, f'{prefix}0.plist', allowed_root)
+        match, = resolve_dependencies(base, [f'{prefix}0.plist'], allowed_root, model.warnings)
         if match is not None:
             plist_paths.append(match)
     if not image_paths and not model.config_images:
-        match = _find_export_asset(base, f'{prefix}0.png', allowed_root)
+        match, = resolve_dependencies(base, [f'{prefix}0.png'], allowed_root, model.warnings)
         if match is not None:
             image_paths.append(match)
     if explicit_plist is None:

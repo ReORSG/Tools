@@ -1,9 +1,17 @@
 """Identify the ExportJson family before loading its textures."""
+from __future__ import annotations
+
 from functools import lru_cache
 import json
 from pathlib import Path
 
 JSON_SIZE_LIMIT = 20_000_000
+RESOURCE_FOLDERS = frozenset((
+    'export', 'exportjson', 'json', 'armature', 'armatures', 'animation', 'animations',
+    'res', 'resources', 'texture', 'textures', 'atlas', 'atlases', 'image', 'images',
+    'sprites', 'assets',
+))
+_ASCII_LOWER = str.maketrans('ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz')
 
 
 def classify_document(root: object) -> str:
@@ -34,6 +42,82 @@ def sprite_ambiguities(pages: list[list[str]]) -> tuple[set[str], list[set[str]]
         [f'{name}.png' for name in page if name] for page in pages
     ])
     return set(result['overall']), [set(names) for names in result['pages']]
+
+
+def resolve_dependencies(
+    base: Path, references: list[str], allowed_root: Path | None = None,
+    warnings: list[str] | None = None,
+) -> list[Path | None]:
+    if not references:
+        return []
+    base = base.resolve()
+    use_peers = base.name.casefold() in RESOURCE_FOLDERS
+    root = allowed_root.resolve() if allowed_root is not None else (base.parent if use_peers else base)
+    if not base.is_relative_to(root):
+        return [None] * len(references)
+    folders = [base, *_child_folders(base)]
+    if use_peers and base != root:
+        folders.extend([base.parent, *_child_folders(base.parent)])
+    folders = list(dict.fromkeys(folders))
+    paths = {}
+    directory_cache = {}
+    normalized = []
+    for reference in references:
+        clean = reference.strip().replace('\\', '/')
+        rel = Path(clean)
+        if not clean or rel.is_absolute() or rel.drive or '..' in rel.parts or not rel.name:
+            normalized.append(None)
+            continue
+        normalized.append(clean)
+        for folder in folders:
+            for fragment in dict.fromkeys((rel, Path(rel.name))):
+                _collect_matches(folder, fragment, root, directory_cache, paths)
+
+    from server.scene_logic import call
+    virtual_base = (Path('workspace/root') / base.relative_to(root) / '__source__.ExportJson').as_posix()
+    results = call('resolve-animation-dependencies', {
+        'base': './assets/' + virtual_base,
+        'paths': ['./assets/' + path for path in paths],
+        'references': normalized,
+    })
+    resolved = []
+    for reference, result in zip(references, results):
+        if result.get('error') == 'AmbiguousDependency':
+            message = f'参照ファイル: ExportJson の参照先が一意ではありません。 {reference}'
+            if warnings is None:
+                raise ValueError(message)
+            warnings.append(message)
+        resolved.append(paths.get(result.get('path')))
+    return resolved
+
+
+def _child_folders(folder: Path) -> list[Path]:
+    try:
+        return sorted((path for path in folder.iterdir() if path.is_dir() and not path.is_symlink()),
+                      key=lambda path: path.name.casefold())[:128]
+    except OSError:
+        return []
+
+
+def _collect_matches(folder, fragment, root, directory_cache, paths):
+    requested = folder / fragment
+    parent = requested.parent.resolve()
+    if not parent.is_relative_to(folder) or not parent.is_relative_to(root):
+        return
+    if parent not in directory_cache:
+        entries = {}
+        try:
+            for path in parent.iterdir():
+                if path.is_file():
+                    entries.setdefault(path.name.translate(_ASCII_LOWER), []).append(path)
+        except OSError:
+            pass
+        directory_cache[parent] = entries
+    for candidate in directory_cache[parent].get(requested.name.translate(_ASCII_LOWER), ()):
+        target = candidate.resolve()
+        if target.is_relative_to(folder) and target.is_relative_to(root):
+            lexical = requested.with_name(candidate.name).relative_to(root)
+            paths[(Path('workspace/root') / lexical).as_posix()] = target
 
 
 @lru_cache(maxsize=40)

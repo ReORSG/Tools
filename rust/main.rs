@@ -82,6 +82,7 @@ fn run() -> io::Result<()> {
         Some("animation-raster-frames") => animation::raster_frames(&input),
         Some("ambiguous-animation-sprites") => animation::ambiguous_sprites(&input),
         Some("classify-exportjson") => animation::classify_exportjson(&input),
+        Some("resolve-animation-dependencies") => animation::dependencies(&input),
         Some("animation-bone-matrices") => animation::bone_matrices(&input),
         Some("animation-widget-matrices") => widget::matrices(&input),
         Some("text-raster-bounds") => text::raster_bounds(&input),
