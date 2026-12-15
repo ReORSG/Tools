@@ -28,6 +28,10 @@ thread_local! {
     static ROOT_ORDER: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
 }
 
+pub(crate) fn with_input<T>(read: impl FnOnce(&[u8]) -> T) -> T {
+    INPUT.with_borrow(|buffer| read(buffer))
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn preview_layout_buffer(length: usize) -> *mut u8 {
     if length > scene_logic::json::MAX_JSON_BYTES {

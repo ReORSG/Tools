@@ -506,20 +506,23 @@ const SceneStudio=(()=>{
  }
  // Text labels are children of an asset; the raster cache excludes offsets
  // so dragging/scaling a parent never re-rasterizes its text.
- const TEXT_MAX_PER_ASSET=32,TEXT_MAX_LENGTH=2048,TEXT_MAX_LINES=32,TEXT_MAX_SIZE=512,
-  TEXT_OFFSET_LIMIT=1000000,TEXT_DEFAULT_SIZE=24,TEXT_DEFAULT_COLOR='#FFFFFFFF',
+ const TEXT_MAX_PER_ASSET=32,TEXT_DEFAULT_SIZE=24,TEXT_DEFAULT_COLOR='#FFFFFFFF',
   TEXT_CACHE_PIXELS=67108864,TEXT_RENDER_CONCURRENCY=3,TEXT_RENDER_DEBOUNCE=150;
  let textRasterCache=new Map(),textRasterQueue=[],textRasterInFlight=0,textEditorView=null;
  function attachedTexts(e){return Array.isArray(e?.item?.texts)?e.item.texts.slice(0,TEXT_MAX_PER_ASSET):[];}
  function textLabelError(label){
   if(!label||typeof label!=='object'||Array.isArray(label))return 'テキストの設定が不正です。';
-  if(typeof label.text!=='string'||!label.text.trim()||[...label.text].length>TEXT_MAX_LENGTH||label.text.split('\n').length>TEXT_MAX_LINES||
-    /[\u0000-\u0009\u000B-\u001F\u007F]/u.test(label.text)||/[\uD800-\uDFFF]/u.test(label.text))return '文字列は空白以外を含む2048文字・32行以下で入力してください。';
-  if(![label.offset_x,label.offset_y].every(v=>typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)<=TEXT_OFFSET_LIMIT))return 'オフセットは±1000000の範囲の有限数で指定してください。';
-  if(!Number.isInteger(label.font_size)||label.font_size<1||label.font_size>TEXT_MAX_SIZE)return 'フォントサイズは1～512pxの整数で指定してください。';
-  if(typeof label.font!=='string'||!/^\.\/assets\/.+\.(ttf|otf|ttc)$/i.test(label.font)||label.font.slice(2).split('/').some(part=>!part||part==='.'||part==='..')||/[\\:\u0000-\u001F\u007F]/u.test(label.font))return 'assets内のフォント（TTF・OTF・TTC）を選択してください。';
-  if(typeof label.color!=='string'||!/^#[0-9a-f]{8}$/i.test(label.color))return '色はRGBと透明度を指定してください。';
-  return '';
+  const core=clock();
+  writePreviewLayoutInput(core,JSON.stringify(label));
+  switch(core.preview_text_validate()){
+   case 0:return '';
+   case 2:return '文字列は空白以外を含む2048文字・32行以下で入力してください。';
+   case 3:return 'オフセットは±1000000の範囲の有限数で指定してください。';
+   case 4:return 'フォントサイズは1～512pxの整数で指定してください。';
+   case 5:return 'assets内のフォント（TTF・OTF・TTC）を選択してください。';
+   case 6:return '色はRGBと透明度を指定してください。';
+   default:return 'テキストの設定が不正です。';
+  }
  }
  function textRasterKey(label){return JSON.stringify([label.text,label.font,label.font_size,label.color.toUpperCase()]);}
  function textRasterFor(label){
