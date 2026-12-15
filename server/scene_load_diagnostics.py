@@ -59,9 +59,14 @@ def _validate_structured_resource(root: Path, path: Path) -> None:
         missing = [reference for reference, material in zip(references, resolved) if material is None]
         if missing:
             raise ValueError('ExportJson の参照先が見つかりません。 ' + ', '.join(missing))
-        for material in resolved:
+        for material in dict.fromkeys(resolved):
             relative = scene_asset_path('./' + material.relative_to(root.resolve()).as_posix())
-            safe_relative(root, relative, must_exist=True)
+            dependency = safe_relative(root, relative, must_exist=True)
+            if dependency.suffix.lower() == '.plist':
+                try:
+                    _validate_structured_resource(root, dependency)
+                except (ValueError, OSError) as error:
+                    raise ValueError(f'{relative}: {error}') from error
     elif suffix == '.plist':
         with path.open('rb') as source:
             document, embedded = load_atlas_document(source)
