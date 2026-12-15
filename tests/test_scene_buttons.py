@@ -320,6 +320,24 @@ def test_cap_layout_after_uv_and_roundtrip(tmp_path):
 
 
 @pytest.mark.integration
+def test_embedded_image_save_validation_checks_source_without_uv():
+    child = {'file': './assets/../outside.png'}
+    owner = {'default': 'off', 'state': {'on': {'file': './assets/button.png'},
+                                        'off': {'file': './assets/button.png'}},
+             'events': [{'type': 'show', 'asset': {'group': 'image', 'name': 'child', 'layer': 0,
+                         'critical': False, 'prefetch': False, 'data': child}}]}
+    doc = {'version': 2, 'scene': 'sample', 'assets': {
+        'animation': {}, 'bgm': {}, 'se': {}, 'background': {},
+        'ui': {'image': {}, 'button': {}, 'toggle button': {'owner': owner}, 'window': {}},
+    }, 'asset_order': ['ui.toggle button.owner'], 'critical': [], 'prefetch': []}
+    findings = bridge.validate_scene(doc)
+    assert any('ui.toggle button.owner.events[0].asset.data' in item['message']
+               and 'InvalidSegment' in item['message'] for item in findings)
+    child['file'] = './assets/inside.png'
+    assert bridge.validate_scene(doc) == []
+
+
+@pytest.mark.integration
 def test_embedded_window_save_validation_checks_cropped_source(tmp_path):
     assets = tmp_path / 'assets'
     assets.mkdir()

@@ -327,6 +327,49 @@ def validate_scene(document: dict) -> list[dict]:
         else:
             image_checks.append((name, image))
 
+    def widget_fields(group, record, ref):
+        for key, default in (('px', 0), ('py', 0), ('sx', 1), ('sy', 1), ('rotate', 0)):
+            number = record.get(key, default)
+            if type(number) not in (float, int) or not math.isfinite(number) or abs(number) > 1e6:
+                report('error', f'{ref}: {key}は有効な数値で指定してください。')
+            elif key in ('sx', 'sy') and not 0.02 <= number <= 32.0:
+                report('error', f'{ref}: {key}は0.02〜32の倍率で指定してください。')
+        from .scene_isometric import validate_image_isometric
+        for message in validate_image_isometric(record, ref, group == 'image'):
+            report('error', message)
+        for flip_key in ('flip_x', 'flip_y'):
+            if flip_key in record and type(record[flip_key]) is not bool:
+                report('error', f'{ref}: {flip_key}は真偽値で指定してください。')
+        if group in ('button', 'toggle button'):
+            states = record.get('state')
+            required = ('idle', 'on push') if group == 'button' else ('off', 'on')
+            if not isinstance(states, dict) or any(not isinstance(states.get(k), dict) for k in required):
+                report('error', f'{ref}: 状態別画像が不足しています。')
+            else:
+                for key in required:
+                    image_ref(states[key], f'{ref}.{key}')
+        elif group == 'animation':
+            path = record.get('file')
+            if original_path(path, ref):
+                path_checks.append((ref, path))
+            if 'source' in record:
+                report('error', f'{ref}: アニメーション素材はfileで指定してください。')
+            if not isinstance(record.get('key'), str) or not record['key']:
+                report('error', f'{ref}: Motion名が指定されていません。')
+        else:
+            image_ref(record, ref)
+            if group == 'window':
+                size, slices = record.get('size'), record.get('slice')
+                if not isinstance(size, dict) or not isinstance(slices, dict):
+                    report('error', f'{ref}: スライス画像のサイズと分割幅が必要です。')
+                else:
+                    for key in ('width', 'height'):
+                        if type(size.get(key)) not in (int, float) or not 1 <= size[key] <= 8192:
+                            report('error', f'{ref}: {key}の値が不正です。')
+                    for key in ('left', 'right', 'top', 'bottom'):
+                        if type(slices.get(key)) not in (int, float) or not 0 <= slices[key] <= 8192:
+                            report('error', f'{ref}: 分割幅{key}が不正です。')
+
     for group in kinds:
         entries = assets.get('animation') if group == 'animation' else ui.get(group, {})
         if entries is None and group != 'animation':
@@ -344,47 +387,11 @@ def validate_scene(document: dict) -> list[dict]:
             if not isinstance(record, dict) or not isinstance(name, str) or not name:
                 report('error', f'{ref}: 要素の形式が不正です。')
                 continue
-            for key, default in (('px', 0), ('py', 0), ('sx', 1), ('sy', 1), ('rotate', 0)):
-                number = record.get(key, default)
-                if type(number) not in (float, int) or not math.isfinite(number) or abs(number) > 1e6:
-                    report('error', f'{ref}: {key}は有効な数値で指定してください。')
-                elif key in ('sx', 'sy') and not 0.02 <= number <= 32.0:
-                    report('error', f'{ref}: {key}は0.02〜32の倍率で指定してください。')
-            from .scene_isometric import validate_image_isometric
-            for message in validate_image_isometric(record, ref, group == 'image'):
-                report('error', message)
-            for flip_key in ('flip_x', 'flip_y'):
-                if flip_key in record and type(record[flip_key]) is not bool:
-                    report('error', f'{ref}: {flip_key}は真偽値で指定してください。')
-            if group in ('button', 'toggle button'):
-                states = record.get('state')
-                required = ('idle', 'on push') if group == 'button' else ('off', 'on')
-                if not isinstance(states, dict) or any(not isinstance(states.get(k), dict) for k in required):
-                    report('error', f'{ref}: 状態別画像が不足しています。')
-                else:
-                    for key in required:
-                        image_ref(states[key], f'{ref}.{key}')
-            elif group == 'animation':
-                path = record.get('file')
-                if original_path(path, ref):
-                    path_checks.append((ref, path))
-                if 'source' in record:
-                    report('error', f'{ref}: アニメーション素材はfileで指定してください。')
-                if not isinstance(record.get('key'), str) or not record['key']:
-                    report('error', f'{ref}: Motion名が指定されていません。')
-            else:
-                image_ref(record, ref)
-                if group == 'window':
-                    size, slices = record.get('size'), record.get('slice')
-                    if not isinstance(size, dict) or not isinstance(slices, dict):
-                        report('error', f'{ref}: スライス画像のサイズと分割幅が必要です。')
-                    else:
-                        for key in ('width', 'height'):
-                            if type(size.get(key)) not in (int, float) or not 1 <= size[key] <= 8192:
-                                report('error', f'{ref}: {key}の値が不正です。')
-                        for key in ('left', 'right', 'top', 'bottom'):
-                            if type(slices.get(key)) not in (int, float) or not 0 <= slices[key] <= 8192:
-                                report('error', f'{ref}: 分割幅{key}が不正です。')
+            widget_fields(group, record, ref)
+    from .scene_features import iter_scene_widgets
+    for reference, group, record, depth in iter_scene_widgets(document):
+        if depth:
+            widget_fields(group, record, reference)
     for ref in ('background', 'bgm', 'se'):
         elements = assets.get(ref, {})
         if not isinstance(elements, dict):
@@ -434,8 +441,6 @@ def validate_scene(document: dict) -> list[dict]:
                 layout = part.get('edge_layout')
                 if isinstance(layout, dict) and layout.get('mode') == 'separate' and isinstance(layout.get('right'), dict):
                     image_ref(layout['right'], f'{label}.{key}.edge_layout.right')
-                if '.events[' in label and ('repeat_width' in record or 'press_scale' in record):
-                    image_ref(part, f'{label}.{key}')
         if len(issues) == issues_before and ('repeat_width' in record or 'press_scale' in record):
             try:
                 compact_json_bytes(record)
