@@ -37,6 +37,7 @@ name = "scene-tools-bridge"
 version = "0.1.0"
 dependencies = [
  "scene_logic",
+ "serde_json",
 ]
 
 [[package]]

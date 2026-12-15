@@ -1,0 +1,61 @@
+use scene_logic::{
+    audio::BgmSelection,
+    document::{AudioBindings, AudioSelection, SceneDocument},
+    loading::{Priority, Stage, Usage},
+    migration::CURRENT_SCENE_VERSION,
+    transition::{Controller, Identity, SceneName},
+};
+use serde_json::json;
+use std::collections::{BTreeMap, BTreeSet};
+
+pub fn diagnostics(input: &str) -> Result<String, String> {
+    let document: SceneDocument = scene_logic::json::parse(input)?;
+    let name = SceneName::new(&document.scene)
+        .filter(|_| document.version == CURRENT_SCENE_VERSION)
+        .ok_or("Invalid runtime Scene name")?;
+    let layout = document.layout().map_err(|error| format!("{error:?}"))?;
+    let graph = document
+        .visibility_graph(&layout)
+        .map_err(|error| format!("{error:?}"))?;
+    let empty = BTreeSet::new();
+    let visible = graph.visibility(&graph.initial_on(), &BTreeMap::new());
+    let audio = AudioBindings::from_layout(&layout).map_err(|error| format!("{error:?}"))?;
+    let bgm = match audio.select_bgm(BgmSelection::Automatic) {
+        Ok(AudioSelection::Play(track)) => Some(track.reference),
+        Ok(AudioSelection::Keep | AudioSelection::Silence) => None,
+        Err(error) => return Err(format!("{error:?}")),
+    };
+    let ticket = Controller::default()
+        .begin(
+            name,
+            Identity {
+                build: "Tools validation",
+                dictionary_generation: 0,
+            },
+        )
+        .map_err(|error| format!("{error:?}"))?;
+    let mut resources: BTreeMap<&str, BTreeSet<Usage<'_>>> = BTreeMap::new();
+    for stage in [Stage::Entry, Stage::Visible] {
+        let plan = document
+            .load_plan(&layout, ticket, stage, &visible.nodes, &empty, bgm)
+            .map_err(|error| format!("{error:?}"))?;
+        for (&path, resource) in plan.resources() {
+            resources.entry(path).or_default().extend(
+                resource
+                    .uses
+                    .iter()
+                    .copied()
+                    .filter(|usage| usage.priority != Priority::OnDemand),
+            );
+        }
+    }
+    let checks: Vec<_> = resources
+        .into_iter()
+        .filter_map(|(path, uses)| {
+            let priority = uses.iter().map(|usage| usage.priority).max()?;
+            let references: BTreeSet<_> = uses.iter().map(|usage| usage.reference).collect();
+            Some(json!({"path": path, "required": priority == Priority::Required, "references": references}))
+        })
+        .collect();
+    Ok(json!(checks).to_string())
+}

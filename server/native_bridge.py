@@ -395,6 +395,9 @@ class NativeBridge:
                 findings += [{'severity': 'error', 'message': msg} for msg in document_uv_errors(root, doc)]
                 from .scene_text import document_text_resource_errors
                 findings += [{'severity': 'error', 'message': msg} for msg in document_text_resource_errors(root, doc)]
+                if not any(f['severity'] == 'error' for f in findings):
+                    from .scene_load_diagnostics import resource_findings
+                    findings += resource_findings(root, doc)
             else:
                 raise ValueError('対象ツールが不正です。')
             return {'findings': findings, 'valid': not any(f['severity'] == 'error' for f in findings)}
