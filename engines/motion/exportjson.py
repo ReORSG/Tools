@@ -129,18 +129,19 @@ def _classify_file(path: Path, _mtime_ns: int, size: int) -> str:
     return call('read-exportjson-kind', _read_exportjson(path, size))
 
 
-def read_exportjson_document(path: Path, size: int | None = None):
+def read_exportjson_document(path: Path, size: int | None = None, *, limit: int = JSON_SIZE_LIMIT):
     from server.scene_logic import call
-    return call('read-exportjson', _read_exportjson(path, size))
+    return call('read-exportjson', _read_exportjson(path, size, limit=limit))
 
 
-def _read_exportjson(path: Path, size: int | None) -> bytes:
+def _read_exportjson(path: Path, size: int | None, *, limit: int = JSON_SIZE_LIMIT) -> bytes:
+    limit = min(limit, JSON_SIZE_LIMIT)
     if size is None:
         size = path.stat().st_size
-    if size > JSON_SIZE_LIMIT:
+    if size > limit:
         raise ValueError('ExportJson のファイルサイズが上限を超えています。')
     with path.open('rb') as stream:
-        raw = stream.read(JSON_SIZE_LIMIT + 1)
-    if len(raw) > JSON_SIZE_LIMIT:
+        raw = stream.read(limit + 1)
+    if len(raw) > limit:
         raise ValueError('ExportJson のファイルサイズが上限を超えています。')
     return raw

@@ -15,13 +15,14 @@ from pathlib import Path
 from typing import Any
 
 from PIL import Image
-from engines.motion.exportjson import exportjson_family
+from engines.motion.exportjson import exportjson_family, read_exportjson_document
 
 from .paths import checked_path, scene_asset_path
 from . import bridge, scene_logic
 
 MAX_SOURCE_PIXELS = 40_000_000
 MAX_OUTPUT_PIXELS = 16_777_216
+MAX_SCENE_WIDGET_JSON_BYTES = 12_000_000
 MAX_IMAGE_SIDE = 8192
 RESAMPLE = getattr(Image, 'Resampling', Image).BICUBIC
 NEAREST = getattr(Image, 'Resampling', Image).NEAREST
@@ -147,12 +148,7 @@ def _nine_slice(source: Image.Image, record: dict) -> Image.Image:
 @lru_cache(maxsize=3)
 def _ui_animation_cached(path: str, mtime_ns: int):
     file = Path(path)
-    from .bridge import parse_json
-    with file.open('rb') as stream:
-        raw = stream.read(12_000_001)
-    if len(raw) > 12_000_000:
-        raise ValueError('アニメーションJSONが大きすぎます。')
-    data = parse_json(raw)
+    data = read_exportjson_document(file, limit=MAX_SCENE_WIDGET_JSON_BYTES)
     from engines.motion.animation import viewer_core
     if not isinstance(data.get('widgetTree'), dict):
         raise ValueError('Cocos Studio 2.x UIではありません。')
