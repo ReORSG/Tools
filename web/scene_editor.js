@@ -2336,7 +2336,12 @@ const SceneStudio=(()=>{
   const handles=rect=>{const {x,y,w,h}=rect;return {
    nw:[x,y],n:[x+w/2,y],ne:[x+w,y],e:[x+w,y+h/2],se:[x+w,y+h],
    s:[x+w/2,y+h],sw:[x,y+h],w:[x,y+h/2]};};
-  function renderCoords(x,y){return [x*canvas.width/info.width,y*canvas.height/info.height];}
+  function uvProjection(left,top,width,height){
+   const core=clock();
+   core.preview_uv_projection(info.width,info.height,left,top,width,height);
+   return core;
+  }
+  function projectUv(core,x,y){return [core.preview_uv_project(x,y,0),core.preview_uv_project(x,y,1)];}
   function sizeCanvas(){
    if(!info)return;
    const viewport=node('source-uv-viewport');
@@ -2352,26 +2357,27 @@ const SceneStudio=(()=>{
    if(!info||!fullImage)return;
    ctx.clearRect(0,0,canvas.width,canvas.height);
    ctx.imageSmoothingEnabled=!normalButton;ctx.drawImage(fullImage,0,0,canvas.width,canvas.height);
-   const {x,y,w,h}=info.rect,[left,top]=renderCoords(x,y),[right,bottom]=renderCoords(x+w,y+h);
+   const projection=uvProjection(0,0,canvas.width,canvas.height);
+   const {x,y,w,h}=info.rect,[left,top]=projectUv(projection,x,y),[right,bottom]=projectUv(projection,x+w,y+h);
    ctx.fillStyle='rgba(7,15,28,0.52)';
    ctx.fillRect(0,0,canvas.width,top);ctx.fillRect(0,bottom,canvas.width,canvas.height-bottom);
    ctx.fillRect(0,top,left,bottom-top);ctx.fillRect(right,top,canvas.width-right,bottom-top);
    const scale=canvas.width/Math.max(1,canvas.getBoundingClientRect().width);
    const line=normalButton?Math.max(.5,1.5*scale):2;ctx.lineWidth=line;ctx.strokeStyle='#ffc56d';if(normalButton)ctx.strokeRect(left,top,Math.max(1,right-left),Math.max(1,bottom-top));else ctx.strokeRect(left+1,top+1,Math.max(1,right-left-2),Math.max(1,bottom-top-2));
    const radius=normalButton?Math.max(.5,4*scale):Math.max(4,Math.min(20,5*scale));
-   for(const [px,py] of Object.values(handles(info.rect))){const [hx,hy]=renderCoords(px,py);
+   for(const [px,py] of Object.values(handles(info.rect))){const [hx,hy]=projectUv(projection,px,py);
     ctx.fillStyle='#ffcd82';ctx.fillRect(hx-radius,hy-radius,2*radius,2*radius);
     ctx.strokeStyle='#543215';ctx.strokeRect(hx-radius,hy-radius,2*radius,2*radius);}
   }
   function eventPixel(event){
-   const box=canvas.getBoundingClientRect();
-   return [Math.max(0,Math.min(info.width,Math.round((event.clientX-box.left)/box.width*info.width))),
-           Math.max(0,Math.min(info.height,Math.round((event.clientY-box.top)/box.height*info.height)))];
+   const box=canvas.getBoundingClientRect(),core=uvProjection(box.left,box.top,box.width,box.height);
+   return [core.preview_uv_pointer(event.clientX,event.clientY,0),core.preview_uv_pointer(event.clientX,event.clientY,1)];
   }
   function locateHandle(event){
    const box=canvas.getBoundingClientRect(),r=info.rect;
+   const projection=uvProjection(box.left,box.top,box.width,box.height);
    for(const [name,p] of Object.entries(handles(r))){
-    const px=box.left+p[0]*box.width/info.width,py=box.top+p[1]*box.height/info.height;
+    const [px,py]=projectUv(projection,...p);
     if(Math.abs(event.clientX-px)<=11 && Math.abs(event.clientY-py)<=11)return name;
    }
    const [x,y]=eventPixel(event);
