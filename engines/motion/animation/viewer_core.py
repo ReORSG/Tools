@@ -665,14 +665,12 @@ def classify_plist(root: Any) -> str:
     return 'unknown'
 
 
-def decode_particle_embedded_image(encoded: str | bytes) -> Image.Image:
-    """Decode embedded PNG/TIFF bytes or base64(gzip(...)) entirely in memory."""
+def decode_particle_embedded_image(compressed: bytes) -> Image.Image:
+    """Decode embedded PNG/TIFF bytes, including gzip-wrapped images."""
     if not isinstance(encoded, (str, bytes)) or len(encoded) > PARTICLE_EMBEDDED_MAX_BYTES * 2:
         raise ValueError('パーティクル画像のデータサイズが不正です')
     try:
         compressed = base64.b64decode(encoded, validate=True) if isinstance(encoded, str) else encoded
-        if len(compressed) > PARTICLE_EMBEDDED_MAX_BYTES:
-            raise ValueError('圧縮パーティクル画像が大きすぎます')
         if compressed[:2] == b'\x1f\x8b':
             inflater = zlib.decompressobj(16 + zlib.MAX_WBITS)
             content = inflater.decompress(compressed, PARTICLE_EMBEDDED_MAX_BYTES + 1)
@@ -689,7 +687,7 @@ def decode_particle_embedded_image(encoded: str | bytes) -> Image.Image:
             if image.format not in ('PNG', 'TIFF'):
                 raise ValueError(f'未対応のパーティクル内蔵画像形式: {image.format}')
             return image.convert('RGBA')
-    except (ValueError, OSError, TypeError, base64.binascii.Error, zlib.error,
+    except (ValueError, OSError, TypeError, zlib.error,
             UnidentifiedImageError) as exc:
         raise ValueError(f'パーティクル内蔵画像を復元できません: {exc}') from exc
 
@@ -700,7 +698,7 @@ def load_particle_definition(plist_path: Path, sheet: Mapping[str, Any],
     """Load particle parameters and an external or embedded texture image."""
     if classify_plist(sheet) != 'particle':
         raise ValueError('パーティクル設定ファイルではありません')
-    if isinstance(sheet.get('textureImageData'), (str, bytes)) and sheet['textureImageData']:
+    if isinstance(sheet.get('textureImageData'), bytes) and sheet['textureImageData']:
         image = decode_particle_embedded_image(sheet['textureImageData'])
         return ParticleDef(plist_path, sheet, image, "embedded")
     texture_path = external_png
@@ -1104,7 +1102,7 @@ def resolve_armature_images(model: ArmatureModel,
     # Classify each referenced plist before trying to interpret it as a sprite
     # atlas. Cocos Studio includes Particle Designer emitters in the same
     # config_file_path array as sprite atlases.
-    sheets: dict[Path, Mapping[str, Any]] = {}
+    sheets: dict[Path, tuple[object, bytes | None]] = {}
     atlas_paths: list[Path] = []
     particle_paths: list[Path] = []
     packed_sprite_names: set[str] = set()
@@ -1112,16 +1110,17 @@ def resolve_armature_images(model: ArmatureModel,
     for candidate in dict.fromkeys(plist_paths):
         try:
             with candidate.open('rb') as stream:
-                sheet = load_plist(stream)
+                decoded = load_atlas_document(stream)
+                sheet, _ = decoded
             kind = classify_plist(sheet)
             if kind == 'atlas':
-                sheets[candidate] = sheet
+                sheets[candidate] = decoded
                 atlas_paths.append(candidate)
                 records, _, _ = _frame_entries(sheet['frames'])
                 packed_sprite_names.update(_normal_name(name) for name, _ in records)
                 inspected_plists += 1
             elif kind == 'particle':
-                sheets[candidate] = sheet
+                sheets[candidate] = decoded
                 particle_paths.append(candidate)
             else:
                 model.warnings.append(f'参照ファイル: {candidate.name}: 未対応の plist 構造です')
@@ -1131,7 +1130,7 @@ def resolve_armature_images(model: ArmatureModel,
     loaded_images: list[Path] = []
     loaded_particles: list[Path] = []
     for plist_path in particle_paths:
-        sheet = sheets[plist_path]
+        sheet, _ = sheets[plist_path]
         match = next((p for p in image_paths if p.stem.casefold() == plist_path.stem.casefold()), None)
         try:
             effect = load_particle_definition(plist_path, sheet, match, observed_files=model.observed_files)
@@ -1153,7 +1152,7 @@ def resolve_armature_images(model: ArmatureModel,
         if match is None and len(plist_paths) == 1 and len(image_paths) == 1:
             match = image_paths[0]
         try:
-            atlas = load_atlas(plist_path, match, observed_files=model.observed_files)
+            atlas = load_atlas(plist_path, match, decoded=sheets[plist_path], observed_files=model.observed_files)
         except (OSError, ValueError, TypeError, plistlib.InvalidFileException,
                 UnidentifiedImageError) as exc:
             model.warnings.append(f'アトラス: {plist_path.name}: {exc}')
