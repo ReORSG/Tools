@@ -184,7 +184,9 @@ const SceneStudio=(()=>{
   if(type==='bgm'){
    audioGeneration.bgm++;cancelPendingBgm();pendingBgm=request;updateAudioControls();
   }else{
-   request.effect=clock().reserve_effect();
+   const core=clock();
+   writePreviewLayoutInput(core,name);
+   request.effect=core.reserve_effect();
    if(!request.effect)return;
   }
   const generation=audioGeneration[type];

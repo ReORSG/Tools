@@ -275,13 +275,19 @@ def test_scene_browser_rename_preview_and_audio(tmp_path):
                 const bytes = Uint8Array.from(atob(window.__SCENE_PREVIEW_WASM_B64__),
                     char => char.charCodeAt(0));
                 const slots = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports;
-                const old = slots.reserve_effect();
+                const reserve = () => {
+                    const name = new TextEncoder().encode('preview-test');
+                    const ptr = slots.preview_layout_buffer(name.length);
+                    new Uint8Array(slots.memory.buffer, ptr, name.length).set(name);
+                    return slots.reserve_effect();
+                };
+                const old = reserve();
                 slots.clear_effects();
-                const active = Array.from({length: 5}, () => slots.reserve_effect());
+                const active = Array.from({length: 5}, reserve);
                 slots.release_effect(old);
-                const rejected = slots.reserve_effect();
+                const rejected = reserve();
                 slots.release_effect(active[0]);
-                return active.every(Boolean) && rejected === 0 && slots.reserve_effect() !== 0;
+                return active.every(Boolean) && rejected === 0 && reserve() !== 0;
             }''')
             page.locator('#scene-bgm-stop').click()
             assert page.evaluate('window.__bgmPlayer.paused')
