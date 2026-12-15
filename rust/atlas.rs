@@ -18,6 +18,7 @@ pub fn frame_geometry_batch(input: &str) -> Result<String, String> {
                 "frame",
                 "spriteSize",
                 "sourceSize",
+                "spriteColorRect",
                 "cornerOffset",
                 "offset",
             ] {

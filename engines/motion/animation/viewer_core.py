@@ -234,7 +234,7 @@ def _frame_request(name: str, item: Mapping[str, Any]) -> dict:
     }
     color_rect = next((key for key in ("spriteColorRect", "sourceColorRect", "sourceRect") if key in item), None)
     if color_rect is not None:
-        request["cornerOffset"] = _rect(item[color_rect], f"{name}.{color_rect}")[:2]
+        request["spriteColorRect"] = _rect(item[color_rect], f"{name}.{color_rect}")
     elif "cornerOffset" in item:
         request["cornerOffset"] = _pair(item["cornerOffset"], f"{name}.cornerOffset")
     elif "spriteOffset" in item or "offset" in item:
