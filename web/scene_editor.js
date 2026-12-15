@@ -804,12 +804,18 @@ const SceneStudio=(()=>{
   const events=Array.isArray(owner.item.events)?owner.item.events:[];
   // Toggle show/hide/viewport events are derived from the ON state, rather
   // than latched as permanent effects. Normal button viewport commands latch.
-  if(owner.group==='button')for(const event of events){
-   if(['show_scroll_group','hide_scroll_group','toggle_scroll_group'].includes(event.type)){
-    const name=event.group;if(!(name in scrollGroups()))continue;
-    const current=groupIsVisible(name);
-    groupVisibility.set(name,event.type==='show_scroll_group'?true:event.type==='hide_scroll_group'?false:!current);
+  if(owner.group==='button'&&events.length){
+   const {visibleGroups}=previewSnapshot(),names=Object.keys(scrollGroups());
+   const source=parentScrollGroup(owner.ref)?.[0]??null,core=clock();
+   writePreviewLayoutInput(core,JSON.stringify([names.map(name=>[name,visibleGroups.has(name)]),source,events]));
+   if(!core.scroll_apply_commands()){
+    notice('スクロールグループの操作設定が不正です。',true);
+    return;
    }
+   names.forEach((name,index)=>{
+    const override=core.scroll_group_override(index);
+    if(override>=0)groupVisibility.set(name,Boolean(override));
+   });
   }
   if(owner.item.se)playSceneSound(owner.item.se);
   if(owner.item.transition)notice(previewTransitionNotice(owner.item.transition));

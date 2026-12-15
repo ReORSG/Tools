@@ -108,6 +108,18 @@ test('normal button gating starts closed and a latched hide overrides a toggle',
  click('owner');click('owner');
  assert.ok(!visible().includes(ref('b')));
 });
+test('normal button rejects the whole batch when a scroll group is missing',()=>{
+ const doc=root({});
+ doc.assets.ui.button.action.events=[{type:'show_scroll_group',group:'closed'},
+  {type:'hide_scroll_group',group:'missing'}];
+ doc.scroll_groups={closed:{members:[ref('a')]}};
+ const notices=[];
+ const {editor,visible}=setup(doc,{notice:message=>notices.push(message)});
+ assert.ok(!visible().includes(ref('a')));
+ editor.applyInteraction(editor.readEntries().find(entry=>entry.name==='action'));
+ assert.ok(!visible().includes(ref('a')));
+ assert.match(notices.at(-1),/スクロールグループ.*不正/);
+});
 test('duplicate assigns new embedded names and rewrites only internal targets',async()=>{
  const child={group:'image',name:'panel',layer:1,critical:false,prefetch:false,data:image('panel')};
  const owner={...image('owner'),...toggle(true,[{type:'show',asset:child},hide(ref('panel')),show(ref('a'))],'tabs'),

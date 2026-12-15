@@ -1,8 +1,11 @@
 use crate::preview_geometry::WORLD_TO_CANVAS;
 use scene_logic::drawing::Rect;
 use scene_logic::geometry::SCENE_HEIGHT;
-use scene_logic::scroll::ScrollViewport;
+use scene_logic::scroll::{GroupCommand, ScrollViewport, apply_group_commands};
+use serde_json::Value;
 use std::cell::Cell;
+use std::cell::RefCell;
+use std::collections::BTreeMap;
 
 const LINE_PIXELS: f64 = 16.0;
 const WHEEL_STEP_PIXELS: f64 = 120.0;
@@ -18,6 +21,57 @@ struct ScrollGeometry {
 thread_local! {
     static SCROLL: Cell<Option<ScrollGeometry>> = const { Cell::new(None) };
     static WHEEL: Cell<[f64; 2]> = const { Cell::new([0.0; 2]) };
+    static GROUP_OVERRIDES: RefCell<Vec<i32>> = const { RefCell::new(Vec::new()) };
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn scroll_apply_commands() -> u32 {
+    GROUP_OVERRIDES.with_borrow_mut(Vec::clear);
+    super::preview_layout::with_input(|bytes| {
+        let Ok((groups, source, events)) =
+            serde_json::from_slice::<(Vec<(String, bool)>, Option<String>, Vec<Value>)>(bytes)
+        else {
+            return 0;
+        };
+        let visible = groups
+            .iter()
+            .map(|(name, open)| (name.as_str(), *open))
+            .collect();
+        let Some(commands) = events
+            .iter()
+            .map(scroll_command)
+            .collect::<Option<Vec<_>>>()
+        else {
+            return 0;
+        };
+        let mut pending = BTreeMap::new();
+        if apply_group_commands(&visible, &mut pending, source.as_deref(), &commands).is_err() {
+            return 0;
+        }
+        GROUP_OVERRIDES.with_borrow_mut(|overrides| {
+            overrides.extend(groups.iter().map(|(name, _)| {
+                pending
+                    .get(name.as_str())
+                    .map_or(-1, |&open| i32::from(open))
+            }));
+        });
+        1
+    })
+}
+
+fn scroll_command(event: &Value) -> Option<(&str, GroupCommand)> {
+    let command = match event["type"].as_str()? {
+        "show_scroll_group" => GroupCommand::Show,
+        "hide_scroll_group" => GroupCommand::Hide,
+        "toggle_scroll_group" => GroupCommand::Toggle,
+        _ => return None,
+    };
+    Some((event["group"].as_str()?, command))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn scroll_group_override(index: usize) -> i32 {
+    GROUP_OVERRIDES.with_borrow(|overrides| overrides.get(index).copied().unwrap_or(-1))
 }
 
 #[unsafe(no_mangle)]
