@@ -152,7 +152,9 @@ def _ui_animation_cached(path: str, mtime_ns: int):
     from engines.motion.animation import viewer_core
     if not isinstance(data.get('widgetTree'), dict):
         raise ValueError('Cocos Studio 2.x UIではありません。')
-    return viewer_core.parse_ui_export(file, data)
+    model = viewer_core.parse_ui_export(file, data)
+    viewer_core.resolve_widget_raster_paths(model)
+    return model
 
 
 def _fingerprint(paths: tuple[Path, ...]) -> tuple[tuple[str, int, int], ...]:
@@ -168,17 +170,25 @@ def _fingerprint(paths: tuple[Path, ...]) -> tuple[tuple[str, int, int], ...]:
     return tuple(entries)
 
 
+def _ui_dependencies(path: Path, model) -> tuple[Path, ...]:
+    # Loaded rasters and their pre-resolved paths must have the same signature.
+    images = set(model.loaded_images)
+    images.update(image for image in model.loose_paths.values() if image is not None
+                  and image.suffix.casefold() in ('.png', '.jpg', '.jpeg'))
+    return (path, path.parent, *model.loaded_plists, *sorted(images))
+
+
 def _ui_model(path: Path):
     file = str(path)
     modified = path.stat().st_mtime_ns
     model = _ui_animation_cached(file, modified)
-    dependencies = (path, path.parent, *model.loaded_plists, *model.loaded_images)
+    dependencies = _ui_dependencies(path, model)
     current = _fingerprint(dependencies)
     if getattr(model, '_dependency_fingerprint', current) != current:
         # A reference image or plist changed but the ExportJson did not.
         _ui_animation_cached.cache_clear()
         model = _ui_animation_cached(file, modified)
-        dependencies = (path, path.parent, *model.loaded_plists, *model.loaded_images)
+        dependencies = _ui_dependencies(path, model)
         current = _fingerprint(dependencies)
     model._dependency_fingerprint = current
     return model
@@ -188,7 +198,7 @@ def animation_source_signature(root: Path, file: Path) -> tuple[tuple[str, int, 
     """Fingerprint authored animation and its actual referenced textures."""
     if exportjson_family(file) == 'ui':
         model = _ui_model(file)
-        dependencies = (file, file.parent, *model.loaded_plists, *model.loaded_images)
+        dependencies = _ui_dependencies(file, model)
     else:
         model = bridge._cached_model(file, root / 'assets', '')
         dependencies = (file, *model.loaded_plists, *model.loaded_images,

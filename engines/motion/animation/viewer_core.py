@@ -2454,7 +2454,7 @@ def _ui_options(node: dict[str, Any]) -> dict[str, Any]:
     return opts if isinstance(opts, dict) else {}
 
 
-def _ui_image(model: UIAnimationModel, opts: dict[str, Any]) -> Optional[Image.Image]:
+def _ui_image_names(opts: dict[str, Any]):
     for key in ('fileNameData', 'textureData', 'backGroundImageData', 'normalData',
                 'pressedData', 'disabledData', 'fileName', 'texture'):
         info = opts.get(key)
@@ -2466,6 +2466,11 @@ def _ui_image(model: UIAnimationModel, opts: dict[str, Any]) -> Optional[Image.I
             continue
         if not isinstance(name, str) or not name or name == 'None':
             continue
+        yield name
+
+
+def _ui_image(model: UIAnimationModel, opts: dict[str, Any]) -> Optional[Image.Image]:
+    for name in _ui_image_names(opts):
         norm = name.replace('\\', '/').casefold()
         if _normal_name(name) in model.ambiguous_atlas_names:
             return None
@@ -2538,10 +2543,9 @@ class WidgetRasterNode:
     loading_fraction: float | None
 
 
-def widget_raster_nodes(model: UIAnimationModel) -> list[WidgetRasterNode]:
-    nodes = []
+def _widget_raster_entries(model: UIAnimationModel):
     pending = [(model.widget_tree, None)]
-    visited = 0
+    visited = index = 0
     while pending and visited < UI_MAX_WIDGETS * 10:
         node, parent = pending.pop()
         if not isinstance(node, dict):
@@ -2550,6 +2554,39 @@ def widget_raster_nodes(model: UIAnimationModel) -> list[WidgetRasterNode]:
         opts = _ui_options(node)
         if not opts:
             continue
+        yield node, opts, parent
+        children = node.get('children')
+        if isinstance(children, list):
+            ordered = sorted((child for child in children if isinstance(child, dict)),
+                             key=lambda child: _ui_value(_ui_options(child).get('ZOrder')))
+            pending.extend((child, index) for child in reversed(ordered))
+        index += 1
+
+
+def resolve_widget_raster_paths(model: UIAnimationModel) -> None:
+    # Resolve paths before fingerprinting. Loose images still decode on demand.
+    names = {}
+    for node, opts, _ in _widget_raster_entries(model):
+        if node.get('classname') in ('Panel', 'Label'):
+            continue
+        for name in _ui_image_names(opts):
+            norm = name.replace('\\', '/').casefold()
+            if _normal_name(name) in model.ambiguous_atlas_names:
+                break
+            if norm in model.missing_sprite_names:
+                continue
+            if any(key in model.sprites for key in (norm, Path(norm).name, Path(norm).stem)):
+                break
+            names.setdefault(name, None)
+    if names:
+        paths = resolve_dependencies(model.json_path.parent, list(names), warnings=model.warnings,
+                                     ambiguous=model.ambiguous_loose_names)
+        model.loose_paths.update(zip(names, paths))
+
+
+def widget_raster_nodes(model: UIAnimationModel) -> list[WidgetRasterNode]:
+    nodes = []
+    for node, opts, parent in _widget_raster_entries(model):
         classname = str(node.get('classname', ''))
         width = max(1, _ui_value(opts.get('width'), 1))
         height = max(1, _ui_value(opts.get('height'), 1))
@@ -2565,13 +2602,8 @@ def widget_raster_nodes(model: UIAnimationModel) -> list[WidgetRasterNode]:
             'children': [],
         }
         if parent is not None:
-            parent.append(len(nodes))
+            nodes[parent].geometry['children'].append(len(nodes))
         nodes.append(WidgetRasterNode(opts, classname, geometry, fraction))
-        children = node.get('children')
-        if isinstance(children, list):
-            ordered = sorted((child for child in children if isinstance(child, dict)),
-                             key=lambda child: _ui_value(_ui_options(child).get('ZOrder')))
-            pending.extend((child, geometry['children']) for child in reversed(ordered))
     return nodes
 
 

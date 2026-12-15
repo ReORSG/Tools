@@ -227,6 +227,33 @@ def test_raster_discards_changed_dependencies_even_with_the_same_metadata(tmp_pa
 
 
 @pytest.mark.integration
+def test_widget_loose_image_is_in_the_signature_before_rendering(tmp_path):
+    assets = tmp_path / 'assets'
+    assets.mkdir()
+    source = assets / 'widget.ExportJson'
+    sprite = assets / 'sprite.png'
+    source.write_text(json.dumps({
+        'designWidth': 20, 'designHeight': 20,
+        'widgetTree': {'classname': 'ImageView', 'options': {
+            'texture': 'sprite.png', 'width': 4, 'height': 4, 'x': 10, 'y': 10,
+        }},
+        'animation': {'actionlist': [{'name': 'show'}]},
+    }), encoding='utf-8')
+    with Image.new('RGBA', (4, 4), 'white') as image:
+        image.save(sprite)
+    entry = {'file': './assets/widget.ExportJson', 'key': 'show'}
+    before = batch.animation_source_signature(tmp_path, source)
+    assert str(sprite) in {path for path, _, _ in before}
+    prepared = prepare_animation_raster(tmp_path, entry)
+    assert not prepared['model'].loaded_images
+    assert animation_raster_frames(prepared, 0, 1) == [0]
+    with render_animation_raster(prepared, 0) as frame:
+        assert frame.getbbox() is not None
+    assert sprite in prepared['model'].loaded_images
+    assert batch.animation_source_signature(tmp_path, source) == before
+
+
+@pytest.mark.integration
 def test_corrupt_disk_cache_is_regenerated(tmp_path, monkeypatch):
     monkeypatch.setenv('XDG_CACHE_HOME', str(tmp_path / 'cache'))
     entry = motion_asset(tmp_path)
