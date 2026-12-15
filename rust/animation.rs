@@ -34,16 +34,24 @@ pub fn sprite_bounds(input: &str) -> Result<String, String> {
     serde_json::to_string(&bounds).map_err(|error| error.to_string())
 }
 
-pub fn read_exportjson(input: &str, kind_only: bool) -> Result<String, String> {
+pub enum ExportJsonOutput {
+    Document,
+    Family,
+    Classified,
+}
+
+pub fn read_exportjson(input: &str, output: ExportJsonOutput) -> Result<String, String> {
     let document = parsed_exportjson(input, EXPORT_JSON_LIMIT)?;
     let family = match document.kind() {
         Kind::Armature => "armature",
         Kind::Widget => "ui",
     };
-    if kind_only {
-        Ok(serde_json::json!(family).to_string())
-    } else {
-        Ok(document.raw().to_string())
+    match output {
+        ExportJsonOutput::Document => Ok(document.raw().to_string()),
+        ExportJsonOutput::Family => Ok(serde_json::json!(family).to_string()),
+        ExportJsonOutput::Classified => {
+            Ok(serde_json::json!({"family":family,"document":document.raw()}).to_string())
+        }
     }
 }
 

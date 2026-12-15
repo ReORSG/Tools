@@ -21,8 +21,8 @@ from typing import Any, Mapping, Optional, Sequence
 
 from PIL import Image, UnidentifiedImageError
 
-from ..exportjson import (ambiguous_sprite_names, classify_document,
-                          read_exportjson_document, resolve_dependencies, sprite_ambiguities)
+from ..exportjson import (ambiguous_sprite_names, read_classified_exportjson,
+                          resolve_dependencies, sprite_ambiguities)
 from ..plist import load as load_plist
 from ..plist import RECT_KEYS, choose_atlas_texture, frame_entries, load_atlas_document
 
@@ -858,8 +858,8 @@ def _plist_reference(value: Any) -> Optional[str]:
 def parse_exportjson(path: Path, armature_name: Optional[str] = None, *,
                      expected_digest: str | None = None) -> ArmatureModel:
     path = path.expanduser().resolve()
-    root = read_exportjson_document(path, expected_digest=expected_digest)
-    if classify_document(root) != 'armature':
+    family, root = read_classified_exportjson(path, expected_digest=expected_digest)
+    if family != 'armature':
         raise ValueError('armature_data 配列を持つ ExportJson が必要です')
     return _parse_armature(path, root, armature_name)
 
@@ -2304,8 +2304,8 @@ def parse_ui_export(path: Path, root: dict[str, Any]) -> UIAnimationModel:
 def load_animation_file(path: Path) -> Any:
     """Dispatch both supported ExportJson families, with a clear unsupported-format error."""
     path = path.resolve()
-    root = read_exportjson_document(path)
-    if classify_document(root) == 'armature':
+    family, root = read_classified_exportjson(path)
+    if family == 'armature':
         model = _parse_armature(path, root)
         resolve_armature_images(model)
         return model

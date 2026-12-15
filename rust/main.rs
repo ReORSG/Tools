@@ -54,7 +54,12 @@ fn run() -> io::Result<()> {
     }
     let limit = if matches!(
         operation.as_deref(),
-        Some("read-exportjson" | "read-exportjson-kind" | "read-exportjson-references")
+        Some(
+            "read-exportjson"
+                | "read-exportjson-kind"
+                | "read-exportjson-references"
+                | "read-classified-exportjson"
+        )
     ) {
         animation::EXPORT_JSON_LIMIT
     } else if operation.as_deref() == Some("read-motion-exportjson") {
@@ -126,8 +131,15 @@ fn run() -> io::Result<()> {
         Some("animation-raster-frames") => animation::raster_frames(&input),
         Some("ambiguous-animation-sprites") => animation::ambiguous_sprites(&input),
         Some("classify-exportjson") => animation::classify_exportjson(&input),
-        Some("read-exportjson") => animation::read_exportjson(&input, false),
-        Some("read-exportjson-kind") => animation::read_exportjson(&input, true),
+        Some("read-exportjson") => {
+            animation::read_exportjson(&input, animation::ExportJsonOutput::Document)
+        }
+        Some("read-exportjson-kind") => {
+            animation::read_exportjson(&input, animation::ExportJsonOutput::Family)
+        }
+        Some("read-classified-exportjson") => {
+            animation::read_exportjson(&input, animation::ExportJsonOutput::Classified)
+        }
         Some("read-exportjson-references") => animation::exportjson_references(&input),
         Some("read-motion-exportjson") => animation::motion_exportjson(&input),
         Some("resolve-animation-dependencies") => animation::dependencies(&input),
