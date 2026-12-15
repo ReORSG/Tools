@@ -855,9 +855,10 @@ def _plist_reference(value: Any) -> Optional[str]:
     return value
 
 
-def parse_exportjson(path: Path, armature_name: Optional[str] = None) -> ArmatureModel:
+def parse_exportjson(path: Path, armature_name: Optional[str] = None, *,
+                     expected_digest: str | None = None) -> ArmatureModel:
     path = path.expanduser().resolve()
-    root = read_exportjson_document(path)
+    root = read_exportjson_document(path, expected_digest=expected_digest)
     if classify_document(root) != 'armature':
         raise ValueError('armature_data 配列を持つ ExportJson が必要です')
     return _parse_armature(path, root, armature_name)

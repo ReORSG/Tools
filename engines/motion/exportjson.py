@@ -145,9 +145,13 @@ def _collect_matches(folder, fragment, root, directory_cache, paths):
             paths[(Path('workspace/root') / lexical).as_posix()] = target
 
 
-def read_exportjson_document(path: Path, size: int | None = None, *, limit: int = JSON_SIZE_LIMIT):
+def read_exportjson_document(path: Path, size: int | None = None, *,
+                             limit: int = JSON_SIZE_LIMIT, expected_digest: str | None = None):
     from server.scene_logic import call
-    return call('read-exportjson', _read_exportjson(path, size, limit=limit))
+    source = _read_exportjson(path, size, limit=limit)
+    if expected_digest is not None and sha256(source).hexdigest() != expected_digest:
+        raise ValueError('読み込み中に ExportJson が変更されました。')
+    return call('read-exportjson', source)
 
 
 def read_exportjson_references(path: Path) -> list[str]:

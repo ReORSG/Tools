@@ -148,7 +148,8 @@ def _nine_slice(source: Image.Image, record: dict) -> Image.Image:
 @lru_cache(maxsize=3)
 def _ui_animation_cached(path: str, source_signature: tuple):
     file = Path(path)
-    data = read_exportjson_document(file, limit=MAX_SCENE_WIDGET_JSON_BYTES)
+    data = read_exportjson_document(file, limit=MAX_SCENE_WIDGET_JSON_BYTES,
+                                    expected_digest=source_signature[0][2])
     from engines.motion.animation import viewer_core
     if not isinstance(data.get('widgetTree'), dict):
         raise ValueError('Cocos Studio 2.x UIではありません。')
@@ -177,6 +178,8 @@ def _ui_model(path: Path):
         model = _ui_animation_cached(file, source_signature)
         dependencies = _ui_dependencies(path, model)
         current = bridge.animation_dependency_signature(dependencies)
+    if current[0] != source_signature[0]:
+        raise ValueError('読み込み中に ExportJson が変更されました。')
     model._dependency_fingerprint = current
     return model
 

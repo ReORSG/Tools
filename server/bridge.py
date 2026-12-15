@@ -141,10 +141,15 @@ def _cached_model(path: Path, root: Path, armature: str):
             except OSError:
                 pass
             del _MODEL_CACHE[key]
-        model = viewer_core.parse_exportjson(path, armature_name=armature or None)
+        source, = animation_dependency_signature((path,))
+        model = viewer_core.parse_exportjson(path, armature_name=armature or None,
+                                             expected_digest=source[2])
         viewer_core.resolve_armature_images(model, allowed_root=root)
         deps = (*armature_files(path, model), *sorted(model.search_dirs))
-        _MODEL_CACHE[key] = (model, animation_dependency_signature(deps), deps)
+        fingerprints = animation_dependency_signature(deps)
+        if fingerprints[0] != source:
+            raise ValueError('読み込み中に ExportJson が変更されました。')
+        _MODEL_CACHE[key] = (model, fingerprints, deps)
         if len(_MODEL_CACHE) > _MODEL_LIMIT:
             _MODEL_CACHE.popitem(last=False)
         return model
