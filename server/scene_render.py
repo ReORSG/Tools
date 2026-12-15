@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from PIL import Image
+from engines.motion.exportjson import exportjson_family
 
 from .paths import checked_path
 from .storage import StorageError
@@ -195,9 +196,7 @@ def _ui_model(path: Path):
 
 def animation_source_signature(root: Path, file: Path) -> tuple[tuple[str, int, int], ...]:
     """Fingerprint authored animation and its actual referenced textures."""
-    with file.open('rb') as stream:
-        header = stream.read(40000)
-    if b'"widgetTree"' in header:
+    if exportjson_family(file) == 'ui':
         model = _ui_model(file)
         dependencies = (file, file.parent, *model.loaded_plists, *model.loaded_images)
     else:
@@ -216,9 +215,7 @@ def _animation_bounds_cached(path: str, modified: int, motion: str, root: str,
     """Use the source editor's stable motion bounds in world units (not a thumbnail)."""
     file=Path(path)
     from engines.motion.animation import viewer_core
-    with file.open('rb') as stream:
-        header=stream.read(40000)
-    if b'"widgetTree"' in header:
+    if exportjson_family(file) == 'ui':
         model=_ui_model(file)
         if not any(m.name==motion for m in model.movements):
             raise ValueError('指定したUI Actionがありません。')
@@ -242,11 +239,7 @@ def scene_animation_bounds(root: Path, record: dict) -> tuple[float,float,float,
 def scene_animation_info(root: Path, record: dict) -> dict:
     path = _asset_path(root, record.get('file'), suffixes=('.exportjson', '.json'))
     animation_source_signature(root, path)
-    from engines.motion.animation import viewer_core
-    with path.open('rb') as stream:
-        header = stream.read(40000)
-    # Inspect the container instead of guessing a Cocos version from its suffix.
-    if b'"widgetTree"' in header:
+    if exportjson_family(path) == 'ui':
         model = _ui_model(path)
         return {'movements': [{'name': m.name, 'duration': m.duration, 'fps': m.fps, 'loop': m.loop}
                               for m in model.movements], 'warnings': model.warnings}
@@ -276,8 +269,7 @@ def prepare_animation_raster(root: Path, record: dict) -> dict:
     if (raster_width > MAX_IMAGE_SIDE or raster_height > MAX_IMAGE_SIDE or
             raster_width * raster_height > MAX_OUTPUT_PIXELS):
         raise ValueError('アニメーションの実寸描画が上限を超えています。画質を下げずに表示を中止しました。')
-    with file.open('rb') as stream:
-        is_ui = b'"widgetTree"' in stream.read(40000)
+    is_ui = exportjson_family(file) == 'ui'
     model = _ui_model(file) if is_ui else bridge._cached_model(file, root / 'assets', '')
     movement = next((m for m in model.movements if m.name == motion), None)
     if movement is None:

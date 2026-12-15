@@ -22,6 +22,7 @@ from typing import Any, Mapping, Optional, Sequence
 
 from PIL import Image, UnidentifiedImageError
 
+from ..exportjson import JSON_SIZE_LIMIT, classify_document
 from ..plist import load as load_plist
 from ..plist import choose_atlas_texture, load_atlas_document
 
@@ -427,7 +428,6 @@ import bisect
 import json
 from PIL import ImageDraw, ImageChops
 
-JSON_SIZE_LIMIT = 20_000_000
 ARMATURE_BONE_LIMIT = 2048
 MOVEMENT_FRAME_LIMIT = 50000
 RENDER_PIXEL_LIMIT = 8_000_000
@@ -2198,15 +2198,11 @@ def load_animation_file(path: Path) -> Any:
         raise ValueError('ExportJson のファイルサイズが上限を超えています。')
     with path.open('r', encoding='utf-8-sig') as reader:
         root = json.load(reader)
-    if not isinstance(root, dict):
-        raise ValueError('ExportJson のルートがオブジェクトではありません。')
-    if isinstance(root.get('armature_data'), list):
+    if classify_document(root) == 'armature':
         model = parse_exportjson(path)
         resolve_armature_images(model)
         return model
-    if isinstance(root.get('widgetTree'), dict):
-        return parse_ui_export(path, root)
-    raise ValueError('armature_data 形式または widgetTree / animation.actionlist 形式の ExportJson が必要です。')
+    return parse_ui_export(path, root)
 
 
 def _load_ui_textures(model: UIAnimationModel, root: dict[str, Any]) -> None:
@@ -2480,20 +2476,3 @@ def render_ui_export(model: UIAnimationModel, nodes: list[WidgetRasterNode], pos
             if cropped or node.classname == 'Label':
                 image.close()
     return output
-
-
-def exportjson_family(path: Path) -> str:
-    path = path.expanduser().resolve()
-    if path.stat().st_size > JSON_SIZE_LIMIT:
-        raise ValueError('ExportJson のサイズが上限を超えています')
-    with path.open('r', encoding='utf-8-sig') as source_file:
-        root = json.load(source_file)
-    if not isinstance(root, dict):
-        raise ValueError('ExportJson のルートは辞書である必要があります')
-    if isinstance(root.get('armature_data'), list):
-        return 'armature'
-    if isinstance(root.get('widgetTree'), dict):
-        return 'ui'
-    raise ValueError('armature_data または widgetTree を持つ ExportJson が必要です')
-
-

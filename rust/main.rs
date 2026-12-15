@@ -80,6 +80,7 @@ fn run() -> io::Result<()> {
         Some("pose-cache-preimage") => fingerprint::pose_preimage(&input),
         Some("rewrite-generated-sources") => migration::rewrite_sources(&input),
         Some("animation-raster-frames") => animation::raster_frames(&input),
+        Some("classify-exportjson") => animation::classify_exportjson(&input),
         Some("animation-bone-matrices") => animation::bone_matrices(&input),
         Some("animation-widget-matrices") => widget::matrices(&input),
         Some("text-raster-bounds") => text::raster_bounds(&input),

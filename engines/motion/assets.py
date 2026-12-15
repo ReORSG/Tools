@@ -13,6 +13,7 @@ import zlib
 
 from .core import MAX_JSON_DEPTH, safe_json_load, sha256_file, uid
 from .animation import viewer_core as source_viewer
+from .exportjson import classify_document
 from .plist import MAX_PLIST_BYTES, load as load_plist
 
 MAX_EXPORT_BYTES = 24 * 1024 * 1024
@@ -93,7 +94,7 @@ def _loop_flag(motion: dict) -> bool:
 
 def parse_exportjson(path: Path) -> dict:
     obj = safe_json_load(path, MAX_EXPORT_BYTES)
-    if not isinstance(obj, dict) or 'widgetTree' in obj:
+    if classify_document(obj) != 'armature':
         raise ValueError('ExportJson 1.xの形式を確認できません。2.x UI Actionは初版未対応です。')
     armatures = _list(obj.get('armature_data'))
     animations = _list(obj.get('animation_data'))

@@ -1,4 +1,23 @@
 use scene_logic::animation::{Bone, Timeline, Transform, frame_at, pose};
+use scene_logic::export::{ExportError, Kind, classify};
+
+pub fn classify_exportjson(input: &str) -> Result<String, String> {
+    let request = scene_logic::json::parse_value(input)?;
+    let armature = request["armature"]
+        .as_bool()
+        .ok_or("Invalid armature presence")?;
+    let widget = request["widget"]
+        .as_bool()
+        .ok_or("Invalid widget presence")?;
+    match classify(armature, widget) {
+        Ok(Kind::Armature) => Ok(r#""armature""#.to_owned()),
+        Ok(Kind::Widget) => Ok(r#""ui""#.to_owned()),
+        Err(ExportError::AmbiguousKind) => {
+            Err("Armature と Widget の両方が指定されています。".into())
+        }
+        Err(_) => Err("armature_data または widgetTree を持つ ExportJson が必要です。".into()),
+    }
+}
 
 pub fn raster_frames(input: &str) -> Result<String, String> {
     let request = scene_logic::json::parse_value(input)?;
