@@ -722,8 +722,8 @@ const SceneStudio=(()=>{
  }
  function groupIsVisible(name){return previewSnapshot().visibleGroups.has(name)}
  function groupViewport(ctx,g){
-  const x=W/2+Number(g.px)-Number(g.width)/2,y=H/2-Number(g.py)-Number(g.height)/2;
-  ctx.beginPath();ctx.rect(x,y,Number(g.width),Number(g.height));ctx.clip();
+  const frame=scrollFrame(g);
+  ctx.beginPath();if(frame)ctx.rect(frame.x,frame.y,frame.w,frame.h);ctx.clip();
  }
  // A scroll group is a viewport, not a transform parent. Keep its position
  // in a transient drag draft until release, so autosave/Undo never see a
@@ -731,9 +731,14 @@ const SceneStudio=(()=>{
  function scrollDrawRecord(name,g){
   return scrollDrag?.name===name&&scrollDrag.record===g?{...g,px:scrollDrag.px,py:scrollDrag.py}:g;
  }
+ function scrollGeometry(g){
+  if(!g||!['px','py','width','height'].every(k=>typeof g[k]==='number'))return null;
+  const core=clock(),axes=Number(Boolean(g.scroll_x))+2*Number(Boolean(g.scroll_y));
+  return core.scroll_geometry(g.px,g.py,g.width,g.height,axes)?core:null;
+ }
  function scrollFrame(g){
-  if(!g||!['px','py','width','height'].every(k=>typeof g[k]==='number'&&Number.isFinite(g[k]))||g.width<=0||g.height<=0)return null;
-  return {x:W/2+g.px-g.width/2,y:H/2-g.py-g.height/2,w:g.width,h:g.height};
+  const core=scrollGeometry(g);if(!core)return null;
+  return {x:core.scroll_frame(0),y:core.scroll_frame(1),w:core.scroll_frame(2),h:core.scroll_frame(3)};
  }
  function scrollHandle(ctx,name,frame){
   const rect=el('edit')?.getBoundingClientRect();if(!rect?.width)return null;
@@ -825,8 +830,7 @@ const SceneStudio=(()=>{
  }
  function paintedPreviewEntries(entries){return previewSnapshot(entries).entries}
  function previewViewportContains(name,x,y){
-  const g=scrollGroups()[name];
-  return !!g&&Math.abs(x-W/2-Number(g.px))<=Number(g.width)/2&&Math.abs(y-H/2+Number(g.py))<=Number(g.height)/2;
+  return Boolean(scrollGeometry(scrollGroups()[name])?.scroll_contains(x,y));
  }
  function previewHit(event){
   const p=toCanvas(event,false),all=paintedPreviewEntries(normalized());
@@ -845,29 +849,33 @@ const SceneStudio=(()=>{
   for(const [name] of groups.reverse())if(groupIsVisible(name)&&previewViewportContains(name,p.x,p.y))return name;
   return null;
  }
- function scrollLimits(name){
-  const g=scrollGroups()[name];if(!g)return {x:[0,0],y:[0,0]};
+ function scrollContent(name){
+  const g=scrollGroups()[name],core=scrollGeometry(g);if(!core)return null;
   // Include toggle "show" event assets: they are first-class scroll members in
   // the legacy editor, although they are nested inside a toggle's JSON events.
   const members=drawnEntries(normalized()).filter(entry=>g.members?.includes(entry.ref));
-  if(!members.length)return {x:[0,0],y:[0,0]};
+  if(!members.length)return core;
   const bounds=members.map(entry=>{
    const poly=entryCorners(entry).concat(attachedTextCorners(entry));
    const xs=poly.map(pt=>pt[0]-W/2),ys=poly.map(pt=>H/2-pt[1]);
    return {x0:Math.min(...xs),x1:Math.max(...xs),y0:Math.min(...ys),y1:Math.max(...ys)};
   });
-  const x0=Number(g.px)-Number(g.width)/2,x1=Number(g.px)+Number(g.width)/2;
-  const y0=Number(g.py)-Number(g.height)/2,y1=Number(g.py)+Number(g.height)/2;
   const cx0=Math.min(...bounds.map(b=>b.x0)),cx1=Math.max(...bounds.map(b=>b.x1));
   const cy0=Math.min(...bounds.map(b=>b.y0)),cy1=Math.max(...bounds.map(b=>b.y1));
-  return {x:g.scroll_x?[Math.min(0,x1-cx1),Math.max(0,x0-cx0)]:[0,0],
-   y:g.scroll_y?[Math.min(0,y1-cy1),Math.max(0,y0-cy0)]:[0,0]};
+  core.scroll_set_content(cx0,cy0,cx1,cy1);
+  return core;
+ }
+ function scrollLimits(name){
+  const core=scrollContent(name);if(!core)return {x:[0,0],y:[0,0]};
+  const max=Number.MAX_VALUE;
+  return {x:[core.scroll_clamp(-max,0,0),core.scroll_clamp(max,0,0)],
+   y:[core.scroll_clamp(0,-max,1),core.scroll_clamp(0,max,1)]};
  }
  function applyScroll(name,dx,dy){
-  const g=scrollGroups()[name];if(!g)return;
-  const limits=scrollLimits(name),previous=groupOffsets.get(name)||{x:0,y:0};
-  const x=Math.max(limits.x[0],Math.min(limits.x[1],previous.x+dx));
-  const y=Math.max(limits.y[0],Math.min(limits.y[1],previous.y+dy));
+  const core=scrollContent(name);if(!core)return;
+  const previous=groupOffsets.get(name)||{x:0,y:0};
+  const x=core.scroll_clamp(previous.x+dx,previous.y+dy,0);
+  const y=core.scroll_clamp(previous.x+dx,previous.y+dy,1);
   if(Math.abs(x-previous.x)+Math.abs(y-previous.y)<1e-7)return;
   groupOffsets.set(name,{x,y});drawSoon();
  }
