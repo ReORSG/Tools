@@ -64,13 +64,22 @@ const SceneStudio=(()=>{
  const isPlist=path=>/\.plist$/i.test(path);
  const id=key=>'scene-'+key;
  const el=key=>document.getElementById(id(key));
+ let previewRootInput='',previewRootOrder=[];
  function readEntries(d=state.doc?.data||{}){
   const raw=d.assets||{},ui=raw.ui||{},anim=raw.animation||{};
   const all=groups.flatMap(group=>Object.entries((group==='animation'?anim:ui[group])||{})
     .filter(([name,item])=>item&&typeof item==='object'&&!Array.isArray(item))
     .map(([name,item])=>({name,item,group,key:group+'/'+name,ref:(group==='animation'?'animation.':'ui.'+group+'.')+name})));
-  const order=new Map((Array.isArray(d.asset_order)?d.asset_order:[]).map((ref,index)=>[ref,index]));
-  return all.sort((a,b)=>(order.get(a.ref)??999999)-(order.get(b.ref)??999999));
+  const input=JSON.stringify([all.map(entry=>entry.ref),Array.isArray(d.asset_order)?d.asset_order:[]]);
+  if(input!==previewRootInput){
+   const core=clock();
+   writePreviewLayoutInput(core,input);
+   const count=core.preview_roots_read();
+   if(count<0)throw Error('Invalid Scene preview root order');
+   previewRootOrder=Array.from({length:count},(_,index)=>core.preview_root_at(index));
+   previewRootInput=input;
+  }
+  return previewRootOrder.map(index=>all[index]);
  }
  function clock(){
   if(!previewClock){
@@ -78,6 +87,11 @@ const SceneStudio=(()=>{
    previewClock=new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports;
   }
   return previewClock;
+ }
+ function writePreviewLayoutInput(core,input){
+  const bytes=new TextEncoder().encode(input),ptr=core.preview_layout_buffer(bytes.length);
+  if(!ptr)throw Error('Scene preview layout exceeds the size limit');
+  new Uint8Array(core.memory.buffer,ptr,bytes.length).set(bytes);
  }
  function frameFor(entry){
   const key=JSON.stringify([entry.item.file,entry.item.key]);
@@ -627,10 +641,7 @@ const SceneStudio=(()=>{
   const tree=JSON.stringify(entries.map(entry=>entry.group==='toggle button'?entry.item.events:null),
    ['type','asset','group','data','events']);
   if(tree!==previewEventTree){
-   const bytes=new TextEncoder().encode(tree);
-   const ptr=core.preview_events_buffer(bytes.length);
-   if(!ptr)throw Error('Scene preview event tree exceeds the size limit');
-   new Uint8Array(core.memory.buffer,ptr,bytes.length).set(bytes);
+   writePreviewLayoutInput(core,tree);
    const count=core.preview_events_read();
    if(count<0)throw Error('Invalid Scene preview event tree');
    previewEventChildren=Array.from({length:count},(_,i)=>[core.preview_event_child(i,0),core.preview_event_child(i,1)]);

@@ -4,6 +4,7 @@ use scene_logic::{
 };
 use serde_json::Value;
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 
 #[derive(Clone, PartialEq, Eq)]
 struct Entry {
@@ -22,24 +23,57 @@ struct PreviewLayout {
 
 thread_local! {
     static LAYOUT: RefCell<PreviewLayout> = RefCell::new(PreviewLayout::default());
-    static EVENTS: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+    static INPUT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
     static CHILDREN: RefCell<Vec<[usize; 2]>> = const { RefCell::new(Vec::new()) };
+    static ROOT_ORDER: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn preview_events_buffer(length: usize) -> *mut u8 {
+pub extern "C" fn preview_layout_buffer(length: usize) -> *mut u8 {
     if length > scene_logic::json::MAX_JSON_BYTES {
         return std::ptr::null_mut();
     }
-    EVENTS.with_borrow_mut(|buffer| {
+    INPUT.with_borrow_mut(|buffer| {
         buffer.resize(length, 0);
         buffer.as_mut_ptr()
     })
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn preview_roots_read() -> i32 {
+    INPUT.with_borrow(|buffer| {
+        let Ok((references, order)) = serde_json::from_slice::<(Vec<String>, Vec<Value>)>(buffer)
+        else {
+            return -1;
+        };
+        let positions: BTreeMap<_, _> = order
+            .iter()
+            .enumerate()
+            .filter_map(|(index, name)| Some((name.as_str()?, index)))
+            .collect();
+        ROOT_ORDER.with_borrow_mut(|sorted| {
+            sorted.clear();
+            sorted.extend(0..references.len());
+            // Stable sorting keeps registry order for roots not placed in the draft.
+            sorted.sort_by_key(|&index| {
+                positions
+                    .get(references[index].as_str())
+                    .copied()
+                    .unwrap_or(usize::MAX)
+            });
+        });
+        i32::try_from(references.len()).unwrap_or(-1)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn preview_root_at(index: usize) -> usize {
+    ROOT_ORDER.with_borrow(|order| order[index])
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn preview_events_read() -> i32 {
-    EVENTS.with_borrow(|buffer| {
+    INPUT.with_borrow(|buffer| {
         let Ok(roots) = serde_json::from_slice::<Vec<Value>>(buffer) else {
             return -1;
         };

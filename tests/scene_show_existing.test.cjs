@@ -36,6 +36,18 @@ const setup=(doc,globals={})=>{
  const click=name=>editor.switchPreviewToggle(editor.normalized().find(e=>e.group==='toggle button'&&e.name===name));
  return {editor,visible,click};
 };
+test('draft root order retains unlisted registries in source order',()=>{
+ const doc=root({},['zebra','alpha','middle']);
+ doc.asset_order=[ref('zebra'),ref('middle'),ref('zebra'),ref('missing')];
+ const {editor}=setup(doc);
+ assert.deepEqual(Array.from(editor.readEntries(),entry=>entry.ref),[
+  ref('middle'),ref('zebra'),ref('alpha'),ref('action','button'),'animation.effect',
+ ]);
+ doc.asset_order=[ref('alpha')];
+ assert.deepEqual(Array.from(editor.readEntries(),entry=>entry.ref),[
+  ref('alpha'),ref('zebra'),ref('middle'),ref('action','button'),'animation.effect',
+ ]);
+});
 test('root layer moves retain absolute slots for nested embedded layers',async()=>{
  const nested={group:'image',name:'nested',layer:3,data:image('nested')};
  const child={group:'toggle button',name:'child',layer:1,data:toggle(true,[{type:'show',asset:nested}])};
