@@ -1,22 +1,29 @@
 use scene_logic::text::{FontRef, Label, TextError};
 use serde_json::Value;
 
+#[cfg(target_arch = "wasm32")]
 pub fn validation_code(value: &Value) -> u32 {
     if !value.is_object() {
         return 1;
     }
     match label(value) {
         Ok(_) => 0,
-        Err(TextError::Text) => 2,
-        Err(TextError::Offset) => 3,
-        Err(TextError::FontSize) => 4,
-        Err(TextError::FontPath) => 5,
-        Err(TextError::Color) => 6,
-        Err(TextError::Bounds) => 1,
+        Err(error) => error_code(error),
     }
 }
 
-fn label(value: &Value) -> Result<Label<'_>, TextError> {
+pub fn error_code(error: TextError) -> u32 {
+    match error {
+        TextError::Text => 2,
+        TextError::Offset => 3,
+        TextError::FontSize => 4,
+        TextError::FontPath => 5,
+        TextError::Color => 6,
+        TextError::Bounds => 1,
+    }
+}
+
+pub fn label(value: &Value) -> Result<Label<'_>, TextError> {
     let font = FontRef::new(value["font"].as_str().ok_or(TextError::FontPath)?)?;
     let offset = |key: &str| value[key].as_f64().ok_or(TextError::Offset);
     let size = value["font_size"]

@@ -5,11 +5,22 @@ pub fn validate_labels(input: &str) -> Result<String, String> {
     if labels.len() > MAX_SCENE_LABELS {
         return Err("Invalid text validation batch".to_owned());
     }
-    let codes: Vec<_> = labels
+    let results: Vec<_> = labels
         .iter()
-        .map(super::text_label::validation_code)
+        .map(|value| {
+            use super::text_label::{error_code, label};
+            if !value.is_object() {
+                return serde_json::json!({"code": 1});
+            }
+            match label(value) {
+                Ok(label) => serde_json::json!({
+                    "code": 0, "spacing": label.line_spacing(), "rgba": label.rgba(),
+                }),
+                Err(error) => serde_json::json!({"code": error_code(error)}),
+            }
+        })
         .collect();
-    serde_json::to_string(&codes).map_err(|error| error.to_string())
+    serde_json::to_string(&results).map_err(|error| error.to_string())
 }
 
 pub fn raster_bounds(input: &str) -> Result<String, String> {

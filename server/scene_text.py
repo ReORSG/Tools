@@ -46,8 +46,9 @@ def font_path(value: object) -> str:
     return value[2:]
 
 
-def text_batch_errors(labels: list) -> list[list[str]]:
+def validate_text_batch(labels: list) -> tuple[list[list[str]], list]:
     findings = [[] for _ in labels]
+    styles = [None for _ in labels]
     pending = []
     for index, label in enumerate(labels):
         if not isinstance(label, dict) or label.keys() != TEXT_FIELDS:
@@ -60,11 +61,12 @@ def text_batch_errors(labels: list) -> list[list[str]]:
             continue
         pending.append((index, label))
     if not pending:
-        return findings
-    codes = scene_logic.call('validate-text-labels', [label for _, label in pending])
-    if len(codes) != len(pending):
+        return findings, styles
+    results = scene_logic.call('validate-text-labels', [label for _, label in pending])
+    if len(results) != len(pending):
         raise ValueError('テキストの検証結果の件数が一致しません。')
-    for (index, label), code in zip(pending, codes):
+    for (index, label), result in zip(pending, results):
+        code = result['code']
         if code:
             findings[index].append(TEXT_VALIDATION_ERRORS[code])
             continue
@@ -72,7 +74,9 @@ def text_batch_errors(labels: list) -> list[list[str]]:
             font_path(label['font'])
         except ValueError as error:
             findings[index].append(str(error))
-    return findings
+        else:
+            styles[index] = result
+    return findings, styles
 
 
 def iter_text_owners(document):
@@ -108,8 +112,9 @@ def iter_text_owners(document):
                 pending.append((f'{ref}.events[{index}].asset.data', spec['group'], spec['data'], depth+1))
 
 
-def document_text_errors(document) -> list[str]:
+def _validate_document_text(document) -> tuple[list[str], list]:
     issues = []
+    valid = []
     count = 0
     for ref, record in iter_text_owners(document):
         if 'texts' not in record:
@@ -122,9 +127,17 @@ def document_text_errors(document) -> list[str]:
         if count > MAX_SCENE_TEXTS:
             issues.append(f'テキストはシーン全体で{MAX_SCENE_TEXTS}個以下にしてください。')
             break
-        for index, errors in enumerate(text_batch_errors(labels)):
-            issues.extend(f'{ref}.texts[{index}]: {msg}' for msg in errors)
-    return issues
+        findings, styles = validate_text_batch(labels)
+        for index, (label, errors, style) in enumerate(zip(labels, findings, styles)):
+            reference = f'{ref}.texts[{index}]'
+            issues.extend(f'{reference}: {msg}' for msg in errors)
+            if style is not None:
+                valid.append((reference, label, style))
+    return issues, valid
+
+
+def document_text_errors(document) -> list[str]:
+    return _validate_document_text(document)[0]
 
 
 def _load_font(root: Path, reference: str, size: int):
@@ -138,12 +151,11 @@ def _load_font(root: Path, reference: str, size: int):
         raise ValueError('フォントファイルを読み込めません。TTF・OTF・TTCの内容を確認してください。') from error
 
 
-def _measure_text(label: dict, font):
-    spacing = max(1, label['font_size'] // 5)
+def _measure_text(label: dict, font, spacing: int):
     with Image.new('RGBA', (1, 1)) as pixel:
         bounds = ImageDraw.Draw(pixel).multiline_textbbox(
             (0, 0), label['text'], font=font, spacing=spacing, align='center')
-    return bounds, spacing
+    return bounds
 
 
 def _checked_raster(raster):
@@ -154,7 +166,8 @@ def _checked_raster(raster):
 
 def document_text_resource_errors(root: Path, document) -> list[str]:
     # Structural errors are reported by document_text_errors first.
-    if document_text_errors(document):
+    structural_errors, valid = _validate_document_text(document)
+    if structural_errors:
         return []
     issues = []
     seen = set()
@@ -165,19 +178,17 @@ def document_text_resource_errors(root: Path, document) -> list[str]:
         return _load_font(root, reference, size)
 
     def measurements():
-        for ref, record in iter_text_owners(document):
-            for index, label in enumerate(record.get('texts', [])):
-                key = (label['text'], label['font'], label['font_size'], label['color'].upper())
-                if key in seen:
-                    continue
-                reference = f'{ref}.texts[{index}]'
-                try:
-                    bounds, _ = _measure_text(label, get_font(label['font'], label['font_size']))
-                except (OSError, ValueError, TypeError, OverflowError) as error:
-                    yield reference, None, str(error)
-                else:
-                    seen.add(key)
-                    yield reference, bounds, None
+        for reference, label, style in valid:
+            key = (label['text'], label['font'], label['font_size'], tuple(style['rgba']))
+            if key in seen:
+                continue
+            try:
+                bounds = _measure_text(label, get_font(label['font'], label['font_size']), style['spacing'])
+            except (OSError, ValueError, TypeError, OverflowError) as error:
+                yield reference, None, str(error)
+            else:
+                seen.add(key)
+                yield reference, bounds, None
 
     pending = measurements()
     while batch := list(islice(pending, MAX_OWNER_TEXTS)):
@@ -200,15 +211,16 @@ def document_text_resource_errors(root: Path, document) -> list[str]:
 
 
 def text_raster(root: Path, label: dict) -> dict:
-    errors = text_batch_errors([label])[0]
-    if errors:
-        raise ValueError(errors[0])
+    findings, styles = validate_text_batch([label])
+    if findings[0]:
+        raise ValueError(findings[0][0])
+    style = styles[0]
     font = _load_font(root, label['font'], label['font_size'])
-    bounds, spacing = _measure_text(label, font)
+    spacing = style['spacing']
+    bounds = _measure_text(label, font, spacing)
     (width, height), (x, y) = _checked_raster(scene_logic.call('text-raster-bounds', [bounds])[0])
-    rgba = tuple(int(label['color'][i:i+2], 16) for i in (1, 3, 5, 7))
     image = Image.new('RGBA', (width, height))
-    ImageDraw.Draw(image).multiline_text((x, y), label['text'], fill=rgba,
+    ImageDraw.Draw(image).multiline_text((x, y), label['text'], fill=tuple(style['rgba']),
                                         font=font, spacing=spacing, align='center')
     output = io.BytesIO()
     image.save(output, 'PNG')
