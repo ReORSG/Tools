@@ -728,7 +728,11 @@ const SceneStudio=(()=>{
  function scrollHandle(ctx,name,frame){
   const rect=el('edit')?.getBoundingClientRect();if(!rect?.width)return null;
   const unit=W/(rect.width*zoom),height=SCROLL_HANDLE_HEIGHT*unit,padding=SCROLL_HANDLE_PADDING*unit;
-  const left=W/2-W/(2*zoom)-pan.x,right=left+W/zoom,top=H/2-H/(2*zoom)-pan.y,bottom=top+H/zoom;
+  const core=setupEditorCamera(true);
+  core.editor_pointer(0,0);
+  const left=core.editor_pointer_value(0),top=core.editor_pointer_value(1);
+  core.editor_pointer(W,H);
+  const right=core.editor_pointer_value(0),bottom=core.editor_pointer_value(1);
   if(frame.x>right||frame.x+frame.w<left||frame.y>bottom||frame.y+frame.h<top)return null;
   const label='移動: '+name,font=`${SCROLL_HANDLE_FONT*unit}px sans-serif`;
   ctx.save();ctx.font=font;const width=Math.min(right-left,SCROLL_HANDLE_MAX_WIDTH*unit,ctx.measureText(label).width+padding*2);ctx.restore();
@@ -891,7 +895,10 @@ const SceneStudio=(()=>{
  }
  function drawCanvas(key,editor){const canvas=el(key);if(!canvas||!state.doc)return;
   const d=state.doc.data,ctx=canvasContext(canvas),entries=normalized();if(!ctx)return;
-  ctx.save();if(editor){ctx.translate(W/2,H/2);ctx.scale(zoom,zoom);ctx.translate(-W/2+pan.x,-H/2+pan.y)}
+  ctx.save();if(editor){
+   const core=setupEditorCamera(true);
+   ctx.transform(...Array.from({length:6},(_,index)=>core.editor_camera_value(index)));
+  }
   drawBackdrop(ctx,d);if(editor&&showGrid)drawGrid(ctx);
   const preview=editor?null:previewSnapshot(entries);
   const previewEntries=editor?(editorPreviewSync?previewSnapshot(entries).entries:entries):preview.entries;
@@ -946,9 +953,17 @@ const SceneStudio=(()=>{
    ?`画像・テキストを表示できません（${errors.length}件）：${errors[0].reason}`
    :validation.length?`検証エラー：${validation.slice(0,2).map(x=>x.message).join(' / ')}`:'';
  })} 
- function toCanvas(e,editor=true){const r=e.currentTarget.getBoundingClientRect();let x=(e.clientX-r.left)*W/r.width,y=(e.clientY-r.top)*H/r.height;
-  if(editor){x=(x-W/2)/zoom+W/2-pan.x;y=(y-H/2)/zoom+H/2-pan.y}
-  return {x,y,wx:x-W/2,wy:H/2-y};
+ function setupEditorCamera(editor){
+  const core=clock();
+  core.editor_camera(editor?zoom:1,editor?pan.x:0,editor?pan.y:0);
+  return core;
+ }
+ function toCanvas(e,editor=true){
+  const r=e.currentTarget.getBoundingClientRect(),core=setupEditorCamera(editor);
+  // Convert CSS pixels to backing Canvas pixels before applying the Scene inverse transform.
+  core.editor_pointer((e.clientX-r.left)*W/r.width,(e.clientY-r.top)*H/r.height);
+  const [x,y,wx,wy]=Array.from({length:4},(_,index)=>core.editor_pointer_value(index));
+  return {x,y,wx,wy};
  }
  function hitTest(e){
   const p=toCanvas(e),entries=normalized();

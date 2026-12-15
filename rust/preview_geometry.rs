@@ -11,6 +11,38 @@ pub const RASTER_TO_LOCAL: Affine = Affine([1.0, 0.0, 0.0, -1.0, 0.0, 0.0]);
 thread_local! {
     static SPRITE: Cell<Affine> = const { Cell::new(Affine::IDENTITY) };
     static COVER: Cell<[f64; 4]> = const { Cell::new([0.0; 4]) };
+    static CAMERA: Cell<Affine> = const { Cell::new(Affine::IDENTITY) };
+    static POINTER: Cell<[f64; 4]> = const { Cell::new([0.0; 4]) };
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn editor_camera(zoom: f64, pan_x: f64, pan_y: f64) {
+    let center = [SCENE_WIDTH / 2.0, SCENE_HEIGHT / 2.0];
+    // Canvas position = center + zoom * (scene canvas position - center + pan).
+    let camera = Affine::placement(center, [zoom; 2], 0.0, [false; 2]).compose(Affine::placement(
+        [pan_x - center[0], pan_y - center[1]],
+        [1.0; 2],
+        0.0,
+        [false; 2],
+    ));
+    CAMERA.set(camera);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn editor_camera_value(index: usize) -> f64 {
+    CAMERA.get().0[index]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn editor_pointer(x: f64, y: f64) {
+    let [x, y] = CAMERA.get().unproject([x, y]).unwrap_or([f64::NAN; 2]);
+    let [wx, wy] = WORLD_TO_CANVAS.unproject([x, y]).unwrap_or([f64::NAN; 2]);
+    POINTER.set([x, y, wx, wy]);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn editor_pointer_value(index: usize) -> f64 {
+    POINTER.get()[index]
 }
 
 #[unsafe(no_mangle)]
