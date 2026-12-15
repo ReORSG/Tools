@@ -165,7 +165,7 @@ def test_armature_scopes_each_display_to_its_authored_atlas(tmp_path):
 
 
 @pytest.mark.integration
-def test_disk_sheet_identity_uses_content_and_relative_dependency_paths(tmp_path):
+def test_disk_sheet_identity_uses_content_and_relative_dependency_paths(tmp_path, monkeypatch):
     from server.bridge import animation_dependency_signature
 
     def cache_key(folder):
@@ -186,6 +186,8 @@ def test_disk_sheet_identity_uses_content_and_relative_dependency_paths(tmp_path
     refreshed = (relocated[0], animation_dependency_signature(
         tuple(Path(name) for name, _, _ in relocated[1])), *relocated[2:])
     assert batch._disk_path(refreshed) != first
+    monkeypatch.setattr(batch, 'CACHE_FORMAT_VERSION', batch.CACHE_FORMAT_VERSION - 1)
+    assert batch._disk_path(original) != first
 
 
 @pytest.mark.integration

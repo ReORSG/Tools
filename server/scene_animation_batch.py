@@ -34,7 +34,7 @@ MAX_PENDING = 3
 MAX_CACHE_BYTES = 192 * 1024 * 1024
 # Persistent, bounded cache: same source + same motion + same native pixels.
 # Version is bumped whenever raster semantics or the sheet layout change.
-CACHE_FORMAT_VERSION = 7
+CACHE_FORMAT_VERSION = 8
 MAX_DISK_CACHE_BYTES = 512 * 1024 * 1024
 MAX_DISK_ENTRY_BYTES = 96 * 1024 * 1024
 _MAX_SHEET_PIXELS = 16_777_216
