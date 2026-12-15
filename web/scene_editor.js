@@ -54,7 +54,7 @@ const SceneStudio=(()=>{
  const STATE_NAMES={'button':['idle','on push'],'toggle button':['off','on']};
  const STATE_LABELS={'idle':'押下前','on push':'押下中','off':'OFF','on':'ON'};
  const BUTTON_DEFAULT_WIDTH=240,BUTTON_MAX_WIDTH=8192,BUTTON_MIN_PRESS_SCALE=.02,BUTTON_DEFAULT_PRESS_SCALE=.9;
- const MAX_SCENE_ROUTES=64, SCENE_CONDITION_NAME=/^[A-Za-z_]{1,128}$/;
+ const MAX_SCENE_ROUTES=64;
  const BUTTON_REPEAT_SUFFIX=':repeat';
  const BUTTON_RIGHT_SUFFIX=':right';
  const BUTTON_PREVIEW_MAX_WIDTH=320,BUTTON_PREVIEW_MAX_HEIGHT=140;
@@ -3140,12 +3140,16 @@ const SceneStudio=(()=>{
   if(mode!=='conditional')throw Error('遷移方式を確認してください。');
   const rows=[...host.querySelectorAll('.scene-transition-route')];
   if(!rows.length||rows.length>MAX_SCENE_ROUTES)throw Error(`条件付き遷移は1〜${MAX_SCENE_ROUTES}件指定してください。`);
-  const seen=new Set(),routes=rows.map((row,i)=>{
-   const condition=row.querySelector('[data-condition]').value.trim(),scene=row.querySelector('[data-destination]').value.trim();
-   if(!SCENE_CONDITION_NAME.test(condition))throw Error(`条件 ${i+1}：条件名は英字と _ のみ（1〜128文字）で指定してください。`);
-   if(seen.has(condition))throw Error(`条件 ${i+1}：条件名が重複しています。`);
-   seen.add(condition);if(!validateSceneName(scene))throw Error(`条件 ${i+1}：遷移先シーン名を確認してください。`);
-   return {condition,scene};
+  const routes=rows.map(row=>({condition:row.querySelector('[data-condition]').value.trim(),
+   scene:row.querySelector('[data-destination]').value.trim()}));
+  const core=clock();
+  writePreviewLayoutInput(core,JSON.stringify(routes.map(route=>route.condition)));
+  const issue=core.preview_conditions_validate();
+  if(issue===-2147483648)throw Error('条件一覧を検証できませんでした。');
+  routes.forEach(({scene},i)=>{
+   if(issue===i+1)throw Error(`条件 ${i+1}：条件名は英字と _ のみ（1〜128文字）で指定してください。`);
+   if(issue===-(i+1))throw Error(`条件 ${i+1}：条件名が重複しています。`);
+   if(!validateSceneName(scene))throw Error(`条件 ${i+1}：遷移先シーン名を確認してください。`);
   });
   return {mode,routes};
  }
