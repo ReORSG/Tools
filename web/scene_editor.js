@@ -1632,23 +1632,21 @@ const SceneStudio=(()=>{
  }
  // Update only group/default, never the assets or their references.
  // Validate the entire operation before changing any record.
- function configureToggleGroup(doc,names,group,initial){
+ async function configureToggleGroup(doc,names,group,initial){
   const items=doc.assets.ui['toggle button']||{};
   const members=new Set(names);
   if(!members.size||[...members].some(name=>!Object.hasOwn(items,name)))throw Error('対象のトグルを選択してください。');
   if(group&&(!validateAssetName(group)||members.size<TOGGLE_GROUP_MIN_MEMBERS||!members.has(initial)))throw Error('グループ名・2個以上のトグル・初期ONを指定してください。');
-  const affected=new Set();
-  for(const [name,item] of Object.entries(items)){
-   if(members.has(name)){
-    if(item.group&&item.group!==group)affected.add(item.group);
-    if(group){item.group=group;item.default=name===initial?'on':'off';}
-    else delete item.group;
-   }else if(group&&item.group===group){
-    // Unchecked members of the destination group become independent.
-    delete item.group;
-   }
+  const toggles=Object.entries(items).map(([name,item])=>[name,{group:item.group,default:item.default}]);
+  const changes=await api('/api/scene/configure-toggle-group',{toggles,members:[...members],group,initial},{quiet:true});
+  return changes.map(([index,field,value])=>[toggles[index][0],field,value]);
+ }
+ function applyToggleGrouping(doc,changes){
+  const items=doc.assets.ui['toggle button'];
+  for(const [name,field,value] of changes){
+   if(value===null)delete items[name][field];
+   else items[name][field]=value;
   }
-  for(const old of affected)repairConvertedToggleGroup(doc,old);
  }
  function editToggleGrouping(entries=selectedEntries()){
   const selectedToggles=entries.filter(e=>e.group==='toggle button');
@@ -1671,7 +1669,7 @@ const SceneStudio=(()=>{
    </div>
    <div class="field" id="scene-toggle-initial-field"><label for="scene-toggle-initial">初期ONにするトグル</label><select id="scene-toggle-initial"></select></div>
    <p class="muted" id="scene-toggle-group-summary" aria-live="polite"></p>
-   <p class="muted" id="scene-toggle-group-help"></p>`,host=>{
+   <p class="muted" id="scene-toggle-group-help"></p>`,async host=>{
     if(state.doc!==doc||JSON.stringify(doc.data)!==baseline)throw Error('編集中にシーンが変更されました。設定画面を開き直してください。');
     const exclusive=host.querySelector('#scene-toggle-mode').value==='exclusive';
     const destination=host.querySelector('#scene-toggle-destination').value;
@@ -1684,7 +1682,10 @@ const SceneStudio=(()=>{
     }
     if(!names.length)throw Error('対象のトグルを選択してください。');
     const initial=exclusive?host.querySelector('#scene-toggle-initial').value:'';
-    mutate(d=>configureToggleGroup(d,names,group,initial),{full:false});
+    const mode=host.querySelector('#scene-toggle-mode');
+    const changes=await configureToggleGroup(doc.data,names,group,initial);
+    if(!mode.isConnected||state.doc!==doc||JSON.stringify(doc.data)!==baseline)throw Error('編集中にシーンが変更されました。設定画面を開き直してください。');
+    mutate(d=>applyToggleGrouping(d,changes),{full:false});
     return true;
    },'適用');
   const host=$('#modal-host'),mode=host.querySelector('#scene-toggle-mode'),destination=host.querySelector('#scene-toggle-destination'),
