@@ -150,7 +150,14 @@ def validate_interactions(document: dict) -> list[dict]:
     if not isinstance(document, dict):
         return [{'severity': 'error', 'message': 'SceneはJSONオブジェクトが必要です。'}]
     refs = _reference_index(document)
-    scroll_refs = _scroll_reference_index(refs, issues)
+    from . import scene_logic
+    try:
+        scroll_refs = scene_logic.call('scroll-visual-index', document)
+    except ValueError:
+        scroll_refs = None
+    if scroll_refs is None:
+        # Keep per-event diagnostics for drafts whose shared layout is incomplete.
+        scroll_refs = _scroll_reference_index(refs, issues)
     groups = document.get('scroll_groups', {})
     if not isinstance(groups, dict) or len(groups) > MAX_SCROLL_GROUPS:
         return [{'severity': 'error', 'message': 'スクロールグループは128件以下のオブジェクトにしてください。'}]
@@ -181,7 +188,6 @@ def validate_interactions(document: dict) -> list[dict]:
             continue
         member_lists.append((name, members))
     if sizes or member_lists:
-        from . import scene_logic
         checked = scene_logic.call('scroll-config-checks', [sizes, list(scroll_refs), member_lists])
         for name in checked['invalid_sizes']:
             _issue(issues, f'{name}: 幅は1〜7680、高さは1〜4320で指定してください。')

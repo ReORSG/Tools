@@ -5,6 +5,28 @@ use scene_logic::scroll::{ScrollViewport, membership_index};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
+pub fn visual_index(input: &str) -> Result<String, String> {
+    use scene_logic::edit::Kind;
+
+    let document: SceneDocument = scene_logic::json::parse(input)?;
+    let Ok(layout) = document.layout() else {
+        return Ok("null".into());
+    };
+    let records: serde_json::Map<String, Value> = layout
+        .layers
+        .iter()
+        .map(|reference| {
+            let events = layout.nodes[reference].data.get("events");
+            let record = match (reference.parts().0, events) {
+                (Kind::Button, Some(events)) => json!({"events": events}),
+                _ => json!({}),
+            };
+            (reference.as_str().to_owned(), record)
+        })
+        .collect();
+    Ok(Value::Object(records).to_string())
+}
+
 pub fn config_checks(input: &str) -> Result<String, String> {
     type Sizes = Vec<(String, [f64; 2])>;
     type Groups = Vec<(String, Vec<String>)>;
