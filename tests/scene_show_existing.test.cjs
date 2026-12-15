@@ -59,6 +59,7 @@ test('button preview resolves conditions and loads only the preview Scene',async
   state,async api(path,data){
    requests.push([path,data.name]);
    if(data.name==='first_scene')return new Promise(resolve=>{finishFirst=resolve;});
+   if(data.name==='missing_scene')throw Error('destination unavailable');
    return {data:destination};
   },
   document:{addEventListener(){},getElementById:id=>id==='scene-preview-condition'?field:null}});
@@ -90,6 +91,13 @@ test('button preview resolves conditions and loads only the preview Scene',async
  assert.deepEqual(state,before);
  editor.returnToEditedPreview();
  assert.ok(editor.previewOrder().includes(ref('shared')));
+ assert.deepEqual(state,before);
+ await editor.applyInteraction({group:'background',item:{transition:{mode:'normal',scene:'another_scene'}}},true);
+ assert.deepEqual(requests.at(-1),['/api/scene/preview-open','another_scene']);
+ assert.equal(notices.at(-1),'プレビュー：another_scene');
+ await editor.applyInteraction({group:'background',item:{transition:{mode:'normal',scene:'missing_scene'}}},true);
+ assert.equal(notices.at(-1),'destination unavailable');
+ assert.ok(editor.previewOrder().includes(ref('destination')));
  assert.deepEqual(state,before);
  button.transition={mode:'normal',scene:'a'.repeat(121)};
  click();

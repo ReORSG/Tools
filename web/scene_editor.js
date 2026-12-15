@@ -3656,7 +3656,11 @@ const SceneStudio=(()=>{
    const activate=clock().preview_input_release(e.pointerId,version,Number(!enabled),Number((hit?.key??null)===press.key));
    clearPreviewPress();drawSoon();
    if(!activate)return;
-   if(!hit&&!press.key){const button=previewData().assets?.background?.main?.button;if(button?.se)playSceneSound(button.se);if(button?.transition)notice('シーン遷移：'+JSON.stringify(button.transition));return}
+   if(!hit&&!press.key){
+    const button=previewData().assets?.background?.main?.button;
+    if(button)void applyInteraction({group:'background',item:button},true);
+    return;
+   }
    if(!hit||hit.key!==press.key)return;
    if(hit.group==='toggle button')switchPreviewToggle(hit);
    else if(hit.group==='button')applyInteraction(hit,true);
