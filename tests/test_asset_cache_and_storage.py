@@ -57,7 +57,7 @@ def test_sprite_sheet_invalidates_when_only_texture_changes(tmp_path):
 
 
 @pytest.mark.integration
-def test_particle_texture_filename_is_in_armature_signature(tmp_path):
+def test_particle_texture_creation_and_repair_invalidate_the_armature_signature(tmp_path):
     assets = tmp_path / 'assets'
     assets.mkdir()
     source = assets / 'model.ExportJson'
@@ -72,13 +72,14 @@ def test_particle_texture_filename_is_in_armature_signature(tmp_path):
         'emitterType': 0, 'maxParticles': 1, 'particleLifespan': 1.0,
         'textureFileName': texture.name,
     }))
-    with Image.new('RGBA', (4, 4), 'white') as image:
-        image.save(texture)
-    before = animation_source_signature(tmp_path, source)
-    assert str(texture) in {path for path, _, _ in before}
+    missing = animation_source_signature(tmp_path, source)
+    texture.write_bytes(b"broken image")
+    corrupt = animation_source_signature(tmp_path, source)
+    assert corrupt != missing
+    assert str(texture) in {path for path, _, _ in corrupt}
     with Image.new('RGBA', (8, 4), 'red') as image:
         image.save(texture)
-    assert animation_source_signature(tmp_path, source) != before
+    assert animation_source_signature(tmp_path, source) != corrupt
 
 
 @pytest.mark.integration

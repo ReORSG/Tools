@@ -47,6 +47,8 @@ def resolve_dependencies(
     base: Path, references: list[str], allowed_root: Path | None = None,
     warnings: list[str] | None = None,
     ambiguous: set[str] | None = None,
+    *,
+    search_dirs: set[Path] | None = None,
 ) -> list[Path | None]:
     if not references:
         return []
@@ -80,6 +82,9 @@ def resolve_dependencies(
         'paths': ['./assets/' + path for path in paths],
         'references': normalized,
     })
+    if search_dirs is not None:
+        search_dirs.update(folders)
+        search_dirs.update(path for path in directory_cache if path.is_dir())
     resolved = []
     for reference, result in zip(references, results):
         if result.get('error') == 'AmbiguousDependency':

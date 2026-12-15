@@ -380,6 +380,7 @@ def _decode_atlas_image(value: bytes) -> Image.Image:
 
 def load_atlas(
     plist_path: Path, image_path: Optional[Path] = None, *, decoded: Optional[tuple[object, bytes | None]] = None,
+    observed_files: Optional[set[Path]] = None,
 ) -> Atlas:
     plist_path = plist_path.expanduser().resolve()
     if decoded is None:
@@ -390,12 +391,8 @@ def load_atlas(
         if classify_plist(root) == 'particle':
             # The viewer presents a standalone emitter's texture. Particle motion
             # requires an ExportJson, but its embedded pixel data is still useful.
-            effect = load_particle_definition(plist_path, root, image_path)
-            embedded = effect.texture_source == 'embedded'
-            texture_path = plist_path if embedded else (
-                image_path.expanduser().resolve() if image_path is not None else
-                _relative_texture_path(plist_path, root['textureFileName'])
-            )
+            effect = load_particle_definition(plist_path, root, image_path, observed_files=observed_files)
+            texture_path = plist_path if effect.texture_source == 'embedded' else effect.texture_path
             if texture_path is None:
                 raise FileNotFoundError('パーティクル画像の参照先が見つかりません')
             return Atlas(plist_path, texture_path, (), effect.image,
@@ -412,6 +409,8 @@ def load_atlas(
         texture_path = plist_path
     else:
         texture_path = choose_atlas_texture(plist_path, metadata, image_path, image_names)
+        if observed_files is not None:
+            observed_files.add(texture_path)
         with Image.open(texture_path) as source:
             width, height = source.size
             if width * height > MAX_TEXTURE_PIXELS:
@@ -564,6 +563,8 @@ class ArmatureModel:
     loaded_images: tuple[Path, ...] = ()
     particle_effects: dict[str, ParticleDef] = field(default_factory=dict)
     loaded_particle_plists: tuple[Path, ...] = ()
+    observed_files: set[Path] = field(default_factory=set)
+    search_dirs: set[Path] = field(default_factory=set)
     # Per-(bone,display) sprite-space overrides, independent of global UV flags.
     # Keys are "<bone name>::<display index>".  See SKIN_OVERRIDE_OPTIONS.
     skin_overrides: dict[str, str] = field(default_factory=dict)
@@ -694,7 +695,8 @@ def decode_particle_embedded_image(encoded: str | bytes) -> Image.Image:
 
 
 def load_particle_definition(plist_path: Path, sheet: Mapping[str, Any],
-                             external_png: Optional[Path] = None) -> ParticleDef:
+                             external_png: Optional[Path] = None, *,
+                             observed_files: Optional[set[Path]] = None) -> ParticleDef:
     """Load particle parameters and an external or embedded texture image."""
     if classify_plist(sheet) != 'particle':
         raise ValueError('パーティクル設定ファイルではありません')
@@ -707,6 +709,8 @@ def load_particle_definition(plist_path: Path, sheet: Mapping[str, Any],
         texture_path = _relative_texture_path(plist_path, reference) if isinstance(reference, str) else None
     if texture_path is None:
         raise FileNotFoundError('パーティクル画像がありません (textureFileName / textureImageData)')
+    if observed_files is not None:
+        observed_files.add(texture_path)
     return ParticleDef(plist_path, sheet, _load_limited_image(texture_path), texture_path=texture_path)
 
 
@@ -888,7 +892,7 @@ def _loose_armature_paths(model: ArmatureModel, base: Path, allowed_root: Option
     references = [name + ext for name in names for ext in extensions]
     ambiguous = set()
     resolved = dict(zip(references, resolve_dependencies(
-        base, references, allowed_root, ambiguous=ambiguous)))
+        base, references, allowed_root, ambiguous=ambiguous, search_dirs=model.search_dirs)))
     paths = {}
     for name in names:
         for extension in extensions:
@@ -1033,10 +1037,16 @@ def resolve_armature_images(model: ArmatureModel,
     model.loaded_images = ()
     model.particle_effects.clear()
     model.loaded_particle_plists = ()
+    model.observed_files.clear()
+    model.search_dirs.clear()
     model.warnings[:] = [w for w in model.warnings if not w.startswith(
         ('画像がありません:', 'アトラス:', 'パーティクル:', '未解決画像:', '参照ファイル:',
          '寸法差:', 'アトラス未収録:'))]
     base = model.json_path.parent
+
+    def resolve(references):
+        return resolve_dependencies(base, references, allowed_root, model.warnings,
+                                    search_dirs=model.search_dirs)
 
     def validated_override(path: Path) -> Path:
         resolved = path.expanduser().resolve()
@@ -1053,8 +1063,7 @@ def resolve_armature_images(model: ArmatureModel,
             model.warnings.append('参照 plist が ExportJson の指定と異なります: '
                                   + plist_paths[0].name + ' / ' + ', '.join(sorted(requested)))
     else:
-        resolved_plists = list(zip(model.config_plists, resolve_dependencies(
-            base, list(model.config_plists), allowed_root, model.warnings)))
+        resolved_plists = list(zip(model.config_plists, resolve(list(model.config_plists))))
         plist_paths = [path for _, path in resolved_plists if path is not None]
         missing_plists = [name for name, path in resolved_plists if path is None]
         if missing_plists:
@@ -1064,13 +1073,11 @@ def resolve_armature_images(model: ArmatureModel,
         if display.kind == 0 and display.name
         if (scope := _display_atlas(display, model.textures.get(_normal_name(display.name)))) is not None
     )
-    model.atlas_scopes.update(zip(requested_scopes, resolve_dependencies(
-        base, list(requested_scopes), allowed_root, model.warnings)))
+    model.atlas_scopes.update(zip(requested_scopes, resolve(list(requested_scopes))))
     if explicit_image is not None:
         image_paths = [validated_override(explicit_image)]
     else:
-        resolved_images = list(zip(model.config_images, resolve_dependencies(
-            base, list(model.config_images), allowed_root, model.warnings)))
+        resolved_images = list(zip(model.config_images, resolve(list(model.config_images))))
         image_paths = [path for _, path in resolved_images if path is not None]
         missing_images = [name for name, path in resolved_images if path is None]
         if missing_images:
@@ -1079,15 +1086,20 @@ def resolve_armature_images(model: ArmatureModel,
     # ExportJson's exact basename, never the first arbitrary image in a folder.
     prefix = model.json_path.stem
     if not plist_paths and not model.config_plists:
-        match, = resolve_dependencies(base, [f'{prefix}0.plist'], allowed_root, model.warnings)
+        match, = resolve([f'{prefix}0.plist'])
         if match is not None:
             plist_paths.append(match)
     if not image_paths and not model.config_images:
-        match, = resolve_dependencies(base, [f'{prefix}0.png'], allowed_root, model.warnings)
+        match, = resolve([f'{prefix}0.png'])
         if match is not None:
             image_paths.append(match)
     if explicit_plist is None:
         plist_paths.extend(path for path in model.atlas_scopes.values() if path is not None)
+
+    model.observed_files.update(plist_paths)
+    model.observed_files.update(image_paths)
+    model.search_dirs.add(base)
+    model.search_dirs.update(path.parent for path in plist_paths)
 
     # Classify each referenced plist before trying to interpret it as a sprite
     # atlas. Cocos Studio includes Particle Designer emitters in the same
@@ -1122,7 +1134,7 @@ def resolve_armature_images(model: ArmatureModel,
         sheet = sheets[plist_path]
         match = next((p for p in image_paths if p.stem.casefold() == plist_path.stem.casefold()), None)
         try:
-            effect = load_particle_definition(plist_path, sheet, match)
+            effect = load_particle_definition(plist_path, sheet, match, observed_files=model.observed_files)
             model.particle_effects[plist_path.name.casefold()] = effect
             loaded_particles.append(plist_path)
             if effect.texture_path is not None and effect.texture_path not in loaded_images:
@@ -1141,7 +1153,7 @@ def resolve_armature_images(model: ArmatureModel,
         if match is None and len(plist_paths) == 1 and len(image_paths) == 1:
             match = image_paths[0]
         try:
-            atlas = load_atlas(plist_path, match)
+            atlas = load_atlas(plist_path, match, observed_files=model.observed_files)
         except (OSError, ValueError, TypeError, plistlib.InvalidFileException,
                 UnidentifiedImageError) as exc:
             model.warnings.append(f'アトラス: {plist_path.name}: {exc}')
@@ -1195,6 +1207,7 @@ def resolve_armature_images(model: ArmatureModel,
             model.warnings.append('アトラス未収録: ' + ', '.join(orphan_names[:35]) +
                                   (f' (ほか {len(orphan_names)-35} 件)' if len(orphan_names)>35 else '') +
                                   '。該当する元画像を別途用意する必要があります。')
+    model.observed_files.update(loose_paths.values())
     for tex_name, match in loose_paths.items():
         try:
             model.sprites[tex_name] = _load_limited_image(match)

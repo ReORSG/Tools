@@ -111,7 +111,19 @@ _MODEL_LIMIT = 3
 
 
 def _mtime_fingerprint(paths: tuple[Path, ...]) -> tuple:
-    return tuple((str(p), p.stat().st_mtime_ns, p.stat().st_size) for p in paths)
+    entries = []
+    for path in dict.fromkeys(paths):
+        try:
+            stat = path.stat()
+            entries.append((str(path), stat.st_mtime_ns, stat.st_size))
+        except FileNotFoundError:
+            entries.append((str(path), -1, -1))
+    return tuple(entries)
+
+
+def armature_files(path, model):
+    return tuple(dict.fromkeys((path, *model.loaded_plists, *model.loaded_images,
+                               *model.loaded_particle_plists, *sorted(model.observed_files))))
 
 
 def _cached_model(path: Path, root: Path, armature: str):
@@ -129,8 +141,7 @@ def _cached_model(path: Path, root: Path, armature: str):
             del _MODEL_CACHE[key]
         model = viewer_core.parse_exportjson(path, armature_name=armature or None)
         viewer_core.resolve_armature_images(model, allowed_root=root)
-        deps = tuple(dict.fromkeys((path, *model.loaded_plists, *model.loaded_images,
-                                        *model.loaded_particle_plists)))
+        deps = (*armature_files(path, model), *sorted(model.search_dirs))
         _MODEL_CACHE[key] = (model, _mtime_fingerprint(deps), deps)
         if len(_MODEL_CACHE) > _MODEL_LIMIT:
             _MODEL_CACHE.popitem(last=False)
