@@ -1,4 +1,4 @@
-use scene_logic::document::{SceneDocument, button_transitions};
+use scene_logic::document::{SceneDocument, attached_text, button_transitions};
 use scene_logic::migration::{
     Candidate, Identity, MigrationError, Source, choose_source, generated_path,
     rewrite_generated_sources, source_identity, upgrade_document_with_limit,
@@ -16,6 +16,7 @@ pub fn preview_document(input: &str, limit: usize) -> Result<String, String> {
     let layout = scene.layout().map_err(|error| format!("{error:?}"))?;
     button_transitions(&layout)
         .map_err(|(reference, error)| format!("{}: {error:?}", reference.as_str()))?;
+    attached_text(&layout).map_err(|error| format!("Invalid Scene attached text: {error:?}"))?;
     Ok(document.to_string())
 }
 
