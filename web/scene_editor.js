@@ -516,35 +516,33 @@ const SceneStudio=(()=>{
   }
   textRasterQueue=textRasterQueue.filter(job=>textRasterCache.get(job.key)===job);
  }
- function drawAttachedTexts(ctx,e,load=textRasterFor){
+ function textGeometry(e,label,raster,press=1){
+  const core=clock();
+  const flip=Number(Boolean(e.item.flip_x))+2*Number(Boolean(e.item.flip_y));
+  core.text_geometry(value(e,'px'),value(e,'py'),drawScale(e,'sx')*press,drawScale(e,'sy')*press,
+   value(e,'rotate'),flip,label.offset_x,label.offset_y,raster.width,raster.height);
+  return core;
+ }
+ function drawAttachedTexts(ctx,e,press=1){
   for(const label of attachedTexts(e)){
-   const raster=load(label);if(raster?.status!=='ready')continue;
-   // Inherit the parent's local offset, scale, rotation and press transform.
-   // Reflection changes offset direction but never mirrors the glyphs.
-   ctx.save();ctx.translate(label.offset_x,-label.offset_y);
-   ctx.scale(e.item.flip_x?-1:1,e.item.flip_y?-1:1);
+   const raster=textRasterFor(label);if(raster?.status!=='ready')continue;
+   const core=textGeometry(e,label,raster,press);
+   ctx.save();ctx.transform(...Array.from({length:6},(_,index)=>core.text_matrix(index)));
    ctx.drawImage(raster.image,-raster.width/2,-raster.height/2,raster.width,raster.height);ctx.restore();
   }
  }
- function attachedTextCorners(e,load=textRasterFor){
-  const points=[],sx=drawScale(e,'sx'),sy=drawScale(e,'sy'),fx=e.item.flip_x?-1:1,fy=e.item.flip_y?-1:1,
-   r=value(e,'rotate'),cs=Math.cos(r),sn=Math.sin(r);
+ function attachedTextCorners(e){
+  const points=[];
   for(const label of attachedTexts(e)){
-   const raster=load(label);if(raster?.status!=='ready')continue;
-   for(const [x,y] of [[-1,-1],[1,-1],[1,1],[-1,1]]){
-    const dx=(label.offset_x*fx+x*raster.width/2)*sx,dy=(label.offset_y*fy+y*raster.height/2)*sy;
-    points.push([W/2+value(e,'px')+cs*dx-sn*dy,H/2-value(e,'py')-sn*dx-cs*dy]);
-   }
+   const raster=textRasterFor(label);if(raster?.status!=='ready')continue;
+   const core=textGeometry(e,label,raster);
+   for(let index=0;index<4;index++)points.push([core.text_corner(index,0),core.text_corner(index,1)]);
   }
   return points;
  }
- function attachedTextHit(e,p,load=textRasterFor){
-  const dx=p.x-W/2-value(e,'px'),dy=p.y-H/2+value(e,'py'),r=value(e,'rotate'),cs=Math.cos(r),sn=Math.sin(r),
-   sx=drawScale(e,'sx'),sy=drawScale(e,'sy'),fx=e.item.flip_x?-1:1,fy=e.item.flip_y?-1:1;
-  if(!sx||!sy)return false;
-  const x=(cs*dx-sn*dy)/sx,y=-(sn*dx+cs*dy)/sy;
-  return attachedTexts(e).some(label=>{const raster=load(label);return raster?.status==='ready'&&
-   Math.abs(x-label.offset_x*fx)<=raster.width/2&&Math.abs(y-label.offset_y*fy)<=raster.height/2;});
+ function attachedTextHit(e,p){
+  return attachedTexts(e).some(label=>{const raster=textRasterFor(label);return raster?.status==='ready'&&
+   Boolean(textGeometry(e,label,raster).text_hit(p.x,p.y));});
  }
  function drawImageEntry(ctx,e,active){
   const data=imageFor(e,active);
@@ -562,8 +560,8 @@ const SceneStudio=(()=>{
    else ctx.drawImage(data.image,b[0],-b[3],b[2]-b[0],b[3]-b[1]);
   }
   else {ctx.fillStyle='#7b8ca633';ctx.strokeStyle='#a3b9d0';ctx.setLineDash([8,6]);ctx.fillRect(b[0],-b[3],b[2]-b[0],b[3]-b[1]);ctx.strokeRect(b[0],-b[3],b[2]-b[0],b[3]-b[1]);ctx.setLineDash([]);}
-  drawAttachedTexts(ctx,e);
   ctx.restore();
+  drawAttachedTexts(ctx,e,press);
   return {width,height,px,py,sx,sy,r,bounds:b,flipX:!!e.item.flip_x,flipY:!!e.item.flip_y,missing:!data};
  }
  function corners(g){

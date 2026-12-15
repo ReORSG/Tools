@@ -1,10 +1,16 @@
 'use strict';
 const assert=require('node:assert/strict');
+const {execFileSync}=require('node:child_process');
 const {test}=require('node:test');
 const fs=require('node:fs');
 const path=require('node:path');
 const vm=require('node:vm');
 
+const root=path.join(__dirname,'..');
+const artifacts=execFileSync('cargo',['build','--offline','--locked','--release',
+ '--target','wasm32-unknown-unknown','--bin','scene-preview-clock','--message-format=json'],
+ {cwd:root,encoding:'utf8'}).trim().split(/\r?\n/).map(line=>JSON.parse(line));
+const wasm=fs.readFileSync(artifacts.find(entry=>entry.executable).executable).toString('base64');
 const source=fs.readFileSync(path.join(__dirname,'../web/scene_editor.js'),'utf8');
 const marker='return {render,reset,readEntries,';
 assert.ok(source.includes(marker));
@@ -15,7 +21,9 @@ const data=(overrides={})=>({px:100,py:-50,sx:2,sy:3,rotate:Math.PI/2,flip_x:tru
 const raster={status:'ready',width:40,height:10,image:'text-raster'};
 const sprite={status:'ready',width:60,height:40,image:'parent-raster'};
 const setup=(doc={assets:{ui:{image:{item:data()}}}})=>{
- const context=vm.createContext({state:{doc:{data:doc}},requestAnimationFrame:()=>{},window:{addEventListener:()=>{}},document:{addEventListener:()=>{}},clone:structuredClone});
+ const context=vm.createContext({state:{doc:{data:doc}},requestAnimationFrame:()=>{},
+  window:{__SCENE_PREVIEW_WASM_B64__:wasm,addEventListener:()=>{}},atob,
+  document:{addEventListener:()=>{}},clone:structuredClone});
  vm.runInContext(instrumented,context);
  const editor=vm.runInContext('SceneStudio',context);
  editor.setRasterMocks(()=>sprite,()=>raster);
@@ -32,21 +40,23 @@ test('local text anchor follows parent rotation, scale and flip without mirrorin
  assert.ok(editor.attachedTextHit(entry,{x:680,y:430}));
  assert.ok(!editor.attachedTextHit(entry,{x:710,y:430}));
  const calls=[],ctx={save:()=>calls.push(['save']),restore:()=>calls.push(['restore']),
-  translate:(...args)=>calls.push(['translate',...args]),scale:(...args)=>calls.push(['scale',...args]),
+  transform:(...args)=>calls.push(['transform',...args]),
   drawImage:(...args)=>calls.push(['drawImage',...args])};
  editor.drawAttachedTexts(ctx,entry);
- assert.deepEqual(calls,[['save'],['translate',10,-20],['scale',-1,1],
-  ['drawImage','text-raster',-20,-5,40,10],['restore']]);
+ assert.deepEqual(calls.map(c=>c[0]),['save','transform','drawImage','restore']);
+ calls[1].slice(1).forEach((value,index)=>close(value,[0,-2,3,0,680,430][index]));
+ assert.deepEqual(calls[2],['drawImage','text-raster',-20,-5,40,10]);
 });
 
 test('normal button press scales parent and attached text together; slices retain text size',()=>{
  const editor=setup(),calls=[];
- const ctx=Object.fromEntries(['save','restore','translate','rotate','scale','drawImage'].map(name=>[name,(...args)=>calls.push([name,...args])]));
+ const ctx=Object.fromEntries(['save','restore','translate','rotate','scale','transform','drawImage'].map(name=>[name,(...args)=>calls.push([name,...args])]));
  const entry={group:'button',item:data({sx:1.5,sy:2,rotate:0,flip_x:false,press_scale:.8,
   state:{idle:{file:'./assets/ui.png'},'on push':{file:'./assets/ui.png'}}})};
  editor.drawImageEntry(ctx,entry,true);
  const parentScale=calls.find(c=>c[0]==='scale');
  close(parentScale[1],1.2);close(parentScale[2],1.6);
+ calls.find(c=>c[0]==='transform').slice(1).forEach((value,index)=>close(value,[1.2,0,0,1.6,752,378][index]));
  assert.deepEqual(calls.find(c=>c[0]==='drawImage'&&c[1]==='text-raster'),['drawImage','text-raster',-20,-5,40,10]);
  const sliced={group:'window',item:data({sx:5,sy:6,rotate:0,flip_x:false})};
  const points=editor.attachedTextCorners(sliced);
