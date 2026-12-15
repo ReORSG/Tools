@@ -863,11 +863,16 @@ const SceneStudio=(()=>{
   const canvas=el('edit');if(canvas){canvas.style.cursor='crosshair';if(canvas.hasPointerCapture(d.id))canvas.releasePointerCapture(d.id);}
   if(el('cursor'))el('cursor').textContent='';drawSoon();
  }
- function finishScrollDrag(e){
+ async function finishScrollDrag(e){
   moveScrollDrag(e);const d=scrollDrag;if(!d)return;
   cancelScrollDrag();
   if(!d.moved||d.data!==state.doc?.data||scrollGroups()[d.name]!==d.record||(d.px===d.record.px&&d.py===d.record.py))return;
-  mutate(doc=>{const group=doc.scroll_groups[d.name];group.px=d.px;group.py=d.py;},{full:false});
+  const doc=state.doc,baseline=JSON.stringify(doc.data);
+  const settings={...d.record,px:d.px,py:d.py};
+  if(!scrollGeometry(settings))throw Error('スクロール枠の移動先が不正です。');
+  const next=await planScrollGroupEdit(doc.data,d.name,d.name,settings);
+  if(state.doc!==doc||JSON.stringify(doc.data)!==baseline)return;
+  mutate(raw=>{raw.scroll_groups=next.scroll_groups;},{full:false});
   if(el('cursor'))el('cursor').textContent=`スクロール枠 ${d.name}：X ${d.px.toFixed(1)} / Y ${d.py.toFixed(1)}`;
  }
  function applyInteraction(owner, navigate=false){
@@ -3199,7 +3204,7 @@ const SceneStudio=(()=>{
     :`X ${value(item,'px').toFixed(1)} / Y ${value(item,'py').toFixed(1)}`;
  }
  function pointerUp(e){
-  if(scrollDrag){if(scrollDrag.id===e.pointerId)finishScrollDrag(e);return;}
+  if(scrollDrag){if(scrollDrag.id===e.pointerId)void attempt(()=>finishScrollDrag(e));return;}
   if(marquee&&marquee.id===e.pointerId){
    const box=marquee;marquee=null;
    const x0=Math.min(box.start.x,box.end.x),x1=Math.max(box.start.x,box.end.x),

@@ -259,6 +259,7 @@ def test_editor_scroll_frame_drag_is_one_undoable_edit(tmp_path,event_child):
                 page.wait_for_function('''() => document.querySelector('#scene-preview')
                     .getContext('2d').getImageData(640,360,1,1).data[0]===26''')
                 page.mouse.up()
+                page.wait_for_function('() => state.history.length === 1')
                 result=page.evaluate('state.doc.data')
                 group=result['scroll_groups']['viewport']
                 assert abs(group['px']-80)<=2
