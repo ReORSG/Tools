@@ -66,7 +66,34 @@ fn parsed_exportjson(input: &str, limit: usize) -> Result<ExportDocument, String
 
 pub fn exportjson_references(input: &str) -> Result<String, String> {
     let document = parsed_exportjson(input, EXPORT_JSON_LIMIT)?;
-    serde_json::to_string(&declared_references(&document)?).map_err(|error| error.to_string())
+    let mut references = declared_references(&document)?;
+    if document.kind() == Kind::Armature {
+        let mut seen: BTreeSet<_> = references.iter().cloned().collect();
+        for reference in particle_references(document.raw()) {
+            if seen.insert(reference.to_owned()) {
+                references.push(reference.to_owned());
+            }
+        }
+    }
+    serde_json::to_string(&references).map_err(|error| error.to_string())
+}
+
+fn particle_references(document: &serde_json::Value) -> impl Iterator<Item = &str> {
+    document["armature_data"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|armature| armature["bone_data"].as_array().into_iter().flatten())
+        .flat_map(|bone| bone["display_data"].as_array().into_iter().flatten())
+        .filter(|display| display["displayType"].as_f64() == Some(2.0))
+        .filter_map(|display| {
+            if display["plist"].is_null() {
+                display["name"].as_str()
+            } else {
+                display["plist"].as_str()
+            }
+        })
+        .filter(|reference| !reference.is_empty())
 }
 
 pub fn motion_exportjson(input: &str) -> Result<String, String> {

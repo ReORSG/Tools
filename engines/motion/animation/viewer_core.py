@@ -874,7 +874,9 @@ def _parse_armature(path: Path, root: dict[str, Any], armature_name: Optional[st
             skin = skins[0] if isinstance(skins, list) and skins and isinstance(skins[0], dict) else {}
             kind = int(item.get('displayType', 0))
             # Particle displays refer to their emitter plist, not a sprite name.
-            reference = item.get('plist', '') if kind == 2 else item.get('name', '')
+            reference = item.get('name', '')
+            if kind == 2 and (plist := _plist_reference(item.get('plist'))) is not None:
+                reference = plist
             scope = _plist_reference(item.get('plist')) if kind == 0 else None
             displays.append(DisplayDef(str(reference), kind, skin, scope))
         bones.append(BoneDef(name, str(raw.get('parent', '')), raw,
