@@ -145,7 +145,7 @@ def document_uv_errors(root: Path, document: dict) -> list[str]:
             if not isinstance(variants, dict):
                 continue
             for variant_name, record in variants.items():
-                if not isinstance(record, dict) or 'uv' not in record:
+                if group == 'window' or not isinstance(record, dict) or 'uv' not in record:
                     continue
                 label = f'{group}.{name}.{variant_name}'
                 try:
@@ -161,11 +161,11 @@ def document_uv_errors(root: Path, document: dict) -> list[str]:
                                          suffixes=('.png', '.jpg', '.jpeg', '.webp'))
                     with Image.open(source) as image:
                         source_size = image.size
-                        if item.get('uv') is not None:
-                            _, _, w, h = uv_json_to_rect(item['uv'], source_size)
-                            source_size = (w, h)
+                        if item.get('uv') is not None and image.width * image.height > MAX_SOURCE_PIXELS:
+                            raise ValueError('元画像の画素数が上限を超えています。')
+                    uv = normalized_uv(item['uv']) if item.get('uv') is not None else None
                     window_plan(source_size, item, max_side=MAX_IMAGE_SIDE,
-                                max_pixels=MAX_OUTPUT_PIXELS)
+                                max_pixels=MAX_OUTPUT_PIXELS, uv=uv)
                 except (OSError, ValueError, TypeError, Image.DecompressionBombError) as error:
                     issues.append(f'window.{name}: {error}')
     # Check both new state references and geometries, including event-added buttons.

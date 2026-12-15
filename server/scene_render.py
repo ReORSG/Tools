@@ -128,9 +128,11 @@ def _render_slice_region(tile: Image.Image, dest_size: tuple[int, int], fill: st
 
 
 def _nine_slice(source: Image.Image, record: dict) -> Image.Image:
+    from .scene_uv import normalized_uv
     from .scene_windows import window_plan
+    uv = normalized_uv(record['uv']) if 'source' not in record and record.get('uv') is not None else None
     dimensions, patches = window_plan(source.size, record, max_side=MAX_IMAGE_SIDE,
-                                      max_pixels=MAX_OUTPUT_PIXELS)
+                                      max_pixels=MAX_OUTPUT_PIXELS, uv=uv)
     result = Image.new('RGBA', tuple(dimensions), (0, 0, 0, 0))
     fill = record.get('fill', 'repeat')
     for origin, size, crop, tile_x, tile_y in patches:
@@ -376,7 +378,7 @@ def scene_image(root: Path, group: str, record: object, state: str = 'normal', f
         bounds = prepared['bounds']
 
     else:
-        image=_source_image(root,record)
+        image=_source_image(root,record,crop=group!='window')
         if group=='window':
             image=_nine_slice(image,record)
     width,height=(world_width,world_height) if group=='animation' else image.size

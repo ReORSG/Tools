@@ -36,6 +36,16 @@ pub fn geometry(input: &str) -> Result<String, String> {
         integer(input["source"][1].as_u64())?,
     )
     .ok_or("InvalidCrop")?;
+    let uv = if input["uv"].is_null() {
+        UvRect::FULL
+    } else {
+        let coords = input["uv"]
+            .as_array()
+            .filter(|coords| coords.len() == 4)
+            .ok_or("InvalidCrop")?;
+        let axis = |index: usize| coords[index].as_f64().ok_or("InvalidCrop");
+        UvRect::new([axis(0)?, axis(1)?, axis(2)?, axis(3)?]).ok_or("InvalidCrop")?
+    };
     let mode = match input["mode"].as_str() {
         Some("nine") => SliceMode::Nine,
         Some("horizontal") => SliceMode::Horizontal,
@@ -74,7 +84,7 @@ pub fn geometry(input: &str) -> Result<String, String> {
         max_pixels: input["max_pixels"].as_u64().ok_or("InvalidBase")?,
     };
     let plan = window
-        .geometry(texture, UvRect::FULL, limits)
+        .geometry(texture, uv, limits)
         .map_err(|error| format!("{error:?}"))?;
     let mut patches = Vec::with_capacity(plan.patches.len());
     for patch in plan.patches {

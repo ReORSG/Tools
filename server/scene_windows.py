@@ -7,11 +7,11 @@ from . import scene_logic
 
 
 @lru_cache(maxsize=128)
-def _shared_plan(source, size, edges, scale, mode, fill, max_side, max_pixels):
+def _shared_plan(source, size, edges, scale, mode, fill, max_side, max_pixels, uv):
     try:
         return scene_logic.call('window-geometry', {
             'source': source, 'size': size, 'edges': edges, 'scale': scale,
-            'mode': mode, 'fill': fill, 'max_side': max_side, 'max_pixels': max_pixels,
+            'mode': mode, 'fill': fill, 'max_side': max_side, 'max_pixels': max_pixels, 'uv': uv,
         })
     except ValueError as error:
         messages = {
@@ -30,7 +30,7 @@ def _shared_plan(source, size, edges, scale, mode, fill, max_side, max_pixels):
         raise ValueError(message) from error
 
 
-def window_plan(source_size, record, *, max_side, max_pixels):
+def window_plan(source_size, record, *, max_side, max_pixels, uv=None):
     size, borders = record.get('size'), record.get('slice')
     size_keys = ('width', 'height')
     border_keys = ('left', 'right', 'top', 'bottom')
@@ -52,4 +52,4 @@ def window_plan(source_size, record, *, max_side, max_pixels):
         raise ValueError('スライス画像の描画方式はrepeat/stretchで指定してください。')
     return _shared_plan(tuple(source_size), tuple(int(size[key]) for key in size_keys),
                         tuple(int(borders[key]) for key in border_keys), scale, mode, fill,
-                        max_side, max_pixels)
+                        max_side, max_pixels, uv)
