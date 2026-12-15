@@ -5,11 +5,10 @@ required or consulted. Source folders are fixed and symlinks are refused.
 """
 from __future__ import annotations
 
-import os
 import re
 from pathlib import Path
 
-from .scene_logic import bundled_path
+from . import tools_core
 from .storage import safe_relative
 from .quest_item_master import load_item_master
 from engines.quest.speed import speed_entries
@@ -45,11 +44,9 @@ def speed_codes(root: Path) -> dict:
     Runtime availability does not depend on copying a Markdown file to a game
     asset directory; the enum is bundled in the application code.
     """
-    binary = os.environ.get('TOOLS_CORE_BINARY')
-    bundled = Path(__file__).resolve().parents[1] / bundled_path('tools-core')
-    if binary or bundled.is_file():
-        from rust_core.adapters.tools_core_bridge import invoke
-        entries = invoke('quest.speed', {}, binary=Path(binary).expanduser() if binary else bundled)
+    binary = tools_core.selected_binary()
+    if binary is not None:
+        entries = tools_core.call('quest.speed', {}, binary)
     else:
         entries = speed_entries()
     return {'found': True, 'path': 'built-in:character.md', 'entries': entries}
