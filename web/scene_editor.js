@@ -208,6 +208,7 @@ const SceneStudio=(()=>{
     activeBgmName=name;activeBgmSource=source;
     if(pendingBgm===request)pendingBgm=null;
    }
+   if(request.effect&&!clock().start_effect(request.effect))return;
    playingAudio.set(player,{type,name,source,sha256:result.sha256,effect:request.effect});
    request.effect=0;
    const release=()=>{if(!untrackScenePlayer(player))return;if(type==='bgm'){activeBgmName='';activeBgmSource='';updateAudioControls();}};
