@@ -1,0 +1,77 @@
+use scene_logic::{
+    uv::{TextureSize, UvRect},
+    window::{Fill, OutputLimits, SliceMode, Window},
+};
+use std::cell::RefCell;
+
+thread_local! {
+    static PATCHES: RefCell<Vec<[u32; 10]>> = const { RefCell::new(Vec::new()) };
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn window_patches(
+    width: u32,
+    height: u32,
+    sx: f64,
+    sy: f64,
+    left: u32,
+    right: u32,
+    top: u32,
+    bottom: u32,
+    mode: u32,
+    repeat: u32,
+    source_width: u32,
+    source_height: u32,
+    max_side: u32,
+    max_pixels: u32,
+) -> usize {
+    PATCHES.with_borrow_mut(|patches| {
+        patches.clear();
+        let Some(texture) = TextureSize::new(source_width, source_height) else {
+            return 0;
+        };
+        let window = Window {
+            size: [width, height],
+            scale: [sx, sy],
+            edges: [[left, right], [top, bottom]],
+            mode: match mode {
+                0 => SliceMode::Nine,
+                1 => SliceMode::Horizontal,
+                2 => SliceMode::Vertical,
+                _ => return 0,
+            },
+            fill: if repeat == 0 {
+                Fill::Stretch
+            } else {
+                Fill::Repeat
+            },
+        };
+        let limits = OutputLimits {
+            max_side,
+            max_pixels: u64::from(max_pixels),
+        };
+        let Ok(geometry) = window.geometry(texture, UvRect::FULL, limits) else {
+            return 0;
+        };
+        for patch in geometry.patches {
+            let Some(source) = patch.uv.pixels(texture) else {
+                patches.clear();
+                return 0;
+            };
+            let [x, y] = source.origin();
+            let [sw, sh] = source.size();
+            let [dx, dy] = patch.origin;
+            let [dw, dh] = patch.size;
+            // Repeated axes retain the source size, while stretched axes use the destination size.
+            let tw = if patch.repetitions[0] == 1.0 { dw } else { sw };
+            let th = if patch.repetitions[1] == 1.0 { dh } else { sh };
+            patches.push([x, y, sw, sh, dx, dy, dw, dh, tw, th]);
+        }
+        patches.len()
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn window_patch_value(patch: usize, field: usize) -> u32 {
+    PATCHES.with_borrow(|patches| patches[patch][field])
+}

@@ -27,6 +27,7 @@ mod preview_toggle;
 
 #[cfg(target_arch = "wasm32")]
 mod preview_transition;
+mod preview_window;
 
 #[cfg(target_arch = "wasm32")]
 mod preview_visibility;

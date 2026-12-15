@@ -410,7 +410,6 @@ const SceneStudio=(()=>{
  }
  function repeatPattern(ctx,tile,dx,dy,dw,dh){ctx.save();ctx.translate(dx,dy);ctx.fillStyle=ctx.createPattern(tile,'repeat');ctx.fillRect(0,0,dw,dh);ctx.restore();}
  function scaledTile(source,sx,sy,sw,sh,dw,dh){const tile=document.createElement('canvas');tile.width=Math.max(1,dw);tile.height=Math.max(1,dh);const tc=tile.getContext('2d');tc.imageSmoothingEnabled=false;tc.drawImage(source.image,sx,sy,sw,sh,0,0,tile.width,tile.height);return tile;}
- function sourceTile(source,sx,sy,sw,sh){const tile=document.createElement('canvas');tile.width=sw;tile.height=sh;const tc=tile.getContext('2d');tc.imageSmoothingEnabled=false;tc.drawImage(source.image,sx,sy,sw,sh,0,0,sw,sh);return tile;}
  function windowRaster(record,source){
   const error=windowGeometryError(record,source);if(error)throw Error(error);
   const [w,h]=windowDimensions(record),{left:l,right:r,top:t,bottom:b}=record.slice,mode=windowSliceMode(record),fill=record.fill??'repeat';
@@ -418,25 +417,15 @@ const SceneStudio=(()=>{
   const cached=windowRasters.get(record);if(cached?.key===key&&cached.source===source.image)return cached.canvas;
   const canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;
   const ctx=canvas.getContext('2d');ctx.imageSmoothingEnabled=false;
-  if(mode==='horizontal'){
-   ctx.drawImage(source.image,0,0,l,source.height,0,0,l,h);
-   ctx.drawImage(source.image,source.width-r,0,r,source.height,w-r,0,r,h);
-   const dw=w-l-r,sw=source.width-l-r;
-   if(fill==='stretch')ctx.drawImage(source.image,l,0,sw,source.height,l,0,dw,h);
-   else repeatPattern(ctx,scaledTile(source,l,0,sw,source.height,sw,h),l,0,dw,h);
-  }else if(mode==='vertical'){
-   ctx.drawImage(source.image,0,0,source.width,t,0,0,w,t);
-   ctx.drawImage(source.image,0,source.height-b,source.width,b,0,h-b,w,b);
-   const dh=h-t-b,sh=source.height-t-b;
-   if(fill==='stretch')ctx.drawImage(source.image,0,t,source.width,sh,0,t,w,dh);
-   else repeatPattern(ctx,scaledTile(source,0,t,source.width,sh,w,sh),0,t,w,dh);
-  }else{
-   const xs=[0,l,source.width-r,source.width],ys=[0,t,source.height-b,source.height],dx=[0,l,w-r,w],dy=[0,t,h-b,h];
-   for(let row=0;row<3;row++)for(let col=0;col<3;col++){
-    const sw=xs[col+1]-xs[col],sh=ys[row+1]-ys[row],dw=dx[col+1]-dx[col],dh=dy[row+1]-dy[row];
-    if((row!==1&&col!==1)||fill==='stretch')ctx.drawImage(source.image,xs[col],ys[row],sw,sh,dx[col],dy[row],dw,dh);
-    else repeatPattern(ctx,sourceTile(source,xs[col],ys[row],sw,sh),dx[col],dy[row],dw,dh);
-   }
+  const core=clock();
+  const count=core.window_patches(record.size.width,record.size.height,record.sx??1,record.sy??1,
+    l,r,t,b,['nine','horizontal','vertical'].indexOf(mode),Number(fill==='repeat'),source.width,source.height,
+    WINDOW_MAX_SIDE,WINDOW_MAX_PIXELS);
+  if(!count)throw Error('スライス画像の描画領域が不正です。');
+  for(let patch=0;patch<count;patch++){
+   const [x,y,sw,sh,dx,dy,dw,dh,tw,th]=Array.from({length:10},(_,field)=>core.window_patch_value(patch,field));
+   if(tw===dw&&th===dh)ctx.drawImage(source.image,x,y,sw,sh,dx,dy,dw,dh);
+   else repeatPattern(ctx,scaledTile(source,x,y,sw,sh,tw,th),dx,dy,dw,dh);
   }
   windowRasters.set(record,{key,source:source.image,canvas});return canvas;
  }
