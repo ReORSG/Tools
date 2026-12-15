@@ -1,9 +1,17 @@
 use scene_logic::text::{FontRef, Label, TextError};
 use serde_json::Value;
 
+const FIELDS: [&str; 6] = ["text", "offset_x", "offset_y", "font", "font_size", "color"];
+
+pub fn has_label_fields(value: &Value) -> bool {
+    value.as_object().is_some_and(|fields| {
+        fields.len() == FIELDS.len() && FIELDS.iter().all(|field| fields.contains_key(*field))
+    })
+}
+
 #[cfg(target_arch = "wasm32")]
 pub fn validation_code(value: &Value) -> u32 {
-    if !value.is_object() {
+    if !has_label_fields(value) {
         return 1;
     }
     match label(value) {

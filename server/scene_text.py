@@ -17,14 +17,12 @@ from engines.json_encoding import compact_json_bytes
 from . import scene_logic
 from .scene_features import iter_scene_widgets
 from .paths import checked_path
-from .storage import MAX_READ, read_bytes
+from .storage import read_bytes
 
-TEXT_FIELDS = frozenset({'text', 'offset_x', 'offset_y', 'font', 'font_size', 'color'})
 NON_TEXT_REGISTRIES = ('background', 'bgm', 'se')
 MAX_OWNER_TEXTS = 32
 MAX_SCENE_TEXTS = 4096
 MAX_SCENE_TEXT_PIXELS = 67_108_864
-MAX_FONT_BYTES = MAX_READ
 TEXT_VALIDATION_ERRORS = {
     1: 'テキストの設定項目が不足または過剰です。',
     2: '文字列は空白のみを除く2048文字・32行以下にしてください。',
@@ -40,9 +38,6 @@ def validate_text_batch(labels: list) -> tuple[list[list[str]], list]:
     styles = [None for _ in labels]
     pending = []
     for index, label in enumerate(labels):
-        if not isinstance(label, dict) or label.keys() != TEXT_FIELDS:
-            findings[index].append(TEXT_VALIDATION_ERRORS[1])
-            continue
         try:
             compact_json_bytes(label)
         except (ValueError, RecursionError):
@@ -115,9 +110,9 @@ def document_text_errors(document) -> list[str]:
     return _validate_document_text(document)[0]
 
 
-def _load_font(root: Path, relative: str, face: int, size: int):
+def _load_font(root: Path, relative: str, face: int, size: int, max_bytes: int):
     checked_path(root, 'font', relative, must_exist=True)
-    raw = read_bytes(root, relative, MAX_FONT_BYTES)
+    raw = read_bytes(root, relative, max_bytes)
     try:
         return ImageFont.truetype(io.BytesIO(raw), size=size, index=face)
     except (OSError, ValueError) as error:
@@ -147,8 +142,8 @@ def document_text_resource_errors(root: Path, document) -> list[str]:
     total_pixels = 0
     # Bound the number of simultaneously retained font byte buffers.
     @lru_cache(maxsize=4)
-    def get_font(relative, face, size):
-        return _load_font(root, relative, face, size)
+    def get_font(relative, face, size, max_bytes):
+        return _load_font(root, relative, face, size, max_bytes)
 
     def measurements():
         for reference, label, style in valid:
@@ -156,7 +151,8 @@ def document_text_resource_errors(root: Path, document) -> list[str]:
             if key in seen:
                 continue
             try:
-                font = get_font(style['font_path'], style['font_face'], label['font_size'])
+                font = get_font(style['font_path'], style['font_face'],
+                                label['font_size'], style['font_max_bytes'])
                 bounds = _measure_text(label, font, style['spacing'])
             except (OSError, ValueError, TypeError, OverflowError) as error:
                 yield reference, None, str(error)
@@ -189,7 +185,8 @@ def text_raster(root: Path, label: dict) -> dict:
     if findings[0]:
         raise ValueError(findings[0][0])
     style = styles[0]
-    font = _load_font(root, style['font_path'], style['font_face'], label['font_size'])
+    font = _load_font(root, style['font_path'], style['font_face'],
+                      label['font_size'], style['font_max_bytes'])
     spacing = style['spacing']
     bounds = _measure_text(label, font, spacing)
     (width, height), (x, y) = _checked_raster(scene_logic.call('text-raster-bounds', [bounds])[0])
