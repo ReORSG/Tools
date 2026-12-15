@@ -15,6 +15,7 @@ import plistlib
 import re
 import sys
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 from graphlib import TopologicalSorter
 from pathlib import Path
@@ -1761,6 +1762,18 @@ def alignment_diagnostics(model: ArmatureModel, movement: MovementDef,
     return '\n'.join(lines)
 
 
+def _sampled_bound_sprites(model: ArmatureModel, movement: MovementDef,
+                           positions: Sequence[int]) -> Iterator[PlacedSprite]:
+    from itertools import islice
+
+    frames = iter(positions)
+    # The native pose command accepts at most 12 requested frames at a time.
+    while batch := list(islice(frames, 12)):
+        draws = armature_bone_draws(model, movement, batch)
+        for frame in batch:
+            yield from compose_pose(model, movement, frame, bone_draws=draws[frame])
+
+
 def pose_bounds(model: ArmatureModel, movement: MovementDef) -> tuple[float,float,float,float]:
     # Stable camera framing while scrubbing an animation. Sample key frames plus
     # intermediate frames, without allocating/rendering any bitmap.
@@ -1772,10 +1785,10 @@ def pose_bounds(model: ArmatureModel, movement: MovementDef) -> tuple[float,floa
     from itertools import islice
     from server import scene_logic
 
+    frames = sorted(frame for frame in positions if 0 <= frame < movement.duration)
     sprites = (
         (sprite.matrix, sprite_size(sprite), (sprite.texture.pivot_x, sprite.texture.pivot_y))
-        for frame in sorted(positions) if 0 <= frame < movement.duration
-        for sprite in compose_pose(model, movement, frame)
+        for sprite in _sampled_bound_sprites(model, movement, frames)
     )
     x0 = y0 = -16.0
     x1 = y1 = 16.0
