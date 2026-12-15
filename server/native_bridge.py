@@ -42,7 +42,7 @@ WRITE_OPERATIONS = frozenset({
     '/api/motion/preset', '/api/motion/new', '/api/motion/load', '/api/motion/layout',
     '/api/motion/approve', '/api/motion/save', '/api/motion/export', '/api/viewer/export',
     '/api/gacha/master', '/api/gacha/open', '/api/gacha/validate', '/api/gacha/save', '/api/character-master/open', '/api/character-master/validate', '/api/character-master/save', '/api/character-master/preview', '/api/master-csv/schema', '/api/master-csv/files', '/api/master-csv/open', '/api/master-csv/validate', '/api/master-csv/save', '/api/master-effects/open', '/api/master-effects/save',
-    '/api/scene/source-migration', '/api/scene/rename-references', '/api/scene/delete-plan', '/api/scene/configure-toggle-group', '/api/scene/scroll-event-plan', '/api/scene/image', '/api/scene/text', '/api/scene/animation-sheet', '/api/scene/uv', '/api/scene/animation-info', '/api/quest/drop-batch', '/api/quest/references', '/api/motion/inspect',
+    '/api/scene/source-migration', '/api/scene/rename-references', '/api/scene/rename-asset', '/api/scene/delete-plan', '/api/scene/configure-toggle-group', '/api/scene/scroll-event-plan', '/api/scene/image', '/api/scene/text', '/api/scene/animation-sheet', '/api/scene/uv', '/api/scene/animation-info', '/api/quest/drop-batch', '/api/quest/references', '/api/motion/inspect',
     '/api/motion/asset', '/api/atlas/open', '/api/quest/reorder', '/api/quest/title', '/api/quest/random/preview', '/api/quest/random/create', '/api/quest/random/presets/change',
 })
 MAX_BRIDGE_REQUEST = 12 * 1024 * 1024
@@ -151,6 +151,9 @@ class NativeBridge:
             except (TypeError, ValueError, OverflowError):
                 return {'ok': False, 'detail': '入力データの形式が不正です。'}
             if len(encoded) > MAX_BRIDGE_REQUEST:
+                if operation == '/api/scene/rename-asset':
+                    # Large drafts can still submit their reference slots for renaming.
+                    return {'ok': True, 'data': None}
                 return {'ok': False, 'detail': '入力データが大きすぎます。'}
         try:
             from contextlib import nullcontext
@@ -766,12 +769,14 @@ class NativeBridge:
             from .scene_source_migration import migrate
             obj = _obj(data)
             return migrate(root, choices=obj.get('choices'), expected_plan=obj.get('expected_plan'))
-        if operation == '/api/scene/rename-references':
+        if operation in ('/api/scene/rename-asset', '/api/scene/rename-references'):
             from . import scene_logic
             obj = _obj(data)
-            _require(set(obj) == {'source', 'name', 'assets', 'references'}, '名前変更の入力項目が不正です。')
+            typed = operation == '/api/scene/rename-asset'
+            expected = {'source', 'name', 'document'} if typed else {'source', 'name', 'assets', 'references'}
+            _require(set(obj) == expected, '名前変更の入力項目が不正です。')
             try:
-                return scene_logic.call('rename-references', obj)
+                return scene_logic.call('rename-scene-asset' if typed else 'rename-references', obj)
             except ValueError as error:
                 if str(error) == 'NameCollision':
                     raise ValueError('同じ種別に同名の要素があります。') from error

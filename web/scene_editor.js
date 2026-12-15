@@ -1200,6 +1200,10 @@ const SceneStudio=(()=>{
   const next=clone(doc),items=groupData(next,entry.group);
   // Retain implicit drawing order even if asset_order was omitted/partial.
   next.asset_order=readEntries(next).map(e=>e.ref);
+  if(next.version===2){
+   const renamed=await api('/api/scene/rename-asset',{source:entry.ref,name,document:next},{quiet:true});
+   if(renamed)return renamed;
+  }
   const references=new Set();
   rewriteAssetReferences(next,old=>{references.add(old);return old;});
   const slots=[...references];

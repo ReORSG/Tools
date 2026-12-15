@@ -106,6 +106,7 @@ fn run() -> io::Result<()> {
         Some("validate-scene-ids") => scene_index::validate_ids(&input),
         Some("isometric-project") => isometric::project(&input),
         Some("rename-references") => edit::rename_references(&input),
+        Some("rename-scene-asset") => edit::rename_scene_asset(&input),
         Some("delete-plan") => edit::delete_plan(&input),
         Some("reorder-roots") => edit::reorder_roots(&input),
         Some("duplicate-root") => edit::duplicate_root(&input),

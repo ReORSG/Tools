@@ -1,5 +1,5 @@
 use scene_logic::asset::PathUse;
-use scene_logic::document::{ImageState, SceneDocument, WindowBinding};
+use scene_logic::document::{DocumentEditError, ImageState, SceneDocument, WindowBinding};
 use scene_logic::edit::{Asset, AssetRef, Document, EditError, Kind};
 use scene_logic::transition::SceneName;
 use scene_logic::uv::TextureSize;
@@ -227,6 +227,34 @@ pub fn reorder_roots(input: &str) -> Result<String, String> {
         })
         .collect::<Result<Vec<_>, _>>()?;
     Ok(format!("{reordered:?}"))
+}
+
+pub fn rename_scene_asset(input: &str) -> Result<String, String> {
+    let request = scene_logic::json::parse_value(input)?;
+    let source = request["source"]
+        .as_str()
+        .and_then(AssetRef::parse)
+        .ok_or("InvalidSource")?;
+    let name = request["name"].as_str().ok_or("InvalidTarget")?;
+    let raw = &request["document"];
+    let Some(scene) = raw["scene"].as_str().and_then(SceneName::new) else {
+        return Ok("null".into());
+    };
+    let Ok(document) = SceneDocument::parse(&raw.to_string(), scene) else {
+        return Ok("null".into());
+    };
+    match document.rename_asset(&source, name) {
+        Ok(next) => {
+            let mut result = serde_json::to_value(next).map_err(|error| error.to_string())?;
+            if raw.get("scroll_groups").is_some() && result.get("scroll_groups").is_none() {
+                result["scroll_groups"] = serde_json::json!({});
+            }
+            Ok(result.to_string())
+        }
+        Err(DocumentEditError::Layout(_)) => Ok("null".into()),
+        Err(DocumentEditError::Edit(EditError::NameCollision(_))) => Err("NameCollision".into()),
+        Err(error) => Err(format!("{error:?}")),
+    }
 }
 
 pub fn rename_references(input: &str) -> Result<String, String> {
