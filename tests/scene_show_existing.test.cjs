@@ -14,7 +14,7 @@ const source=fs.readFileSync(path.join(__dirname,'../web/scene_editor.js'),'utf8
 const marker='return {render,reset,readEntries,';
 assert.ok(source.includes(marker));
 const instrumented=source.replace(marker,
- 'return {previewSnapshot,switchPreviewToggle,rewriteAssetReferences,rewriteTargetEvents,renameDocument,planDeletion,planDuplicate,planRootOrder,rewriteScrollEventReferences,normalized,render,reset,readEntries,');
+ 'return {previewSnapshot,switchPreviewToggle,applyInteraction,rewriteAssetReferences,rewriteTargetEvents,renameDocument,planDeletion,planDuplicate,planRootOrder,rewriteScrollEventReferences,normalized,render,reset,readEntries,');
 const show=target=>({type:'show_existing',target});
 const hide=target=>({type:'hide',target});
 const image=name=>({file:'./assets/'+name+'.png',px:12,py:34,sx:1,sy:1,rotate:0});
@@ -52,6 +52,20 @@ test('root layer moves retain absolute slots for nested embedded layers',async()
   [ref('b'),ref('child','toggle button'),ref('owner','toggle button'),ref('nested'),
    ref('action','button'),ref('a'),'animation.effect']);
  assert.equal(JSON.stringify(doc),before);
+});
+test('normal button gating starts closed and a latched hide overrides a toggle',()=>{
+ const doc=root({owner:toggle(true,[{type:'show_scroll_group',group:'mixed'}])});
+ doc.assets.ui.button.action.events=[{type:'show_scroll_group',group:'buttonOnly'},
+  {type:'hide_scroll_group',group:'mixed'}];
+ doc.scroll_groups={buttonOnly:{members:[ref('a')]},mixed:{members:[ref('b')]}};
+ const {editor,visible,click}=setup(doc);
+ assert.ok(!visible().includes(ref('a')));
+ assert.ok(visible().includes(ref('b')));
+ editor.applyInteraction(editor.readEntries().find(entry=>entry.name==='action'));
+ assert.ok(visible().includes(ref('a')));
+ assert.ok(!visible().includes(ref('b')));
+ click('owner');click('owner');
+ assert.ok(!visible().includes(ref('b')));
 });
 test('duplicate assigns new embedded names and rewrites only internal targets',async()=>{
  const child={group:'image',name:'panel',layer:1,critical:false,prefetch:false,data:image('panel')};

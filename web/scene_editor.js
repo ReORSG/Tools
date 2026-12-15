@@ -648,68 +648,39 @@ const SceneStudio=(()=>{
  function previewSnapshot(entries=normalized()){
   const ordered=drawnEntries(entries),indexByKey=new Map(ordered.map((entry,index)=>[entry.key,index]));
   const rootByRef=new Map(entries.map(entry=>[entry.ref,entry.key]));
-  const scroll=scrollGroups(),groupNames=Object.keys(scroll);
-  const toggles=ordered.filter(entry=>entry.group==='toggle button');
+  const groupNames=Object.keys(scrollGroups()),groupIndices=new Map(groupNames.map((name,index)=>[name,index]));
+  const indicesByRef=new Map();
   const core=clock();
   core.reach_start();
-  for(const entry of ordered)core.reach_node(entry.eventChild?indexByKey.get(entry.ownerKey):-1,
-   Number(entry.group==='toggle button'),Number(toggleIsOn(entry)));
-  for(const owner of toggles)for(const event of owner.item.events||[]){
-   if(event.type!=='show_existing')continue;
-   const target=rootByRef.get(event.target);
-   if(!target||target===owner.key)continue;
-   core.reach_link(indexByKey.get(owner.key),indexByKey.get(target));
-  }
-  const reachable=blocked=>{
-   for(const key of blocked)core.reach_block(indexByKey.get(key));
-   if(!core.reach_run())throw Error('Scene ??????????????');
-   return new Set(ordered.filter((_,index)=>core.reach_visible(index)).map(entry=>entry.key));
-  };
-  const shown=reachable(new Set()),hiddenRefs=new Set();
-  // Preserve legacy hide precedence: active hide events are evaluated on the
-  // structurally shown entries before viewport gating, then hide overrides show.
-  for(const owner of toggles){
-   if(!shown.has(owner.key)||!toggleIsOn(owner))continue;
-   for(const event of owner.item.events||[]){
-    if(event.type==='hide'&&typeof event.target==='string')hiddenRefs.add(event.target);
-   }
-  }
-  const hiddenKeys=new Set(ordered.filter(entry=>hiddenRefs.has(entry.ref)).map(entry=>entry.key));
-  const shownUnhidden=reachable(hiddenKeys);
-  const toggleGate=new Map(),buttonGate=new Set();
-  for(const entry of ordered){
+  for(const name of groupNames)core.reach_group(groupVisibility.has(name)?Number(groupVisibility.get(name)):-1);
+  ordered.forEach((entry,index)=>{
+   if(!indicesByRef.has(entry.ref))indicesByRef.set(entry.ref,[]);
+   indicesByRef.get(entry.ref).push(index);
+   core.reach_node(entry.eventChild?indexByKey.get(entry.ownerKey):-1,
+    groupIndices.get(parentScrollGroup(entry.ref)?.[0])??-1,
+    Number(entry.group==='toggle button'),Number(toggleIsOn(entry)));
+  });
+  ordered.forEach((entry,index)=>{
    for(const event of entry.item.events||[]){
-    if(!Object.prototype.hasOwnProperty.call(scroll,event.group))continue;
-    if(entry.group==='toggle button'&&event.type==='show_scroll_group'){
-     if(!toggleGate.has(event.group))toggleGate.set(event.group,new Set());
-     if(shownUnhidden.has(entry.key)&&toggleIsOn(entry))toggleGate.get(event.group).add(entry.key);
+    if(entry.group==='toggle button'){
+     if(event.type==='show_existing'){
+      const target=rootByRef.get(event.target);
+      if(target&&target!==entry.key)core.reach_link(index,indexByKey.get(target),0);
+     }else if(event.type==='hide'){
+      for(const target of indicesByRef.get(event.target)||[])core.reach_link(index,target,1);
+     }
     }
-    if(entry.group==='button'&&['show_scroll_group','toggle_scroll_group'].includes(event.type))buttonGate.add(event.group);
+    const group=groupIndices.get(event.group);
+    if(group===undefined)continue;
+    if(entry.group==='toggle button'&&event.type==='show_scroll_group')core.reach_group_gate(group,index);
+    if(entry.group==='button'&&['show_scroll_group','toggle_scroll_group'].includes(event.type))
+     core.reach_group_gate(group,-1);
    }
-  }
-  const unconditional=new Set(groupNames.filter(name=>!toggleGate.has(name)&&!buttonGate.has(name)));
-  const parentGroups=new Map(ordered.map(entry=>[entry.key,parentScrollGroup(entry.ref)?.[0]]));
-  const accessibleWith=enabled=>{
-   const blocked=new Set(hiddenKeys);
-   for(const [key,parent] of parentGroups)if(parent&&!enabled.has(parent))blocked.add(key);
-   return reachable(blocked);
-  };
-  let enabled=new Set(groupNames);
-  for(let index=0;index<=groupNames.length;index++){
-   const accessible=accessibleWith(enabled),next=new Set(unconditional);
-   for(const [name,owners] of toggleGate){
-    if([...owners].some(key=>accessible.has(key)))next.add(name);
-   }
-   // Normal button commands are latched; they override the default gating.
-   for(const [name,setting] of groupVisibility){
-    if(setting)next.add(name);else next.delete(name);
-   }
-   if(next.size===enabled.size&&[...next].every(name=>enabled.has(name))){enabled=next;break;}
-   enabled=next;
-  }
-  const visibleKeys=accessibleWith(enabled);
-  return {ordered,visibleKeys,visibleGroups:enabled,
-   entries:ordered.filter(entry=>visibleKeys.has(entry.key))};
+  });
+  if(!core.reach_run())throw Error('Scene の表示参照を解決できません。');
+  const visibleEntries=ordered.filter((_,index)=>core.reach_visible(index));
+  return {ordered,visibleKeys:new Set(visibleEntries.map(entry=>entry.key)),
+   visibleGroups:new Set(groupNames.filter((_,index)=>core.reach_open(index))),entries:visibleEntries};
  }
  function groupIsVisible(name){return previewSnapshot().visibleGroups.has(name)}
  function groupViewport(ctx,g){
