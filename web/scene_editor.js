@@ -2170,7 +2170,7 @@ const SceneStudio=(()=>{
   }
   let appearancePreviewRevision=0, scheduleButtonPreview=()=>{};
   let variant=variants[0],info=null,fullImage=null,loadRequestId=0,cropRequestId=0,
-      atlasRequestId=0,rectRequestId=0,drag=null,forceDraw=false,lastInput='pixel',uvZoom=1,fieldsPending=false,fieldsValid=true;
+      atlasRequestId=0,drag=null,forceDraw=false,lastInput='pixel',uvZoom=1,fieldsPending=false,fieldsValid=true;
   const markup=`<div class="scene-source-editor${normalButton?' button-ux-editor':''}">
    ${normalButton?`<div class="scene-button-appearance"><section class="button-ux-section"><h3>1. ボタンの構成</h3><div class="scene-fields"><div class="field"><label for="source-button-layout">画像構成</label><select id="source-button-layout">${labeledOpt(['single','repeat'],repeatEnabled?'repeat':'single',{single:'1枚の画像・UV',repeat:'可変長（端＋中央の反復）'})}</select></div><div class="field" id="source-button-width-field" ${repeatEnabled?'':'hidden'}><label for="source-button-width">完成幅（px）</label><input type="number" id="source-button-width" min="1" max="${BUTTON_MAX_WIDTH}" step="1" value="${esc(e.item.repeat_width??BUTTON_DEFAULT_WIDTH)}"></div><div class="field"><label for="source-button-press">押下時の見た目</label><select id="source-button-press">${labeledOpt(['image','scale'],scaleEnabled?'scale':'image',{image:'別の画像に切り替える',scale:'通常画像を縮小する'})}</select></div><div class="field" id="source-button-scale-field" ${scaleEnabled?'':'hidden'}><label for="source-button-scale">押下倍率（%）</label><input type="number" id="source-button-scale" min="2" max="100" step="any" value="${esc(initialScalePercent)}"></div></div><p class="muted" id="source-button-scale-help" ${scaleEnabled?'':'hidden'}>通常画像だけ設定します。保存時に押下中へ自動反映します。</p></section>
    <section class="button-ux-section"><h3>2. 編集する画像を選ぶ</h3><div id="source-button-states" class="button-ux-states" role="group" aria-label="ボタンの状態"><button type="button" class="btn secondary" data-source-state="idle">押下前（通常）</button><button type="button" class="btn secondary" data-source-state="on push">押下中</button></div><div id="source-button-edge-fields" ${repeatEnabled?'':'hidden'}>${baseVariants.map(edgeControls).join('')}<p id="source-button-repeat-help" class="muted"></p></div><div id="source-button-parts" class="button-ux-parts" role="group" aria-label="編集する画像部品"></div><button type="button" class="btn mini secondary" id="source-button-copy" ${scaleEnabled?'hidden':''}>通常の画像一式を押下中にコピー</button></section>
@@ -2307,18 +2307,18 @@ const SceneStudio=(()=>{
    else {if(info){d.rect={...info.rect};d.uv={...info.uv};}}
    return true;
   }
-  async function updateRect(action,value){
+  function updateRect(action,value){
    if(!info){showError('元画像の読み込みが完了していません。');return false;}
    fieldsPending=true;
-   const request=++rectRequestId,file=drafts.get(variant).file,activeVariant=variant;
    try{
-    // Python owns exact 10-decimal rounding and half-open pixel boundaries.
-    const result=await api('/api/scene/uv', {action,file:'./'+file,
-     ...(action==='from_pixels'?{rect:value}:{uv:value})});
-    if(request!==rectRequestId||variant!==activeVariant||drafts.get(variant).file!==file)return false;
-    fillFields(result);return true;
+    const pixels=action==='from_pixels',core=clock();
+    const values=(pixels?rectKeys:uvKeys).map(key=>value[key]);
+    if(!values.every(Number.isFinite)||!core.preview_uv_convert(info.width,info.height,Number(pixels),...values))
+     throw Error('UV範囲は元画像に収まる正の幅・高さで指定してください。');
+    const read=(keys,offset)=>Object.fromEntries(keys.map((key,index)=>[key,core.preview_uv_value(index+offset)]));
+    fillFields({rect:read(rectKeys,0),uv:read(uvKeys,4)});return true;
    }catch(error){
-    if(request===rectRequestId&&variant===activeVariant){fieldsPending=false;fieldsValid=false;showError(error.message);if(normalButton){appearancePreviewRevision++;scheduleButtonPreview();}}
+    fieldsPending=false;fieldsValid=false;showError(error.message);if(normalButton){appearancePreviewRevision++;scheduleButtonPreview();}
     return false;
    }
   }
@@ -2380,7 +2380,7 @@ const SceneStudio=(()=>{
   }
   canvas.addEventListener('pointerdown',event=>{
    if(event.button!==0||!info)return;
-   ++rectRequestId;drag={id:event.pointerId,mode:forceDraw?'draw':locateHandle(event),start:eventPixel(event),
+   drag={id:event.pointerId,mode:forceDraw?'draw':locateHandle(event),start:eventPixel(event),
      rect:{...info.rect}};forceDraw=false;canvas.setPointerCapture(event.pointerId);
   });
   canvas.addEventListener('pointermove',event=>{
@@ -2414,9 +2414,11 @@ const SceneStudio=(()=>{
   canvas.addEventListener('pointercancel',event=>{if(!drag)return;info.rect=drag.rect;drag=null;drawCanvas();fillFields({...info,rect:info.rect});});
   async function loadImage(uvOverride){
    const file=drafts.get(variant).file;
+   const thisRequest=++loadRequestId;
+   info=null;fullImage=null;drag=null;
    node('source-image-size').textContent='';
-   if(!file){info=null;fullImage=null;showError('画像ファイルがありません。');return;}
-   fieldsPending=true;const thisRequest=++loadRequestId;drag=null;ctx.clearRect(0,0,canvas.width,canvas.height);node('source-preview').removeAttribute('src');showError('画像を読み込んでいます…');
+   if(!file){showError('画像ファイルがありません。');return;}
+   fieldsPending=true;ctx.clearRect(0,0,canvas.width,canvas.height);node('source-preview').removeAttribute('src');showError('画像を読み込んでいます…');
    try{
     const d=drafts.get(variant),uv=uvOverride||d.uv||{u0:0,v0:0,u1:1,v1:1};
     const result=await api('/api/scene/uv',{action:'load',file:'./'+file,uv});
@@ -2517,7 +2519,7 @@ const SceneStudio=(()=>{
   function selectButtonVariant(v){if(v===variant)return;const select=node('source-variant');select.value=v;select.dispatchEvent(new Event('change'));}
   function syncVariant(){
    // Cancel stale loads and validation from the former state/image.
-   ++loadRequestId;++rectRequestId;++cropRequestId;++atlasRequestId;
+   ++loadRequestId;++cropRequestId;++atlasRequestId;
    const d=drafts.get(variant);
    node('source-kind').value=d.kind;
    node('source-image-fields').hidden=d.kind==='atlas';node('source-atlas-fields').hidden=d.kind!=='atlas';
@@ -2541,7 +2543,7 @@ const SceneStudio=(()=>{
   node('source-kind').onchange=()=>{saveCurrentDraft();drafts.get(variant).kind=node('source-kind').value;
    syncVariant();};
   node('source-image').onchange=()=>{const file=node('source-image').value;if(!file)return;const oldUv=info?.uv;drafts.get(variant).file=file;imageBrowser.selectionLabel();
-   ++rectRequestId;++cropRequestId;info=null;fullImage=null;loadImage(oldUv);};
+   ++cropRequestId;info=null;fullImage=null;loadImage(oldUv);};
   node('source-plist').onchange=()=>{const plist=node('source-plist').value;if(!plist)return;drafts.get(variant).plist=plist;atlasBrowser.selectionLabel();
    drafts.get(variant).sprite='';updateSprites();};
   node('source-sprite').onchange=()=>{drafts.get(variant).sprite=node('source-sprite').value;refreshAtlas();};
@@ -2670,9 +2672,9 @@ const SceneStudio=(()=>{
     {x:0,y:0,w:info.width,h:info.height});}};
   node('source-pixel-apply').onclick=()=>{lastInput='pixel';updateRect('from_pixels',formRect());};
   node('source-uv-apply').onclick=()=>{lastInput='uv';updateRect('from_uv',formUV());};
-  rectKeys.forEach(k=>{node('source-pixel-'+k).oninput=()=>{lastInput='pixel';++rectRequestId;fieldsPending=true;if(normalButton){appearancePreviewRevision++;scheduleButtonPreview();}};
+  rectKeys.forEach(k=>{node('source-pixel-'+k).oninput=()=>{lastInput='pixel';fieldsPending=true;if(normalButton){appearancePreviewRevision++;scheduleButtonPreview();}};
    node('source-pixel-'+k).onchange=()=>updateRect('from_pixels',formRect());});
-  uvKeys.forEach(k=>{node('source-'+k).oninput=()=>{lastInput='uv';++rectRequestId;fieldsPending=true;if(normalButton){appearancePreviewRevision++;scheduleButtonPreview();}};
+  uvKeys.forEach(k=>{node('source-'+k).oninput=()=>{lastInput='uv';fieldsPending=true;if(normalButton){appearancePreviewRevision++;scheduleButtonPreview();}};
    node('source-'+k).onchange=()=>updateRect('from_uv',formUV());});
   async function nudge(fieldName,direction){
    if(!info)return;
