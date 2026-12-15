@@ -154,11 +154,17 @@ def _image_records(doc: dict):
                                       f'/assets/ui/{escaped(group)}/{escaped(name)}')
 
 
-def _pixel_key(image: Image.Image) -> tuple[tuple[int, int], str]:
+def _pixel_keys(image: Image.Image, *, include_legacy: bool = False):
     if image.width * image.height > MAX_PIXELS:
         raise ValueError('画像の画素数が上限を超えています。')
-    rgba = image.convert('RGBA')
-    return rgba.size, hashlib.sha256(rgba.tobytes()).hexdigest()
+    rgba = image if image.mode == 'RGBA' else image.convert('RGBA')
+    pixels = rgba.tobytes()
+    key = (rgba.size, hashlib.sha256(pixels).hexdigest())
+    if not include_legacy:
+        return key, None
+    legacy = hashlib.sha256(f'{rgba.width}x{rgba.height}:'.encode('ascii'))
+    legacy.update(pixels)
+    return key, (None, legacy.hexdigest()[:LEGACY_ID_LENGTH])
 
 
 def _old_image(root: Path, reference: str, record: dict):
@@ -186,7 +192,7 @@ def _old_image(root: Path, reference: str, record: dict):
     with Image.open(path) as decoded:
         if decoded.width * decoded.height > MAX_PIXELS:
             raise ValueError('生成PNGが大きすぎます。')
-        size, digest = _pixel_key(decoded)
+        (size, digest), _ = _pixel_keys(decoded)
         return _source_key(reference, record, {'size': size, 'sha256': digest})
 
 
@@ -197,12 +203,6 @@ def _missing_image_key(reference: str, record: dict):
     image we conservatively require an explicitly full UV (or no UV).
     """
     return _source_key(reference, record)
-
-
-def _legacy_identifier(image: Image.Image) -> str:
-    rgba = image.convert('RGBA')
-    return hashlib.sha256(f'{rgba.width}x{rgba.height}:'.encode('ascii') +
-                          rgba.tobytes()).hexdigest()[:LEGACY_ID_LENGTH]
 
 
 def _plist_paths(root: Path):
@@ -257,8 +257,7 @@ def _candidates(root: Path, wanted: set):
                     if frame.source_width * frame.source_height > MAX_PIXELS:
                         raise ValueError('画像の画素数が上限を超えています。')
                     image = bridge.viewer_core.extract_sprite(atlas.image, frame)
-                    key = _pixel_key(image)
-                    legacy_key = (None, _legacy_identifier(image)) if legacy_ids else None
+                    key, legacy_key = _pixel_keys(image, include_legacy=bool(legacy_ids))
                 except (OSError, ValueError) as exc:
                     warnings.append(f'{relative} / {frame.name}: {exc}')
                     continue
