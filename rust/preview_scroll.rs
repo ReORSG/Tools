@@ -1,8 +1,9 @@
 use crate::preview_geometry::WORLD_TO_CANVAS;
+use scene_logic::document::scroll_commands;
 use scene_logic::drawing::Rect;
 use scene_logic::geometry::{SCENE_HEIGHT, SCENE_WIDTH, Viewport};
-use scene_logic::scroll::{GroupCommand, ScrollViewport, apply_group_commands};
-use serde_json::Value;
+use scene_logic::scroll::{ScrollViewport, apply_group_commands};
+use serde_json::{Value, json};
 use std::cell::Cell;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -59,11 +60,8 @@ pub extern "C" fn scroll_apply_commands() -> u32 {
             .iter()
             .map(|(name, open)| (name.as_str(), *open))
             .collect();
-        let Some(commands) = events
-            .iter()
-            .map(scroll_command)
-            .collect::<Option<Vec<_>>>()
-        else {
+        let button = json!({"events": events});
+        let Ok(commands) = scroll_commands(&button) else {
             return 0;
         };
         let mut pending = BTreeMap::new();
@@ -79,16 +77,6 @@ pub extern "C" fn scroll_apply_commands() -> u32 {
         });
         1
     })
-}
-
-fn scroll_command(event: &Value) -> Option<(&str, GroupCommand)> {
-    let command = match event["type"].as_str()? {
-        "show_scroll_group" => GroupCommand::Show,
-        "hide_scroll_group" => GroupCommand::Hide,
-        "toggle_scroll_group" => GroupCommand::Toggle,
-        _ => return None,
-    };
-    Some((event["group"].as_str()?, command))
 }
 
 #[unsafe(no_mangle)]
