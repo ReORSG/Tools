@@ -123,7 +123,7 @@ pub fn select_generated_sources(input: &str) -> Result<String, String> {
     serde_json::to_string(&results).map_err(|error| error.to_string())
 }
 
-fn select_source(request: &Value) -> Result<&Value, String> {
+fn select_source(request: &Value) -> Result<Value, String> {
     let key = &request["key"];
     let identity = if key[0].is_null() {
         Identity::LegacyFilename(legacy_id(&key[1])?)
@@ -136,10 +136,15 @@ fn select_source(request: &Value) -> Result<&Value, String> {
     let entries = request["candidates"]
         .as_array()
         .ok_or("Invalid migration candidates")?;
-    let candidates = entries
-        .iter()
-        .map(candidate)
-        .collect::<Result<Vec<_>, _>>()?;
+    let mut candidates = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let candidate = candidate(entry)?;
+        // A candidate without a legacy digest cannot match an authored
+        // all-zero identifier. The struct's fallback bytes are for RGBA lookup.
+        if !matches!(identity, Identity::LegacyFilename(_)) || !entry["legacy"].is_null() {
+            candidates.push(candidate);
+        }
+    }
     let explicit = if request["choice"].is_null() {
         None
     } else {
@@ -147,11 +152,12 @@ fn select_source(request: &Value) -> Result<&Value, String> {
     };
     let selected =
         choose_source(identity, &candidates, explicit).map_err(|error| format!("{error:?}"))?;
-    let index = candidates
-        .iter()
-        .position(|candidate| candidate.source == selected)
-        .ok_or("Selected source is missing")?;
-    Ok(&entries[index]["source"])
+    Ok(json!({
+        "type": "plist_sprite",
+        "plist": selected.plist,
+        "sprite": selected.sprite,
+        "texture": if selected.embedded { "embedded" } else { "external" },
+    }))
 }
 
 fn image_size(value: &Value) -> Result<TextureSize, &'static str> {
