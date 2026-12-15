@@ -59,12 +59,17 @@ const SceneStudio=(()=>{
  let togglePreviewConfig=new Map();
  const STATE_NAMES={'button':['idle','on push'],'toggle button':['off','on']};
  const STATE_LABELS={'idle':'押下前','on push':'押下中','off':'OFF','on':'ON'};
- const BUTTON_DEFAULT_WIDTH=240,BUTTON_MAX_WIDTH=8192,BUTTON_MIN_PRESS_SCALE=.02,BUTTON_DEFAULT_PRESS_SCALE=.9;
+ const BUTTON_DEFAULT_WIDTH=240,BUTTON_MAX_WIDTH=8192,BUTTON_DEFAULT_PRESS_SCALE=.9;
  const MAX_SCENE_ROUTES=64;
  const BUTTON_REPEAT_SUFFIX=':repeat';
  const BUTTON_RIGHT_SUFFIX=':right';
  const BUTTON_PREVIEW_MAX_WIDTH=320,BUTTON_PREVIEW_MAX_HEIGHT=140;
- function buttonPressScale(record){const n=record.press_scale;return typeof n==='number'&&Number.isFinite(n)&&n>=BUTTON_MIN_PRESS_SCALE&&n<=1?n:1;}
+ function buttonPressScale(record){
+  const scale=record.press_scale;
+  if(typeof scale!=='number')return 1;
+  const validated=clock().button_press_scale(scale);
+  return Number.isNaN(validated)?1:validated;
+ }
  function buttonVisualActive(entry,active){return active&&!(entry.group==='button'&&Object.hasOwn(entry.item,'press_scale'));}
  const isPlist=path=>/\.plist$/i.test(path);
  const id=key=>'scene-'+key;
@@ -2293,7 +2298,7 @@ const SceneStudio=(()=>{
     candidate.repeat_width=width;
    }
    if(scaleEnabled){
-    if(!Number.isFinite(scale)||scale<BUTTON_MIN_PRESS_SCALE||scale>1)throw Error('押下倍率は2〜100%で指定してください。');
+    if(Number.isNaN(clock().button_press_scale(scale)))throw Error('押下倍率は2〜100%で指定してください。');
     candidate.press_scale=Object.hasOwn(e.item,'press_scale')&&Number(node('source-button-scale').value)===initialScalePercent?e.item.press_scale:scale;
    }
    for(const v of scaleEnabled?['idle']:baseVariants){

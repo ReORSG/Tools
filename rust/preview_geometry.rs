@@ -62,6 +62,11 @@ pub extern "C" fn sprite_geometry(
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn button_press_scale(scale: f64) -> f64 {
+    pressed_transform(Affine::IDENTITY, scale).map_or(f64::NAN, |matrix| matrix.0[0])
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn sprite_matrix(index: usize) -> f64 {
     WORLD_TO_CANVAS
         .compose(SPRITE.get())
