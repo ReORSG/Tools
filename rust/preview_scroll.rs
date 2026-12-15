@@ -1,7 +1,7 @@
-use crate::preview_geometry::WORLD_TO_CANVAS;
+use crate::preview_geometry::{RASTER_TO_LOCAL, WORLD_TO_CANVAS};
 use scene_logic::document::scroll_commands;
 use scene_logic::drawing::Rect;
-use scene_logic::geometry::{SCENE_HEIGHT, SCENE_WIDTH, Viewport};
+use scene_logic::geometry::{Affine, SCENE_HEIGHT, SCENE_WIDTH, Viewport};
 use scene_logic::scroll::{ScrollViewport, apply_group_commands};
 use serde_json::{Value, json};
 use std::cell::Cell;
@@ -231,6 +231,15 @@ pub extern "C" fn scroll_frame(index: usize) -> f64 {
     } = geometry.viewport.rect;
     let [left, top] = WORLD_TO_CANVAS.project([x, y + height]);
     [left, top, width, height][index]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn scroll_render_offset(x: f64, y: f64, axis: usize) -> f64 {
+    let Some(position) = active_viewport().and_then(|view| view.position([-x, y])) else {
+        return 0.0;
+    };
+    let [_, _, _, _, x, y] = position.move_content(Affine::IDENTITY).0;
+    RASTER_TO_LOCAL.project([x, y])[axis]
 }
 
 #[unsafe(no_mangle)]

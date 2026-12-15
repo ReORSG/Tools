@@ -702,9 +702,14 @@ const SceneStudio=(()=>{
   return {ordered,assignments,visibleKeys:new Set(visibleEntries.map(entry=>entry.key)),
    visibleGroups:new Set(groupNames.filter((_,index)=>core.reach_open(index))),entries:visibleEntries};
  }
- function groupViewport(ctx,g){
-  const frame=scrollFrame(g);
-  ctx.beginPath();if(frame)ctx.rect(frame.x,frame.y,frame.w,frame.h);ctx.clip();
+ function groupViewport(ctx,name,record){
+  const core=scrollGeometry(scrollDrawRecord(name,record));
+  ctx.beginPath();
+  if(core)ctx.rect(core.scroll_frame(0),core.scroll_frame(1),core.scroll_frame(2),core.scroll_frame(3));
+  ctx.clip();
+  if(!core)return;
+  const offset=groupOffsets.get(name)||{x:0,y:0};
+  ctx.translate(core.scroll_render_offset(offset.x,offset.y,0),core.scroll_render_offset(offset.x,offset.y,1));
  }
  // A scroll group is a viewport, not a transform parent. Keep its position
  // in a transient drag draft until release, so autosave/Undo never see a
@@ -835,7 +840,7 @@ const SceneStudio=(()=>{
   const p=toCanvas(event,false),{entries,assignments}=previewSnapshot();
   for(const ent of entries.slice().reverse()){
    const parent=assignments.get(ent.key);
-   if(parent&&!scrollGeometry(scrollGroups()[parent[0]]))continue;
+   if(parent&&!scrollGeometry(scrollDrawRecord(parent[0],parent[1])))continue;
    const offset=parent?groupOffsets.get(parent[0])||{x:0,y:0}:{x:0,y:0};
    const active=ent.group==='toggle button'?(toggleStates.has(ent.key)?toggleStates.get(ent.key):ent.item.default==='on'):false;
    const bounds=sourceBounds(ent,imageFor(ent,active));
@@ -900,7 +905,7 @@ const SceneStudio=(()=>{
    const assigned=preview?.assignments.get(e.key);if(assigned&&!preview.visibleGroups.has(assigned[0]))continue;
    const active=!editor&&(e.group==='button'?pressedButtons.has(e.key):e.group==='toggle button'?(toggleStates.has(e.key)?toggleStates.get(e.key):e.item.default==='on'):false);
    ctx.save();
-   if(!editor&&assigned){groupViewport(ctx,scrollDrawRecord(assigned[0],assigned[1]));const pos=groupOffsets.get(assigned[0])||{x:0,y:0};ctx.translate(pos.x,-pos.y)}
+   if(assigned)groupViewport(ctx,...assigned);
    const g=drawImageEntry(ctx,e,active);ctx.restore();
    if(editor){
     if(e.key===selected&&selectedKeys.size===1)selectionGeometry=g;
