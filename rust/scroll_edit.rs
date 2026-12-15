@@ -6,11 +6,17 @@ use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
 pub fn visual_index(input: &str) -> Result<String, String> {
+    use scene_logic::document::DocumentLayoutError;
     use scene_logic::edit::Kind;
+    use scene_logic::layout::LayoutError;
 
     let document: SceneDocument = scene_logic::json::parse(input)?;
-    let Ok(layout) = document.layout() else {
-        return Ok("null".into());
+    let layout = match document.layout() {
+        Ok(layout) => layout,
+        Err(DocumentLayoutError::Layout(LayoutError::InvalidLayer(layer))) => {
+            return Ok(json!({"invalid_layer": layer}).to_string());
+        }
+        Err(_) => return Ok("null".into()),
     };
     let records: serde_json::Map<String, Value> = layout
         .layers
@@ -24,7 +30,7 @@ pub fn visual_index(input: &str) -> Result<String, String> {
             (reference.as_str().to_owned(), record)
         })
         .collect();
-    Ok(Value::Object(records).to_string())
+    Ok(json!({"records": records}).to_string())
 }
 
 pub fn config_checks(input: &str) -> Result<String, String> {

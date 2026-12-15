@@ -152,9 +152,12 @@ def validate_interactions(document: dict) -> list[dict]:
     refs = _reference_index(document)
     from . import scene_logic
     try:
-        scroll_refs = scene_logic.call('scroll-visual-index', document)
+        visual_index = scene_logic.call('scroll-visual-index', document)
     except ValueError:
-        scroll_refs = None
+        visual_index = None
+    scroll_refs = (visual_index or {}).get('records')
+    if visual_index is not None and 'invalid_layer' in visual_index:
+        _issue(issues, f"追加表示の layer={visual_index['invalid_layer']} が重複しているか、描画順の範囲外です。")
     if scroll_refs is None:
         # Keep per-event diagnostics for drafts whose shared layout is incomplete.
         scroll_refs = _scroll_reference_index(refs, issues)
