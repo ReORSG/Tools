@@ -1299,7 +1299,7 @@ def frame_state(frames: tuple[Mapping[str, Any], ...], index: float) -> Optional
     return result
 
 
-def armature_raster_tracks(bones: list[BoneDef], movement: MovementDef,
+def armature_raster_tracks(model: ArmatureModel, bones: list[BoneDef], movement: MovementDef,
                           frames: list[int]) -> list[dict]:
     def components(node: Mapping[str, Any]) -> list[float]:
         return [_numeric(node, field, default) for field, default in
@@ -1323,10 +1323,29 @@ def armature_raster_tracks(bones: list[BoneDef], movement: MovementDef,
             'z': _numeric(state, 'z'),
         }
 
+    def skin(bone: BoneDef, index: int) -> list[float] | None:
+        display = bone.displays[index]
+        if display.kind != 0:
+            return None
+        try:
+            values = components(display.skin)
+            sx, sy = skin_override_scale(model, bone, index)
+        except ValueError:
+            # Keep invalid skin diagnostics at the point where a sprite uses the skin.
+            return None
+        # Postmultiplying by a local flip scales the respective basis columns.
+        values[2] *= sx
+        values[3] *= sy
+        return values
+
     tracks = []
     for bone in bones:
         timeline = movement.timelines.get(bone.name, ())
-        track = {'rest': components(bone.rest), 'display': display(bone, {})}
+        track = {
+            'rest': components(bone.rest),
+            'display': display(bone, {}),
+            'skins': [skin(bone, index) for index in range(len(bone.displays))],
+        }
         if timeline and _numeric(timeline[0], 'fi') < 0:
             # The pinned shared timeline accepts only nonnegative key times.
             track['legacy_samples'] = [
@@ -1545,13 +1564,17 @@ def skin_matrix_for_display(model: ArmatureModel, bone: BoneDef,
                             index: int) -> tuple[float, ...]:
     """Authored skin matrix, with explicit user override only (no heuristics)."""
     local = node_matrix(bone.displays[index].skin)
-    mode = model.skin_overrides.get(skin_override_key(bone.name, index), 'auto')
-    if mode not in SKIN_OVERRIDE_FLIPS:
-        raise ValueError(f'不明なパーツ補正: {bone.name} dI={index}: {mode}')
-    sx, sy = SKIN_OVERRIDE_FLIPS[mode]
+    sx, sy = skin_override_scale(model, bone, index)
     if (sx, sy) != (1, 1):
         local = matrix_mul(local, (float(sx), 0.0, 0.0, float(sy), 0.0, 0.0))
     return local
+
+
+def skin_override_scale(model: ArmatureModel, bone: BoneDef, index: int) -> tuple[int, int]:
+    mode = model.skin_overrides.get(skin_override_key(bone.name, index), 'auto')
+    if mode not in SKIN_OVERRIDE_FLIPS:
+        raise ValueError(f'不明なパーツ補正: {bone.name} dI={index}: {mode}')
+    return SKIN_OVERRIDE_FLIPS[mode]
 
 
 def validate_skin_overrides(model: ArmatureModel, values: Mapping[str, str]) -> dict[str, str]:
@@ -1571,6 +1594,7 @@ def validate_skin_overrides(model: ArmatureModel, values: Mapping[str, str]) -> 
 
 ArmatureRasterDraw = tuple[
     tuple[float, ...], tuple[int, int, int, int], Optional[int], float, Optional[tuple[int, int]],
+    Optional[tuple[float, ...]],
 ]
 
 
@@ -1608,8 +1632,9 @@ def _compose_pose_uncached(model: ArmatureModel, movement: MovementDef, frame: f
             display_index = int(state.get('dI', bone.display_index)) if state else bone.display_index
             z = bone.z + _numeric(state, 'z') if state else bone.z
             blend = None
+            sprite_matrix = None
         else:
-            transform, frame_color, display_index, depth_offset, blend = bone_draws[bone.name]
+            transform, frame_color, display_index, depth_offset, blend, sprite_matrix = bone_draws[bone.name]
             if display_index is None:
                 continue
             z = bone.z + depth_offset
@@ -1638,8 +1663,9 @@ def _compose_pose_uncached(model: ArmatureModel, movement: MovementDef, frame: f
             if image is None:
                 continue
             texture = TextureDef(name, image.width, image.height, .5, .5)
-        skin_matrix = skin_matrix_for_display(model, bone, display_index)
-        final = matrix_mul(transform, skin_matrix)
+        if sprite_matrix is None:
+            skin_matrix = skin_matrix_for_display(model, bone, display_index)
+            sprite_matrix = matrix_mul(transform, skin_matrix)
         if blend is None:
             if bone_draws is not None:
                 positions = [_numeric(key, 'fi') for key in timeline]
@@ -1647,7 +1673,7 @@ def _compose_pose_uncached(model: ArmatureModel, movement: MovementDef, frame: f
                 state = timeline[max(0, index - 1)] if timeline else None
             blend = _blend_for_state(state)
         placed.append(PlacedSprite(bone.name, name, texture, image,
-                                   final, z, blend, frame_color))
+                                   sprite_matrix, z, blend, frame_color))
     placed.sort(key=lambda item: item.z)
     return adjust_hair_layer(placed, model.bones, hair_layer)
 

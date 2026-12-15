@@ -204,7 +204,8 @@ pub fn bone_draws(input: &str) -> Result<String, String> {
             evaluated
                 .into_iter()
                 .zip(&bones)
-                .map(|(bone, input)| {
+                .zip(tracks)
+                .map(|((bone, input), track)| {
                     if bone.matrix.0.iter().any(|value| !value.is_finite()) {
                         return Err("Non-finite bone matrix".to_owned());
                     }
@@ -215,7 +216,25 @@ pub fn bone_draws(input: &str) -> Result<String, String> {
                             .map(|channel| channel.round_ties_even().clamp(0.0, 255.0) as u8)
                     });
                     let blend = (bone.draw.blend != INVALID_BONE_BLEND).then_some(bone.draw.blend);
-                    Ok((bone.matrix.0, color, bone.display, bone.draw.z, blend))
+                    let skin = bone
+                        .display
+                        .and_then(|index| track["skins"].get(index as usize))
+                        .filter(|skin| !skin.is_null());
+                    let sprite = skin
+                        .map(bone_transform)
+                        .transpose()?
+                        .map(|skin| bone.matrix.compose(skin.matrix()).0);
+                    if sprite.iter().flatten().any(|value| !value.is_finite()) {
+                        return Err("Non-finite sprite matrix".to_owned());
+                    }
+                    Ok((
+                        bone.matrix.0,
+                        color,
+                        bone.display,
+                        bone.draw.z,
+                        blend,
+                        sprite,
+                    ))
                 })
                 .collect::<Result<Vec<_>, _>>()
         })
