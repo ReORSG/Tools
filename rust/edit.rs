@@ -1,6 +1,9 @@
-use scene_logic::document::{ImageState, SceneDocument};
+use scene_logic::asset::PathUse;
+use scene_logic::document::{ImageState, SceneDocument, WindowBinding};
 use scene_logic::edit::{Asset, AssetRef, Document, EditError, Kind};
 use scene_logic::transition::SceneName;
+use scene_logic::uv::TextureSize;
+use scene_logic::window::OutputLimits;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub fn convert_root(input: &str) -> Result<String, String> {
@@ -13,6 +16,7 @@ pub fn convert_root(input: &str) -> Result<String, String> {
         Some("image") => Kind::Image,
         Some("button") => Kind::Button,
         Some("toggle button") => Kind::Toggle,
+        Some("window") => Kind::Window,
         _ => return Err("Invalid conversion destination".into()),
     };
     let state = match request["state"].as_str() {
@@ -40,13 +44,35 @@ pub fn convert_root(input: &str) -> Result<String, String> {
         .and_then(SceneName::new)
         .ok_or("Invalid Scene name")?;
     let scene = SceneDocument::parse(&raw.to_string(), name)?;
-    let next = scene
-        .convert_visual_asset(&source, destination, state, &choices)
-        .map_err(|error| format!("{error:?}"))?;
+    let next = if destination == Kind::Window {
+        let integer = |value: Option<u64>| {
+            value
+                .and_then(|value| u32::try_from(value).ok())
+                .ok_or("Invalid window conversion dimensions")
+        };
+        let texture = TextureSize::new(
+            integer(request["texture"][0].as_u64())?,
+            integer(request["texture"][1].as_u64())?,
+        )
+        .ok_or("Invalid texture size")?;
+        let limits = OutputLimits {
+            max_side: integer(request["max_side"].as_u64())?,
+            max_pixels: request["max_pixels"]
+                .as_u64()
+                .ok_or("Invalid output limit")?,
+        };
+        let binding = WindowBinding::parse(&request["window"], PathUse::Authoring, limits)
+            .map_err(|error| format!("{error:?}"))?;
+        scene.convert_image_to_window(&source, texture, binding.window, limits)
+    } else {
+        scene.convert_visual_asset(&source, destination, state, &choices)
+    }
+    .map_err(|error| format!("{error:?}"))?;
     let mut plan = raw.clone();
     plan["assets"]["ui"]["image"] = next.assets.ui.image.into_iter().collect();
     plan["assets"]["ui"]["button"] = next.assets.ui.button.into_iter().collect();
     plan["assets"]["ui"]["toggle button"] = next.assets.ui.toggle.into_iter().collect();
+    plan["assets"]["ui"]["window"] = next.assets.ui.window.into_iter().collect();
     plan["asset_order"] = next.asset_order.into();
     plan["critical"] = next.critical.into();
     plan["prefetch"] = next.prefetch.into();

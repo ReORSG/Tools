@@ -1,6 +1,29 @@
 use scene_logic::uv::{TextureSize, UvRect};
 use scene_logic::window::{Fill, OutputLimits, SliceMode, Window};
 
+pub fn conversion_defaults(input: &str) -> Result<String, String> {
+    let request = scene_logic::json::parse_value(input)?;
+    let axis = |index: usize| {
+        request["texture"][index]
+            .as_u64()
+            .and_then(|value| u32::try_from(value).ok())
+            .ok_or("Invalid texture size")
+    };
+    let texture = TextureSize::new(axis(0)?, axis(1)?).ok_or("Invalid texture size")?;
+    let window = window_conversion_defaults(&request["entry"], texture)
+        .map_err(|error| format!("{error:?}"))?;
+    let [width, height] = window.size;
+    let [[left, right], [top, bottom]] = window.edges;
+    let mode = match window.mode {
+        SliceMode::Nine => "nine",
+        SliceMode::Horizontal => "horizontal",
+        SliceMode::Vertical => "vertical",
+    };
+    Ok(format!(
+        "{{\"size\":{{\"width\":{width},\"height\":{height}}},\"slice\":{{\"left\":{left},\"right\":{right},\"top\":{top},\"bottom\":{bottom}}},\"slice_mode\":\"{mode}\"}}"
+    ))
+}
+
 pub fn geometry(input: &str) -> Result<String, String> {
     let input = scene_logic::json::parse_value(input)?;
     let integer = |value: Option<u64>| {
@@ -69,3 +92,4 @@ pub fn geometry(input: &str) -> Result<String, String> {
     }
     Ok(format!("[{:?},[{}]]", plan.size, patches.join(",")))
 }
+use scene_logic::document::window_conversion_defaults;

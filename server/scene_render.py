@@ -62,6 +62,14 @@ def _load_source_atlas(root: Path, plist: Path):
     return atlas
 
 
+def window_source_size(root: Path, record: dict) -> tuple[int, int]:
+    source = _asset_path(root, record.get('file'), suffixes=('.png', '.jpg'))
+    with Image.open(source) as image:
+        if image.width * image.height > MAX_SOURCE_PIXELS:
+            raise ValueError('画像の画素数が上限を超えています。')
+        return image.size
+
+
 def _source_image(root: Path, record: dict) -> Image.Image:
     if 'source' in record:
         source = record['source']

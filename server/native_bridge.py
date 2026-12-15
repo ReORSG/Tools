@@ -29,6 +29,7 @@ READ_OPERATIONS = frozenset({
     '/api/demo/quest', '/api/demo/motion', '/api/gacha/list', '/api/gacha/master-files', '/api/character-master/files',
 })
 WRITE_OPERATIONS = frozenset({
+    '/api/scene/window-defaults',
     '/api/scene/convert-root',
     '/api/scene/duplicate-root',
     '/api/scene/reorder-roots',
@@ -583,9 +584,26 @@ class NativeBridge:
             from .audio_preview import audio_preview
             return audio_preview(root, path, source, allow_hca=_q(query, 'allow_hca') == '1')
 
+        if operation == '/api/scene/window-defaults':
+            from . import scene_logic
+            from .scene_render import window_source_size
+            entry = _obj(_obj(data).get('entry'))
+            return scene_logic.call('window-conversion-defaults', {
+                'entry': entry, 'texture': window_source_size(root, entry),
+            })
+
         if operation == '/api/scene/convert-root':
             from . import scene_logic
-            return scene_logic.call('convert-root', _obj(data))
+            obj = _obj(data)
+            if obj.get('destination') == 'window':
+                from .scene_render import MAX_IMAGE_SIDE, MAX_OUTPUT_PIXELS, window_source_size
+                source = obj.get('source')
+                _require(isinstance(source, str) and source.startswith('ui.image.'),
+                         '変換元の画像が不正です。')
+                entry = _obj(obj['document']['assets']['ui']['image'][source[len('ui.image.'):]])
+                obj = {**obj, 'texture': window_source_size(root, entry),
+                       'max_side': MAX_IMAGE_SIDE, 'max_pixels': MAX_OUTPUT_PIXELS}
+            return scene_logic.call('convert-root', obj)
 
         if operation == '/api/scene/duplicate-root':
             from . import scene_logic

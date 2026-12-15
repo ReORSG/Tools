@@ -1133,7 +1133,7 @@ const SceneStudio=(()=>{
   if(!ref.file&&!ref.source)throw Error('変換元の素材参照がありません。');
   return ref;
  }
- async function planVisualConversion(doc,entry,destination,variant){
+ async function planVisualConversion(doc,entry,destination,variant,window){
   const initialChoices=Object.create(null);
   if(entry.group==='toggle button'&&entry.item.group){
    const survivors=Object.entries(doc.assets.ui['toggle button']).filter(([name,item])=>
@@ -1141,7 +1141,7 @@ const SceneStudio=(()=>{
    if(survivors.length)initialChoices[entry.item.group]=survivors[0][0];
   }
   return api('/api/scene/convert-root',{document:sceneEditProjection(doc),
-   source:entry.ref,destination,state:variant??null,initial_choices:initialChoices},{quiet:true});
+   source:entry.ref,destination,state:variant??null,initial_choices:initialChoices,window},{quiet:true});
  }
  function repairConvertedToggleGroup(doc,group){
   if(!group)return [];
@@ -1159,42 +1159,20 @@ const SceneStudio=(()=>{
   const removed=removesChildren?layers.filter(e=>e.eventChild&&e.key.startsWith(entry.key+':show:')):[];
   const removedKeys=new Set(removed.map(e=>e.key));
   const remaining=layers.filter(e=>!removedKeys.has(e.key));
-  const remainingRefs=new Set(remaining.map(e=>e.ref));
-  const removedRefs=new Set(removed.filter(e=>!remainingRefs.has(e.ref)).map(e=>e.ref));
   const newRef='ui.'+destination+'.'+entry.name;
-  return {remaining,removed,removedRefs,conflict:remaining.some(e=>e.ref===newRef)};
+  return {removed,conflict:remaining.some(e=>e.ref===newRef)};
  }
- function commitConversion(entry,destination,item,document,baseline,plan=null){
+ function commitConversion(entry,destination,item,document,baseline,plan){
   if(state.doc!==document||JSON.stringify(document.data)!==baseline)throw Error('編集中のシーンが変更されました。変換を開き直してください。');
   const d=clone(document.data),newRef='ui.'+destination+'.'+entry.name,newKey=destination+'/'+entry.name;
-  const {remaining,removed,removedRefs,conflict}=conversionLayers(entry,destination,d);
-  if(conflict)throw Error('変換先に同名の要素があります。既存要素は上書きしません。');
-  let affected=[];
-  if(plan){
-   for(const kind of ['image','button','toggle button'])d.assets.ui[kind]=plan.assets.ui[kind];
-   for(const key of ['asset_order','critical','prefetch'])d[key]=plan[key];
-   if(d.scroll_groups||Object.keys(plan.scroll_groups).length)d.scroll_groups=plan.scroll_groups;
-   if(item)groupData(d,destination)[entry.name]=clone(item);
-   if(entry.group==='toggle button'&&entry.item.group)
-    affected=Object.keys(d.assets.ui['toggle button']).filter(name=>
-     document.data.assets.ui['toggle button'][name]?.group===entry.item.group).map(name=>'toggle button/'+name);
-  }else{
-   // Removing a show subtree must also close the gaps in absolute child layers.
-   // Use the cloned original ordering and retain its asset objects by identity.
-   if(removed.length)remaining.forEach((e,index)=>{if(e.eventChild)e.eventAsset.layer=index;});
-   // When asset_order is absent, preserve the visible order even as the kind changes.
-   const oldOrder=d.asset_order||readEntries().map(e=>e.ref);
-   const replaceRef=ref=>ref===entry.ref?newRef:ref;
-   const replaceRefs=refs=>refs.filter(ref=>!removedRefs.has(ref)).map(replaceRef);
-   delete groupData(d,entry.group)[entry.name];
-   Object.defineProperty(groupData(d,destination),entry.name,{value:clone(item),enumerable:true,writable:true,configurable:true});
-   d.asset_order=replaceRefs(oldOrder);
-   for(const key of ['critical','prefetch'])if(Array.isArray(d[key]))d[key]=replaceRefs(d[key]);
-   for(const group of Object.values(d.scroll_groups||{}))if(Array.isArray(group.members))group.members=replaceRefs(group.members);
-   // Rewrite inbound hide/show-existing references, including nested events;
-   // delete only references to event children explicitly removed by conversion.
-   rewriteTargetEvents(readEntries(d).map(e=>e.item),ref=>removedRefs.has(ref)?null:replaceRef(ref));
-  }
+  const {removed}=conversionLayers(entry,destination,d);
+  for(const kind of ['image','button','toggle button','window'])d.assets.ui[kind]=plan.assets.ui[kind];
+  for(const key of ['asset_order','critical','prefetch'])d[key]=plan[key];
+  if(d.scroll_groups||Object.keys(plan.scroll_groups).length)d.scroll_groups=plan.scroll_groups;
+  if(item)groupData(d,destination)[entry.name]=clone(item);
+  const affected=entry.group==='toggle button'&&entry.item.group?
+   Object.keys(d.assets.ui['toggle button']).filter(name=>
+    document.data.assets.ui['toggle button'][name]?.group===entry.item.group).map(name=>'toggle button/'+name):[];
   changeDoc(raw=>{Object.keys(raw).forEach(key=>delete raw[key]);Object.assign(raw,d);});
   const wasHidden=visible.delete(entry.key);if(wasHidden)visible.add(newKey);
   for(const key of [entry.key,newKey,...affected]){toggleStates.delete(key);pressedButtons.delete(key);}
@@ -1233,7 +1211,10 @@ const SceneStudio=(()=>{
    (losses.length?`<div class="panel"><strong>変換に伴い解除される設定</strong><ul>${losses.map(text=>`<li>${esc(text)}</li>`).join('')}</ul></div>`:'');
   if(entry.group==='image'&&destination==='window'){
    if(item.source||!item.file){modal('スライス画像へ変換できません','<p>スライス画像は通常画像・UVに対応しています。plist素材は通常画像に差し替えてから変換してください。</p>',null,'閉じる');return;}
-   return editWindowSlices(entry,{description,baseline,onApply:record=>commitConversion(entry,destination,record,document,baseline)});
+   return editWindowSlices(entry,{description,baseline,onApply:async record=>{
+    const plan=await planVisualConversion(document.data,entry,destination,null,record);
+    return commitConversion(entry,destination,null,document,baseline,plan);
+   }});
   }
   if(entry.group==='image'){
    const plan=await planVisualConversion(document.data,entry,destination);
@@ -2052,12 +2033,10 @@ const SceneStudio=(()=>{
   const defaultTop=border(source.height,Math.min(WINDOW_MAX_SIDE,source.height),draft.sy??1);
   if(conversion){
    if(source.width<3&&source.height<3){modal('スライス画像へ変換できません','<p>左右3スライスまたは上下3スライスの中央領域を確保できる画像が必要です。</p>',null,'閉じる');return;}
+   const defaults=await api('/api/scene/window-defaults',{entry:original},{quiet:true});
+   if(!current())return;
    delete draft.isometric;
-   draft.size={width:Math.min(WINDOW_MAX_SIDE,source.width),height:Math.min(WINDOW_MAX_SIDE,source.height)};
-   draft.slice={left:defaultLeft,right:defaultLeft,top:defaultTop,bottom:defaultTop};draft.slice_mode=source.width<3?'vertical':source.height<3?'horizontal':'nine';
-   if(draft.slice_mode==='vertical')draft.slice.left=draft.slice.right=0;
-   if(draft.slice_mode==='horizontal')draft.slice.top=draft.slice.bottom=0;
-   draft.fill='repeat';draft.alpha='source';
+   Object.assign(draft,defaults,{fill:'repeat',alpha:'source'});
   }
   if(!draft.size)draft.size={width:Math.min(WINDOW_MAX_SIDE,source.width),height:Math.min(WINDOW_MAX_SIDE,source.height)};
   if(!draft.slice)draft.slice={left:defaultLeft,right:defaultLeft,top:defaultTop,bottom:defaultTop};

@@ -45,6 +45,7 @@ fn run() -> io::Result<()> {
     let output = match operation.as_deref() {
         Some("button-geometry") => button::geometry(&input),
         Some("window-geometry") => window::geometry(&input),
+        Some("window-conversion-defaults") => window::conversion_defaults(&input),
         Some("uv-convert") => uv::convert(&input),
         Some("classify-buttons") => controls::classify_buttons(&input),
         Some("rename-references") => edit::rename_references(&input),

@@ -99,6 +99,29 @@ test('kind conversion keeps attached labels, updates references and removes owne
  assert.deepEqual(doc.asset_order,['ui.image.item']);
 });
 
+test('window conversion uses cropped source dimensions and preserves scene references',async()=>{
+ const image=data({sx:1,sy:1,uv:{u0:0,v0:0,u1:.5,v1:1}});
+ const native=(op,request)=>JSON.parse(execFileSync('cargo',
+  ['run','--quiet','--offline','--locked','--',op],
+  {cwd:root,input:JSON.stringify(request),encoding:'utf8'}));
+ const texture=[100,2];
+ const defaults=native('window-conversion-defaults',{entry:image,texture});
+ assert.deepEqual(defaults,{size:{width:50,height:2},slice:{left:10,right:10,top:0,bottom:0},
+  slice_mode:'horizontal'});
+ const doc={version:2,scene:'home',assets:{ui:{image:{item:image}}},
+  asset_order:['ui.image.item'],critical:['ui.image.item'],prefetch:[]};
+ const {planVisualConversion}=setup(doc,{api:(route,request)=>{
+  assert.equal(route,'/api/scene/convert-root');
+  return native('convert-root',{...request,texture,max_side:8192,max_pixels:16777216});
+ }});
+ const candidate={...image,...defaults,fill:'stretch',alpha:'source'};
+ const plan=await planVisualConversion(doc,{group:'image',ref:'ui.image.item'},'window',null,candidate);
+ assert.deepEqual(plan.asset_order,['ui.window.item']);
+ assert.deepEqual(plan.critical,['ui.window.item']);
+ assert.deepEqual(plan.assets.ui.window.item,candidate);
+ assert.equal(plan.assets.ui.image.item,undefined);
+});
+
 test('scroll extent includes labels outside the image; conditional parent follows toggle state',()=>{
  const record=data({px:0,py:0,sx:1,sy:1,rotate:0,flip_x:false,texts:[label({offset_x:200,offset_y:0})]});
  const doc={assets:{ui:{image:{item:record},'toggle button':{owner:{default:'off',events:[{type:'show_existing',target:'ui.image.item'}]}}}},
