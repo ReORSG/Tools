@@ -488,7 +488,7 @@ test('asset rename applies shared reference slots without changing the edited so
  assert.equal(next.assets.ui['toggle button'].owner.events[0].target,ref('renamed'));
  assert.equal(next.assets.ui['toggle button'].owner.events[1].asset.data.events[0].target,ref('renamed'));
 });
-test('audio registration edits call the typed scene bridge and preserve background references with older pins',async()=>{
+test('audio registration edits use the typed scene bridge for background references',async()=>{
  const doc=root({});
  doc.version=2;
  Object.assign(doc.assets,{bgm:{},se:{tap:{file:'./assets/tap.wav'}},background:{main:{button:{se:'tap'}}}});
@@ -498,6 +498,7 @@ test('audio registration edits call the typed scene bridge and preserve backgrou
    assert.equal(request.source,'se.tap');
    result.assets.se[request.name]=result.assets.se.tap;
    delete result.assets.se.tap;
+   result.assets.background.main.button.se=request.name;
   }else{
    assert.equal(path,'/api/scene/delete-assets');
    assert.deepEqual(Array.from(request.selected),['se.confirm']);

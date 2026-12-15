@@ -3552,9 +3552,7 @@ const SceneStudio=(()=>{
    const updated=destination===null
     ?await api('/api/scene/delete-assets',{document:next,selected:[source],initial_choices:{}},{quiet:true})
     :await api('/api/scene/rename-asset',{document:next,source,name:destination},{quiet:true});
-   // Older SceneLogic pins leave background button sound references unchanged.
-   if(updated&&(type!=='se'||!Object.values(updated.assets.background).some(record=>record?.button?.se===name)))
-    return preserveSceneRegistryOrder(doc,updated);
+   if(updated)return preserveSceneRegistryOrder(doc,updated);
   }
   const draft=clone(doc);
   if(destination===null)removeSceneAudio(draft,type,name);
