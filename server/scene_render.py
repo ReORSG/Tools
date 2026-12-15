@@ -10,7 +10,6 @@ import base64
 import io
 import math
 from functools import lru_cache
-from graphlib import TopologicalSorter
 from pathlib import Path
 from typing import Any
 
@@ -275,11 +274,12 @@ def prepare_animation_raster(root: Path, record: dict) -> dict:
 
 
 def animation_raster_frames(prepared: dict, start: int, count: int) -> list[int]:
+    from engines.motion.animation import viewer_core
+
     frames = scene_logic.call('animation-raster-frames', {
         'start': start, 'count': count, 'duration': prepared['movement'].duration,
     })
     if prepared['is_ui']:
-        from engines.motion.animation import viewer_core
         nodes = viewer_core.widget_raster_nodes(prepared['model'])
         unique_frames = list(dict.fromkeys(frames))
         poses = scene_logic.call('animation-widget-matrices', {
@@ -291,30 +291,8 @@ def animation_raster_frames(prepared: dict, start: int, count: int) -> list[int]
         prepared['widget_nodes'] = nodes
         prepared['widget_poses'] = dict(zip(unique_frames, poses))
     else:
-        prepared['bone_draws'] = _animation_bone_draws(prepared, frames)
+        prepared['bone_draws'] = viewer_core.armature_bone_draws(prepared['model'], prepared['movement'], frames)
     return frames
-
-
-def _animation_bone_draws(prepared: dict, frames: list[int]) -> dict:
-    from engines.motion.animation import viewer_core
-    bones = {bone.name: bone for bone in prepared['model'].bones}
-    parents = {name: (bone.parent,) if bone.parent in bones else ()
-               for name, bone in bones.items()}
-    names = list(TopologicalSorter(parents).static_order())
-    indices = {name: index for index, name in enumerate(names)}
-    unique_frames = list(dict.fromkeys(frames))
-    tracks = viewer_core.armature_raster_tracks(
-        prepared['model'], [bones[name] for name in names], prepared['movement'], unique_frames)
-    draws = scene_logic.call('animation-bone-draws', {
-        'parents': [indices[parents[name][0]] if parents[name] else None for name in names],
-        'tracks': tracks,
-        'frames': unique_frames,
-    })
-    return {frame: dict(zip(names, ((tuple(matrix), tuple(color), display, z,
-                                    tuple(blend) if blend is not None else None,
-                                    tuple(sprite) if sprite is not None else None)
-                                   for matrix, color, display, z, blend, sprite in pose)))
-            for frame, pose in zip(unique_frames, draws)}
 
 
 def render_animation_raster(prepared: dict, frame: int) -> Image.Image:

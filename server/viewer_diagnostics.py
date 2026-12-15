@@ -1,7 +1,7 @@
 """Read-only per-frame Cocos 1.x pose and bone/sprite diagnostics.
 
-The original sprite viewer pose evaluator is reused without modifying source
-animations. Responses contain no filesystem absolute paths.
+The SceneLogic pose adapter is reused without modifying source animations.
+Responses contain no filesystem absolute paths.
 """
 from __future__ import annotations
 from pathlib import Path
@@ -19,7 +19,8 @@ def inspect_pose(path: Path, root: Path, armature: str, motion: str, frame: int)
     if movement is None:
         raise ValueError('選択したMotionがありません。')
     actual = min(frame, movement.duration - 1)
-    parts = viewer_core.compose_pose(model, movement, actual)
+    draws = viewer_core.armature_bone_draws(model, movement, [actual])[actual]
+    parts = viewer_core.compose_pose(model, movement, actual, bone_draws=draws)
     if len(parts) > MAX_DIAGNOSTIC_PARTS:
         raise ValueError('表示パーツ数の上限を超えました。')
     bones = []
@@ -45,7 +46,7 @@ def inspect_pose(path: Path, root: Path, armature: str, motion: str, frame: int)
             'warnings': model.warnings[:120],
             'loaded_atlases': [p.name for p in model.loaded_plists],
             'particle_emitters': [p.name for p in model.loaded_particle_plists],
-            'alignment': viewer_core.alignment_diagnostics(model, movement, actual)[:12000]}
+            'alignment': viewer_core.alignment_diagnostics(model, movement, actual, parts=parts)[:12000]}
 
 
 def render_pose(path: Path, root: Path, armature: str, motion: str, frame: int,
@@ -67,7 +68,8 @@ def render_pose(path: Path, root: Path, armature: str, motion: str, frame: int,
     if not hidden.issubset(bone_names) or len(hidden) > 64:
         raise ValueError('表示切替の対象Boneを確認してください。')
     from . import gpu_preview
-    pose=viewer_core.compose_pose(model,movement,frame,hidden=frozenset(hidden),hair_layer=hair_layer)
+    draws = viewer_core.armature_bone_draws(model, movement, [frame])[frame]
+    pose=viewer_core.compose_pose(model,movement,frame,hidden=frozenset(hidden),hair_layer=hair_layer,bone_draws=draws)
     image=gpu_preview.render(pose,620,520,
         lambda part,w,h: viewer_core.sprite_pixel_to_screen(part,w,h,1.0,(0,0),
             flip_uv_x=flip_uv_x,flip_uv_y=flip_uv_y,flip_screen_y=flip_screen_y))
@@ -78,7 +80,7 @@ def render_pose(path: Path, root: Path, armature: str, motion: str, frame: int,
             model, movement, frame, 620, 520, 1.0, (0, 0),
             show_bounds=bounds, hidden=frozenset(hidden),
             flip_uv_x=flip_uv_x, flip_uv_y=flip_uv_y,
-            flip_screen_y=flip_screen_y, hair_layer=hair_layer,
+            flip_screen_y=flip_screen_y, hair_layer=hair_layer, bone_draws=draws,
         )
     with io.BytesIO() as sink:
         image.save(sink, format='PNG')

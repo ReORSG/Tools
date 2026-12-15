@@ -16,6 +16,7 @@ import re
 import sys
 import time
 from dataclasses import dataclass, field, replace
+from graphlib import TopologicalSorter
 from pathlib import Path
 from typing import Any, Mapping, Optional, Sequence
 
@@ -1534,6 +1535,29 @@ ArmatureRasterDraw = tuple[
 ]
 
 
+def armature_bone_draws(model: ArmatureModel, movement: MovementDef,
+                        frames: list[int]) -> dict[int, dict[str, ArmatureRasterDraw]]:
+    from server import scene_logic
+
+    bones = {bone.name: bone for bone in model.bones}
+    parents = {name: (bone.parent,) if bone.parent in bones else ()
+               for name, bone in bones.items()}
+    names = list(TopologicalSorter(parents).static_order())
+    indices = {name: index for index, name in enumerate(names)}
+    unique_frames = list(dict.fromkeys(frames))
+    tracks = armature_raster_tracks(model, [bones[name] for name in names], movement, unique_frames)
+    draws = scene_logic.call('animation-bone-draws', {
+        'parents': [indices[parents[name][0]] if parents[name] else None for name in names],
+        'tracks': tracks,
+        'frames': unique_frames,
+    })
+    return {frame: dict(zip(names, ((tuple(matrix), tuple(color), display, z,
+                                    tuple(blend) if blend is not None else None,
+                                    tuple(sprite) if sprite is not None else None)
+                                   for matrix, color, display, z, blend, sprite in pose)))
+            for frame, pose in zip(unique_frames, draws)}
+
+
 def _compose_pose_uncached(model: ArmatureModel, movement: MovementDef, frame: float,
                            hidden: frozenset[str] = frozenset(),
                            hair_layer: str = 'original', *,
@@ -1655,12 +1679,15 @@ def precompute_pose_cache(model: ArmatureModel) -> tuple[int, int]:
 
 def compose_pose(model: ArmatureModel, movement: MovementDef, frame: float,
                  hidden: frozenset[str] = frozenset(),
-                 hair_layer: str = 'original') -> list[PlacedSprite]:
+                 hair_layer: str = 'original', *,
+                 bone_draws: Mapping[str, ArmatureRasterDraw] | None = None) -> list[PlacedSprite]:
     """Retrieve an integer-frame pose in O(1), then apply display-only filters.
 
     A Tk slider can also produce fractional positions. Such subframes keep the
     original tween calculation, rather than silently rounding to a nearby pose.
     """
+    if bone_draws is not None:
+        return _compose_pose_uncached(model, movement, frame, hidden, hair_layer, bone_draws=bone_draws)
     frame_map = model.pose_cache.get(id(movement))
     # Use the same key as the animation frames (no quantization drift).
     base = None
@@ -1695,7 +1722,8 @@ def image_polygon(item: PlacedSprite) -> list[tuple[float,float]]:
 
 
 def alignment_diagnostics(model: ArmatureModel, movement: MovementDef,
-                          frame: float = 0.0) -> str:
+                          frame: float = 0.0, *,
+                          parts: Sequence[PlacedSprite] | None = None) -> str:
     """Describe image-space geometry without modifying the render transform.
 
     Cropping by the atlas is already undone by extract_sprite(). Thus, the
@@ -1705,7 +1733,9 @@ def alignment_diagnostics(model: ArmatureModel, movement: MovementDef,
     lines = [f'アーマチュア: {model.name} / 動作: {movement.name} / フレーム: {frame:g}',
              '基準点: アトラスで復元した元画像サイズ × texture_data の pX / pY',
              'JSON の width/height は寸法比較用であり、位置オフセットには使用しません。', '']
-    for part in compose_pose(model, movement, frame):
+    if parts is None:
+        parts = compose_pose(model, movement, frame)
+    for part in parts:
         source = part.image
         if source is None:
             lines.append(f'{part.bone_name} / {part.image_name}: 画像未検出')

@@ -167,11 +167,12 @@ def preview_motion(path: Path, root: Path, armature: str, motion: str, frame: in
     if movement is None: raise ValueError('指定したMotionが素材にありません。')
     actual_frame=min(frame,movement.duration-1)
     from . import gpu_preview
-    items=viewer_core.compose_pose(model,movement,actual_frame)
+    draws = viewer_core.armature_bone_draws(model, movement, [actual_frame])[actual_frame]
+    items=viewer_core.compose_pose(model,movement,actual_frame,bone_draws=draws)
     image=gpu_preview.render(items,width,height,
         lambda part,w,h: viewer_core.sprite_pixel_to_screen(part,w,h,1.0,(0,0)))
     if image is None:
-        image,_=viewer_core.render_armature(model,movement,actual_frame,width,height,1.0,(0,0))
+        image,_=viewer_core.render_armature(model,movement,actual_frame,width,height,1.0,(0,0),bone_draws=draws)
     out=io.BytesIO()
     image.save(out,'PNG')
     return out.getvalue()
