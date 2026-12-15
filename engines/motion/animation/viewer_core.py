@@ -24,7 +24,7 @@ from PIL import Image, UnidentifiedImageError
 from ..exportjson import (ambiguous_sprite_names, read_classified_exportjson,
                           resolve_dependencies, sprite_ambiguities)
 from ..plist import load as load_plist
-from ..plist import RECT_KEYS, choose_atlas_texture, frame_entries, load_atlas_document
+from ..plist import RECT_KEYS, choose_atlas_texture, frame_entries, load_atlas_document, particle_texture_file
 
 
 APP_TITLE = "PLIST / ExportJson テクスチャビューアー"
@@ -283,20 +283,6 @@ def parse_frame(name: str, item: Mapping[str, Any]) -> Frame:
     if isinstance(frame, Exception):
         raise frame
     return frame
-
-
-def _relative_texture_path(plist_path: Path, filename: str) -> Optional[Path]:
-    """Restrict untrusted metadata paths to the plist's directory tree."""
-    if not filename or "\\" in filename:
-        return None
-    candidate_name = Path(filename)
-    if candidate_name.is_absolute():
-        return None
-    root = plist_path.parent.resolve()
-    candidate = (root / candidate_name).resolve()
-    if candidate != root and root in candidate.parents and candidate.is_file():
-        return candidate
-    return None
 
 
 def _decode_atlas_image(value: bytes) -> Image.Image:
@@ -643,15 +629,10 @@ def load_particle_definition(plist_path: Path, sheet: Mapping[str, Any],
     """Load particle parameters and an external or embedded texture image."""
     if classify_plist(sheet) != 'particle':
         raise ValueError('パーティクル設定ファイルではありません')
-    if isinstance(sheet.get('textureImageData'), bytes) and sheet['textureImageData']:
+    texture_path = particle_texture_file(plist_path, sheet, external_png)
+    if texture_path is None:
         image = decode_particle_embedded_image(sheet['textureImageData'])
         return ParticleDef(plist_path, sheet, image, "embedded")
-    texture_path = external_png
-    if texture_path is None or not texture_path.is_file():
-        reference = sheet.get('textureFileName')
-        texture_path = _relative_texture_path(plist_path, reference) if isinstance(reference, str) else None
-    if texture_path is None:
-        raise FileNotFoundError('パーティクル画像がありません (textureFileName / textureImageData)')
     if observed_files is not None:
         observed_files.add(texture_path)
     return ParticleDef(plist_path, sheet, _load_limited_image(texture_path), texture_path=texture_path)

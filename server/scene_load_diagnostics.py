@@ -1,8 +1,9 @@
 """Check local files identified by the shared Scene load plan."""
 from pathlib import Path
 
+from engines.motion.assets import classify_plist
 from engines.motion.exportjson import read_exportjson_references, resolve_dependencies
-from engines.motion.plist import choose_atlas_texture, frame_entries, load_atlas_document
+from engines.motion.plist import choose_atlas_texture, frame_entries, load_atlas_document, particle_texture_file
 
 from .paths import scene_asset_path
 from .scene_logic import call
@@ -59,6 +60,12 @@ def _validate_structured_resource(root: Path, path: Path) -> None:
             document, embedded = load_atlas_document(source)
         if not isinstance(document, dict):
             raise ValueError('Scene の plist は辞書をルートに指定してください。')
+        if classify_plist(document) == 'particle':
+            texture = particle_texture_file(path, document)
+            if texture is not None:
+                relative = scene_asset_path('./' + texture.relative_to(root.resolve()).as_posix())
+                safe_relative(root, relative, must_exist=True)
+            return
         if 'frames' not in document:
             return
         _, _, pages = frame_entries(document['frames'])

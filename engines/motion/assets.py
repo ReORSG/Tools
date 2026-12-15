@@ -12,7 +12,7 @@ import zlib
 
 from .core import _depth, sha256_file, uid
 from .exportjson import read_motion_exportjson, resolve_dependencies
-from .plist import MAX_PLIST_BYTES, choose_atlas_texture, frame_entries, load as load_plist, load_atlas_document
+from .plist import MAX_PLIST_BYTES, choose_atlas_texture, frame_entries, load as load_plist, load_atlas_document, particle_texture_file
 
 MAX_EXPORT_BYTES = 24 * 1024 * 1024
 MAX_IMAGE_BYTES = 40 * 1024 * 1024
@@ -170,14 +170,18 @@ def load_asset(path: Path, root: Path | None = None) -> tuple[str, dict, list[st
                     raise ValueError('plist のルートは辞書を指定してください。')
                 plist_type = classify_plist(plist)
                 typ = f'plist_{plist_type}'
+                source = None
                 if plist_type == 'atlas' and embedded is None:
                     source = _atlas_dependency(root, reference, plist)
-                    if source not in seen:
-                        if source.stat().st_size > MAX_IMAGE_BYTES:
-                            raise ValueError('アトラス画像が容量上限を超えています。')
-                        seen.add(source)
-                        dependencies.append({'type': 'image', 'relative_path': source.relative_to(root).as_posix(),
-                                             'local_path': str(source), 'sha256': sha256_file(source)})
+                elif plist_type == 'particle':
+                    source = particle_texture_file(reference, plist)
+                if source is not None and source not in seen:
+                    if source.stat().st_size > MAX_IMAGE_BYTES:
+                        label = 'アトラス画像' if plist_type == 'atlas' else 'パーティクル画像'
+                        raise ValueError(f'{label}が容量上限を超えています。')
+                    seen.add(source)
+                    dependencies.append({'type': 'image', 'relative_path': source.relative_to(root).as_posix(),
+                                         'local_path': str(source), 'sha256': sha256_file(source)})
             except Exception as exc:
                 unresolved.append(name)
                 warnings.append(f'{name}: plist解析失敗: {exc}')

@@ -48,6 +48,22 @@ def choose_atlas_texture(
     raise FileNotFoundError('テクスチャ画像がありません。使用する画像を指定してください。')
 
 
+def particle_texture_file(plist_path: Path, settings: Mapping[str, Any],
+                          explicit: Path | None = None) -> Path | None:
+    embedded = settings.get('textureImageData')
+    if isinstance(embedded, bytes) and embedded:
+        return None
+    if explicit is not None and explicit.is_file():
+        return explicit
+    name = settings.get('textureFileName')
+    if isinstance(name, str) and name and '\\' not in name and not Path(name).is_absolute():
+        root = plist_path.parent.resolve()
+        candidate = (root / name).resolve()
+        if root in candidate.parents and candidate.is_file():
+            return candidate
+    raise FileNotFoundError('パーティクル画像がありません (textureFileName / textureImageData)')
+
+
 def _has_rect(item: Mapping[str, Any]) -> bool:
     """Whether an object describes a sprite's packed rectangle."""
     return (any(key in item for key in RECT_KEYS)
