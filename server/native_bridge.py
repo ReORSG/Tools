@@ -591,7 +591,8 @@ class NativeBridge:
             path = _q(query, 'path')
             source = self._checked('audio', path, must_exist=True)
             from .audio_preview import audio_preview
-            return audio_preview(root, path, source, allow_hca=_q(query, 'allow_hca') == '1')
+            return audio_preview(root, path, source, allow_hca=_q(query, 'allow_hca') == '1',
+                                 known_sha256=_q(query, 'known_sha256'))
 
         if operation == '/api/scene/window-defaults':
             from . import scene_logic

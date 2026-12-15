@@ -161,12 +161,23 @@ const SceneStudio=(()=>{
    return Promise.reject(Error('HCA試聴は「音声素材」で外部デコーダーを許可してください。'));
   const key=source+'|'+(allowHcaDecoder?'hca':'native');
   const cached=audioCache.get(key);
-  if(cached)return cached;
-  const query='/api/audio/preview?path='+encodeURIComponent(source)+(allowHcaDecoder?'&allow_hca=1':'');
-  const pending=api(query,undefined,{quiet:true}).catch(error=>{if(audioCache.get(key)===pending)audioCache.delete(key);throw error});
+  if(cached?.pending)return cached.pending;
+  const known=cached?.value;
+  const query='/api/audio/preview?path='+encodeURIComponent(source)+(allowHcaDecoder?'&allow_hca=1':'')+
+   (known?'&known_sha256='+encodeURIComponent(known.sha256):'');
+  const entry={value:known,pending:null};
+  entry.pending=api(query,undefined,{quiet:true}).then(result=>{
+   if(known&&result.sha256===known.sha256&&!result.uri)return known;
+   if(!result.uri)throw Error('音声のプレビューデータを取得できませんでした。');
+   return result;
+  }).then(result=>{entry.value=result;entry.pending=null;return result;},error=>{
+   if(audioCache.get(key)===entry)audioCache.delete(key);
+   throw error;
+  });
+  audioCache.delete(key);
   if(audioCache.size>=4)audioCache.delete(audioCache.keys().next().value);
-  audioCache.set(key,pending);
-  return pending;
+  audioCache.set(key,entry);
+  return entry.pending;
  }
  function audioPreviewUri(source){return audioPreviewData(source).then(result=>result.uri);}
  function updateAudioVolume(type,percent){

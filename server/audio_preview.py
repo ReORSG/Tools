@@ -22,7 +22,8 @@ DECODE_TIMEOUT_SECONDS = 45
 DECODER = Path('vgmstream-win64') / 'vgmstream-cli.exe'
 
 
-def audio_preview(root: Path, path: str, source: Path, *, allow_hca: bool = False) -> dict[str, str]:
+def audio_preview(root: Path, path: str, source: Path, *, allow_hca: bool = False,
+                  known_sha256: str = '') -> dict[str, str]:
     suffix = source.suffix.lower()
     if suffix in MIME_TYPES:
         # Audio preview has no fixed file-size cap. Keep path validation
@@ -30,6 +31,8 @@ def audio_preview(root: Path, path: str, source: Path, *, allow_hca: bool = Fals
         content = safe_relative(root, path, must_exist=True).read_bytes()
         media_type = MIME_TYPES[suffix]
         digest = sha256(content)
+        if digest == known_sha256:
+            return {'sha256': digest}
     elif suffix == '.hca':
         if not allow_hca:
             raise StorageError('HCA音声の試聴は、音声素材の画面で外部デコーダーの使用を許可してください。')
@@ -37,6 +40,8 @@ def audio_preview(root: Path, path: str, source: Path, *, allow_hca: bool = Fals
         if decoder.is_symlink() or not decoder.is_file() or (root / 'vgmstream-win64').is_symlink():
             raise StorageError('HCA試聴にはアプリ内のvgmstream-win64/vgmstream-cli.exeが必要です。')
         digest = hash_file(source)
+        if digest == known_sha256:
+            return {'sha256': digest}
         with tempfile.TemporaryDirectory(prefix='scene_audio_preview_') as directory:
             output = Path(directory) / 'preview.wav'
             command = [str(decoder), '-i', '-o', str(output), str(source)]

@@ -14,7 +14,7 @@ const source=fs.readFileSync(path.join(__dirname,'../web/scene_editor.js'),'utf8
 const marker='return {render,reset,readEntries,';
 assert.ok(source.includes(marker));
 const instrumented=source.replace(marker,
- 'return {copyAsset,pasteAsset,updateSelection,updateIsometric,previewSnapshot,switchPreviewToggle,applyInteraction,returnToEditedPreview,rewriteAssetReferences,rewriteTargetEvents,renameDocument,planDeletion,planDuplicate,planRootOrder,rewriteScrollEventReferences,normalized,render,reset,readEntries,clearPreviewPress,setPreviewPress:press=>{previewPress=press;},');
+ 'return {audioPreviewData,copyAsset,pasteAsset,updateSelection,updateIsometric,previewSnapshot,switchPreviewToggle,applyInteraction,returnToEditedPreview,rewriteAssetReferences,rewriteTargetEvents,renameDocument,planDeletion,planDuplicate,planRootOrder,rewriteScrollEventReferences,normalized,render,reset,readEntries,clearPreviewPress,setPreviewPress:press=>{previewPress=press;},');
 const show=target=>({type:'show_existing',target});
 const hide=target=>({type:'hide',target});
 const image=name=>({file:'./assets/'+name+'.png',px:12,py:34,sx:1,sy:1,rotate:0});
@@ -46,6 +46,21 @@ test('clearing a preview press releases browser capture once',()=>{
  editor.setPreviewPress({id:8});
  editor.clearPreviewPress();
  assert.deepEqual(released,[7]);
+});
+test('audio preview revalidates cached bytes and shares pending requests',async()=>{
+ const requests=[];
+ const old={sha256:'a'.repeat(64),uri:'data:audio/wav;base64,AA=='};
+ const changed={sha256:'b'.repeat(64),uri:'data:audio/wav;base64,AQ=='};
+ const responses=[old,{sha256:old.sha256},changed];
+ const {editor}=setup(root({}),{api:async query=>{requests.push(query);return responses.shift();}});
+ const first=editor.audioPreviewData('assets/effect.wav');
+ assert.equal(editor.audioPreviewData('assets/effect.wav'),first);
+ assert.equal(await first,old);
+ assert.equal(await editor.audioPreviewData('assets/effect.wav'),old);
+ assert.equal(await editor.audioPreviewData('assets/effect.wav'),changed);
+ assert.equal(requests.length,3);
+ assert.ok(!requests[0].includes('known_sha256='));
+ assert.ok(requests[1].endsWith('known_sha256='+old.sha256));
 });
 test('isometric edits apply the projected state only when valid',()=>{
  const {editor}=setup(root({}));
