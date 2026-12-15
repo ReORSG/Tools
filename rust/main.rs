@@ -2,6 +2,7 @@ use std::io::{self, Read, Write};
 use std::process::ExitCode;
 
 mod button;
+mod controls;
 mod uv;
 mod window;
 
@@ -17,14 +18,26 @@ fn main() -> ExitCode {
 
 fn run() -> io::Result<()> {
     let mut input = String::new();
-    let limit = scene_logic::json::MAX_JSON_BYTES;
+    let operation = std::env::args().nth(1);
+    let limit = if operation.as_deref() == Some("classify-buttons") {
+        64 * 1024 * 1024
+    } else {
+        scene_logic::json::MAX_JSON_BYTES
+    };
     io::stdin()
         .take(limit as u64 + 1)
         .read_to_string(&mut input)?;
-    let output = match std::env::args().nth(1).as_deref() {
+    if input.len() > limit {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "SceneLogic input size limit exceeded",
+        ));
+    }
+    let output = match operation.as_deref() {
         Some("button-geometry") => button::geometry(&input),
         Some("window-geometry") => window::geometry(&input),
         Some("uv-convert") => uv::convert(&input),
+        Some("classify-buttons") => controls::classify_buttons(&input),
         None | Some("upgrade-scene") => scene_logic::migration::upgrade_document(&input)
             .map(|(document, _)| document.to_string())
             .map_err(|error| format!("{error:?}")),

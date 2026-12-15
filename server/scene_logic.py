@@ -17,7 +17,7 @@ def bundled_path() -> Path:
     return Path('native') / f'{sys.platform}-{platform.machine().lower()}' / name
 
 
-def call(operation: str, document: dict):
+def call(operation: str, document: dict | bytes):
     bundled = MANIFEST.parent / bundled_path()
     command = (str(bundled), operation) if bundled.is_file() else (
         'cargo', 'run', '--quiet', '--offline', '--locked', '--manifest-path',
@@ -26,7 +26,8 @@ def call(operation: str, document: dict):
     try:
         process = subprocess.run(
             command,
-            input=compact_json_bytes(document), capture_output=True, check=False,
+            input=document if isinstance(document, bytes) else compact_json_bytes(document),
+            capture_output=True, check=False,
             creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
             cwd=MANIFEST.parent,
         )

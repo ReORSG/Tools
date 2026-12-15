@@ -57,9 +57,11 @@ def test_exact_keys_and_bulk_import():
 
 @pytest.mark.unit
 def test_nested_scene_candidates_and_ambiguous_key():
-    raw=scene(['a','same'],{'toggle':{'events':[{'type':'show','asset':{'group':'button','name':'same','data':{}}},
+    escaped = '日本語\nbutton'
+    raw=scene(['a','same',escaped],{'toggle':{'events':[{'type':'show_existing','target':'ui.button.a'},
+        {'type':'show','asset':{'group':'button','name':'same','data':{}}},
         {'type':'show','asset':{'group':'toggle button','name':'nested','data':{'events':[{'type':'show','asset':{'group':'button','name':'b','data':{}}}]}}}]}})
-    assert routes.scene_buttons(raw)==(['a','b'],['same'])
+    assert routes.scene_buttons(raw)==(['a','b',escaped],['same'])
     with pytest.raises(ValueError,match='重複'):
         routes.scene_buttons(b'{"scene":"quest_select","scene":"quest_select"}')
 

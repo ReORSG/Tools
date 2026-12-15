@@ -15,6 +15,7 @@ from pathlib import Path
 
 from engines.json_encoding import compact_json_bytes
 from engines.quest.quest_core import QuestError, parse_json_bytes, serialize_quest
+from . import scene_logic
 from .storage import MAX_READ, StorageError, atomic_write, read_bytes, safe_relative, sha256
 
 ROUTE_PATH = 'out/data/quest/quest_routes.json'
@@ -130,12 +131,13 @@ def scene_buttons(raw: bytes) -> tuple[list[str], list[str]]:
     ui = assets.get('ui') if type(assets) is dict else None
     if type(ui) is not dict or type(ui.get('button')) is not dict or type(ui.get('toggle button', {})) is not dict:
         raise StorageError('quest_selectのボタン定義が不正です。')
-    counts = {}
+    identifiers = {}
+    occurrences = []
 
     def add(name, record):
         if type(name) is not str or not name.strip() or type(record) is not dict:
             raise StorageError('Sceneのボタン名・定義が不正です。')
-        counts[name] = counts.get(name, 0) + 1
+        occurrences.append(identifiers.setdefault(name, len(identifiers)))
 
     for name, record in ui['button'].items():
         add(name, record)
@@ -157,8 +159,17 @@ def scene_buttons(raw: bytes) -> tuple[list[str], list[str]]:
                 add(name, data)
             elif group == 'toggle button':
                 pending.append((data, depth + 1))
-    return (sorted(key for key, count in counts.items() if count == 1),
-            sorted(key for key, count in counts.items() if count != 1))
+    if not occurrences:
+        return [], []
+    # Use integer identifiers on the bridge. Exact authored names remain in Python,
+    # including Unicode and JSON escape sequences.
+    encoded = '\n'.join(map(str, occurrences)).encode('ascii')
+    try:
+        unique, ambiguous = scene_logic.call('classify-buttons', encoded)
+    except ValueError as error:
+        raise StorageError(f'Sceneのボタン参照を検証できませんでした: {error}') from error
+    names = list(identifiers)
+    return sorted(names[index] for index in unique), sorted(names[index] for index in ambiguous)
 
 
 def _scene(root: Path) -> tuple[list[str], list[str], str | None]:
