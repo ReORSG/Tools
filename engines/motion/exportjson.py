@@ -1,10 +1,15 @@
 """Identify the ExportJson family before loading its textures."""
 from __future__ import annotations
 
-from functools import lru_cache
+from collections import OrderedDict
+from hashlib import sha256
 from pathlib import Path
+from threading import Lock
 
 JSON_SIZE_LIMIT = 20_000_000
+_FAMILY_CACHE_LIMIT = 40
+_FAMILY_CACHE: OrderedDict[bytes, str] = OrderedDict()
+_FAMILY_CACHE_LOCK = Lock()
 RESOURCE_FOLDERS = frozenset((
     'export', 'exportjson', 'json', 'armature', 'armatures', 'animation', 'animations',
     'res', 'resources', 'texture', 'textures', 'atlas', 'atlases', 'image', 'images',
@@ -24,9 +29,21 @@ def classify_document(root: object) -> str:
 
 
 def exportjson_family(path: Path) -> str:
-    path = path.expanduser().resolve()
-    stat = path.stat()
-    return _classify_file(path, stat.st_mtime_ns, stat.st_size)
+    from server.scene_logic import call
+
+    source = _read_exportjson(path.expanduser().resolve(), None)
+    digest = sha256(source).digest()
+    with _FAMILY_CACHE_LOCK:
+        if digest in _FAMILY_CACHE:
+            _FAMILY_CACHE.move_to_end(digest)
+            return _FAMILY_CACHE[digest]
+    family = call('read-exportjson-kind', source)
+    with _FAMILY_CACHE_LOCK:
+        _FAMILY_CACHE[digest] = family
+        _FAMILY_CACHE.move_to_end(digest)
+        if len(_FAMILY_CACHE) > _FAMILY_CACHE_LIMIT:
+            _FAMILY_CACHE.popitem(last=False)
+    return family
 
 
 def ambiguous_sprite_names(pages: list[list[str]]) -> set[str]:
@@ -126,12 +143,6 @@ def _collect_matches(folder, fragment, root, directory_cache, paths):
         if target.is_relative_to(folder) and target.is_relative_to(root):
             lexical = requested.with_name(candidate.name).relative_to(root)
             paths[(Path('workspace/root') / lexical).as_posix()] = target
-
-
-@lru_cache(maxsize=40)
-def _classify_file(path: Path, _mtime_ns: int, size: int) -> str:
-    from server.scene_logic import call
-    return call('read-exportjson-kind', _read_exportjson(path, size))
 
 
 def read_exportjson_document(path: Path, size: int | None = None, *, limit: int = JSON_SIZE_LIMIT):
