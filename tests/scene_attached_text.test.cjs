@@ -15,7 +15,7 @@ const source=fs.readFileSync(path.join(__dirname,'../web/scene_editor.js'),'utf8
 const marker='return {render,reset,readEntries,';
 assert.ok(source.includes(marker));
 const instrumented=source.replace(marker,
- 'return {textLabelError,textRasterKey,attachedTextCorners,attachedTextHit,drawAttachedTexts,drawImageEntry,planVisualConversion,scrollLimits,previewSnapshot,normalized,switchPreviewToggle,setRasterMocks:(image,text)=>{imageFor=image;textRasterFor=text;},render,reset,readEntries,');
+ 'return {textLabelError,textRasterKey,attachedTextCorners,attachedTextHit,drawAttachedTexts,drawImageEntry,entryCorners,localHit,drawBackdrop,planVisualConversion,scrollLimits,previewSnapshot,normalized,switchPreviewToggle,setRasterMocks:(image,text)=>{imageFor=image;textRasterFor=text;},render,reset,readEntries,');
 const label=(overrides={})=>({text:'開始',font:'./assets/font/ui.ttf',font_size:24,color:'#FF9933DD',offset_x:10,offset_y:20,...overrides});
 const data=(overrides={})=>({px:100,py:-50,sx:2,sy:3,rotate:Math.PI/2,flip_x:true,texts:[label()],file:'./assets/ui.png',...overrides});
 const raster={status:'ready',width:40,height:10,image:'text-raster'};
@@ -54,14 +54,31 @@ test('normal button press scales parent and attached text together; slices retai
  const entry={group:'button',item:data({sx:1.5,sy:2,rotate:0,flip_x:false,press_scale:.8,
   state:{idle:{file:'./assets/ui.png'},'on push':{file:'./assets/ui.png'}}})};
  editor.drawImageEntry(ctx,entry,true);
- const parentScale=calls.find(c=>c[0]==='scale');
- close(parentScale[1],1.2);close(parentScale[2],1.6);
- calls.find(c=>c[0]==='transform').slice(1).forEach((value,index)=>close(value,[1.2,0,0,1.6,752,378][index]));
+ const matrices=calls.filter(c=>c[0]==='transform');
+ matrices[0].slice(1).forEach((value,index)=>close(value,[1.2,0,0,1.6,740,410][index]));
+ matrices[1].slice(1).forEach((value,index)=>close(value,[1.2,0,0,1.6,752,378][index]));
  assert.deepEqual(calls.find(c=>c[0]==='drawImage'&&c[1]==='text-raster'),['drawImage','text-raster',-20,-5,40,10]);
+ assert.ok(editor.localHit(entry,{x:782,y:410},sprite));
  const sliced={group:'window',item:data({sx:5,sy:6,rotate:0,flip_x:false})};
  const points=editor.attachedTextCorners(sliced);
  close(Math.max(...points.map(p=>p[0]))-Math.min(...points.map(p=>p[0])),40);
  close(Math.max(...points.map(p=>p[1]))-Math.min(...points.map(p=>p[1])),10);
+});
+
+test('shared geometry projects rotated sprites and applies scroll offsets to hits',()=>{
+ const editor=setup(),entry={group:'image',item:data()};
+ const points=editor.entryCorners(entry,sprite);
+ close(Math.min(...points.map(point=>point[0])),680);
+ close(Math.max(...points.map(point=>point[0])),800);
+ assert.equal(editor.localHit(entry,{x:815,y:410},sprite),false);
+ assert.equal(editor.localHit(entry,{x:815,y:410},sprite,0,{x:100,y:0}),true);
+ assert.equal(editor.localHit({group:'image',item:data({sx:0})},{x:740,y:410},sprite),false);
+ const calls=[];
+ editor.drawBackdrop({drawImage:(...args)=>calls.push(args)},{assets:{background:{main:data()}}});
+ assert.equal(calls.length,1);
+ const [,x,y,width,height,...destination]=calls[0];
+ close(x,0);close(y,3.125);close(width,60);close(height,33.75);
+ assert.deepEqual(destination,[0,0,1280,720]);
 });
 
 test('label appearance cache ignores offset; text validation handles RGBA, font path and limits',()=>{

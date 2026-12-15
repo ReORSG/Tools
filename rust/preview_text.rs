@@ -1,5 +1,6 @@
+use crate::preview_geometry::{RASTER_TO_LOCAL, WORLD_TO_CANVAS};
 use scene_logic::drawing::Rect;
-use scene_logic::geometry::{Affine, SCENE_HEIGHT, SCENE_WIDTH};
+use scene_logic::geometry::Affine;
 use std::cell::Cell;
 
 #[derive(Clone, Copy)]
@@ -29,11 +30,12 @@ pub extern "C" fn text_geometry(
     let owner = Affine::placement([px, py], [sx, sy], angle, flip);
     let label = Affine::placement([offset_x, offset_y], [1.0; 2], 0.0, flip);
     // Canvas = viewport center * Y reflection * world label * raster Y reflection.
-    let canvas = Affine([1.0, 0.0, 0.0, -1.0, SCENE_WIDTH / 2.0, SCENE_HEIGHT / 2.0]);
-    let raster = Affine([1.0, 0.0, 0.0, -1.0, 0.0, 0.0]);
     let size = [width, height];
     LABEL.set(Some(LabelGeometry {
-        matrix: canvas.compose(owner).compose(label).compose(raster),
+        matrix: WORLD_TO_CANVAS
+            .compose(owner)
+            .compose(label)
+            .compose(RASTER_TO_LOCAL),
         bounds: Rect {
             origin: size.map(|side| -side / 2.0),
             size,

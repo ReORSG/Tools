@@ -446,28 +446,38 @@ const SceneStudio=(()=>{
   const b=data?.bounds;
   return Array.isArray(b)&&b.length===4&&b.every(Number.isFinite)?b:[-w/2,-h/2,w/2,h/2];
  }
+ function spritePlacement(e,offset={x:0,y:0}){
+  return {px:value(e,'px')+offset.x,py:value(e,'py')+offset.y,r:value(e,'rotate'),
+   sx:drawScale(e,'sx'),sy:drawScale(e,'sy'),flipX:!!e.item.flip_x,flipY:!!e.item.flip_y};
+ }
+ function spriteCore(g,press=1){
+  const core=clock();
+  core.sprite_geometry(g.px,g.py,g.sx,g.sy,g.r,Number(g.flipX)+2*Number(g.flipY),press);
+  return core;
+ }
+ function spriteCorners(g,b,topFirst){
+  const core=spriteCore(g);
+  const [left,bottom,right,top]=b;
+  const rows=topFirst?[top,bottom]:[bottom,top];
+  return [[left,rows[0]],[right,rows[0]],[right,rows[1]],[left,rows[1]]].map(([x,y])=>
+   [core.sprite_project(x,y,0),core.sprite_project(x,y,1)]);
+ }
  function entryCorners(e,data=imageFor(e)){
-  const b=sourceBounds(e,data),sx=drawScale(e,'sx')*(e.item.flip_x?-1:1),sy=drawScale(e,'sy')*(e.item.flip_y?-1:1);
-  const r=value(e,'rotate'),cs=Math.cos(r),sn=Math.sin(r);
-  return [[b[0],b[1]],[b[2],b[1]],[b[2],b[3]],[b[0],b[3]]].map(([x,y])=>
-   [W/2+value(e,'px')+cs*x*sx-sn*y*sy,H/2-value(e,'py')-sn*x*sx-cs*y*sy]);
+  return spriteCorners(spritePlacement(e),sourceBounds(e,data),false);
  }
  function localHit(e,p,data=imageFor(e),tolerance=0,offset={x:0,y:0}){
-  const dx=p.x-W/2-value(e,'px')-offset.x,dy=p.y-H/2+value(e,'py')+offset.y;
-  const r=value(e,'rotate'),cs=Math.cos(r),sn=Math.sin(r);
-  const sx=drawScale(e,'sx')*(e.item.flip_x?-1:1),sy=drawScale(e,'sy')*(e.item.flip_y?-1:1);
-  if(!sx||!sy)return false;
-  const x=(cs*dx-sn*dy)/sx,y=-(sn*dx+cs*dy)/sy;
-  const b=sourceBounds(e,data);
-  return x>=b[0]-tolerance&&x<=b[2]+tolerance&&y>=b[1]-tolerance&&y<=b[3]+tolerance;
+  const [left,bottom,right,top]=sourceBounds(e,data);
+  return Boolean(spriteCore(spritePlacement(e,offset)).sprite_hit(p.x,p.y,
+   left-tolerance,bottom-tolerance,right+tolerance,top+tolerance));
  }
  function value(e,k,defaultValue=0){const v=Number(e.item[k]??defaultValue);return Number.isFinite(v)?v:defaultValue}
  function canvasContext(canvas){if(!canvas)return null;const ctx=canvas.getContext('2d');ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';ctx.clearRect(0,0,W,H);ctx.fillStyle='#1a202c';ctx.fillRect(0,0,W,H);return ctx}
  function drawBackdrop(ctx,d){const bg=d.assets?.background?.main;if(!bg)return;
    const cached=imageFor({group:'background',item:bg});
    if(!cached||cached.status!=='ready')return;
-   const img=cached.image,sw=cached.width,sh=cached.height,f=Math.max(W/sw,H/sh);
-   ctx.drawImage(img,(W-sw*f)/2,(H-sh*f)/2,sw*f,sh*f);
+   const core=clock();
+   if(core.backdrop_geometry(cached.width,cached.height))
+    ctx.drawImage(cached.image,...Array.from({length:4},(_,index)=>core.backdrop_source(index)),0,0,W,H);
  }
  function drawGrid(ctx){
   ctx.save();ctx.strokeStyle='#a3b2c51f';ctx.lineWidth=1;
@@ -566,10 +576,10 @@ const SceneStudio=(()=>{
   // reuses the same normal raster and needs no extra bridge request.
   if(!active&&data&&e.group==='button'&&Object.hasOwn(e.item,'repeat_width')&&!Object.hasOwn(e.item,'press_scale'))imageFor(e,true);
   const press=active&&e.group==='button'?buttonPressScale(e.item):1;
-  const px=value(e,'px'),py=value(e,'py'),sx=drawScale(e,'sx')*press,sy=drawScale(e,'sy')*press,r=value(e,'rotate');
+  const placement=spritePlacement(e);
+  const core=spriteCore(placement,press);
   const width=data?.width||96,height=data?.height||72;
-  ctx.save();ctx.translate(W/2+px,H/2-py);ctx.rotate(-r);
-  ctx.scale(sx*(e.item.flip_x?-1:1),sy*(e.item.flip_y?-1:1));
+  ctx.save();ctx.transform(...Array.from({length:6},(_,index)=>core.sprite_matrix(index)));
   const b=sourceBounds(e,data);
   if(data&&data.status==='ready'){
    if(data.crop)ctx.drawImage(data.image,...data.crop,b[0],-b[3],b[2]-b[0],b[3]-b[1]);
@@ -578,13 +588,11 @@ const SceneStudio=(()=>{
   else {ctx.fillStyle='#7b8ca633';ctx.strokeStyle='#a3b9d0';ctx.setLineDash([8,6]);ctx.fillRect(b[0],-b[3],b[2]-b[0],b[3]-b[1]);ctx.strokeRect(b[0],-b[3],b[2]-b[0],b[3]-b[1]);ctx.setLineDash([]);}
   ctx.restore();
   drawAttachedTexts(ctx,e,press);
-  return {width,height,px,py,sx,sy,r,bounds:b,flipX:!!e.item.flip_x,flipY:!!e.item.flip_y,missing:!data};
+  return {...placement,width,height,sx:placement.sx*press,sy:placement.sy*press,bounds:b,missing:!data};
  }
  function corners(g){
   const b=g.bounds||[-g.width/2,-g.height/2,g.width/2,g.height/2];
-  const co=Math.cos(g.r),si=Math.sin(g.r),sx=g.sx*(g.flipX?-1:1),sy=g.sy*(g.flipY?-1:1);
-  return [[b[0],b[3]],[b[2],b[3]],[b[2],b[1]],[b[0],b[1]]].map(([x,y])=>
-   [W/2+g.px+co*x*sx-si*y*sy,H/2-g.py-si*x*sx-co*y*sy]);
+  return spriteCorners(g,b,true);
  }
  function editHandles(g){
   const points=corners(g),top=[(points[0][0]+points[1][0])/2,(points[0][1]+points[1][1])/2];
