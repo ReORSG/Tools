@@ -299,6 +299,12 @@ test('scroll visibility cycles need a reachable external toggle',()=>{
  assert.deepEqual(groups(),['first','second']);
  click('root');
  assert.deepEqual(groups(),[]);
+ const draft=structuredClone(doc);
+ draft.assets.ui['toggle button'].root.events.push(hide(ref('root','toggle button')));
+ const draftPreview=setup(draft);
+ assert.deepEqual(Array.from(draftPreview.editor.previewState().visibleGroups),[]);
+ draftPreview.click('root');
+ assert.deepEqual(Array.from(draftPreview.editor.previewState().visibleGroups),[]);
 });
 test('rename/delete/remap update references in root and nested events, not embedded assets',()=>{
  const child=toggle(true,[show(ref('a')),hide(ref('b'))]);

@@ -238,7 +238,23 @@ fn resolve(preview: &Preview) -> Result<(Vec<bool>, Vec<bool>), ()> {
                 .collect()
         })
         .collect();
-    let strict_events: Vec<_> = events
+    let runtime_events: Vec<Vec<_>> = events
+        .iter()
+        .zip(&preview.entries)
+        .map(|(shown, entry)| {
+            shown
+                .iter()
+                .copied()
+                .chain(
+                    entry
+                        .opens
+                        .iter()
+                        .map(|&group| ToggleEvent::ShowGroup(&groups[group])),
+                )
+                .collect()
+        })
+        .collect();
+    let strict_events: Vec<_> = runtime_events
         .iter()
         .zip(&preview.entries)
         .map(|(shown, entry)| {
@@ -251,12 +267,6 @@ fn resolve(preview: &Preview) -> Result<(Vec<bool>, Vec<bool>), ()> {
                         .iter()
                         .map(|&target| ToggleEvent::Hide(&identities[target])),
                 )
-                .chain(
-                    entry
-                        .opens
-                        .iter()
-                        .map(|&group| ToggleEvent::ShowGroup(&groups[group])),
-                )
                 .collect()
         })
         .collect();
@@ -267,29 +277,7 @@ fn resolve(preview: &Preview) -> Result<(Vec<bool>, Vec<bool>), ()> {
         &strict_events,
         &BTreeSet::new(),
     ) {
-        let overrides = preview
-            .groups
-            .iter()
-            .zip(&groups)
-            .filter_map(|(group, name)| {
-                let button_only = group.button_gate && group.toggle_owners.is_empty();
-                group
-                    .latched
-                    .or(button_only.then_some(false))
-                    .map(|open| (name.as_str(), open))
-            })
-            .collect();
-        let visible = strict.visibility(&strict.initial_on(), &overrides);
-        return Ok((
-            identities
-                .iter()
-                .map(|name| visible.nodes.contains(name.as_str()))
-                .collect(),
-            groups
-                .iter()
-                .map(|name| visible.groups[name.as_str()])
-                .collect(),
-        ));
+        return Ok(resolve_graph(preview, &strict, &identities, &groups));
     }
 
     // Drafts may temporarily target an embedded asset or themselves.
@@ -305,6 +293,10 @@ fn resolve(preview: &Preview) -> Result<(Vec<bool>, Vec<bool>), ()> {
         .filter(|(index, entry)| entry.on && shown.nodes.contains(identities[*index].as_str()))
         .flat_map(|(_, entry)| entry.hides.iter().copied())
         .collect();
+    if let Ok(graph) = preview_graph(preview, &identities, &groups, &runtime_events, &hidden) {
+        return Ok(resolve_graph(preview, &graph, &identities, &groups));
+    }
+    // Keep drafts containing a toggle that opens its own viewport editable.
     let visible_graph = preview_graph(preview, &identities, &groups, &events, &hidden)?;
     Ok(resolve_groups(
         preview,
@@ -313,6 +305,38 @@ fn resolve(preview: &Preview) -> Result<(Vec<bool>, Vec<bool>), ()> {
         &identities,
         &groups,
     ))
+}
+
+fn resolve_graph(
+    preview: &Preview,
+    graph: &Graph<'_>,
+    identities: &[String],
+    groups: &[String],
+) -> (Vec<bool>, Vec<bool>) {
+    let overrides = preview
+        .groups
+        .iter()
+        .zip(groups)
+        .filter_map(|(group, name)| {
+            let button_only = group.button_gate && group.toggle_owners.is_empty();
+            group
+                .latched
+                .or(button_only.then_some(false))
+                .map(|open| (name.as_str(), open))
+        })
+        .chain([(BLOCKED_GROUP, false)])
+        .collect();
+    let visible = graph.visibility(&graph.initial_on(), &overrides);
+    (
+        identities
+            .iter()
+            .map(|name| visible.nodes.contains(name.as_str()))
+            .collect(),
+        groups
+            .iter()
+            .map(|name| visible.groups[name.as_str()])
+            .collect(),
+    )
 }
 
 fn preview_graph<'a>(
