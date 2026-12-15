@@ -2,10 +2,11 @@ use scene_logic::{
     uv::{TextureSize, UvRect},
     window::{Fill, OutputLimits, SliceMode, Window},
 };
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 thread_local! {
     static PATCHES: RefCell<Vec<[u32; 10]>> = const { RefCell::new(Vec::new()) };
+    static OUTPUT: Cell<[u32; 2]> = const { Cell::new([0; 2]) };
 }
 
 #[unsafe(no_mangle)]
@@ -27,9 +28,7 @@ pub extern "C" fn window_patches(
 ) -> usize {
     PATCHES.with_borrow_mut(|patches| {
         patches.clear();
-        let Some(texture) = TextureSize::new(source_width, source_height) else {
-            return 0;
-        };
+        OUTPUT.set([0; 2]);
         let window = Window {
             size: [width, height],
             scale: [sx, sy],
@@ -50,6 +49,16 @@ pub extern "C" fn window_patches(
             max_side,
             max_pixels: u64::from(max_pixels),
         };
+        if source_width == 0 && source_height == 0 {
+            if let Ok(size) = window.output_size(limits) {
+                OUTPUT.set(size);
+                return 1;
+            }
+            return 0;
+        }
+        let Some(texture) = TextureSize::new(source_width, source_height) else {
+            return 0;
+        };
         let Ok(geometry) = window.geometry(texture, UvRect::FULL, limits) else {
             return 0;
         };
@@ -67,8 +76,19 @@ pub extern "C" fn window_patches(
             let th = if patch.repetitions[1] == 1.0 { dh } else { sh };
             patches.push([x, y, sw, sh, dx, dy, dw, dh, tw, th]);
         }
+        OUTPUT.set(geometry.size);
         patches.len()
     })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn window_output_extent(axis: usize) -> u32 {
+    OUTPUT.get()[axis]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn window_patch_count() -> usize {
+    PATCHES.with_borrow(Vec::len)
 }
 
 #[unsafe(no_mangle)]
