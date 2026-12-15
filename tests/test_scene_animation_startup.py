@@ -6,6 +6,7 @@ from browser_support import chromium_path
 import base64
 import io
 import json
+import math
 import plistlib
 import shutil
 from pathlib import Path
@@ -52,16 +53,24 @@ def test_lossless_sheet_matches_individual_renderer(tmp_path):
     frames = animation_raster_frames(prepared, 0, 12)
     for index in set(frames):
         model, movement = prepared['model'], prepared['movement']
-        original = viewer_core._compose_pose_uncached(model, movement, index)
         shared = viewer_core._compose_pose_uncached(
             model, movement, index, bone_draws=prepared['bone_draws'][index])
-        assert [part.bone_name for part in shared] == [part.bone_name for part in original]
-        for part, reference in zip(shared, original):
-            assert part.matrix == pytest.approx(reference.matrix)
-            assert part.tint == reference.tint
-            assert part.image_name == reference.image_name
-            assert part.z == reference.z
-            assert part.blend == reference.blend
+        assert [(part.bone_name, part.image_name) for part in shared] == [
+            ('root', 'synthetic_body'), ('head', 'synthetic_head'),
+        ]
+        # The fixture interpolates x and skew linearly between frames 0, 9 and 17.
+        if index <= 9:
+            x, angle = -14 * index / 9, .12 * index / 9
+        else:
+            progress = (index - 9) / 8
+            x, angle = -14 + 4 * progress, .12 * (1 - progress)
+        sine, cosine = math.sin(angle), math.cos(angle)
+        assert shared[0].matrix == pytest.approx((1, 0, 0, 1, x, 0))
+        assert shared[1].matrix == pytest.approx((cosine, sine, -sine, cosine, x, 34))
+        for part in shared:
+            assert part.tint == (255, 255, 255, 255)
+            assert part.z == 0
+            assert part.blend == (770, 771)
 
     sheet = batch._raster_sheet(tmp_path, entry, 0, 12)
     for index in range(12):
@@ -148,7 +157,7 @@ def test_armature_scopes_each_display_to_its_authored_atlas(tmp_path):
     assert viewer_core._armature_image(model, 'hero', 'left.plist').getpixel((0, 0)) == (255, 0, 0, 255)
     assert viewer_core._armature_image(model, 'hero', 'right.plist').getpixel((0, 0)) == (0, 0, 255, 255)
     assert viewer_core._armature_image(model, 'hero', 'missing.plist') is None
-    placed = viewer_core._compose_pose_uncached(model, model.movements[0], 0)
+    placed = viewer_core.compose_pose(model, model.movements[0], 0)
     by_bone = {sprite.bone_name: sprite.image for sprite in placed}
     assert by_bone['override'].getpixel((0, 0)) == (255, 0, 0, 255)
     assert by_bone['default'].getpixel((0, 0)) == (0, 0, 255, 255)

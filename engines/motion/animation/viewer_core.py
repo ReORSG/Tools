@@ -1175,68 +1175,6 @@ def resolve_armature_images(model: ArmatureModel,
                               + (f' (ほか {len(missing)-35} 件)' if len(missing) > 35 else ''))
 
 
-def easing_percent(ratio: float, easing: int) -> float:
-    """CocoStudio legacy numeric tween codes (non-overshooting curves).
-
-    The Cocos2d 1.x tween enumeration includes sine, quadratic, cubic and
-    quartic variants. Other/custom codes deliberately fall back to linear;
-    guessing a spring or Bezier curve can move the limb outside its endpoints.
-    """
-    t = max(0.0, min(1.0, ratio))
-    if easing == 1:  # Sine_EaseIn
-        return 1.0 - math.cos(t * math.pi / 2.0)
-    if easing == 2:  # Sine_EaseOut (early Cocostudio enum)
-        return math.sin(t * math.pi / 2.0)
-    if easing == 3:  # Sine_EaseInOut
-        return (1.0 - math.cos(math.pi * t)) / 2.0
-    if easing in (4, 7, 10):  # Quad/Cubic/Quart EaseIn
-        return t ** {4: 2, 7: 3, 10: 4}[easing]
-    if easing in (5, 8, 11):  # Quad/Cubic/Quart EaseOut
-        power = {5: 2, 8: 3, 11: 4}[easing]
-        return 1.0 - (1.0 - t) ** power
-    if easing in (6, 9, 12):  # EaseInOut
-        power = {6: 2, 9: 3, 12: 4}[easing]
-        return (2.0 ** (power - 1) * t ** power if t < 0.5
-                else 1.0 - ((-2.0 * t + 2.0) ** power) / 2.0)
-    return t
-
-
-def frame_state(frames: tuple[Mapping[str, Any], ...], index: float) -> Optional[dict[str, Any]]:
-    """Evaluate animation transforms without reinterpreting authored rotations.
-
-    Frame `fi` values are absolute timeline positions. `dI`, `z` and visibility
-    are discrete keyframe properties, whereas spatial transforms are tweened.
-    Rotations must preserve their authored winding (e.g. +5 radians): wrapping
-    to the nearest ±pi path reverses large arm/leg motions.
-    """
-    if not frames:
-        return None
-    positions = [_numeric(f, 'fi') for f in frames]
-    i = max(0, bisect.bisect_right(positions, index) - 1)
-    src = frames[i]
-    result = dict(src)
-    if i + 1 >= len(frames) or not bool(src.get('tweenFrame', True)):
-        return result
-    nextframe = frames[i + 1]
-    f0, f1 = positions[i], positions[i + 1]
-    if f1 <= f0 or index >= f1:
-        return result
-    ratio = easing_percent((index - f0) / (f1 - f0), int(src.get('twE', 0)))
-    for key, default in (('x', 0.0), ('y', 0.0), ('cX', 1.0),
-                         ('cY', 1.0), ('kX', 0.0), ('kY', 0.0)):
-        start = _numeric(src, key, default)
-        end = _numeric(nextframe, key, default)
-        result[key] = start + (end - start) * ratio
-    # Color tween (if authored): same easing as the transform, absent = white.
-    if isinstance(src.get('color'), Mapping) or isinstance(nextframe.get('color'), Mapping):
-        c0 = _color_for_state(src)
-        c1 = _color_for_state(nextframe)
-        result['color'] = dict(zip(('r', 'g', 'b', 'a'),
-                                   (int(round(a + (b - a) * ratio))
-                                    for a, b in zip(c0, c1))))
-    return result
-
-
 def armature_raster_tracks(model: ArmatureModel, bones: list[BoneDef], movement: MovementDef) -> list[dict]:
     def components(node: Mapping[str, Any]) -> list[float]:
         return [_numeric(node, field, default) for field, default in
@@ -1290,67 +1228,6 @@ def armature_raster_tracks(model: ArmatureModel, bones: list[BoneDef], movement:
         } for key in timeline]
         tracks.append(track)
     return tracks
-
-
-def combined_bone_components(rest: Mapping[str, Any],
-                             animation: Optional[Mapping[str, Any]]) -> dict[str, float]:
-    """CocoStudio VERSION_COMBINED: combine frame with bone setup components.
-
-    Bone::update invokes TransformHelp::nodeConcat then subtracts one from the
-    scale components. The original engine used a mutable TweenData; composing
-    into a fresh dict avoids an older engine bug that accumulated rest data.
-    """
-    frame = animation or {}
-    return {
-        'x': _numeric(rest, 'x') + _numeric(frame, 'x'),
-        'y': _numeric(rest, 'y') + _numeric(frame, 'y'),
-        'cX': _numeric(rest, 'cX', 1.0) + _numeric(frame, 'cX', 1.0) - 1.0,
-        'cY': _numeric(rest, 'cY', 1.0) + _numeric(frame, 'cY', 1.0) - 1.0,
-        'kX': _numeric(rest, 'kX') + _numeric(frame, 'kX'),
-        'kY': _numeric(rest, 'kY') + _numeric(frame, 'kY'),
-    }
-
-
-def combined_bone_matrix(rest: Mapping[str, Any],
-                         animation: Optional[Mapping[str, Any]]) -> tuple[float, ...]:
-    """Local matrix for a bone before parent-space inheritance."""
-    return node_matrix(combined_bone_components(rest, animation))
-
-
-@dataclass(frozen=True)
-class CocosBoneWorld:
-    """World *components*, not a parent-matrix product.
-
-    CocoStudio Bone::applyParentTransform transforms the child position with
-    the parent's world matrix, but inherits signed scale by multiplication
-    and skew angles by addition. The resulting world matrix is rebuilt from
-    these components. Matrix multiplication gives a different result for
-    nonuniform scale + skew and for mirrored parents.
-    """
-    x: float
-    y: float
-    sx: float
-    sy: float
-    kx: float
-    ky: float
-
-    @property
-    def matrix(self) -> tuple[float, ...]:
-        return node_matrix({'x': self.x, 'y': self.y,
-                            'cX': self.sx, 'cY': self.sy,
-                            'kX': self.kx, 'kY': self.ky})
-
-
-def cocos_parent_inherit(local: Mapping[str, Any],
-                         parent: Optional[CocosBoneWorld]) -> CocosBoneWorld:
-    x, y = _numeric(local, 'x'), _numeric(local, 'y')
-    sx, sy = _numeric(local, 'cX', 1.0), _numeric(local, 'cY', 1.0)
-    kx, ky = _numeric(local, 'kX'), _numeric(local, 'kY')
-    if parent is None:
-        return CocosBoneWorld(x, y, sx, sy, kx, ky)
-    x, y = matrix_apply(parent.matrix, x, y)
-    return CocosBoneWorld(x, y, sx * parent.sx, sy * parent.sy,
-                          kx + parent.kx, ky + parent.ky)
 
 
 # OpenGL enum values written by Cocos Studio as frame_data.bd_src / bd_dst.
@@ -1555,43 +1432,15 @@ def armature_bone_draws(model: ArmatureModel, movement: MovementDef,
 def _compose_pose_uncached(model: ArmatureModel, movement: MovementDef, frame: float,
                            hidden: frozenset[str] = frozenset(),
                            hair_layer: str = 'original', *,
-                           bone_draws: Mapping[str, ArmatureRasterDraw] | None = None) -> list[PlacedSprite]:
-    """Compute the original pose. Used during precomputation and for subframes."""
-    by_name = {bone.name: bone for bone in model.bones}
-    world: dict[str, CocosBoneWorld] = {}
-    active: set[str] = set()
+                           bone_draws: Mapping[str, ArmatureRasterDraw]) -> list[PlacedSprite]:
+    """Bind evaluated bone draws to textures and particle effects."""
     placed: list[PlacedSprite] = []
-
-    def resolve(bone: BoneDef, depth: int = 0) -> CocosBoneWorld:
-        if bone.name in world:
-            return world[bone.name]
-        if depth > ARMATURE_BONE_LIMIT or bone.name in active:
-            raise ValueError(f'ボーン階層に循環参照があります: {bone.name}')
-        active.add(bone.name)
-        state = frame_state(movement.timelines.get(bone.name, ()), frame)
-        local = combined_bone_components(bone.rest, state)
-        parent_bone = by_name.get(bone.parent)
-        parent = resolve(parent_bone, depth+1) if parent_bone is not None else None
-        resolved = cocos_parent_inherit(local, parent)
-        active.remove(bone.name)
-        world[bone.name] = resolved
-        return resolved
-
     for bone in model.bones:
         timeline = movement.timelines.get(bone.name, ())
-        if bone_draws is None:
-            transform = resolve(bone).matrix
-            state = frame_state(timeline, frame)
-            frame_color = _color_for_state(state)
-            display_index = int(state.get('dI', bone.display_index)) if state else bone.display_index
-            z = bone.z + _numeric(state, 'z') if state else bone.z
-            blend = None
-            sprite_matrix = None
-        else:
-            transform, frame_color, display_index, depth_offset, blend, sprite_matrix = bone_draws[bone.name]
-            if display_index is None:
-                continue
-            z = bone.z + depth_offset
+        transform, frame_color, display_index, depth_offset, blend, sprite_matrix = bone_draws[bone.name]
+        if display_index is None:
+            continue
+        z = bone.z + depth_offset
         if display_index < 0 or display_index >= len(bone.displays) or bone.name in hidden:
             continue
         display = bone.displays[display_index]
@@ -1621,10 +1470,9 @@ def _compose_pose_uncached(model: ArmatureModel, movement: MovementDef, frame: f
             skin_matrix = skin_matrix_for_display(model, bone, display_index)
             sprite_matrix = matrix_mul(transform, skin_matrix)
         if blend is None:
-            if bone_draws is not None:
-                positions = [_numeric(key, 'fi') for key in timeline]
-                index = bisect.bisect_right(positions, frame)
-                state = timeline[max(0, index - 1)] if timeline else None
+            positions = [_numeric(key, 'fi') for key in timeline]
+            index = bisect.bisect_right(positions, frame)
+            state = timeline[max(0, index - 1)] if timeline else None
             blend = _blend_for_state(state)
         placed.append(PlacedSprite(bone.name, name, texture, image,
                                    sprite_matrix, z, blend, frame_color))
@@ -1689,17 +1537,13 @@ def compose_pose(model: ArmatureModel, movement: MovementDef, frame: float,
     """Resolve the authored frame through SceneLogic, reusing cached integer poses."""
     if bone_draws is not None:
         return _compose_pose_uncached(model, movement, frame, hidden, hair_layer, bone_draws=bone_draws)
+    if not isinstance(frame, (int, float)) or not math.isfinite(frame):
+        raise ValueError('Invalid Armature pose frame')
     frame_map = model.pose_cache.get(id(movement))
-    # Use the same key as the animation frames (no quantization drift).
-    base = None
-    if isinstance(frame, (int, float)) and math.isfinite(frame):
-        if frame_map is not None and frame == int(frame):
-            base = frame_map.get(int(frame))
-        if base is None:
-            draws = armature_bone_draws(model, movement, [frame])[frame]
-            return _compose_pose_uncached(model, movement, frame, hidden, hair_layer, bone_draws=draws)
+    base = frame_map.get(frame) if frame_map is not None else None
     if base is None:
-        return _compose_pose_uncached(model, movement, frame, hidden, hair_layer)
+        draws = armature_bone_draws(model, movement, [frame])[frame]
+        return _compose_pose_uncached(model, movement, frame, hidden, hair_layer, bone_draws=draws)
     placed = ([part for part in base if part.bone_name not in hidden]
               if hidden else list(base))
     return adjust_hair_layer(placed, model.bones, hair_layer)
@@ -1960,9 +1804,7 @@ def render_armature(model: ArmatureModel, movement: MovementDef, frame: float,
     # PNG export preserves the transparent background by default.
     bg = CANVAS_BACKGROUND + (255,) if opaque_background else (0,0,0,0)
     output = Image.new('RGBA', (width,height), bg)
-    placed = (compose_pose(model, movement, frame, hidden, hair_layer)
-              if bone_draws is None else _compose_pose_uncached(
-                  model, movement, frame, hidden, hair_layer, bone_draws=bone_draws))
+    placed = compose_pose(model, movement, frame, hidden, hair_layer, bone_draws=bone_draws)
     polys = []
     for item in placed:
         _draw_affine_sprite(output,item,scale,camera,
