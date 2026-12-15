@@ -1,3 +1,4 @@
+use scene_logic::scroll::membership_index;
 use scene_logic::visibility::{Graph, Node, Toggle, ToggleEvent};
 use serde_json::Value;
 use std::cell::RefCell;
@@ -48,6 +49,7 @@ struct InputGroup {
 thread_local! {
     static VISIBLE: RefCell<Vec<bool>> = const { RefCell::new(Vec::new()) };
     static OPEN: RefCell<Vec<bool>> = const { RefCell::new(Vec::new()) };
+    static MEMBERSHIP: RefCell<Vec<Option<usize>>> = const { RefCell::new(Vec::new()) };
 }
 
 fn read_input(bytes: &[u8]) -> Result<Input, serde_json::Error> {
@@ -93,23 +95,19 @@ pub extern "C" fn reach_run() -> u32 {
         };
         VISIBLE.replace(visible);
         OPEN.replace(open);
+        MEMBERSHIP.replace(preview.entries.iter().map(|entry| entry.group).collect());
         1
     })
 }
 
 fn assemble(input: &Input) -> Option<Preview> {
     let mut group_indices = BTreeMap::new();
-    let mut membership = BTreeMap::new();
     let mut groups: Vec<_> = input
         .groups
         .iter()
         .enumerate()
         .map(|(index, group)| {
             group_indices.insert(group.name.as_str(), index);
-            for member in &group.members {
-                // While a draft is edited, the first authored group retains ownership.
-                membership.entry(member.as_str()).or_insert(index);
-            }
             Group {
                 latched: group.latched,
                 button_gate: false,
@@ -117,6 +115,40 @@ fn assemble(input: &Input) -> Option<Preview> {
             }
         })
         .collect();
+    let available = input
+        .entries
+        .iter()
+        .map(|entry| entry.reference.as_str())
+        .collect();
+    let members: Vec<Vec<_>> = input
+        .groups
+        .iter()
+        .map(|group| group.members.iter().map(String::as_str).collect())
+        .collect();
+    let membership = membership_index(
+        &available,
+        input
+            .groups
+            .iter()
+            .zip(&members)
+            .map(|(group, members)| (group.name.as_str(), members.as_slice())),
+    )
+    .map(|membership| {
+        membership
+            .into_iter()
+            .map(|(reference, name)| (reference, group_indices[name]))
+            .collect()
+    })
+    .unwrap_or_else(|_| {
+        // An invalid draft remains editable. The first authored group retains ownership.
+        let mut first = BTreeMap::new();
+        for (index, members) in members.iter().enumerate() {
+            for &reference in members {
+                first.entry(reference).or_insert(index);
+            }
+        }
+        first
+    });
     let mut roots = BTreeMap::new();
     let mut by_reference: BTreeMap<_, Vec<_>> = BTreeMap::new();
     for (index, entry) in input.entries.iter().enumerate() {
@@ -318,4 +350,16 @@ pub extern "C" fn reach_visible(index: usize) -> u32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn reach_open(index: usize) -> u32 {
     OPEN.with_borrow(|open| u32::from(open[index]))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn reach_group(index: usize) -> i32 {
+    MEMBERSHIP.with_borrow(|membership| {
+        membership
+            .get(index)
+            .copied()
+            .flatten()
+            .and_then(|group| i32::try_from(group).ok())
+            .unwrap_or(-1)
+    })
 }

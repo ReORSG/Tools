@@ -642,7 +642,6 @@ const SceneStudio=(()=>{
  }
  function polygon(ctx,points){ctx.beginPath();points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath()}
  function scrollGroups(){const g=state.doc?.data?.scroll_groups;return g&&typeof g==='object'?g:{}}
- function parentScrollGroup(ref){return Object.entries(scrollGroups()).find(([,g])=>g.members?.includes(ref))||null}
  // The original editor recalculates scene visibility from the CURRENT toggle
  // states. A hide event is not a permanent command, and initial ON toggles
  // must affect the first preview frame. Event children can contain toggles.
@@ -699,7 +698,8 @@ const SceneStudio=(()=>{
    previewVisibilityInput=serialized;
   }
   const visibleEntries=ordered.filter((_,index)=>core.reach_visible(index));
-  return {ordered,visibleKeys:new Set(visibleEntries.map(entry=>entry.key)),
+  const assignments=new Map(ordered.map((entry,index)=>[entry.key,groups[core.reach_group(index)]]));
+  return {ordered,assignments,visibleKeys:new Set(visibleEntries.map(entry=>entry.key)),
    visibleGroups:new Set(groupNames.filter((_,index)=>core.reach_open(index))),entries:visibleEntries};
  }
  function groupViewport(ctx,g){
@@ -803,8 +803,8 @@ const SceneStudio=(()=>{
   // Toggle show/hide/viewport events are derived from the ON state, rather
   // than latched as permanent effects. Normal button viewport commands latch.
   if(owner.group==='button'&&events.length){
-   const {visibleGroups}=previewSnapshot(),names=Object.keys(scrollGroups());
-   const source=parentScrollGroup(owner.ref)?.[0]??null,core=clock();
+   const {visibleGroups,assignments}=previewSnapshot(),names=Object.keys(scrollGroups());
+   const source=assignments.get(owner.key)?.[0]??null,core=clock();
    writePreviewLayoutInput(core,JSON.stringify([names.map(name=>[name,visibleGroups.has(name)]),source,events]));
    if(!core.scroll_apply_commands()){
     notice('スクロールグループの操作設定が不正です。',true);
@@ -832,9 +832,9 @@ const SceneStudio=(()=>{
  }
  function paintedPreviewEntries(entries){return previewSnapshot(entries).entries}
  function previewHit(event){
-  const p=toCanvas(event,false),all=paintedPreviewEntries(normalized());
-  for(const ent of all.slice().reverse()){
-   const parent=parentScrollGroup(ent.ref);
+  const p=toCanvas(event,false),{entries,assignments}=previewSnapshot();
+  for(const ent of entries.slice().reverse()){
+   const parent=assignments.get(ent.key);
    if(parent&&!scrollGeometry(scrollGroups()[parent[0]]))continue;
    const offset=parent?groupOffsets.get(parent[0])||{x:0,y:0}:{x:0,y:0};
    const active=ent.group==='toggle button'?(toggleStates.has(ent.key)?toggleStates.get(ent.key):ent.item.default==='on'):false;
@@ -897,7 +897,7 @@ const SceneStudio=(()=>{
   const previewEntries=editor?(editorPreviewSync?previewSnapshot(entries).entries:entries):preview.entries;
   let selectionGeometry=null;
   for(const e of previewEntries){if(editor&&visible.has(e.key))continue;
-   const assigned=parentScrollGroup(e.ref);if(!editor&&assigned&&!preview.visibleGroups.has(assigned[0]))continue;
+   const assigned=preview?.assignments.get(e.key);if(assigned&&!preview.visibleGroups.has(assigned[0]))continue;
    const active=!editor&&(e.group==='button'?pressedButtons.has(e.key):e.group==='toggle button'?(toggleStates.has(e.key)?toggleStates.get(e.key):e.item.default==='on'):false);
    ctx.save();
    if(!editor&&assigned){groupViewport(ctx,scrollDrawRecord(assigned[0],assigned[1]));const pos=groupOffsets.get(assigned[0])||{x:0,y:0};ctx.translate(pos.x,-pos.y)}
