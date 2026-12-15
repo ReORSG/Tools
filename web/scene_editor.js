@@ -707,7 +707,6 @@ const SceneStudio=(()=>{
   return {ordered,visibleKeys:new Set(visibleEntries.map(entry=>entry.key)),
    visibleGroups:new Set(groupNames.filter((_,index)=>core.reach_open(index))),entries:visibleEntries};
  }
- function groupIsVisible(name){return previewSnapshot().visibleGroups.has(name)}
  function groupViewport(ctx,g){
   const frame=scrollFrame(g);
   ctx.beginPath();if(frame)ctx.rect(frame.x,frame.y,frame.w,frame.h);ctx.clip();
@@ -848,10 +847,12 @@ const SceneStudio=(()=>{
   return null;
  }
  function previewScrollGroupAt(event){
-  const p=toCanvas(event,false);
-  const groups=Object.entries(scrollGroups());
-  for(const [name] of groups.reverse())if(groupIsVisible(name)&&previewViewportContains(name,p.x,p.y))return name;
-  return null;
+  const p=toCanvas(event,false),groups=Object.entries(scrollGroups());
+  if(!groups.length)return null;
+  const {visibleGroups}=previewSnapshot(),core=clock();
+  writePreviewLayoutInput(core,JSON.stringify(groups.map(([name,group])=>
+   [visibleGroups.has(name),group?.px,group?.py,group?.width,group?.height])));
+  return groups[core.scroll_pick(p.x,p.y)]?.[0]??null;
  }
  function scrollContent(name){
   const g=scrollGroups()[name],core=scrollGeometry(g);if(!core)return null;

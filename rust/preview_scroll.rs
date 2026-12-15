@@ -75,6 +75,36 @@ pub extern "C" fn scroll_group_override(index: usize) -> i32 {
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn scroll_pick(x: f64, y: f64) -> i32 {
+    let Some(point) = WORLD_TO_CANVAS.unproject([x, y]) else {
+        return -1;
+    };
+    super::preview_layout::with_input(|bytes| {
+        let Ok(groups) = serde_json::from_slice::<Vec<Value>>(bytes) else {
+            return -1;
+        };
+        // The last visible authored group that contains the pointer is picked.
+        groups
+            .iter()
+            .rposition(|group| scroll_candidate(group).is_some_and(|rect| rect.contains(point)))
+            .and_then(|index| i32::try_from(index).ok())
+            .unwrap_or(-1)
+    })
+}
+
+fn scroll_candidate(group: &Value) -> Option<Rect> {
+    if group[0] != true {
+        return None;
+    }
+    ScrollViewport::new(
+        [group[1].as_f64()?, group[2].as_f64()?],
+        [group[3].as_f64()?, group[4].as_f64()?],
+        [false; 2],
+    )
+    .map(|viewport| viewport.rect)
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn scroll_wheel(dx: f64, dy: f64, mode: u32, shift: u32, axes: u32) -> u32 {
     WHEEL.set([0.0; 2]);
     if !dx.is_finite() || !dy.is_finite() {
