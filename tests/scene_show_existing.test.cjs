@@ -114,6 +114,28 @@ test('button preview resolves conditions and loads only the preview Scene',async
  click();
  assert.equal(notices.at(-1),'ゲーム用の遷移先シーン名が不正です。');
 });
+test('a pending preview route redraws scroll commands even if the destination cannot open',async()=>{
+ const doc=root({owner:toggle(true,[{type:'show_scroll_group',group:'panel'}])});
+ const button=doc.assets.ui.button.action;
+ button.events=[{type:'hide_scroll_group',group:'panel'}];
+ button.transition={mode:'normal',scene:'missing_scene'};
+ doc.scroll_groups={panel:{members:[ref('a')]}};
+ let rejectDestination,redraws=0;
+ const notices=[];
+ const {editor,visible}=setup(doc,{
+  state:{route:'scene',doc:{data:doc}},notice:message=>notices.push(message),
+  requestAnimationFrame:()=>{redraws++;},
+  api:()=>new Promise((_,reject)=>{rejectDestination=reject;}),
+ });
+ assert.ok(visible().includes(ref('a')));
+ const pending=editor.applyInteraction(editor.readEntries().find(entry=>entry.name==='action'),true);
+ assert.ok(!visible().includes(ref('a')));
+ assert.equal(redraws,1);
+ rejectDestination(Error('destination unavailable'));
+ await pending;
+ assert.equal(notices.at(-1),'destination unavailable');
+ assert.ok(!visible().includes(ref('a')));
+});
 test('draft root order retains unlisted registries in source order',()=>{
  const doc=root({},['zebra','alpha','middle']);
  doc.asset_order=[ref('zebra'),ref('middle'),ref('zebra'),ref('missing')];

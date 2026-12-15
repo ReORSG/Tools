@@ -836,7 +836,7 @@ const SceneStudio=(()=>{
   if(owner.item.se)playSceneSound(owner.item.se);
   if(owner.item.transition){
    const result=previewTransitionResult(owner.item.transition);
-   if(navigate&&result.destination)return navigatePreview(result.destination);
+   if(navigate&&result.destination){drawSoon();return navigatePreview(result.destination);}
    notice(result.message);
   }
   drawSoon();
