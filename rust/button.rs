@@ -1,5 +1,23 @@
+use scene_logic::asset::{PathError, PathUse};
 use scene_logic::button::{ButtonGeometry, Edges, Part, TextureRole};
+use scene_logic::document::{VisualError, button_appearance};
 use scene_logic::uv::{TextureSize, UvRect};
+use serde_json::Value;
+
+pub fn appearance_issues(input: &str) -> Result<String, String> {
+    let records: Vec<(String, Value)> = scene_logic::json::parse(input)?;
+    let issues: Vec<_> = records
+        .iter()
+        .filter_map(|(reference, record)| {
+            button_appearance(record, PathUse::Authoring)
+                .err()
+                // The authoring migration path still needs to accept generated inputs.
+                .filter(|error| !matches!(error, VisualError::Path(PathError::Generated)))
+                .map(|error| (reference, format!("{error:?}")))
+        })
+        .collect();
+    serde_json::to_string(&issues).map_err(|error| error.to_string())
+}
 
 pub fn geometry(input: &str) -> Result<String, String> {
     let input = scene_logic::json::parse_value(input)?;

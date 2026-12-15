@@ -424,7 +424,9 @@ def validate_scene(document: dict) -> list[dict]:
         elif len(records) != len(set(records)) or any(x not in refs for x in records):
             report('error', f'{label}に重複・存在しない参照があります。')
     from .scene_buttons import appearance_errors, iter_buttons, STATE_KEYS
+    extended_buttons = []
     for label, record in iter_buttons(document):
+        issues_before = len(issues)
         for message in appearance_errors(record):
             report('error', f'{label}: {message}')
         states = record.get('state')
@@ -440,6 +442,17 @@ def validate_scene(document: dict) -> list[dict]:
                     image_ref(layout['right'], f'{label}.{key}.edge_layout.right')
                 if '.events[' in label and ('repeat_width' in record or 'press_scale' in record):
                     image_ref(part, f'{label}.{key}')
+        if len(issues) == issues_before and ('repeat_width' in record or 'press_scale' in record):
+            try:
+                compact_json_bytes(record)
+            except (ValueError, RecursionError):
+                report('error', f'{label}: 状態別画像をJSONで表現できません。')
+            else:
+                extended_buttons.append((label, record))
+    if extended_buttons:
+        from . import scene_logic
+        for label, reason in scene_logic.call('button-appearance-issues', extended_buttons):
+            report('error', f'{label}: ボタンの画像設定が不正です。({reason})')
     from .paths import scene_asset_path_errors
     path_errors = scene_asset_path_errors(path for _, path in path_checks)
     for label, path in path_checks:
