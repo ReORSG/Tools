@@ -5,12 +5,14 @@ from scene data is trusted as a destination except the validated scene key.
 """
 from __future__ import annotations
 
+from hashlib import sha256 as scene_name_digest
 import re
 import os
 import time
 import uuid
 from pathlib import Path
 
+from . import scene_logic
 from .storage import StorageError, atomic_write, safe_relative, sha256
 
 SCENE_KEY = re.compile(r"[a-z][a-z0-9_]{0,127}\Z")
@@ -31,10 +33,20 @@ def scene_path(name: object) -> str:
 
 
 def _assert_unique_target(folder: Path, target: Path, original: Path) -> None:
-    """Reject case-insensitive collisions, even on case-sensitive development OSs."""
-    for candidate in folder.iterdir():
+    """Check the new name and the resulting saved Scene IDs."""
+    names = [target.stem]
+    for candidate in sorted(folder.iterdir()):
         if candidate.name.casefold() == target.name.casefold() and candidate != original:
             raise StorageError('同名のシーンファイルが既に存在します。別のシーン名を指定してください。')
+        if (candidate != original and candidate.suffix == '.json'
+                and valid_scene_name(candidate.stem) and candidate.is_file()):
+            names.append(candidate.stem)
+    try:
+        scene_logic.call('validate-scene-ids', [
+            (name, list(scene_name_digest(name.encode('utf-8')).digest())) for name in names
+        ])
+    except ValueError as error:
+        raise StorageError(f'シーンIDの検証に失敗しました。 {error}') from error
 
 
 def save_scene_document(root: Path, original_relative: str, document: dict, *,
