@@ -31,6 +31,13 @@ pub fn geometry(input: &str) -> Result<String, String> {
             .and_then(|value| u32::try_from(value).ok())
             .ok_or("InvalidBase")
     };
+    let window_pixel = |value: &serde_json::Value| {
+        value
+            .as_f64()
+            .filter(|value| (0.0..=f64::from(u32::MAX)).contains(value) && value.fract() == 0.0)
+            .map(|value| value as u32)
+            .ok_or("InvalidWindowPixels")
+    };
     let texture = TextureSize::new(
         integer(input["source"][0].as_u64())?,
         integer(input["source"][1].as_u64())?,
@@ -59,8 +66,8 @@ pub fn geometry(input: &str) -> Result<String, String> {
     };
     let window = Window {
         size: [
-            integer(input["size"][0].as_u64())?,
-            integer(input["size"][1].as_u64())?,
+            window_pixel(&input["size"][0])?,
+            window_pixel(&input["size"][1])?,
         ],
         scale: [
             input["scale"][0].as_f64().ok_or("InvalidScale")?,
@@ -68,12 +75,12 @@ pub fn geometry(input: &str) -> Result<String, String> {
         ],
         edges: [
             [
-                integer(input["edges"][0].as_u64())?,
-                integer(input["edges"][1].as_u64())?,
+                window_pixel(&input["edges"][0])?,
+                window_pixel(&input["edges"][1])?,
             ],
             [
-                integer(input["edges"][2].as_u64())?,
-                integer(input["edges"][3].as_u64())?,
+                window_pixel(&input["edges"][2])?,
+                window_pixel(&input["edges"][3])?,
             ],
         ],
         mode,
