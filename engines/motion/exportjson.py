@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from functools import lru_cache
-import json
 from pathlib import Path
 
 JSON_SIZE_LIMIT = 20_000_000
@@ -126,10 +125,16 @@ def _collect_matches(folder, fragment, root, directory_cache, paths):
 
 @lru_cache(maxsize=40)
 def _classify_file(path: Path, _mtime_ns: int, size: int) -> str:
-    return classify_document(read_exportjson_document(path, size))
+    from server.scene_logic import call
+    return call('read-exportjson-kind', _read_exportjson(path, size))
 
 
 def read_exportjson_document(path: Path, size: int | None = None):
+    from server.scene_logic import call
+    return call('read-exportjson', _read_exportjson(path, size))
+
+
+def _read_exportjson(path: Path, size: int | None) -> bytes:
     if size is None:
         size = path.stat().st_size
     if size > JSON_SIZE_LIMIT:
@@ -138,4 +143,4 @@ def read_exportjson_document(path: Path, size: int | None = None):
         raw = stream.read(JSON_SIZE_LIMIT + 1)
     if len(raw) > JSON_SIZE_LIMIT:
         raise ValueError('ExportJson のファイルサイズが上限を超えています。')
-    return json.loads(raw.decode('utf-8-sig'))
+    return raw

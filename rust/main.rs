@@ -49,7 +49,12 @@ fn run() -> io::Result<()> {
     if let Some(document) = plist {
         return serde_json::to_writer(io::stdout().lock(), &document?).map_err(io::Error::other);
     }
-    let limit = if operation.as_deref() == Some("classify-buttons") {
+    let limit = if matches!(
+        operation.as_deref(),
+        Some("read-exportjson" | "read-exportjson-kind")
+    ) {
+        animation::EXPORT_JSON_LIMIT
+    } else if operation.as_deref() == Some("classify-buttons") {
         64 * 1024 * 1024
     } else if matches!(
         operation.as_deref(),
@@ -98,6 +103,8 @@ fn run() -> io::Result<()> {
         Some("animation-raster-frames") => animation::raster_frames(&input),
         Some("ambiguous-animation-sprites") => animation::ambiguous_sprites(&input),
         Some("classify-exportjson") => animation::classify_exportjson(&input),
+        Some("read-exportjson") => animation::read_exportjson(&input, false),
+        Some("read-exportjson-kind") => animation::read_exportjson(&input, true),
         Some("resolve-animation-dependencies") => animation::dependencies(&input),
         Some("animation-bone-matrices") => animation::bone_matrices(&input),
         Some("animation-widget-matrices") => widget::matrices(&input),

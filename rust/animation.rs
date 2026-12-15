@@ -1,7 +1,26 @@
 use scene_logic::animation::{Bone, Timeline, Transform, frame_at, pose};
 use scene_logic::asset::{AssetPath, PathUse};
-use scene_logic::export::{Catalog, ExportError, Kind, Sprite, SpriteIndex, classify};
+use scene_logic::export::{
+    Catalog, ExportDocument, ExportError, Kind, Sprite, SpriteIndex, classify,
+};
 use std::collections::BTreeSet;
+
+pub const EXPORT_JSON_LIMIT: usize = 20_000_000;
+
+pub fn read_exportjson(input: &str, kind_only: bool) -> Result<String, String> {
+    let document = ExportDocument::parse(input.as_bytes(), EXPORT_JSON_LIMIT)
+        .map_err(|error| format!("Invalid ExportJson: {error:?}"))?;
+    let family = match document.kind() {
+        Kind::Armature => "armature",
+        Kind::Widget if document.raw()["widgetTree"].is_object() => "ui",
+        Kind::Widget => return Err("Unsupported ExportJson structure".into()),
+    };
+    if kind_only {
+        Ok(serde_json::json!(family).to_string())
+    } else {
+        Ok(document.raw().to_string())
+    }
+}
 
 fn dependency_path(value: &serde_json::Value) -> Result<AssetPath<'_>, &'static str> {
     let path = value.as_str().ok_or("Invalid dependency path")?;
