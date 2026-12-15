@@ -182,7 +182,7 @@ def _bool(value: Any, field: str) -> bool:
     raise ValueError(f"{field}: 真偽値が必要です")
 
 
-def parse_frame(name: str, item: Mapping[str, Any]) -> Frame:
+def _frame_request(name: str, item: Mapping[str, Any]) -> dict:
     """Parse common cocos2d/TexturePacker rectangle-based frame variants."""
     rect_key = next((key for key in RECT_KEYS if key in item), None)
     if rect_key is not None:
@@ -221,36 +221,62 @@ def parse_frame(name: str, item: Mapping[str, Any]) -> Frame:
     else:
         source_width, source_height = trimmed_width, trimmed_height
 
-    color_rect = next((key for key in ("spriteColorRect", "sourceColorRect", "sourceRect") if key in item), None)
-    if color_rect is not None:
-        trim_x, trim_y, _, _ = _rect(item[color_rect], f"{name}.{color_rect}")
-    elif "cornerOffset" in item:
-        trim_x, trim_y = _pair(item["cornerOffset"], f"{name}.cornerOffset")
-    else:
-        if "spriteOffset" in item or "offset" in item:
-            offset_x, offset_y = _offset_pair(
-                item.get("spriteOffset", item.get("offset")), f"{name}.offset"
-            )
-        else:
-            # plist format 0 records the center shift in two scalar keys.
-            offset_x = _as_real(item.get("offsetX", 0), f"{name}.offsetX")
-            offset_y = _as_real(item.get("offsetY", 0), f"{name}.offsetY")
-        trim_x = _as_int((source_width - trimmed_width) / 2 + offset_x, f"{name}.trimX")
-        # cocos2d offsets use a bottom-left (Y-up) coordinate system.
-        trim_y = _as_int((source_height - trimmed_height) / 2 - offset_y, f"{name}.trimY")
-
-    if x < 0 or y < 0 or min(trimmed_width, trimmed_height, source_width, source_height) <= 0:
-        raise ValueError(f"{name}: 座標とサイズは正の範囲である必要があります")
-    if rect_width <= 0 or rect_height <= 0:
-        raise ValueError(f"{name}: textureRect/frame のサイズが不正です")
-    if trim_x < 0 or trim_y < 0 or trim_x + trimmed_width > source_width or trim_y + trimmed_height > source_height:
-        raise ValueError(f"{name}: トリミング領域が元画像サイズを超えています")
-    # cocos2d textureRect/frame are logical sizes. frameRect uses packed sizes.
     expected_rect = (trimmed_height, trimmed_width) if rect_key == "frameRect" and rotated else (trimmed_width, trimmed_height)
     if (rect_width, rect_height) != expected_rect:
         raise ValueError(f"{name}: 配置矩形と spriteSize の寸法が一致しません")
-    return Frame(name, x, y, trimmed_width, trimmed_height,
-                 source_width, source_height, trim_x, trim_y, rotated)
+    request = {
+        "frame": [x, y, trimmed_width, trimmed_height], "rotated": rotated,
+        "spriteSize": [trimmed_width, trimmed_height],
+        "sourceSize": [source_width, source_height],
+    }
+    color_rect = next((key for key in ("spriteColorRect", "sourceColorRect", "sourceRect") if key in item), None)
+    if color_rect is not None:
+        request["cornerOffset"] = _rect(item[color_rect], f"{name}.{color_rect}")[:2]
+    elif "cornerOffset" in item:
+        request["cornerOffset"] = _pair(item["cornerOffset"], f"{name}.cornerOffset")
+    elif "spriteOffset" in item or "offset" in item:
+        request["offset"] = _offset_pair(item.get("spriteOffset", item.get("offset")), f"{name}.offset")
+    else:
+        request["offset"] = [_as_real(item.get("offsetX", 0), f"{name}.offsetX"),
+                             _as_real(item.get("offsetY", 0), f"{name}.offsetY")]
+    return request
+
+
+def parse_frames(entries):
+    from server import scene_logic
+
+    batch_size = 1024
+    for start in range(0, len(entries), batch_size):
+        batch = []
+        for name, item in entries[start:start + batch_size]:
+            try:
+                request = _frame_request(name, item)
+            except (ValueError, TypeError, KeyError) as error:
+                request = error
+            batch.append((name, request))
+        requests = [request for _, request in batch if not isinstance(request, Exception)]
+        results = []
+        if requests:
+            results = scene_logic.call("atlas-frame-geometry", requests)
+            if len(results) != len(requests):
+                raise ValueError("SceneLogic returned an incomplete atlas frame batch")
+        evaluated = iter(results)
+        for name, request in batch:
+            if isinstance(request, Exception):
+                yield name, request
+                continue
+            result = next(evaluated)
+            if "error" in result:
+                yield name, ValueError(f"{name}: 配置矩形またはトリミング領域が不正です")
+            else:
+                yield name, Frame(name, *result["frame"])
+
+
+def parse_frame(name: str, item: Mapping[str, Any]) -> Frame:
+    _, frame = next(parse_frames([(name, item)]))
+    if isinstance(frame, Exception):
+        raise frame
+    return frame
 
 
 def _relative_texture_path(plist_path: Path, filename: str) -> Optional[Path]:
@@ -394,13 +420,11 @@ def load_atlas(
     from server.scene_atlas import restoration_plans
 
     parsed: list[Frame] = []
-    for name, item in entries:
-        try:
-            frame = parse_frame(name, item)
-        except (ValueError, TypeError, KeyError) as exc:
-            warnings.append(str(exc))
-            continue
-        parsed.append(frame)
+    for _, frame in parse_frames(entries):
+        if isinstance(frame, Exception):
+            warnings.append(str(frame))
+        else:
+            parsed.append(frame)
     frames = []
     for frame, result in zip(parsed, restoration_plans(image.size, parsed)):
         if 'error' in result:
@@ -2288,8 +2312,9 @@ def _load_ui_textures(model: UIAnimationModel, root: dict[str, Any]) -> None:
                 entries, _warnings, _images = _frame_entries(plist_root.get('frames', {}))
                 if not page_names:
                     page_names = [_normal_name(sprite_name) for sprite_name, _ in entries]
-                for sprite_name, desc in entries:
-                    frame = parse_frame(sprite_name, desc)
+                for sprite_name, frame in parse_frames(entries):
+                    if isinstance(frame, Exception):
+                        raise frame
                     # Keep placeholders bounded even for unusually large atlases.
                     iw, ih = min(frame.source_width, 8192), min(frame.source_height, 8192)
                     if iw * ih <= UI_MAX_RENDER_PIXELS:

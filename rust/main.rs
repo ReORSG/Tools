@@ -101,6 +101,7 @@ fn run() -> io::Result<()> {
         Some("scroll-event-plan") => scroll_edit::event_plan(&input),
         Some("atlas-restore") => atlas::restore(&input),
         Some("atlas-restore-batch") => atlas::restore_batch(&input),
+        Some("atlas-frame-geometry") => atlas::frame_geometry_batch(&input),
         Some("atlas-texture-candidates") => atlas::texture_candidates(&input),
         Some("retain-bgm") => audio::retain_bgm(&input),
         Some("select-bgm") => audio::select_registration(&input),

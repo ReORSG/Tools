@@ -212,12 +212,11 @@ def _candidates(root: Path, wanted: set):
             frame_entries, frame_warnings, _ = bridge.viewer_core._frame_entries(data['frames'])
             warnings.extend(f'{relative}: {message}' for message in frame_warnings)
             relevant = bool(legacy_ids)
-            for name, item in frame_entries:
-                try:
-                    frame = bridge.viewer_core.parse_frame(name, item)
+            for name, frame in bridge.viewer_core.parse_frames(frame_entries):
+                if isinstance(frame, Exception):
+                    warnings.append(f'{relative} / {name}: {frame}')
+                else:
                     relevant |= (frame.source_width, frame.source_height) in sizes
-                except (ValueError, TypeError, KeyError) as exc:
-                    warnings.append(f'{relative} / {name}: {exc}')
             if not relevant:
                 continue
             atlas = _load_source_atlas(root, path, decoded=decoded)

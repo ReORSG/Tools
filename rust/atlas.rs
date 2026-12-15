@@ -1,9 +1,56 @@
 use scene_logic::asset::{AssetPath, PathUse, TextureStorage};
-use scene_logic::atlas::{AtlasTexture, Frame, Rotation, Trim, plist_texture};
+use scene_logic::atlas::{AtlasTexture, Frame, Rotation, Trim, frame_geometry, plist_texture};
 use scene_logic::plist::Value as Plist;
 use scene_logic::uv::{PixelRect, TextureSize, UvRect};
 use std::collections::BTreeMap;
 use std::rc::Rc;
+
+pub fn frame_geometry_batch(input: &str) -> Result<String, String> {
+    let frames: Vec<serde_json::Value> = scene_logic::json::parse(input)?;
+    let results: Vec<_> = frames
+        .iter()
+        .map(|frame| {
+            let mut fields = BTreeMap::new();
+            for key in [
+                "frame",
+                "spriteSize",
+                "sourceSize",
+                "cornerOffset",
+                "offset",
+            ] {
+                if let Some(values) = frame[key].as_array() {
+                    let values = values
+                        .iter()
+                        .map(|value| value.as_f64().map(|number| Rc::new(Plist::Real(number))))
+                        .collect::<Option<Vec<_>>>();
+                    let Some(values) = values else {
+                        return serde_json::json!({"error":"Invalid atlas frame geometry"});
+                    };
+                    fields.insert(key.to_owned(), Rc::new(Plist::Array(values)));
+                }
+            }
+            fields.insert(
+                "rotated".into(),
+                Rc::new(Plist::Boolean(frame["rotated"] == true)),
+            );
+            fields.insert("name".into(), Rc::new(Plist::String("frame".into())));
+            match frame_geometry(&Plist::Object(fields)) {
+                Ok(frames) => {
+                    let frame = frames["frame"];
+                    let [x, y] = frame.packed_origin();
+                    let [sw, sh] = frame.packed_size();
+                    let rotated = frame.rotation() == Rotation::Clockwise;
+                    let [tw, th] = if rotated { [sh, sw] } else { [sw, sh] };
+                    let [width, height] = frame.original().extent().map(|value| value as u32);
+                    let [ox, oy] = frame.trim_origin();
+                    serde_json::json!({"frame":[x,y,tw,th,width,height,ox,oy,rotated]})
+                }
+                Err(_) => serde_json::json!({"error":"Invalid atlas frame geometry"}),
+            }
+        })
+        .collect();
+    serde_json::to_string(&results).map_err(|error| error.to_string())
+}
 
 pub fn texture_candidates(input: &str) -> Result<String, String> {
     let request = scene_logic::json::parse_value(input)?;
