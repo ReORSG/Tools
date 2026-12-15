@@ -12,9 +12,16 @@ from .storage import safe_relative
 
 def resource_findings(root: Path, document: dict) -> list[dict[str, str]]:
     try:
-        diagnostics = call('scene-load-checks', document)
+        result = {'Ok': call('scene-load-checks', document)}
     except ValueError as error:
-        return [{'severity': 'warning', 'message': f'ゲーム用の素材ロード計画を作成できませんでした。 {error}'}]
+        result = {'Err': str(error)}
+    return planned_resource_findings(root, result)
+
+
+def planned_resource_findings(root: Path, result: dict) -> list[dict[str, str]]:
+    if (failure := result.get('Err')) is not None:
+        return [{'severity': 'warning', 'message': f'ゲーム用の素材ロード計画を作成できませんでした。 {failure}'}]
+    diagnostics = result['Ok']
 
     findings = []
     if issue := diagnostics['transition_issue']:

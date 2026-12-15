@@ -4,6 +4,7 @@ use scene_logic::{
     document::{
         AudioBindings, AudioSelection, SceneDocument, VisualError, button_transitions, image_source,
     },
+    layout::SceneLayout,
     loading::{Priority, Stage, Usage},
     migration::CURRENT_SCENE_VERSION,
     transition::{Controller, Identity, SceneName},
@@ -53,19 +54,26 @@ pub fn scene_image_source_errors(input: &str) -> Result<String, String> {
 
 pub fn diagnostics(input: &str) -> Result<String, String> {
     let document: SceneDocument = scene_logic::json::parse(input)?;
+    let layout = document.layout().map_err(|error| format!("{error:?}"))?;
+    Ok(diagnostics_for_layout(&document, &layout)?.to_string())
+}
+
+pub fn diagnostics_for_layout(
+    document: &SceneDocument,
+    layout: &SceneLayout<'_, Value>,
+) -> Result<Value, String> {
     let name = SceneName::new(&document.scene)
         .filter(|_| document.version == CURRENT_SCENE_VERSION)
         .ok_or("Invalid runtime Scene name")?;
-    let layout = document.layout().map_err(|error| format!("{error:?}"))?;
-    let transition_issue = button_transitions(&layout)
+    let transition_issue = button_transitions(layout)
         .err()
         .map(|(reference, error)| json!({"reference": reference.as_str(), "reason": format!("{error:?}")}));
     let graph = document
-        .visibility_graph(&layout)
+        .visibility_graph(layout)
         .map_err(|error| format!("{error:?}"))?;
     let empty = BTreeSet::new();
     let visible = graph.visibility(&graph.initial_on(), &BTreeMap::new());
-    let audio = AudioBindings::from_layout(&layout).map_err(|error| format!("{error:?}"))?;
+    let audio = AudioBindings::from_layout(layout).map_err(|error| format!("{error:?}"))?;
     let bgm = match audio.select_bgm(BgmSelection::Automatic) {
         Ok(AudioSelection::Play(track)) => Some(track.reference),
         Ok(AudioSelection::Keep | AudioSelection::Silence) => None,
@@ -83,7 +91,7 @@ pub fn diagnostics(input: &str) -> Result<String, String> {
     let mut resources: BTreeMap<&str, BTreeSet<Usage<'_>>> = BTreeMap::new();
     for stage in [Stage::Entry, Stage::Visible] {
         let plan = document
-            .load_plan(&layout, &ticket, stage, &visible.nodes, &empty, bgm)
+            .load_plan(layout, &ticket, stage, &visible.nodes, &empty, bgm)
             .map_err(|error| format!("{error:?}"))?;
         for (&path, resource) in plan.resources() {
             resources.entry(path).or_default().extend(
@@ -103,5 +111,5 @@ pub fn diagnostics(input: &str) -> Result<String, String> {
             Some(json!({"path": path, "required": priority == Priority::Required, "references": references}))
         })
         .collect();
-    Ok(json!({"resources": checks, "transition_issue": transition_issue}).to_string())
+    Ok(json!({"resources": checks, "transition_issue": transition_issue}))
 }

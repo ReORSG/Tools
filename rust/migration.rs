@@ -25,7 +25,8 @@ pub fn preview_document(input: &str, limit: usize) -> Result<String, String> {
         .iter()
         .map(|reference| reference.as_str())
         .collect();
-    Ok(json!({"data": document, "layers": layers}).to_string())
+    let diagnostics = super::load_plan::diagnostics_for_layout(&scene, &layout);
+    Ok(json!({"data": document, "layers": layers, "diagnostics": diagnostics}).to_string())
 }
 
 pub fn generated_references(input: &str) -> Result<String, String> {
