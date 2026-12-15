@@ -1,4 +1,7 @@
 #[cfg(target_arch = "wasm32")]
+mod preview_audio;
+
+#[cfg(target_arch = "wasm32")]
 #[path = "preview_text.rs"]
 mod preview_text;
 
