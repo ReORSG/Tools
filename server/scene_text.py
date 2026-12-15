@@ -15,10 +15,8 @@ from PIL import Image, ImageDraw, ImageFont
 from engines.json_encoding import compact_json_bytes
 
 from . import scene_logic
-from .asset_dictionary import validate_asset_path
-from .paths import checked_path, FONT_EXTENSIONS
+from .paths import checked_path
 from .storage import MAX_READ, read_bytes
-from .scene_source_migration import is_generated_path
 
 TEXT_FIELDS = frozenset({'text', 'offset_x', 'offset_y', 'font', 'font_size', 'color'})
 TEXT_OWNER_GROUPS = ('image', 'button', 'toggle button', 'window', 'animation')
@@ -35,15 +33,6 @@ TEXT_VALIDATION_ERRORS = {
     5: 'フォントは ./assets/ 配下のTTF・OTF・TTCファイルを指定してください。',
     6: '色は #RRGGBBAA 形式で指定してください。',
 }
-
-
-def font_path(value: object) -> str:
-    if (not isinstance(value, str) or len(value) > 4096
-            or not value.startswith('./assets/') or Path(value).suffix.lower() not in FONT_EXTENSIONS
-            or is_generated_path(value)):
-        raise ValueError('フォントは ./assets/ 配下のTTF・OTF・TTCファイルを指定してください。')
-    validate_asset_path(value[len('./assets/'):])
-    return value[2:]
 
 
 def validate_text_batch(labels: list) -> tuple[list[list[str]], list]:
@@ -65,17 +54,12 @@ def validate_text_batch(labels: list) -> tuple[list[list[str]], list]:
     results = scene_logic.call('validate-text-labels', [label for _, label in pending])
     if len(results) != len(pending):
         raise ValueError('テキストの検証結果の件数が一致しません。')
-    for (index, label), result in zip(pending, results):
+    for (index, _), result in zip(pending, results):
         code = result['code']
         if code:
             findings[index].append(TEXT_VALIDATION_ERRORS[code])
             continue
-        try:
-            font_path(label['font'])
-        except ValueError as error:
-            findings[index].append(str(error))
-        else:
-            styles[index] = result
+        styles[index] = result
     return findings, styles
 
 
@@ -140,13 +124,11 @@ def document_text_errors(document) -> list[str]:
     return _validate_document_text(document)[0]
 
 
-def _load_font(root: Path, reference: str, size: int):
-    relative = font_path(reference)
+def _load_font(root: Path, relative: str, face: int, size: int):
     checked_path(root, 'font', relative, must_exist=True)
     raw = read_bytes(root, relative, MAX_FONT_BYTES)
     try:
-        # TTC uses the first face; same explicit asset and face in all previews.
-        return ImageFont.truetype(io.BytesIO(raw), size=size, index=0)
+        return ImageFont.truetype(io.BytesIO(raw), size=size, index=face)
     except (OSError, ValueError) as error:
         raise ValueError('フォントファイルを読み込めません。TTF・OTF・TTCの内容を確認してください。') from error
 
@@ -174,8 +156,8 @@ def document_text_resource_errors(root: Path, document) -> list[str]:
     total_pixels = 0
     # Bound the number of simultaneously retained font byte buffers.
     @lru_cache(maxsize=4)
-    def get_font(reference, size):
-        return _load_font(root, reference, size)
+    def get_font(relative, face, size):
+        return _load_font(root, relative, face, size)
 
     def measurements():
         for reference, label, style in valid:
@@ -183,7 +165,8 @@ def document_text_resource_errors(root: Path, document) -> list[str]:
             if key in seen:
                 continue
             try:
-                bounds = _measure_text(label, get_font(label['font'], label['font_size']), style['spacing'])
+                font = get_font(style['font_path'], style['font_face'], label['font_size'])
+                bounds = _measure_text(label, font, style['spacing'])
             except (OSError, ValueError, TypeError, OverflowError) as error:
                 yield reference, None, str(error)
             else:
@@ -215,7 +198,7 @@ def text_raster(root: Path, label: dict) -> dict:
     if findings[0]:
         raise ValueError(findings[0][0])
     style = styles[0]
-    font = _load_font(root, label['font'], label['font_size'])
+    font = _load_font(root, style['font_path'], style['font_face'], label['font_size'])
     spacing = style['spacing']
     bounds = _measure_text(label, font, spacing)
     (width, height), (x, y) = _checked_raster(scene_logic.call('text-raster-bounds', [bounds])[0])

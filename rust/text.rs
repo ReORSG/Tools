@@ -15,6 +15,8 @@ pub fn validate_labels(input: &str) -> Result<String, String> {
             match label(value) {
                 Ok(label) => serde_json::json!({
                     "code": 0, "spacing": label.line_spacing(), "rgba": label.rgba(),
+                    "font_path": format!("assets/{}", label.font().relative()),
+                    "font_face": label.font().face(),
                 }),
                 Err(error) => serde_json::json!({"code": error_code(error)}),
             }
