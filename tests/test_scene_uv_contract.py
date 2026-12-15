@@ -45,6 +45,8 @@ def test_source_uv_pixel_contract(size, rect):
 @pytest.mark.unit
 @pytest.mark.compatibility
 def test_source_uv_corner_cases():
+    assert uv_json_to_rect({'u0': '0.0625', 'v0': 0.1875, 'u1': 0.3125, 'v1': 0.4375},
+                          (8, 8)) == (0, 2, 2, 2)
     with pytest.raises(ValueError):
         validate_uv_rect((0, 0, 0, 10), (100, 100))
     with pytest.raises(ValueError):

@@ -15,10 +15,9 @@ from typing import Any
 from PIL import Image
 
 from .scene_render import _asset_path, MAX_SOURCE_PIXELS, MAX_OUTPUT_PIXELS, MAX_IMAGE_SIDE
-
+from .scene_uv_coordinates import convert
 from .scene_windows import window_plan
 
-UV_JSON_DIGITS = 10
 PREVIEW_MAX_SIDE = 1400
 PREVIEW_MAX_PIXELS = 1_400_000
 UV_KEYS = ('u0', 'v0', 'u1', 'v1')
@@ -40,14 +39,8 @@ def validate_uv_rect(rect: Any, image_size: tuple[int, int]) -> tuple[int, int, 
 
 
 def uv_rect_to_json(rect: Any, image_size: tuple[int, int]) -> dict[str, float]:
-    width, height = image_size
-    x, y, w, h = validate_uv_rect(rect, image_size)
-    return {
-        'u0': round(x / width, UV_JSON_DIGITS),
-        'v0': round(y / height, UV_JSON_DIGITS),
-        'u1': round((x + w) / width, UV_JSON_DIGITS),
-        'v1': round((y + h) / height, UV_JSON_DIGITS),
-    }
+    pixels = validate_uv_rect(rect, image_size)
+    return dict(zip(UV_KEYS, convert('from_pixels', tuple(image_size), pixels)))
 
 
 def uv_json_to_rect(raw: Any, image_size: tuple[int, int]) -> tuple[int, int, int, int]:
@@ -68,11 +61,14 @@ def uv_json_to_rect(raw: Any, image_size: tuple[int, int]) -> tuple[int, int, in
     if values['u1'] <= values['u0'] or values['v1'] <= values['v0']:
         raise ValueError('UVの終点は始点より大きくしてください。')
     width, height = image_size
-    x0 = round(values['u0'] * width)
-    y0 = round(values['v0'] * height)
-    x1 = round(values['u1'] * width)
-    y1 = round(values['v1'] * height)
-    return validate_uv_rect((x0, y0, x1-x0, y1-y0), image_size)
+    if width < 1 or height < 1 or width * height > MAX_SOURCE_PIXELS:
+        raise ValueError('元画像の画素数が上限を超えています。')
+    try:
+        return convert('from_uv', tuple(image_size), tuple(values[key] for key in UV_KEYS))
+    except ValueError as error:
+        if str(error) != 'PixelRect':
+            raise
+        raise ValueError(f'UV範囲が画像 {width}×{height} の内側に収まりません。') from error
 
 
 def _rect_from_object(raw: Any, size: tuple[int, int]) -> tuple[int, int, int, int]:
