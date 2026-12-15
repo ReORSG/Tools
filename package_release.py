@@ -5,8 +5,12 @@ The archives are written next to the project directory, never inside it.
 """
 from __future__ import annotations
 
+import json
 from pathlib import Path
+import subprocess
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
+
+from server.scene_logic import bundled_path
 
 PROJECT_DIR = Path(__file__).resolve().parent
 OUTPUT_DIR = PROJECT_DIR.parent
@@ -39,14 +43,18 @@ def files_under(folder: Path) -> list[Path]:
     return included
 
 
-def create_archive(destination: Path, root: Path, prefix: str) -> int:
-    files = files_under(root)
+def create_archive(destination: Path, root: Path, prefix: str, bridge: Path | None = None) -> int:
+    bridge_path = bundled_path()
+    files = [(file, file.relative_to(root), 0o100644) for file in files_under(root)
+             if bridge is None or file.relative_to(root) != bridge_path]
+    if bridge is not None:
+        files.append((bridge, bridge_path, 0o100755))
     with ZipFile(destination, "w", ZIP_DEFLATED, compresslevel=COMPRESSION_LEVEL, allowZip64=True) as zf:
-        for file in files:
-            name = f"{prefix}/{file.relative_to(root).as_posix()}"
+        for file, relative, mode in files:
+            name = f"{prefix}/{relative.as_posix()}"
             info = ZipInfo(name, date_time=ZIP_TIMESTAMP)
             info.compress_type = ZIP_DEFLATED
-            info.external_attr = 0o100644 << 16
+            info.external_attr = mode << 16
             zf.writestr(info, file.read_bytes(), compress_type=ZIP_DEFLATED, compresslevel=COMPRESSION_LEVEL)
         bad = zf.testzip()
         if bad is not None:
@@ -54,10 +62,25 @@ def create_archive(destination: Path, root: Path, prefix: str) -> int:
     return len(files)
 
 
+def build_bridge() -> Path:
+    command = ('cargo', 'build', '--release', '--offline', '--locked', '--bin',
+               'scene-tools-bridge', '--message-format=json-render-diagnostics')
+    process = subprocess.run(command, cwd=PROJECT_DIR, check=False, capture_output=True, text=True,
+                             encoding='utf-8')
+    if process.returncode:
+        raise RuntimeError(f'SceneLogic のビルドに失敗しました。\n{process.stderr}\n{process.stdout}')
+    for line in process.stdout.splitlines():
+        message = json.loads(line)
+        if (message.get('reason') == 'compiler-artifact' and message.get('executable')
+                and message['target']['name'] == 'scene-tools-bridge'):
+            return Path(message['executable'])
+    raise RuntimeError('SceneLogic の実行ファイルが見つかりません。')
+
+
 def main() -> None:
     suite = OUTPUT_DIR / SUITE_FILENAME
     docs = OUTPUT_DIR / DOCS_FILENAME
-    count = create_archive(suite, PROJECT_DIR, ARCHIVE_ROOT)
+    count = create_archive(suite, PROJECT_DIR, ARCHIVE_ROOT, bridge=build_bridge())
     doc_count = create_archive(docs, PROJECT_DIR / DOCS_DIRNAME, DOCS_DIRNAME)
     print(f"{suite} ({count} files)")
     print(f"{docs} ({doc_count} files)")
