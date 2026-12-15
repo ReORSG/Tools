@@ -1,8 +1,11 @@
 use scene_logic::asset::{AssetPath, PathUse, TextureStorage};
-use scene_logic::atlas::{AtlasTexture, Frame, Rotation, Trim, frame_geometry, plist_texture};
+use scene_logic::atlas::{
+    AtlasError, AtlasTexture, Frame, Rotation, Trim, frame_geometry, plist_texture, select_texture,
+};
 use scene_logic::plist::Value as Plist;
 use scene_logic::uv::{PixelRect, TextureSize, UvRect};
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::rc::Rc;
 
 pub fn frame_geometry_batch(input: &str) -> Result<String, String> {
@@ -54,6 +57,40 @@ pub fn frame_geometry_batch(input: &str) -> Result<String, String> {
 
 pub fn texture_candidates(input: &str) -> Result<String, String> {
     let request = scene_logic::json::parse_value(input)?;
+    serde_json::to_string(&texture_tiers(&request)?).map_err(|error| error.to_string())
+}
+
+pub fn resolve_texture(input: &str) -> Result<String, String> {
+    let request = scene_logic::json::parse_value(input)?;
+    let root = request["root"].as_str().ok_or("Invalid atlas directory")?;
+    let root = Path::new(root)
+        .canonicalize()
+        .map_err(|error| error.to_string())?;
+    for tier in texture_tiers(&request)? {
+        let matches: Vec<_> = tier
+            .iter()
+            .filter_map(|candidate| {
+                let path = root.join(candidate).canonicalize().ok()?;
+                let relative = path.strip_prefix(&root).ok()?;
+                if !path.is_file() {
+                    return None;
+                }
+                relative.to_str().map(str::to_owned)
+            })
+            .collect();
+        match select_texture(matches.iter().map(String::as_str)) {
+            Ok(path) => return Ok(serde_json::json!({"path":path}).to_string()),
+            Err(AtlasError::TextureMissing) => {}
+            Err(AtlasError::TextureAmbiguous) => {
+                return Ok(serde_json::json!({"ambiguous":true}).to_string());
+            }
+            Err(error) => return Err(format!("{error:?}")),
+        }
+    }
+    Ok("{}".into())
+}
+
+fn texture_tiers(request: &serde_json::Value) -> Result<Vec<Vec<String>>, String> {
     let filename = request["filename"]
         .as_str()
         .ok_or("Invalid atlas filename")?;
@@ -91,7 +128,7 @@ pub fn texture_candidates(input: &str) -> Result<String, String> {
     if !page_candidates.is_empty() {
         tiers.push(page_candidates);
     }
-    serde_json::to_string(&tiers).map_err(|error| error.to_string())
+    Ok(tiers)
 }
 
 fn external_tiers(

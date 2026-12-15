@@ -30,23 +30,18 @@ def choose_atlas_texture(
         return chosen
 
     from server.scene_logic import call
-    tiers = call('atlas-texture-candidates', {
+    root = plist_path.parent.resolve()
+    result = call('resolve-atlas-texture', {
+        'root': str(root),
         'filename': plist_path.name,
         'metadata': {key: metadata[key] for key in ('realTextureFileName', 'textureFileName')
                      if isinstance(metadata.get(key), str)},
         'pages': list(pages),
     })
-    root = plist_path.parent.resolve()
-    for tier in tiers:
-        matches = set()
-        for name in tier:
-            path = (root / name).resolve()
-            if root in path.parents and path.is_file():
-                matches.add(path)
-        if len(matches) > 1:
-            raise ValueError('候補のテクスチャ画像が複数あります。使用する画像を指定してください。')
-        if matches:
-            return matches.pop()
+    if result.get('ambiguous'):
+        raise ValueError('候補のテクスチャ画像が複数あります。使用する画像を指定してください。')
+    if 'path' in result:
+        return root / result['path']
     raise FileNotFoundError('テクスチャ画像がありません。使用する画像を指定してください。')
 
 
