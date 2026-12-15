@@ -9,7 +9,7 @@ const source=fs.readFileSync(path.join(__dirname,'../web/scene_editor.js'),'utf8
 const marker='return {render,reset,readEntries,';
 assert.ok(source.includes(marker));
 const instrumented=source.replace(marker,
- 'return {previewSnapshot,switchPreviewToggle,rewriteAssetReferences,rewriteTargetEvents,normalized,render,reset,readEntries,');
+ 'return {previewSnapshot,switchPreviewToggle,rewriteAssetReferences,rewriteTargetEvents,renameDocument,normalized,render,reset,readEntries,');
 const show=target=>({type:'show_existing',target});
 const hide=target=>({type:'hide',target});
 const image=name=>({file:'./assets/'+name+'.png',px:12,py:34,sx:1,sy:1,rotate:0});
@@ -22,8 +22,8 @@ const root=(toggles,images=['a','b','shared'])=>{
   asset_order:[...images.map(name=>ref(name)),...Object.keys(toggles).map(name=>ref(name,'toggle button')),ref('action','button'),'animation.effect'],
   critical:[ref('a')],prefetch:[ref('b')]};
 };
-const setup=doc=>{
- const context=vm.createContext({state:{doc:{data:doc}},requestAnimationFrame:()=>{},window:{addEventListener:()=>{}},document:{addEventListener:()=>{}}});
+const setup=(doc,globals={})=>{
+ const context=vm.createContext({state:{doc:{data:doc}},requestAnimationFrame:()=>{},window:{addEventListener:()=>{}},document:{addEventListener:()=>{}},...globals});
  vm.runInContext(instrumented,context);
  const editor=vm.runInContext('SceneStudio',context);
  const visible=()=>Array.from(editor.previewSnapshot().entries,e=>e.ref);
@@ -100,6 +100,27 @@ test('rename/delete/remap update references in root and nested events, not embed
  assert.equal(child.events.length,1);
  editor.rewriteTargetEvents([owner],x=>x===ref('b')?ref('copied'):x);
  assert.equal(child.events[0].target,ref('copied'));
+});
+test('asset rename applies shared reference slots without changing the edited source document',async()=>{
+ const child=toggle(true,[show(ref('a'))]);
+ const doc=root({owner:toggle(true,[show(ref('a')),{type:'show',asset:{group:'toggle button',name:'child',data:child}}])});
+ doc.scroll_groups={list:{members:[ref('a'),ref('b')]}};
+ const before=JSON.stringify(doc);
+ const {editor}=setup(doc,{clone:structuredClone,api:async(path,request)=>{
+  assert.equal(path,'/api/scene/rename-references');
+  assert.equal(request.source,ref('a'));
+  assert.equal(request.name,'renamed');
+  assert.ok(request.assets.includes(ref('child','toggle button')));
+  return [request.references.indexOf(ref('a'))];
+ }});
+ const next=await editor.renameDocument(doc,editor.readEntries(doc)[0],'renamed');
+ assert.equal(JSON.stringify(doc),before);
+ assert.equal(next.asset_order[0],ref('renamed'));
+ assert.equal(next.critical[0],ref('renamed'));
+ assert.equal(next.scroll_groups.list.members[0],ref('renamed'));
+ assert.equal(next.assets.ui.image.renamed.file,doc.assets.ui.image.a.file);
+ assert.equal(next.assets.ui['toggle button'].owner.events[0].target,ref('renamed'));
+ assert.equal(next.assets.ui['toggle button'].owner.events[1].asset.data.events[0].target,ref('renamed'));
 });
 test('existing new-asset show and hide still use initial state, and embedded child is withdrawn',()=>{
  const doc=root({left:toggle(true,[hide(ref('a')),{type:'show',asset:{group:'image',name:'popup',layer:1,data:image('popup')}}],'tabs'),

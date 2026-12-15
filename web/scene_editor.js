@@ -993,20 +993,32 @@ const SceneStudio=(()=>{
    });
   }
  }
+ async function renameDocument(doc,entry,name){
+  const ref=entry.ref.slice(0,entry.ref.length-entry.name.length)+name;
+  const next=clone(doc),items=groupData(next,entry.group);
+  // Retain implicit drawing order even if asset_order was omitted/partial.
+  next.asset_order=readEntries(next).map(e=>e.ref);
+  const references=new Set();
+  rewriteAssetReferences(next,old=>{references.add(old);return old;});
+  const slots=[...references];
+  const changed=await api('/api/scene/rename-references',{
+   source:entry.ref,name,assets:drawnEntries(readEntries(next)).map(e=>e.ref),references:slots
+  },{quiet:true});
+  const renamed=new Set(changed.map(index=>slots[index]));
+  Object.defineProperty(items,name,{value:items[entry.name],enumerable:true,configurable:true,writable:true});delete items[entry.name];
+  rewriteAssetReferences(next,old=>renamed.has(old)?ref:old);
+  return next;
+ }
  function renameAsset(entry=normalized().find(e=>e.key===selected)){
   if(!entry||selectedKeys.size!==1)return;
   const doc=state.doc,baseline=JSON.stringify(doc.data);
-  askText('配置要素の名前を変更','新しい名前',entry.name,name=>{
+  askText('配置要素の名前を変更','新しい名前',entry.name,async name=>{
    if(state.doc!==doc||JSON.stringify(doc.data)!==baseline)throw Error('編集中のシーンが変更されました。名前変更を開き直してください。');
    if(name===entry.name)return true;
    if(!validateAssetName(name))throw Error('名前は1～128文字の英数字・_・-・.を指定してください。');
-   const ref=entry.ref.slice(0,entry.ref.length-entry.name.length)+name,newKey=entry.group+'/'+name;
-   if(drawnEntries(readEntries(doc.data)).some(e=>e.ref===ref))throw Error('同じ種別に同名の要素があります。');
-   const next=clone(doc.data),items=groupData(next,entry.group);
-   // Retain implicit drawing order even if asset_order was omitted/partial.
-   next.asset_order=readEntries(next).map(e=>e.ref);
-   Object.defineProperty(items,name,{value:items[entry.name],enumerable:true,configurable:true,writable:true});delete items[entry.name];
-   rewriteAssetReferences(next,old=>old===entry.ref?ref:old);
+   const newKey=entry.group+'/'+name,dialogInput=$('#modal-value');
+   const next=await renameDocument(doc.data,entry,name);
+   if(!dialogInput.isConnected||state.doc!==doc||JSON.stringify(doc.data)!==baseline)throw Error('編集中のシーンが変更されました。名前変更を開き直してください。');
    endNudge();changeDoc(raw=>{Object.keys(raw).forEach(key=>delete raw[key]);Object.assign(raw,next);});
    // Preview keys contain the root name for every nested show asset.
    const renamedKey=key=>key===entry.key||key.startsWith(entry.key+':show:')?newKey+key.slice(entry.key.length):key;

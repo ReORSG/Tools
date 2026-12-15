@@ -3,6 +3,7 @@ use std::process::ExitCode;
 
 mod button;
 mod controls;
+mod edit;
 mod uv;
 mod window;
 
@@ -38,6 +39,7 @@ fn run() -> io::Result<()> {
         Some("window-geometry") => window::geometry(&input),
         Some("uv-convert") => uv::convert(&input),
         Some("classify-buttons") => controls::classify_buttons(&input),
+        Some("rename-references") => edit::rename_references(&input),
         None | Some("upgrade-scene") => scene_logic::migration::upgrade_document(&input)
             .map(|(document, _)| document.to_string())
             .map_err(|error| format!("{error:?}")),
