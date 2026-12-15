@@ -1,4 +1,5 @@
 use scene_logic::{
+    asset::{AssetPath, PathUse},
     audio::BgmSelection,
     document::{AudioBindings, AudioSelection, SceneDocument, button_transitions},
     loading::{Priority, Stage, Usage},
@@ -7,6 +8,16 @@ use scene_logic::{
 };
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
+
+pub fn scene_asset_path(input: &str) -> Result<String, String> {
+    let request = scene_logic::json::parse_value(input)?;
+    let authored = request["path"].as_str().ok_or("Missing Scene asset path")?;
+    let relative = authored.strip_prefix("./").unwrap_or(authored);
+    let logical = format!("./{relative}");
+    let path =
+        AssetPath::new(&logical, PathUse::Authoring).map_err(|error| format!("{error:?}"))?;
+    serde_json::to_string(&format!("assets/{}", path.relative())).map_err(|error| error.to_string())
+}
 
 pub fn diagnostics(input: &str) -> Result<String, String> {
     let document: SceneDocument = scene_logic::json::parse(input)?;

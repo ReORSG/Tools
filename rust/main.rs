@@ -104,6 +104,7 @@ fn run() -> io::Result<()> {
         Some("atlas-restore-batch") => atlas::restore_batch(&input),
         Some("atlas-frame-geometry") => atlas::frame_geometry_batch(&input),
         Some("atlas-texture-candidates") => atlas::texture_candidates(&input),
+        Some("scene-asset-path") => load_plan::scene_asset_path(&input),
         Some("retain-bgm") => audio::retain_bgm(&input),
         Some("select-bgm") => audio::select_registration(&input),
         Some("pose-cache-preimage") => fingerprint::pose_preimage(&input),

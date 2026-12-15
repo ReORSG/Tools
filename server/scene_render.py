@@ -17,8 +17,7 @@ from typing import Any
 from PIL import Image
 from engines.motion.exportjson import exportjson_family
 
-from .paths import checked_path
-from .storage import StorageError
+from .paths import checked_path, scene_asset_path
 from . import bridge, scene_logic
 
 MAX_SOURCE_PIXELS = 40_000_000
@@ -31,16 +30,9 @@ NEAREST = getattr(Image, 'Resampling', Image).NEAREST
 def _asset_path(root: Path, raw: Any, *, suffixes: tuple[str, ...] | None = None) -> Path:
     if not isinstance(raw, str) or not raw.strip() or len(raw) > 4096:
         raise ValueError('アセットの参照パスが不正です。')
-    from .scene_source_migration import is_generated_path
-    if is_generated_path(raw):
-        raise ValueError('生成素材は使用できません。Scene素材参照変換を実行してください。')
-    normalized = raw.replace('\\', '/')
-    if normalized.startswith('./'):
-        normalized = normalized[2:]
+    normalized = scene_asset_path(raw.replace('\\', '/'))
     target = checked_path(root, 'image' if Path(normalized).suffix.lower() in ('.png','.jpg','.jpeg','.webp') else
                           'atlas' if Path(normalized).suffix.lower() == '.plist' else 'motion', normalized, must_exist=True)
-    if not normalized.startswith('assets/'):
-        raise StorageError('アセットは ./assets/ 配下のみ指定してください。')
     if suffixes and target.suffix.lower() not in suffixes:
         raise ValueError('この項目では指定された素材形式を使用できません。')
     return target
