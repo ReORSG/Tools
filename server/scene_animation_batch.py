@@ -22,6 +22,8 @@ from threading import RLock
 
 from PIL import Image
 
+from . import scene_logic
+from .asset_dictionary import hash_file
 from .scene_render import (_asset_path, animation_raster_frames, prepare_animation_raster,
                            render_animation_raster, animation_source_signature)
 
@@ -51,13 +53,27 @@ def _cache_directory() -> Path:
 
 
 def _disk_path(key: tuple) -> Path:
-    digest = hashlib.sha256(repr((CACHE_FORMAT_VERSION, key)).encode('utf-8')).hexdigest()
+    source, signature, motion, start, count = key
+    file = Path(source)
+    dependencies = {}
+    for name, _, _ in signature:
+        path = Path(name)
+        if path != file and not path.is_dir():
+            relative = Path(os.path.relpath(path, file.parent)).as_posix()
+            dependencies[relative] = hash_file(path)
+    parameters = json.dumps([motion, start, count], ensure_ascii=False, separators=(',', ':'))
+    preimage = scene_logic.call('pose-cache-preimage', {
+        'version': CACHE_FORMAT_VERSION, 'source': hash_file(file),
+        'dependencies': dependencies, 'parameters': parameters,
+    })
+    digest = hashlib.sha256(bytes.fromhex(preimage)).hexdigest()
     return _cache_directory() / (digest + '.json')
 
 
-def _disk_read(key: tuple) -> dict | None:
-    path = _disk_path(key)
+def _disk_read(key: tuple, path: Path | None = None) -> dict | None:
     try:
+        if path is None:
+            path = _disk_path(key)
         if path.stat().st_size > MAX_DISK_ENTRY_BYTES:
             return None
         data = json.loads(path.read_bytes())
@@ -76,7 +92,7 @@ def _disk_read(key: tuple) -> dict | None:
         return None
 
 
-def _disk_write(key: tuple, sheet: dict) -> None:
+def _disk_write(path: Path, sheet: dict) -> None:
     # Cache errors must never prevent the original animation from rendering.
     temporary: Path | None = None
     try:
@@ -88,7 +104,7 @@ def _disk_write(key: tuple, sheet: dict) -> None:
         with tempfile.NamedTemporaryFile(dir=directory, prefix='.writing_', suffix='.tmp', delete=False) as stream:
             temporary = Path(stream.name)
             stream.write(raw)
-        os.replace(temporary, _disk_path(key))
+        os.replace(temporary, path)
         temporary = None
         files = sorted(((p.stat().st_mtime_ns, p, p.stat().st_size)
                         for p in directory.glob('*.json') if p.is_file()), reverse=True)
@@ -112,11 +128,17 @@ def _disk_write(key: tuple, sheet: dict) -> None:
 
 
 def _load_or_raster(root: Path, entry: dict, start: int, count: int, key: tuple) -> dict:
-    cached = _disk_read(key)
+    try:
+        cache_path = _disk_path(key)
+    except (OSError, ValueError):
+        return _raster_sheet(root, entry, start, count)
+    cached = _disk_read(key, cache_path)
     if cached is not None:
         return cached
     sheet = _raster_sheet(root, entry, start, count)
-    _disk_write(key, sheet)
+    # Skip persistence if the local dependency snapshot changed during rasterization.
+    if animation_source_signature(root, Path(key[0])) == key[1]:
+        _disk_write(cache_path, sheet)
     return sheet
 
 def _collect_finished() -> None:

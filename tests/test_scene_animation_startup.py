@@ -96,6 +96,26 @@ def test_widget_raster_uses_inherited_pose_and_stepped_visibility(tmp_path):
 
 
 @pytest.mark.integration
+def test_disk_sheet_identity_uses_content_and_relative_dependency_paths(tmp_path):
+    def cache_key(folder):
+        folder.mkdir()
+        source, texture = folder / 'example.ExportJson', folder / 'texture.png'
+        source.write_bytes(b'source')
+        texture.write_bytes(b'texture')
+        signature = tuple((str(p), p.stat().st_mtime_ns, p.stat().st_size)
+                          for p in (source, folder, texture))
+        return (str(source), signature, 'motion', 1, 2), texture
+
+    original, _ = cache_key(tmp_path / 'original')
+    relocated, texture = cache_key(tmp_path / 'relocated')
+    first = batch._disk_path(original)
+    assert batch._disk_path(relocated) == first
+    assert batch._disk_path((*original[:-2], 2, 2)) != first
+    texture.write_bytes(b'changed')
+    assert batch._disk_path(relocated) != first
+
+
+@pytest.mark.integration
 def test_disk_cache_reuses_frames_and_invalidates_on_png_change(tmp_path, monkeypatch):
     monkeypatch.setenv('XDG_CACHE_HOME', str(tmp_path / 'cache'))
     entry = motion_asset(tmp_path)
