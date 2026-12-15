@@ -146,7 +146,7 @@ def _nine_slice(source: Image.Image, record: dict) -> Image.Image:
 
 
 @lru_cache(maxsize=3)
-def _ui_animation_cached(path: str, mtime_ns: int):
+def _ui_animation_cached(path: str, source_signature: tuple):
     file = Path(path)
     data = read_exportjson_document(file, limit=MAX_SCENE_WIDGET_JSON_BYTES)
     from engines.motion.animation import viewer_core
@@ -155,19 +155,6 @@ def _ui_animation_cached(path: str, mtime_ns: int):
     model = viewer_core.parse_ui_export(file, data)
     viewer_core.resolve_widget_raster_paths(model)
     return model
-
-
-def _fingerprint(paths: tuple[Path, ...]) -> tuple[tuple[str, int, int], ...]:
-    # Include the containing folders so that a previously missing sprite can
-    # become visible after copying it into the source folder.
-    entries = []
-    for path in dict.fromkeys(paths):
-        try:
-            stat = path.stat()
-            entries.append((str(path), stat.st_mtime_ns, stat.st_size))
-        except OSError:
-            entries.append((str(path), -1, -1))
-    return tuple(entries)
 
 
 def _ui_dependencies(path: Path, model) -> tuple[Path, ...]:
@@ -180,21 +167,21 @@ def _ui_dependencies(path: Path, model) -> tuple[Path, ...]:
 
 def _ui_model(path: Path):
     file = str(path)
-    modified = path.stat().st_mtime_ns
-    model = _ui_animation_cached(file, modified)
+    source_signature = bridge.animation_dependency_signature((path,))
+    model = _ui_animation_cached(file, source_signature)
     dependencies = _ui_dependencies(path, model)
-    current = _fingerprint(dependencies)
+    current = bridge.animation_dependency_signature(dependencies)
     if getattr(model, '_dependency_fingerprint', current) != current:
         # A reference image or plist changed but the ExportJson did not.
         _ui_animation_cached.cache_clear()
-        model = _ui_animation_cached(file, modified)
+        model = _ui_animation_cached(file, source_signature)
         dependencies = _ui_dependencies(path, model)
-        current = _fingerprint(dependencies)
+        current = bridge.animation_dependency_signature(dependencies)
     model._dependency_fingerprint = current
     return model
 
 
-def animation_source_signature(root: Path, file: Path) -> tuple[tuple[str, int, int], ...]:
+def animation_source_signature(root: Path, file: Path) -> tuple[tuple[str, int, str | None], ...]:
     """Fingerprint authored animation and its actual referenced textures."""
     folders = ()
     if exportjson_family(file) == 'ui':
@@ -207,7 +194,7 @@ def animation_source_signature(root: Path, file: Path) -> tuple[tuple[str, int, 
     from .scene_source_migration import is_generated_path
     if any(is_generated_path(str(dep)) for dep in dependencies):
         raise ValueError('ExportJsonが生成素材を参照しています。元素材を指定してください。')
-    return _fingerprint((*dependencies, *folders))
+    return bridge.animation_dependency_signature((*dependencies, *folders))
 
 
 @lru_cache(maxsize=40)

@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from .storage import StorageError
+from .asset_dictionary import hash_file
 
 from engines.motion import core as motion_core, presets, assets as motion_assets
 from engines.motion.animation import viewer_core
@@ -110,14 +111,15 @@ _MODEL_LOCK = RLock()
 _MODEL_LIMIT = 3
 
 
-def _mtime_fingerprint(paths: tuple[Path, ...]) -> tuple:
+def animation_dependency_signature(paths: tuple[Path, ...]) -> tuple[tuple[str, int, str | None], ...]:
     entries = []
     for path in dict.fromkeys(paths):
         try:
             stat = path.stat()
-            entries.append((str(path), stat.st_mtime_ns, stat.st_size))
+            digest = None if path.is_dir() else hash_file(path)
+            entries.append((str(path), stat.st_mtime_ns, digest))
         except FileNotFoundError:
-            entries.append((str(path), -1, -1))
+            entries.append((str(path), -1, None))
     return tuple(entries)
 
 
@@ -133,7 +135,7 @@ def _cached_model(path: Path, root: Path, armature: str):
         if key in _MODEL_CACHE:
             model, fingerprints, deps = _MODEL_CACHE[key]
             try:
-                if _mtime_fingerprint(deps) == fingerprints:
+                if animation_dependency_signature(deps) == fingerprints:
                     _MODEL_CACHE.move_to_end(key)
                     return model
             except OSError:
@@ -142,7 +144,7 @@ def _cached_model(path: Path, root: Path, armature: str):
         model = viewer_core.parse_exportjson(path, armature_name=armature or None)
         viewer_core.resolve_armature_images(model, allowed_root=root)
         deps = (*armature_files(path, model), *sorted(model.search_dirs))
-        _MODEL_CACHE[key] = (model, _mtime_fingerprint(deps), deps)
+        _MODEL_CACHE[key] = (model, animation_dependency_signature(deps), deps)
         if len(_MODEL_CACHE) > _MODEL_LIMIT:
             _MODEL_CACHE.popitem(last=False)
         return model
