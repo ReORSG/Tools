@@ -710,7 +710,10 @@ def particle_placements(bone: BoneDef, effect: ParticleDef,
         'bd_dst': int(_particle_number(settings, 'blendFuncDestination', 771)),
     })
     for idx in range(first_idx, last_idx):
+        # Emission occurs at the midpoint of the particle's rate interval.
         birth = (idx + 0.5) / rate
+        if birth > last_birth:
+            break
         age = elapsed - birth
         life = max(0.01, life_base + life_var * _particle_random(idx, 17))
         if age < 0 or age >= life:
