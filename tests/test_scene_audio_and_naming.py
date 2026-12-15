@@ -53,6 +53,13 @@ def test_large_audio_preview_without_document_size_cap(tmp_path):
         assert result['ok'], result.get('detail')
         data=result['data']
         assert data['sha256']==hashlib.sha256(original).hexdigest()
+        from server import scene_logic
+        assert scene_logic.call('retain-bgm', {
+            'playing': data['sha256'], 'candidate': data['sha256'],
+        }) is True
+        assert scene_logic.call('retain-bgm', {
+            'playing': '0' * 64, 'candidate': data['sha256'],
+        }) is False
         header,payload=data['uri'].split(',',1)
         assert header=='data:audio/wav;base64'
         assert base64.b64decode(payload)==original

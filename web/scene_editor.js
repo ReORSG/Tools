@@ -121,17 +121,20 @@ const SceneStudio=(()=>{
   const reference=Object.hasOwn(records,name)?records[name]:null;
   return typeof reference?.file==='string'?reference.file.replace(/^\.\//,''):'';
  }
- function audioPreviewData(source,fresh=false){
+ function audioPreviewData(source,fresh=false,playingBgm=''){
   if(!source)return Promise.reject(Error('音源が未設定です。'));
   if(source.toLowerCase().endsWith('.hca')&&!allowHcaDecoder)
    return Promise.reject(Error('HCA試聴は「音声素材」で外部デコーダーを許可してください。'));
   const key=source+'|'+(allowHcaDecoder?'hca':'native');
   const cached=audioCache.get(key);
   if(cached&&!fresh)return cached;
-  const query='/api/audio/preview?path='+encodeURIComponent(source)+(allowHcaDecoder?'&allow_hca=1':'');
+  const query='/api/audio/preview?path='+encodeURIComponent(source)+(allowHcaDecoder?'&allow_hca=1':'')+
+   (playingBgm?'&playing_bgm='+encodeURIComponent(playingBgm):'');
   const pending=api(query,undefined,{quiet:true}).catch(error=>{if(audioCache.get(key)===pending)audioCache.delete(key);throw error});
-  if(audioCache.size>=4)audioCache.delete(audioCache.keys().next().value);
-  audioCache.set(key,pending);
+  if(!playingBgm){
+   if(audioCache.size>=4)audioCache.delete(audioCache.keys().next().value);
+   audioCache.set(key,pending);
+  }
   return pending;
  }
  function audioPreviewUri(source){return audioPreviewData(source).then(result=>result.uri);}
@@ -168,11 +171,11 @@ const SceneStudio=(()=>{
   const stillCurrent=()=>state.route==='scene'&&state.doc===current&&generation===audioGeneration[type]&&audioSource(name,type)===source;
   let player=null;
   try{
-   const result=await audioPreviewData(source,type==='bgm');
+   const existing=type==='bgm'&&[...playingAudio].find(([p,entry])=>entry.type==='bgm'&&entry.sha256&&!p.paused);
+   const result=await audioPreviewData(source,type==='bgm',existing?.[1].sha256);
    if(!stillCurrent())return;
-   if(type==='bgm'){
-    const existing=[...playingAudio].find(([p,entry])=>entry.type==='bgm'&&entry.sha256&&entry.sha256===result.sha256&&!p.paused);
-    if(existing){existing[1].name=name;existing[1].source=source;activeBgmName=name;activeBgmSource=source;return;}
+   if(result.retain_bgm&&existing&&playingAudio.get(existing[0])===existing[1]&&!existing[0].paused){
+    existing[1].name=name;existing[1].source=source;activeBgmName=name;activeBgmSource=source;return;
    }
    player=new Audio(result.uri);request.player=player;player.volume=audioVolume[type];
    if(type==='bgm'){

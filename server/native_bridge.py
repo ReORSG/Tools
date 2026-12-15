@@ -577,8 +577,15 @@ class NativeBridge:
             path = _q(query, 'path')
             source = self._checked('audio', path, must_exist=True)
             from .audio_preview import audio_preview
-            return audio_preview(root, path, source,
-                                 allow_hca=_q(query, 'allow_hca') == '1')
+            result = audio_preview(root, path, source, allow_hca=_q(query, 'allow_hca') == '1')
+            playing = _q(query, 'playing_bgm')
+            if playing:
+                from . import scene_logic
+                retain = scene_logic.call('retain-bgm', {
+                    'playing': playing, 'candidate': result['sha256'],
+                })
+                return {**result, 'retain_bgm': retain}
+            return result
 
         if operation == '/api/quest/item-master-files':
             from .quest_item_master import item_master_files

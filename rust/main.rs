@@ -3,6 +3,7 @@ use std::process::ExitCode;
 
 mod animation;
 mod atlas;
+mod audio;
 mod button;
 mod controls;
 mod edit;
@@ -49,6 +50,7 @@ fn run() -> io::Result<()> {
         Some("delete-plan") => edit::delete_plan(&input),
         Some("scroll-event-plan") => scroll_edit::event_plan(&input),
         Some("atlas-restore") => atlas::restore(&input),
+        Some("retain-bgm") => audio::retain_bgm(&input),
         Some("animation-raster-frames") => animation::raster_frames(&input),
         Some("animation-bone-matrices") => animation::bone_matrices(&input),
         Some("animation-widget-matrices") => widget::matrices(&input),
