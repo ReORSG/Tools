@@ -640,7 +640,20 @@ const SceneStudio=(()=>{
    }
   }
   for(const entry of entries)appendChildren(entry,0);
-  const ordered=new Array(entries.length+extra.length).fill(null);
+  const all=entries.concat(extra);
+  const indices=new Map(all.map((entry,index)=>[entry.key,index]));
+  const core=clock();
+  core.preview_layout_start();
+  all.forEach(entry=>{
+   const layer=Number.isSafeInteger(entry.layer)&&entry.layer>=0&&entry.layer<all.length?entry.layer:-1;
+   core.preview_layout_add(entry.eventChild?indices.get(entry.ownerKey):-1,layer,Number(entry.group==='toggle button'));
+  });
+  if(core.preview_layout_run())return all.map((_,index)=>all[core.preview_layout_at(index)]);
+  return draftLayerOrder(entries,extra,all.length);
+ }
+ // Drafts with incomplete or competing child layers must stay editable.
+ function draftLayerOrder(entries,extra,length){
+  const ordered=new Array(length).fill(null);
   for(const entry of extra){
    if(Number.isSafeInteger(entry.layer)&&entry.layer>=0&&entry.layer<ordered.length&&!ordered[entry.layer])ordered[entry.layer]=entry;
   }

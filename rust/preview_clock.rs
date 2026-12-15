@@ -11,6 +11,9 @@ mod preview_isometric;
 mod preview_input;
 
 #[cfg(target_arch = "wasm32")]
+mod preview_layout;
+
+#[cfg(target_arch = "wasm32")]
 mod preview_scroll;
 
 #[cfg(target_arch = "wasm32")]

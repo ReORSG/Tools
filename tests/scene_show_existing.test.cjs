@@ -48,10 +48,17 @@ test('root layer moves retain absolute slots for nested embedded layers',async()
   }));
  }});
  const order=await editor.planRootOrder(editor.readEntries(),0,3);
+ assert.deepEqual(Array.from(editor.previewSnapshot().ordered,entry=>entry.ref),
+  [ref('a'),ref('child','toggle button'),ref('b'),ref('nested'),
+   ref('owner','toggle button'),ref('action','button'),'animation.effect']);
  assert.deepEqual(Array.from(order,entry=>entry.ref),
   [ref('b'),ref('child','toggle button'),ref('owner','toggle button'),ref('nested'),
    ref('action','button'),ref('a'),'animation.effect']);
  assert.equal(JSON.stringify(doc),before);
+ nested.layer=child.layer;
+ assert.deepEqual(Array.from(editor.previewSnapshot().ordered,entry=>entry.ref),
+  [ref('a'),ref('child','toggle button'),ref('b'),ref('owner','toggle button'),
+   ref('action','button'),'animation.effect',ref('nested')]);
 });
 test('normal button gating starts closed and a latched hide overrides a toggle',()=>{
  const doc=root({owner:toggle(true,[{type:'show_scroll_group',group:'mixed'}])});
