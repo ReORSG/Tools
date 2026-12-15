@@ -1133,38 +1133,15 @@ const SceneStudio=(()=>{
   if(!ref.file&&!ref.source)throw Error('変換元の素材参照がありません。');
   return ref;
  }
- function buildConvertedRecord(entry,destination,variant){
-  const item=clone(entry.item),from=entry.group;
-  if(!PLIST_GROUPS.has(from)||!PLIST_GROUPS.has(destination)||from===destination)throw Error('この種別への変換には対応していません。');
-  if(from==='button'){
-   if(Object.hasOwn(item,'repeat_width'))throw Error('可変長ボタンは単一画像方式に変更してから種別を変換してください。');
-   delete item.press_scale;
+ async function planVisualConversion(doc,entry,destination,variant){
+  const initialChoices=Object.create(null);
+  if(entry.group==='toggle button'&&entry.item.group){
+   const survivors=Object.entries(doc.assets.ui['toggle button']).filter(([name,item])=>
+    name!==entry.name&&item.group===entry.item.group);
+   if(survivors.length)initialChoices[entry.item.group]=survivors[0][0];
   }
-  const oldStates=STATE_NAMES[from],newStates=STATE_NAMES[destination];
-  if(from==='image'){
-   const reference=visualReference(item);
-   for(const key of ['file','uv','source','isometric'])delete item[key];
-   item.state=Object.fromEntries(newStates.map(key=>[key,clone(reference)]));
-  }else if(destination==='image'){
-   if(!oldStates.includes(variant)||!item.state?.[variant])throw Error('変換する状態を選択してください。');
-   const reference=visualReference(item.state[variant]);
-   for(const key of ['state','events','transition','group','default','se'])delete item[key];
-   Object.assign(item,reference);
-  }else{
-   if(oldStates.some(key=>!item.state?.[key]))throw Error('状態別画像が不足しています。');
-   item.state=Object.fromEntries(newStates.map((key,index)=>[key,clone(item.state[oldStates[index]])]));
-   if(destination==='toggle button'){
-    delete item.transition;
-    // The only button event supported by both types is show_scroll_group.
-    if(Array.isArray(item.events))item.events=item.events.filter(event=>event.type==='show_scroll_group');
-   }else{
-    // Legacy behavior: a normal button does not inherit toggle-owned events.
-    delete item.events;delete item.group;delete item.default;
-   }
-   if(Array.isArray(item.events)&&!item.events.length)delete item.events;
-  }
-  if(destination==='toggle button'){item.default='off';delete item.group;}
-  return item;
+  return api('/api/scene/convert-root',{document:sceneEditProjection(doc),
+   source:entry.ref,destination,state:variant??null,initial_choices:initialChoices},{quiet:true});
  }
  function repairConvertedToggleGroup(doc,group){
   if(!group)return [];
@@ -1187,27 +1164,37 @@ const SceneStudio=(()=>{
   const newRef='ui.'+destination+'.'+entry.name;
   return {remaining,removed,removedRefs,conflict:remaining.some(e=>e.ref===newRef)};
  }
- function commitConversion(entry,destination,item,document,baseline){
+ function commitConversion(entry,destination,item,document,baseline,plan=null){
   if(state.doc!==document||JSON.stringify(document.data)!==baseline)throw Error('編集中のシーンが変更されました。変換を開き直してください。');
   const d=clone(document.data),newRef='ui.'+destination+'.'+entry.name,newKey=destination+'/'+entry.name;
   const {remaining,removed,removedRefs,conflict}=conversionLayers(entry,destination,d);
   if(conflict)throw Error('変換先に同名の要素があります。既存要素は上書きしません。');
-  // Removing a show subtree must also close the gaps in absolute child layers.
-  // Use the cloned original ordering and retain its asset objects by identity.
-  if(removed.length)remaining.forEach((e,index)=>{if(e.eventChild)e.eventAsset.layer=index;});
-  // When asset_order is absent, preserve the visible order even as the kind changes.
-  const oldOrder=d.asset_order||readEntries().map(e=>e.ref);
-  const replaceRef=ref=>ref===entry.ref?newRef:ref;
-  const replaceRefs=refs=>refs.filter(ref=>!removedRefs.has(ref)).map(replaceRef);
-  delete groupData(d,entry.group)[entry.name];
-  Object.defineProperty(groupData(d,destination),entry.name,{value:clone(item),enumerable:true,writable:true,configurable:true});
-  d.asset_order=replaceRefs(oldOrder);
-  for(const key of ['critical','prefetch'])if(Array.isArray(d[key]))d[key]=replaceRefs(d[key]);
-  for(const group of Object.values(d.scroll_groups||{}))if(Array.isArray(group.members))group.members=replaceRefs(group.members);
-  // Rewrite inbound hide/show-existing references, including nested events;
-  // delete only references to event children explicitly removed by conversion.
-  rewriteTargetEvents(readEntries(d).map(e=>e.item),ref=>removedRefs.has(ref)?null:replaceRef(ref));
-  const affected=entry.group==='toggle button'?repairConvertedToggleGroup(d,entry.item.group):[];
+  let affected=[];
+  if(plan){
+   for(const kind of ['image','button','toggle button'])d.assets.ui[kind]=plan.assets.ui[kind];
+   for(const key of ['asset_order','critical','prefetch'])d[key]=plan[key];
+   if(d.scroll_groups||Object.keys(plan.scroll_groups).length)d.scroll_groups=plan.scroll_groups;
+   if(item)groupData(d,destination)[entry.name]=clone(item);
+   if(entry.group==='toggle button'&&entry.item.group)
+    affected=Object.keys(d.assets.ui['toggle button']).filter(name=>
+     document.data.assets.ui['toggle button'][name]?.group===entry.item.group).map(name=>'toggle button/'+name);
+  }else{
+   // Removing a show subtree must also close the gaps in absolute child layers.
+   // Use the cloned original ordering and retain its asset objects by identity.
+   if(removed.length)remaining.forEach((e,index)=>{if(e.eventChild)e.eventAsset.layer=index;});
+   // When asset_order is absent, preserve the visible order even as the kind changes.
+   const oldOrder=d.asset_order||readEntries().map(e=>e.ref);
+   const replaceRef=ref=>ref===entry.ref?newRef:ref;
+   const replaceRefs=refs=>refs.filter(ref=>!removedRefs.has(ref)).map(replaceRef);
+   delete groupData(d,entry.group)[entry.name];
+   Object.defineProperty(groupData(d,destination),entry.name,{value:clone(item),enumerable:true,writable:true,configurable:true});
+   d.asset_order=replaceRefs(oldOrder);
+   for(const key of ['critical','prefetch'])if(Array.isArray(d[key]))d[key]=replaceRefs(d[key]);
+   for(const group of Object.values(d.scroll_groups||{}))if(Array.isArray(group.members))group.members=replaceRefs(group.members);
+   // Rewrite inbound hide/show-existing references, including nested events;
+   // delete only references to event children explicitly removed by conversion.
+   rewriteTargetEvents(readEntries(d).map(e=>e.item),ref=>removedRefs.has(ref)?null:replaceRef(ref));
+  }
   changeDoc(raw=>{Object.keys(raw).forEach(key=>delete raw[key]);Object.assign(raw,d);});
   const wasHidden=visible.delete(entry.key);if(wasHidden)visible.add(newKey);
   for(const key of [entry.key,newKey,...affected]){toggleStates.delete(key);pressedButtons.delete(key);}
@@ -1249,17 +1236,19 @@ const SceneStudio=(()=>{
    return editWindowSlices(entry,{description,baseline,onApply:record=>commitConversion(entry,destination,record,document,baseline)});
   }
   if(entry.group==='image'){
-   const proposed=buildConvertedRecord(entry,destination);
+   const plan=await planVisualConversion(document.data,entry,destination);
+   if(state.doc!==document||JSON.stringify(document.data)!==baseline)return;
+   const proposed=plan.assets.ui[destination][entry.name];
    const draft={...entry,group:destination,item:proposed};
-   return openSourceEditor({entry:draft,description,onApply:record=>commitConversion(entry,destination,record,document,baseline)});
+   return openSourceEditor({entry:draft,description,onApply:record=>commitConversion(entry,destination,record,document,baseline,plan)});
   }
   const variants=STATE_NAMES[entry.group];
   const selection=destination==='image'?`<div class="field"><label for="scene-convert-state">画像として残す状態</label><select id="scene-convert-state">${variants.map(key=>`<option value="${esc(key)}">${esc(STATE_LABELS[key])}</option>`).join('')}</select></div><div class="scene-source-preview"><img id="scene-convert-preview" alt="変換後の画像"><span id="scene-convert-preview-status" role="status"></span></div>`:
    `<p>${esc(STATE_LABELS[variants[0]])} → ${esc(STATE_LABELS[STATE_NAMES[destination][0]])} ／ ${esc(STATE_LABELS[variants[1]])} → ${esc(STATE_LABELS[STATE_NAMES[destination][1]])}</p>`;
-  modal('要素の種別を変更',description+selection,host=>{
+  modal('要素の種別を変更',description+selection,async host=>{
    const variant=host.querySelector('#scene-convert-state')?.value;
-   const converted=buildConvertedRecord(entry,destination,variant);
-   return commitConversion(entry,destination,converted,document,baseline);
+   const plan=await planVisualConversion(document.data,entry,destination,variant);
+   return commitConversion(entry,destination,null,document,baseline,plan);
   },'変換');
   if(destination==='image'){
    const selector=$('#scene-convert-state'),preview=$('#scene-convert-preview'),status=$('#scene-convert-preview-status');
@@ -1273,15 +1262,17 @@ const SceneStudio=(()=>{
    selector.onchange=()=>void update();void update();
   }
  }
- async function planDuplicate(doc,entry,name,children){
+ function sceneEditProjection(doc){
   const assets=clone(doc.assets);
-  const projection={version:doc.version,scene:doc.scene,assets,
-   asset_order:readEntries(doc).map(item=>item.ref),critical:doc.critical??[],prefetch:doc.prefetch??[]};
-  const source=groupData(projection,entry.group)[entry.name];
-  for(const key of ['px','py','sx','sy','rotate'])
-   source[key]=value(entry,key,key==='sx'||key==='sy'?1:0);
   for(const kind of ['bgm','se','background','animation'])assets[kind]??={};
   for(const kind of ['image','button','toggle button','window'])(assets.ui??={})[kind]??={};
+  return {version:doc.version,scene:doc.scene,assets,asset_order:readEntries(doc).map(item=>item.ref),
+   critical:doc.critical??[],prefetch:doc.prefetch??[],scroll_groups:clone(doc.scroll_groups??{})};
+ }
+ async function planDuplicate(doc,entry,name,children){
+  const projection=sceneEditProjection(doc),source=groupData(projection,entry.group)[entry.name];
+  for(const key of ['px','py','sx','sy','rotate'])
+   source[key]=value(entry,key,key==='sx'||key==='sy'?1:0);
   return api('/api/scene/duplicate-root',{document:projection,source:entry.ref,name,children},{quiet:true});
  }
  function duplicateAsset(){

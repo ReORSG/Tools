@@ -1,7 +1,58 @@
-use scene_logic::document::SceneDocument;
+use scene_logic::document::{ImageState, SceneDocument};
 use scene_logic::edit::{Asset, AssetRef, Document, EditError, Kind};
 use scene_logic::transition::SceneName;
 use std::collections::{BTreeMap, BTreeSet};
+
+pub fn convert_root(input: &str) -> Result<String, String> {
+    let request = scene_logic::json::parse_value(input)?;
+    let source = request["source"]
+        .as_str()
+        .and_then(AssetRef::parse)
+        .ok_or("Invalid conversion source")?;
+    let destination = match request["destination"].as_str() {
+        Some("image") => Kind::Image,
+        Some("button") => Kind::Button,
+        Some("toggle button") => Kind::Toggle,
+        _ => return Err("Invalid conversion destination".into()),
+    };
+    let state = match request["state"].as_str() {
+        Some("idle" | "off") => Some(ImageState::Idle),
+        Some("on push" | "on") => Some(ImageState::Pressed),
+        None if request["state"].is_null() => None,
+        _ => return Err("Invalid conversion state".into()),
+    };
+    let choices = request["initial_choices"]
+        .as_object()
+        .ok_or("Invalid initial toggle choices")?
+        .iter()
+        .map(|(group, name)| {
+            Ok((
+                group.clone(),
+                name.as_str()
+                    .ok_or("Invalid initial toggle name")?
+                    .to_owned(),
+            ))
+        })
+        .collect::<Result<BTreeMap<_, _>, &str>>()?;
+    let raw = &request["document"];
+    let name = raw["scene"]
+        .as_str()
+        .and_then(SceneName::new)
+        .ok_or("Invalid Scene name")?;
+    let scene = SceneDocument::parse(&raw.to_string(), name)?;
+    let next = scene
+        .convert_visual_asset(&source, destination, state, &choices)
+        .map_err(|error| format!("{error:?}"))?;
+    let mut plan = raw.clone();
+    plan["assets"]["ui"]["image"] = next.assets.ui.image.into_iter().collect();
+    plan["assets"]["ui"]["button"] = next.assets.ui.button.into_iter().collect();
+    plan["assets"]["ui"]["toggle button"] = next.assets.ui.toggle.into_iter().collect();
+    plan["asset_order"] = next.asset_order.into();
+    plan["critical"] = next.critical.into();
+    plan["prefetch"] = next.prefetch.into();
+    plan["scroll_groups"] = next.scroll_groups.into_iter().collect();
+    Ok(plan.to_string())
+}
 
 pub fn duplicate_root(input: &str) -> Result<String, String> {
     let request = scene_logic::json::parse_value(input)?;

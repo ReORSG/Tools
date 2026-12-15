@@ -29,6 +29,7 @@ READ_OPERATIONS = frozenset({
     '/api/demo/quest', '/api/demo/motion', '/api/gacha/list', '/api/gacha/master-files', '/api/character-master/files',
 })
 WRITE_OPERATIONS = frozenset({
+    '/api/scene/convert-root',
     '/api/scene/duplicate-root',
     '/api/scene/reorder-roots',
     '/api/scene/bgm-preview',
@@ -581,6 +582,10 @@ class NativeBridge:
             source = self._checked('audio', path, must_exist=True)
             from .audio_preview import audio_preview
             return audio_preview(root, path, source, allow_hca=_q(query, 'allow_hca') == '1')
+
+        if operation == '/api/scene/convert-root':
+            from . import scene_logic
+            return scene_logic.call('convert-root', _obj(data))
 
         if operation == '/api/scene/duplicate-root':
             from . import scene_logic

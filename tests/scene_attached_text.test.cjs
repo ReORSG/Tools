@@ -15,15 +15,15 @@ const source=fs.readFileSync(path.join(__dirname,'../web/scene_editor.js'),'utf8
 const marker='return {render,reset,readEntries,';
 assert.ok(source.includes(marker));
 const instrumented=source.replace(marker,
- 'return {textLabelError,textRasterKey,attachedTextCorners,attachedTextHit,drawAttachedTexts,drawImageEntry,buildConvertedRecord,scrollLimits,previewSnapshot,normalized,switchPreviewToggle,setRasterMocks:(image,text)=>{imageFor=image;textRasterFor=text;},render,reset,readEntries,');
+ 'return {textLabelError,textRasterKey,attachedTextCorners,attachedTextHit,drawAttachedTexts,drawImageEntry,planVisualConversion,scrollLimits,previewSnapshot,normalized,switchPreviewToggle,setRasterMocks:(image,text)=>{imageFor=image;textRasterFor=text;},render,reset,readEntries,');
 const label=(overrides={})=>({text:'開始',font:'./assets/font/ui.ttf',font_size:24,color:'#FF9933DD',offset_x:10,offset_y:20,...overrides});
 const data=(overrides={})=>({px:100,py:-50,sx:2,sy:3,rotate:Math.PI/2,flip_x:true,texts:[label()],file:'./assets/ui.png',...overrides});
 const raster={status:'ready',width:40,height:10,image:'text-raster'};
 const sprite={status:'ready',width:60,height:40,image:'parent-raster'};
-const setup=(doc={assets:{ui:{image:{item:data()}}}})=>{
+const setup=(doc={assets:{ui:{image:{item:data()}}}},globals={})=>{
  const context=vm.createContext({state:{doc:{data:doc}},requestAnimationFrame:()=>{},
   window:{__SCENE_PREVIEW_WASM_B64__:wasm,addEventListener:()=>{}},atob,
-  document:{addEventListener:()=>{}},clone:structuredClone});
+  document:{addEventListener:()=>{}},clone:structuredClone,...globals});
  vm.runInContext(instrumented,context);
  const editor=vm.runInContext('SceneStudio',context);
  editor.setRasterMocks(()=>sprite,()=>raster);
@@ -74,13 +74,29 @@ test('label appearance cache ignores offset; text validation handles RGBA, font 
   {font:'C:/test.ttf'},{font_size:0},{offset_y:Infinity},{offset_x:null}])assert.ok(editor.textLabelError(label(bad)));
 });
 
-test('kind conversion keeps attached labels without adding asset records',()=>{
- const editor=setup(),image={group:'image',item:data()};
- const converted=editor.buildConvertedRecord(image,'toggle button');
- assert.equal(JSON.stringify(converted.texts),JSON.stringify(image.item.texts));
- assert.notEqual(converted.texts,image.item.texts);
- const back=editor.buildConvertedRecord({group:'toggle button',item:converted},'image','on');
- assert.equal(JSON.stringify(back.texts),JSON.stringify(image.item.texts));
+test('kind conversion keeps attached labels, updates references and removes owned children',async()=>{
+ const image=data();
+ const doc={version:2,scene:'home',assets:{ui:{image:{item:image}}},
+  asset_order:['ui.image.item'],critical:['ui.image.item'],prefetch:[],
+  scroll_groups:{list:{members:['ui.image.item']}}};
+ const {planVisualConversion}=setup(doc,{api:(route,request)=>{
+  assert.equal(route,'/api/scene/convert-root');
+  return JSON.parse(execFileSync('cargo',['run','--quiet','--offline','--locked','--','convert-root'],
+   {cwd:root,input:JSON.stringify(request),encoding:'utf8'}));
+ }});
+ const toToggle=await planVisualConversion(doc,{group:'image',ref:'ui.image.item'},'toggle button');
+ const converted=toToggle.assets.ui['toggle button'].item;
+ assert.deepEqual(converted.texts,image.texts);
+ assert.equal(toToggle.assets.ui.image.item,undefined);
+ assert.deepEqual(toToggle.critical,['ui.toggle button.item']);
+ assert.deepEqual(toToggle.scroll_groups.list.members,['ui.toggle button.item']);
+ converted.events=[{type:'show',asset:{group:'image',name:'child',layer:0,critical:false,prefetch:false,data:image}}];
+ const back=await planVisualConversion(toToggle,
+  {name:'item',group:'toggle button',ref:'ui.toggle button.item',item:converted},'image','on');
+ assert.deepEqual(back.assets.ui.image.item.texts,image.texts);
+ assert.deepEqual(back.asset_order,['ui.image.item']);
+ assert.equal(back.assets.ui.image.item.events,undefined);
+ assert.deepEqual(doc.asset_order,['ui.image.item']);
 });
 
 test('scroll extent includes labels outside the image; conditional parent follows toggle state',()=>{
