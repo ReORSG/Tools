@@ -18,7 +18,7 @@ from urllib.parse import urlsplit, parse_qs
 from . import bridge, asset_dictionary, quest_index
 from engines.quest.quest_core import QuestError
 from .drafts import save_draft, load_draft, delete_draft
-from .formation_csv import normalize_formation_csv
+from .formation_csv import normalize_studio_csv
 from .paths import FORMATION_CSV_PATH, prepare_directories, checked_path, files_for, scene_material_folder
 from .storage import StorageError, MAX_READ, atomic_write, read_bytes, safe_relative, sha256
 
@@ -338,7 +338,7 @@ class NativeBridge:
                 except UnicodeDecodeError as exc:
                     raise ValueError('Formation CSVはUTF-8（BOMあり・なし）である必要があります。') from exc
                 # Report structural problems at open time with the offending row/column.
-                normalize_formation_csv(decoded)
+                normalize_studio_csv(decoded)
                 return {'path': path, 'sha256': sha256(source), 'csv': decoded}
             parsed = bridge.parse_json(source)
             if tool == 'quest':
@@ -428,7 +428,7 @@ class NativeBridge:
             elif tool == 'formation':
                 _require(isinstance(obj.get('csv'), str), 'CSVが必要です。')
                 _require(path.lower().endswith('.csv'), 'CSVの保存先を指定してください。')
-                encoded = normalize_formation_csv(obj['csv'])
+                encoded = normalize_studio_csv(obj['csv'])
             else:
                 raise ValueError('対象ツールが不正です。')
             return atomic_write(root, path, encoded, expected_hash=obj.get('expected_sha256'),

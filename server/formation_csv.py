@@ -6,11 +6,22 @@ import io
 import re
 
 from .csv_diagnostics import check_header, check_columns
+from . import tools_core
 
 MAX_U32 = 4_294_967_295
 MAX_ROWS = 100_000
 HEADERS = ['ID','Name','Description']+[name for n in range(1,6) for name in (f'GridID{n}','Effect')]
 EFFECT_TOKEN = re.compile(r'\A(ATK|DEF|SPD|SKILLRATE|SKILLPOWER)(UP|DOWN)(10|[0-9])\Z')
+
+
+def normalize_studio_csv(text: str) -> bytes:
+    binary = tools_core.selected_binary()
+    if binary is None:
+        return normalize_formation_csv(text)
+    result = tools_core.call('formation.normalize', {
+        'csv': text, 'protect_formulas': True, 'require_sequential_ids': True,
+    }, binary)
+    return result['csv'].encode('utf-8')
 
 
 def validate_effect(effect: str) -> None:
