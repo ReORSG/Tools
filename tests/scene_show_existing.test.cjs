@@ -482,6 +482,28 @@ test('asset rename applies shared reference slots without changing the edited so
  assert.equal(next.assets.ui['toggle button'].owner.events[0].target,ref('renamed'));
  assert.equal(next.assets.ui['toggle button'].owner.events[1].asset.data.events[0].target,ref('renamed'));
 });
+test('typed edits retain the source registry order used for later edits',async()=>{
+ const doc=root({zebra:toggle(true,[],'tabs'),alpha:toggle(false,[],'tabs')},['b','a','c']);
+ doc.version=2;doc.scene='edit_scene';
+ doc.assets.bgm={zebra:{},alpha:{}};
+ doc.assets.se={};doc.assets.background={};
+ doc.scroll_groups={zebra:{},alpha:{}};
+ const {editor}=setup(doc,{clone:structuredClone,api:async(path,request)=>{
+  assert.equal(path,'/api/scene/rename-asset');
+  const result=structuredClone(request.document);
+  result.assets.ui.image={a:result.assets.ui.image.a,c:result.assets.ui.image.c,renamed:result.assets.ui.image.b};
+  result.assets.ui['toggle button']={alpha:doc.assets.ui['toggle button'].alpha,zebra:doc.assets.ui['toggle button'].zebra};
+  result.assets.bgm={alpha:{},zebra:{}};
+  result.scroll_groups={alpha:{},zebra:{}};
+  return result;
+ }});
+ const next=await editor.renameDocument(doc,editor.readEntries(doc)[0],'renamed');
+ assert.deepEqual(Object.keys(next.assets.ui.image),['a','c','renamed']);
+ assert.deepEqual(Object.keys(next.assets.ui['toggle button']),['zebra','alpha']);
+ assert.deepEqual(Object.keys(next.assets.bgm),['zebra','alpha']);
+ assert.deepEqual(Object.keys(next.scroll_groups),['zebra','alpha']);
+ assert.deepEqual(Object.keys(doc.assets.ui.image),['b','a','c']);
+});
 test('deletion plan removes embedded assets, updates layers and keeps references to surviving duplicate names',async()=>{
  const popup={group:'image',name:'a',layer:0,data:image('popup')};
  const retained={group:'image',name:'retained',layer:2,data:image('retained')};

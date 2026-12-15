@@ -1195,6 +1195,18 @@ const SceneStudio=(()=>{
    });
   }
  }
+ function preserveSceneRegistryOrder(original,updated){
+  // The editor uses registry order as a tie-breaker when repairing toggle defaults.
+  const reorder=(previous,next)=>Object.fromEntries([...new Set([
+   ...Object.keys(previous??{}),...Object.keys(next),
+  ])].filter(name=>Object.hasOwn(next,name)).map(name=>[name,next[name]]));
+  for(const kind of ['bgm','se','background','animation'])
+   updated.assets[kind]=reorder(original.assets[kind],updated.assets[kind]);
+  for(const kind of Object.keys(updated.assets.ui))
+   updated.assets.ui[kind]=reorder(original.assets.ui[kind],updated.assets.ui[kind]);
+  if(updated.scroll_groups)updated.scroll_groups=reorder(original.scroll_groups,updated.scroll_groups);
+  return updated;
+ }
  async function renameDocument(doc,entry,name){
   const ref=entry.ref.slice(0,entry.ref.length-entry.name.length)+name;
   const next=clone(doc),items=groupData(next,entry.group);
@@ -1202,7 +1214,7 @@ const SceneStudio=(()=>{
   next.asset_order=readEntries(next).map(e=>e.ref);
   if(next.version===2){
    const renamed=await api('/api/scene/rename-asset',{source:entry.ref,name,document:next},{quiet:true});
-   if(renamed)return renamed;
+   if(renamed)return preserveSceneRegistryOrder(doc,renamed);
   }
   const references=new Set();
   rewriteAssetReferences(next,old=>{references.add(old);return old;});
@@ -1255,7 +1267,7 @@ const SceneStudio=(()=>{
    },{quiet:true});
    if(updated){
     const remaining=new Set(drawnEntries(readEntries(updated)).map(entry=>entry.ref));
-    return {next:updated,removedKeys:new Set(ordered.filter(entry=>!remaining.has(entry.ref)).map(entry=>entry.key))};
+    return {next:preserveSceneRegistryOrder(doc,updated),removedKeys:new Set(ordered.filter(entry=>!remaining.has(entry.ref)).map(entry=>entry.key))};
    }
   }
   const indexByKey=new Map(ordered.map((entry,index)=>[entry.key,index]));
