@@ -6,33 +6,26 @@ The origin stays at the scene centre, and positive scene Y points upward.
 from __future__ import annotations
 
 import math
+from functools import lru_cache
 from typing import Any
 
-ISO_DEFAULT_TILE_WIDTH = 128.0
-ISO_DEFAULT_TILE_HEIGHT = 64.0
-ISO_MAX_COORD = 100_000.0
-ISO_MAX_TILE = 4096.0
+from . import scene_logic
+
 ISO_FIELDS = frozenset({'x', 'y', 'z', 'tile_width', 'tile_height', 'snap'})
 
 
-def _real(value: object, low: float, high: float, field: str) -> float:
-    if type(value) not in (int, float) or not math.isfinite(value) or not low <= value <= high:
-        raise ValueError(f'{field}は{low:g}～{high:g}の有限数で指定してください。')
-    return float(value)
+@lru_cache(maxsize=128)
+def _project(grid, tile, world=None):
+    return scene_logic.call('isometric-project', {'grid': grid, 'tile': tile, 'snap': False, 'world': world})
 
 
 def to_world(x: float, y: float, z: float, tile_width: float, tile_height: float) -> tuple[float, float]:
-    width = _real(tile_width, 1, ISO_MAX_TILE, 'tile_width')
-    height = _real(tile_height, 1, ISO_MAX_TILE, 'tile_height')
-    return (x - y) * width / 2.0, -(x + y) * height / 2.0 + z * height
+    return tuple(_project((x, y, z), (tile_width, tile_height))['world'])
 
 
 def from_world(px: float, py: float, z: float, tile_width: float, tile_height: float) -> tuple[float, float]:
-    width = _real(tile_width, 1, ISO_MAX_TILE, 'tile_width')
-    height = _real(tile_height, 1, ISO_MAX_TILE, 'tile_height')
-    diff = 2.0 * px / width
-    summation = -2.0 * (py - z * height) / height
-    return (diff + summation) / 2.0, (summation - diff) / 2.0
+    x, y, _ = _project((0, 0, z), (tile_width, tile_height), (px, py))['grid']
+    return x, y
 
 
 def validate_image_isometric(record: dict[str, Any], label: str, image: bool) -> list[str]:
@@ -43,15 +36,17 @@ def validate_image_isometric(record: dict[str, Any], label: str, image: bool) ->
     data = record['isometric']
     if not isinstance(data, dict) or set(data) != ISO_FIELDS:
         return [f'{label}.isometric: x/y/z/tile_width/tile_height/snap の6項目が必要です。']
-    try:
-        for key in ('x', 'y', 'z'):
-            _real(data[key], -ISO_MAX_COORD, ISO_MAX_COORD, key)
-        for key in ('tile_width', 'tile_height'):
-            _real(data[key], 1, ISO_MAX_TILE, key)
-    except ValueError as exc:
-        return [f'{label}.isometric.{exc}']
     if type(data['snap']) is not bool:
         return [f'{label}.isometric.snapは真偽値で指定してください。']
+    for key in ('x', 'y', 'z', 'tile_width', 'tile_height'):
+        if type(data[key]) not in (int, float) or (type(data[key]) is float and not math.isfinite(data[key])):
+            return [f'{label}.isometric.{key}は有限数で指定してください。']
+    try:
+        _project((data['x'], data['y'], data['z']), (data['tile_width'], data['tile_height']))
+    except ValueError as error:
+        detail = {'Coordinate': '座標は±100000の範囲で指定してください。',
+                  'TileSize': 'タイル幅と高さは1～4096で指定してください。'}.get(str(error))
+        return [f'{label}.isometric: {detail or error}']
     # Do not reproject px/py in validation: existing scene files can have
     # already-rounded positions. The editor updates the two coordinate forms.
     return []
