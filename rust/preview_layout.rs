@@ -1,28 +1,18 @@
 use scene_logic::{
-    edit::{AssetRef, Kind},
+    edit::AssetRef,
     layout::{Definition, LoadingFlags, SceneLayout, Show},
 };
 use serde_json::Value;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
-#[derive(Clone, PartialEq, Eq)]
 struct Entry {
     owner: Option<usize>,
     layer: usize,
-    toggle: bool,
-}
-
-#[derive(Default)]
-struct PreviewLayout {
-    entries: Vec<Entry>,
-    ordered_entries: Vec<Entry>,
-    order: Vec<usize>,
-    draft_only: bool,
 }
 
 thread_local! {
-    static LAYOUT: RefCell<PreviewLayout> = RefCell::new(PreviewLayout::default());
+    static LAYER_ORDER: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
     static INPUT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
     static CHILDREN: RefCell<Vec<[usize; 2]>> = const { RefCell::new(Vec::new()) };
     static ROOT_ORDER: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
@@ -137,52 +127,35 @@ fn append_children(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn preview_layout_start() {
-    LAYOUT.with_borrow_mut(|layout| layout.entries.clear());
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn preview_layout_add(owner: i32, layer: i32, toggle: u32) {
-    LAYOUT.with_borrow_mut(|layout| {
-        layout.entries.push(Entry {
-            owner: usize::try_from(owner).ok(),
-            layer: usize::try_from(layer).unwrap_or(usize::MAX),
-            toggle: toggle != 0,
-        });
-    });
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn preview_layout_run() -> u32 {
-    LAYOUT.with_borrow_mut(|layout| {
-        if layout.entries == layout.ordered_entries {
-            return u32::from(!layout.draft_only);
-        }
-        let Some(order) = order(&layout.entries) else {
-            return 0;
+pub extern "C" fn preview_named_layout_run() -> i32 {
+    with_input(|input| {
+        let Ok(rows) = serde_json::from_slice::<Vec<(String, Option<usize>, Option<usize>)>>(input)
+        else {
+            return -1;
         };
-        layout.ordered_entries.clone_from(&layout.entries);
-        layout.order = order;
-        layout.draft_only = false;
-        1
+        let references = rows
+            .iter()
+            .map(|(raw, _, _)| AssetRef::parse(raw))
+            .collect::<Option<Vec<_>>>();
+        let entries: Vec<_> = rows
+            .iter()
+            .map(|(_, owner, layer)| Entry {
+                owner: *owner,
+                layer: layer.unwrap_or(usize::MAX),
+            })
+            .collect();
+        let strict = references
+            .as_deref()
+            .and_then(|references| order(&entries, references));
+        let valid = strict.is_some();
+        LAYER_ORDER.replace(strict.unwrap_or_else(|| draft_order(&entries)));
+        i32::from(valid)
     })
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn preview_layout_at(index: usize) -> usize {
-    LAYOUT.with_borrow(|layout| layout.order[index])
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn preview_layout_run_draft() {
-    LAYOUT.with_borrow_mut(|layout| {
-        if layout.entries != layout.ordered_entries {
-            let strict = order(&layout.entries);
-            layout.draft_only = strict.is_none();
-            layout.order = strict.unwrap_or_else(|| draft_order(&layout.entries));
-            layout.ordered_entries.clone_from(&layout.entries);
-        }
-    });
+    LAYER_ORDER.with_borrow(|order| order[index])
 }
 
 fn draft_order(entries: &[Entry]) -> Vec<usize> {
@@ -210,19 +183,14 @@ fn draft_order(entries: &[Entry]) -> Vec<usize> {
         .collect()
 }
 
-fn order(entries: &[Entry]) -> Option<Vec<usize>> {
+fn order(entries: &[Entry], references: &[AssetRef]) -> Option<Vec<usize>> {
     let identities: Vec<_> = (0..entries.len()).collect();
     let mut children = (0..entries.len()).map(|_| Vec::new()).collect::<Vec<_>>();
     let mut roots = Vec::new();
     for (index, entry) in entries.iter().enumerate().rev() {
-        // Drafts may temporarily reuse names. Editor identity is the entry index.
-        let kind = if entry.toggle {
-            Kind::Toggle
-        } else {
-            Kind::Image
-        };
+        let reference = references.get(index)?.clone();
         let definition = Definition {
-            reference: AssetRef::new(kind, &index.to_string())?,
+            reference,
             data: &identities[index],
             shows: std::mem::take(&mut children[index]),
         };

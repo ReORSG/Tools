@@ -647,7 +647,7 @@ const SceneStudio=(()=>{
  // states. A hide event is not a permanent command, and initial ON toggles
  // must affect the first preview frame. Event children can contain toggles.
  function toggleIsOn(entry){return toggleStates.has(entry.key)?toggleStates.get(entry.key):entry.item.default==='on'}
- let previewEventTree='',previewEventChildren=[];
+ let previewEventTree='',previewEventChildren=[],previewLayerInput='';
  function drawnEntries(entries){
   const core=clock();
   const tree=JSON.stringify(entries.map(entry=>entry.group==='toggle button'?entry.item.events:null),
@@ -670,12 +670,14 @@ const SceneStudio=(()=>{
      eventChild:true,ownerKey:owner.key,layer:Number(asset.layer),eventAsset:asset});
   }
   const indices=new Map(all.map((entry,index)=>[entry.key,index]));
-  core.preview_layout_start();
-  all.forEach(entry=>{
-   const layer=Number.isSafeInteger(entry.layer)&&entry.layer>=0&&entry.layer<all.length?entry.layer:-1;
-   core.preview_layout_add(entry.eventChild?indices.get(entry.ownerKey):-1,layer,Number(entry.group==='toggle button'));
-  });
-  core.preview_layout_run_draft();
+  const rows=all.map(entry=>[entry.ref,entry.eventChild?indices.get(entry.ownerKey):null,
+   Number.isSafeInteger(entry.layer)&&entry.layer>=0&&entry.layer<all.length?entry.layer:null]);
+  const input=JSON.stringify(rows);
+  if(input!==previewLayerInput){
+   writePreviewLayoutInput(core,input);
+   if(core.preview_named_layout_run()<0)throw Error('Invalid Scene preview layer entries');
+   previewLayerInput=input;
+  }
   return all.map((_,index)=>all[core.preview_layout_at(index)]);
  }
  // Existing assets remain in the normal layer list. Their visibility is
