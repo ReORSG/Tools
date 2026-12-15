@@ -174,7 +174,7 @@ fn digest(value: &Value) -> Result<[u8; 32], &'static str> {
     super::fingerprint::digest(value.as_str().ok_or("Invalid generated image digest")?)
 }
 
-fn legacy_id(value: &Value) -> Result<[u8; 16], &'static str> {
+fn legacy_id<T: From<[u8; 16]>>(value: &Value) -> Result<T, &'static str> {
     let text = value
         .as_str()
         .filter(|text| text.len() == 32 && text.bytes().all(|b| b.is_ascii_hexdigit()))
@@ -184,7 +184,7 @@ fn legacy_id(value: &Value) -> Result<[u8; 16], &'static str> {
         *byte = u8::from_str_radix(&text[2 * index..2 * index + 2], 16)
             .map_err(|_| "Invalid legacy image identifier")?;
     }
-    Ok(bytes)
+    Ok(bytes.into())
 }
 
 fn source(value: &Value) -> Result<Source<'_>, &'static str> {
@@ -208,8 +208,9 @@ fn candidate(value: &Value) -> Result<Candidate<'_>, &'static str> {
         source: source(&value["source"])?,
         restored_size: image_size(&value["size"])?,
         rgba_sha256: digest(&value["sha256"])?,
+        // The pinned crate uses an array, and newer revisions store an optional digest.
         legacy_identifier: if value["legacy"].is_null() {
-            [0; 16]
+            Default::default()
         } else {
             legacy_id(&value["legacy"])?
         },
