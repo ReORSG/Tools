@@ -11,6 +11,7 @@ pub const RASTER_TO_LOCAL: Affine = Affine([1.0, 0.0, 0.0, -1.0, 0.0, 0.0]);
 
 thread_local! {
     static SPRITE: Cell<Affine> = const { Cell::new(Affine::IDENTITY) };
+    static SPRITE_INPUT: Cell<Affine> = const { Cell::new(Affine::IDENTITY) };
     static COVER: Cell<[f64; 4]> = const { Cell::new([0.0; 4]) };
     static CAMERA: Cell<Affine> = const { Cell::new(Affine::IDENTITY) };
     static POINTER: Cell<[f64; 4]> = const { Cell::new([0.0; 4]) };
@@ -57,8 +58,8 @@ pub extern "C" fn sprite_geometry(
     press: f64,
 ) {
     let matrix = Affine::placement([px, py], [sx, sy], angle, [flip & 1 != 0, flip & 2 != 0]);
-    let matrix = pressed_transform(matrix, press).unwrap_or(matrix);
-    SPRITE.set(matrix);
+    SPRITE_INPUT.set(matrix);
+    SPRITE.set(pressed_transform(matrix, press).unwrap_or(matrix));
 }
 
 #[unsafe(no_mangle)]
@@ -87,7 +88,7 @@ pub extern "C" fn sprite_hit(x: f64, y: f64, left: f64, bottom: f64, right: f64,
     };
     u32::from(
         WORLD_TO_CANVAS
-            .compose(SPRITE.get())
+            .compose(SPRITE_INPUT.get())
             .unproject([x, y])
             .is_some_and(|point| rect.contains(point)),
     )
@@ -108,7 +109,7 @@ pub extern "C" fn preview_sprite_hit(
     let Some(view) = Viewport::show_all([SCENE_WIDTH, SCENE_HEIGHT], [0.0; 4]) else {
         return 0;
     };
-    let mut placement = hit_placement(SPRITE.get(), [left, bottom, right, top]);
+    let mut placement = hit_placement(SPRITE_INPUT.get(), [left, bottom, right, top]);
     if scroll != 0
         && !crate::preview_scroll::active_viewport()
             .is_some_and(|group| apply_scroll(&mut placement, group, [offset_x, offset_y]))
