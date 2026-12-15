@@ -859,15 +859,10 @@ const SceneStudio=(()=>{
   // Include toggle "show" event assets: they are first-class scroll members in
   // the legacy editor, although they are nested inside a toggle's JSON events.
   const members=drawnEntries(normalized()).filter(entry=>g.members?.includes(entry.ref));
-  if(!members.length)return core;
-  const bounds=members.map(entry=>{
-   const poly=entryCorners(entry).concat(attachedTextCorners(entry));
-   const xs=poly.map(pt=>pt[0]-W/2),ys=poly.map(pt=>H/2-pt[1]);
-   return {x0:Math.min(...xs),x1:Math.max(...xs),y0:Math.min(...ys),y1:Math.max(...ys)};
-  });
-  const cx0=Math.min(...bounds.map(b=>b.x0)),cx1=Math.max(...bounds.map(b=>b.x1));
-  const cy0=Math.min(...bounds.map(b=>b.y0)),cy1=Math.max(...bounds.map(b=>b.y1));
-  core.scroll_set_content(cx0,cy0,cx1,cy1);
+  for(const entry of members){
+   for(const [x,y] of entryCorners(entry))core.scroll_content_point(x,y);
+   for(const [x,y] of attachedTextCorners(entry))core.scroll_content_point(x,y);
+  }
   return core;
  }
  function scrollLimits(name){

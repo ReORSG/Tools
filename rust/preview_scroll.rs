@@ -15,7 +15,24 @@ const WORLD_UNITS_PER_STEP: f64 = 56.0;
 #[derive(Clone, Copy)]
 struct ScrollGeometry {
     viewport: ScrollViewport,
-    content: Option<Rect>,
+    content: Option<ContentBounds>,
+}
+
+#[derive(Clone, Copy)]
+struct ContentBounds {
+    min: [f64; 2],
+    max: [f64; 2],
+}
+
+impl ContentBounds {
+    fn rect(self) -> Option<Rect> {
+        // The content rectangle spans the min and max corners on each axis.
+        let size = std::array::from_fn(|axis| self.max[axis] - self.min[axis]);
+        size.into_iter().all(f64::is_finite).then_some(Rect {
+            origin: self.min,
+            size,
+        })
+    }
 }
 
 thread_local! {
@@ -152,17 +169,25 @@ pub extern "C" fn scroll_geometry(x: f64, y: f64, width: f64, height: f64, axes:
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn scroll_set_content(left: f64, bottom: f64, right: f64, top: f64) {
-    if let Some(mut geometry) = SCROLL.get() {
-        let size = [right - left, top - bottom];
-        geometry.content = ([left, bottom].into_iter().all(f64::is_finite)
-            && size.into_iter().all(|axis| axis.is_finite() && axis >= 0.0))
-        .then_some(Rect {
-            origin: [left, bottom],
-            size,
-        });
-        SCROLL.set(Some(geometry));
+pub extern "C" fn scroll_content_point(canvas_x: f64, canvas_y: f64) {
+    let Some(mut geometry) = SCROLL.get() else {
+        return;
+    };
+    let Some(point) = WORLD_TO_CANVAS
+        .unproject([canvas_x, canvas_y])
+        .filter(|point| point.iter().all(|axis| axis.is_finite()))
+    else {
+        return;
+    };
+    let bounds = geometry.content.get_or_insert(ContentBounds {
+        min: point,
+        max: point,
+    });
+    for (axis, coordinate) in point.into_iter().enumerate() {
+        bounds.min[axis] = bounds.min[axis].min(coordinate);
+        bounds.max[axis] = bounds.max[axis].max(coordinate);
     }
+    SCROLL.set(Some(geometry));
 }
 
 #[unsafe(no_mangle)]
@@ -196,7 +221,10 @@ pub extern "C" fn scroll_clamp(x: f64, y: f64, axis: usize) -> f64 {
     let Some(position) = geometry.viewport.position([-x, y]) else {
         return 0.0;
     };
-    let [x, y] = geometry.viewport.clamp(position, geometry.content).offset();
+    let [x, y] = geometry
+        .viewport
+        .clamp(position, geometry.content.and_then(ContentBounds::rect))
+        .offset();
     let offset = [-x, y][axis];
     if offset == 0.0 { 0.0 } else { offset }
 }
