@@ -3443,9 +3443,14 @@ const SceneStudio=(()=>{
    if(updated)return preserveSceneRegistryOrder(doc,updated);
   }
   const next=clone(doc);
-  await rewriteScrollEventReferences(next,previous,replacement);
-  delete next.scroll_groups[previous];
-  if(replacement!==null)next.scroll_groups[replacement]=settings;
+  const groups=next.scroll_groups??={};
+  if(previous!==null&&previous!==replacement){
+   await rewriteScrollEventReferences(next,previous,replacement);
+   delete groups[previous];
+  }
+  if(replacement!==null)Object.defineProperty(groups,replacement,{
+   value:settings,enumerable:true,configurable:true,writable:true
+  });
   return next;
  }
  async function editScrollGroups(initialName=''){
@@ -3464,11 +3469,9 @@ const SceneStudio=(()=>{
    if(!scrollGeometry(values))throw Error('幅は1〜7680、高さは1〜4320で指定してください。');
    values.members=[...host.querySelectorAll('[data-member]:checked')].map(x=>x.dataset.member);
    const renamed=Boolean(original&&name!==original),dialogSelect=host.querySelector('#group-select');
-   const next=renamed?await planScrollGroupEdit(doc.data,original,name,values):clone(doc.data);
+   const next=await planScrollGroupEdit(doc.data,original||null,name,values);
    if(!dialogSelect.isConnected||state.doc!==doc||JSON.stringify(doc.data)!==baseline)throw Error('編集中のシーンが変更されました。設定を開き直してください。');
-   const map=next.scroll_groups??={};
-   if(!renamed)map[name]=values;
-   mutate(d=>{d.assets=next.assets;d.scroll_groups=map;});
+   mutate(d=>{d.assets=next.assets;d.scroll_groups=next.scroll_groups;});
    if(renamed){
     if(expandedScrollGroups.delete(original))expandedScrollGroups.add(name);
     if(groupVisibility.has(original)){groupVisibility.set(name,groupVisibility.get(original));groupVisibility.delete(original)}

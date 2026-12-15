@@ -40,12 +40,16 @@ pub fn edit_group(input: &str) -> Result<String, String> {
     let Some(document) = editable_scene(raw) else {
         return Ok("null".into());
     };
-    let previous = request["previous"].as_str().ok_or("InvalidScrollGroup")?;
-    let result = match (&request["replacement"], &request["settings"]) {
-        (Value::String(name), settings @ Value::Object(_)) => {
-            document.set_scroll_group(Some(previous), name, settings.clone())
+    let previous = match &request["previous"] {
+        Value::Null => None,
+        Value::String(name) => Some(name.as_str()),
+        _ => return Err("InvalidScrollGroup".into()),
+    };
+    let result = match (previous, &request["replacement"], &request["settings"]) {
+        (_, Value::String(name), settings @ Value::Object(_)) => {
+            document.set_scroll_group(previous, name, settings.clone())
         }
-        (Value::Null, Value::Null) => document.remove_scroll_group(previous),
+        (Some(previous), Value::Null, Value::Null) => document.remove_scroll_group(previous),
         _ => return Err("InvalidScrollGroup".into()),
     };
     // Drafts still permit the editor's existing layout and membership repair flow.
