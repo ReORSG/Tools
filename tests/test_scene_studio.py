@@ -9,11 +9,32 @@ from pathlib import Path
 import pytest
 from PIL import Image
 from server.native_bridge import NativeBridge
+from server.scene_migration import upgrade_scene
 from server.scene_render import scene_image
 from server.storage import StorageError
 from support import fixture, unpack_image
 from server.native_html import build_html
 
+
+@pytest.mark.integration
+def test_v1_scene_migration_uses_registry_order_and_preserves_data():
+    legacy = {
+        'version': 1,
+        'scene': 'title',
+        'assets': {'ui': {'image': {'zebra': {'px': 2}, 'alpha': {}}, 'button': {'start': {}}}},
+        'metadata': {'note': '日本語'},
+    }
+    updated, changed = upgrade_scene(legacy)
+
+    assert changed and updated['version'] == 2
+    assert updated['asset_order'] == ['ui.image.zebra', 'ui.image.alpha', 'ui.button.start']
+    assert updated['assets']['ui']['image'] == legacy['assets']['ui']['image']
+    assert updated['metadata'] == legacy['metadata']
+    assert legacy['version'] == 1 and 'asset_order' not in legacy
+    assert upgrade_scene(updated) == (updated, False)
+
+    with pytest.raises(ValueError, match='image'):
+        upgrade_scene({'version': 1, 'assets': {'ui': {'image': [], 'button': {}}}})
 
 
 
