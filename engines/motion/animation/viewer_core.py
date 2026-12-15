@@ -163,6 +163,9 @@ def _offset_pair(value: Any, field: str) -> tuple[float, float]:
 
 def _rect(value: Any, field: str) -> tuple[int, int, int, int]:
     if isinstance(value, Mapping):
+        origin, size = value.get("origin"), value.get("size")
+        if origin is not None and size is not None:
+            return (*_pair(origin, f"{field}.origin"), *_pair(size, f"{field}.size"))
         if "x" not in value or "y" not in value:
             raise ValueError(f"{field}: x/y がありません")
         width_key = "w" if "w" in value else "width"
