@@ -16,6 +16,7 @@ from .extra_master_schema import (SKILL_MAIN_EFFECTS, SKILL_SUB_EFFECTS,
 from .storage import read_bytes, sha256, safe_relative, atomic_write
 from .tactics_csv_codes import TARGETS, EFFECT_SUGGESTIONS, validate_tactics
 from . import master_effect_dictionary as effect_dictionary
+from . import tools_core
 from .csv_diagnostics import check_header, check_columns
 from .master_paths import MASTER_ROOT, LEGACY_ROOT, default_master_path, writable_master_path, OFFLINE_ITEM_KIND, OFFLINE_ITEM_PATH
 
@@ -240,13 +241,18 @@ def files(root: Path, kind: object) -> dict:
     return {'files': found}
 
 
-def _validate_editor_rows(kind: str, rows: object, root: Path | None) -> dict:
-    from . import tools_core
+def _editor_input(kind: str, rows: object, root: Path | None) -> dict:
+    data = {'kind': kind, 'rows': rows}
+    if root is not None and kind != OFFLINE_ITEM_KIND:
+        data['rules'] = effect_dictionary.inspect(root, kind)['rules']
+    return data
 
-    binary = tools_core.selected_binary() if kind == OFFLINE_ITEM_KIND else None
+
+def _validate_editor_rows(kind: str, rows: object, root: Path | None) -> dict:
+    binary = tools_core.selected_binary()
     if binary is None:
         return validate_rows(kind, rows, root=root)
-    return tools_core.call('masters.validate', {'kind': kind, 'rows': rows}, binary)
+    return tools_core.call('masters.validate', _editor_input(kind, rows, root), binary)
 
 
 def open_master(root: Path, kind: object, path: object) -> dict:
@@ -284,13 +290,11 @@ def save_master(root: Path, kind: object, request: object) -> dict:
     expected = request['expected_sha256']
     if expected is not None and (not isinstance(expected, str) or not HASH.fullmatch(expected)):
         raise ValueError('保存競合チェックの情報が不正です。')
-    from . import tools_core
-
-    binary = tools_core.selected_binary() if kind == OFFLINE_ITEM_KIND else None
+    binary = tools_core.selected_binary()
     if binary is None:
         content = csv_bytes(kind, request['rows'], root=root)
     else:
-        result = tools_core.call('masters.encode', {'kind': kind, 'rows': request['rows']}, binary)
+        result = tools_core.call('masters.encode', _editor_input(kind, request['rows'], root), binary)
         content = result['csv'].encode('utf-8')
     return atomic_write(root, relative, content, expected_hash=expected,
                         overwrite=expected is not None)

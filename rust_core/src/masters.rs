@@ -63,7 +63,7 @@ pub fn validate_rows(kind:Kind,rows:&[Vec<String>],ext:&Extensions)->Result<Vali
             }
             Kind::Ability=>{
                 let effect=row[3].as_str();let condition=row[4].as_str();
-                if !ABILITY_EFFECTS.contains(&effect)&&!ext.contains("Effect",effect){return Err("Ability Effect未定義".into());}
+                if !ABILITY_EFFECTS.contains(&effect)&&!ext.contains("Effect",effect){return Err(format!("{line}行目のEffect: 未定義のコード {effect:?}"));}
                 if !ABILITY_CONDITIONS.contains(&condition)&&!ext.contains("Condition",condition){return Err("Ability Condition未定義".into());}
                 let level=unsigned(&row[5],0,7)?;
                 if ability_strength(effect)&&level==0{return Err("数値効果は有効段階が必要".into());}
