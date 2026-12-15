@@ -16,7 +16,7 @@ import plistlib
 import re
 import sys
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Mapping, Optional, Sequence
 
@@ -42,7 +42,6 @@ ZOOM_STEP = 1.25
 HIT_TOLERANCE = 0.0
 OVERLAY_COLOR = "#00d8ff"
 SELECTED_COLOR = "#ffb000"
-TRANSPARENT = (0, 0, 0, 0)
 NUMBER_PATTERN = re.compile(r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)")
 
 
@@ -53,8 +52,6 @@ def _pillow_constant(group: str, name: str, image_module: Any = Image) -> Any:
 
 
 RESAMPLE_NEAREST = _pillow_constant("Resampling", "NEAREST")
-TRANSPOSE_ROTATE_90 = _pillow_constant("Transpose", "ROTATE_90")
-TRANSPOSE_ROTATE_270 = _pillow_constant("Transpose", "ROTATE_270")
 
 
 @dataclass(frozen=True)
@@ -69,6 +66,7 @@ class Frame:
     trim_x: int               # Location in the untrimmed sprite (top-left origin).
     trim_y: int
     rotated: bool
+    restoration: Optional[tuple[tuple[int, int], list]] = field(default=None, compare=False, repr=False)
 
     @property
     def packed_width(self) -> int:
@@ -382,7 +380,6 @@ def load_atlas(plist_path: Path, image_path: Optional[Path] = None) -> Atlas:
     image = _decode_atlas_image(embedded_bytes) if embedded_bytes is not None else None
     if image is not None:
         texture_path = plist_path
-        width, height = image.size
     else:
         texture_path = choose_atlas_texture(plist_path, metadata, image_path, image_names)
         with Image.open(texture_path) as source:
@@ -390,16 +387,25 @@ def load_atlas(plist_path: Path, image_path: Optional[Path] = None) -> Atlas:
             if width * height > MAX_TEXTURE_PIXELS:
                 raise ValueError(f"画像の画素数が上限を超えています ({MAX_TEXTURE_PIXELS:,} pixels)")
             image = source.convert("RGBA")
-    frames: list[Frame] = []
+    from server.scene_atlas import restoration_plans
+
+    parsed: list[Frame] = []
     for name, item in entries:
         try:
             frame = parse_frame(name, item)
-            if frame.x + frame.packed_width > width or frame.y + frame.packed_height > height:
-                raise ValueError(f"{name}: 参照領域がテクスチャの範囲を超えています")
         except (ValueError, TypeError, KeyError) as exc:
             warnings.append(str(exc))
             continue
-        frames.append(frame)
+        parsed.append(frame)
+    frames = []
+    for frame, result in zip(parsed, restoration_plans(image.size, parsed)):
+        if 'error' in result:
+            error = result['error']
+            if error == 'Invalid packed atlas bounds':
+                error = '参照領域がテクスチャの範囲を超えています'
+            warnings.append(f"{frame.name}: {error}")
+        else:
+            frames.append(replace(frame, restoration=(image.size, result['plan'])))
     if not frames:
         warnings.append("有効なスプライト配置情報はありません。テクスチャ画像のみ表示します")
     return Atlas(plist_path, texture_path,
@@ -408,18 +414,11 @@ def load_atlas(plist_path: Path, image_path: Optional[Path] = None) -> Atlas:
 
 
 def extract_sprite(image: Image.Image, frame: Frame, packed_rotation: str = "cw") -> Image.Image:
-    if packed_rotation not in ("cw", "ccw"):
-        raise ValueError("packed_rotation は 'cw' または 'ccw' を指定してください")
-    cropped = image.crop(frame.packed_box)
-    if frame.rotated:
-        # Undo the rotation used to pack the sprite.
-        transpose = TRANSPOSE_ROTATE_90 if packed_rotation == "cw" else TRANSPOSE_ROTATE_270
-        cropped = cropped.transpose(transpose)
-    if cropped.size != (frame.width, frame.height):
-        raise ValueError(f"{frame.name}: 復元後の画像サイズが一致しません")
-    restored = Image.new("RGBA", (frame.source_width, frame.source_height), TRANSPARENT)
-    restored.paste(cropped, (frame.trim_x, frame.trim_y))
-    return restored
+    from server.scene_atlas import restore_sprite
+
+    # A full-frame crop is identical for either packed rotation direction.
+    plan = frame.restoration[1] if frame.restoration and frame.restoration[0] == image.size else None
+    return restore_sprite(image, frame, packed_rotation, plan=plan)
 
 
 # ---------------------------------------------------------------------------

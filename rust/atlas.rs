@@ -80,6 +80,24 @@ fn external_tiers(
 
 pub fn restore(input: &str) -> Result<String, String> {
     let frame = scene_logic::json::parse_value(input)?;
+    serde_json::to_string(&restore_plan(&frame)?).map_err(|error| error.to_string())
+}
+
+pub fn restore_batch(input: &str) -> Result<String, String> {
+    let frames: Vec<serde_json::Value> = scene_logic::json::parse(input)?;
+    let plans: Vec<_> = frames
+        .iter()
+        .map(|frame| match restore_plan(frame) {
+            Ok(plan) => serde_json::json!({"plan": plan}),
+            Err(error) => serde_json::json!({"error": error}),
+        })
+        .collect();
+    serde_json::to_string(&plans).map_err(|error| error.to_string())
+}
+
+type Restoration = ([u32; 2], [u32; 4], [u32; 2]);
+
+fn restore_plan(frame: &serde_json::Value) -> Result<Restoration, String> {
     let pair = |key: &str| {
         let array = frame[key].as_array().filter(|pair| pair.len() == 2)?;
         let integer = |axis: usize| u32::try_from(array[axis].as_u64()?).ok();
@@ -116,5 +134,5 @@ pub fn restore(input: &str) -> Result<String, String> {
     let [x, y] = copy.packed.origin();
     let [width, height] = copy.packed.size();
     let crop = [x, y, x + width, y + height];
-    Ok(format!("[{:?},{crop:?},{:?}]", plan.output, copy.origin))
+    Ok((plan.output, crop, copy.origin))
 }
