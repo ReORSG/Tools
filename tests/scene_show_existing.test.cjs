@@ -285,6 +285,21 @@ test('conditional toggle chains and cycles resolve deterministically',()=>{
  assert.ok(visible().includes(ref('a'))&&visible().includes(ref('b')));
  click('start');assert.ok(!visible().includes(ref('a'))&&!visible().includes(ref('b')));
 });
+test('scroll visibility cycles need a reachable external toggle',()=>{
+ const doc=root({
+  root:toggle(false,[{type:'show_scroll_group',group:'first'}]),
+  one:toggle(true,[{type:'show_scroll_group',group:'second'}]),
+  two:toggle(true,[{type:'show_scroll_group',group:'first'}]),
+ });
+ doc.scroll_groups={first:{members:[ref('one','toggle button')]},second:{members:[ref('two','toggle button')]}};
+ const {editor,click}=setup(doc);
+ const groups=()=>Array.from(editor.previewState().visibleGroups);
+ assert.deepEqual(groups(),[]);
+ click('root');
+ assert.deepEqual(groups(),['first','second']);
+ click('root');
+ assert.deepEqual(groups(),[]);
+});
 test('rename/delete/remap update references in root and nested events, not embedded assets',()=>{
  const child=toggle(true,[show(ref('a')),hide(ref('b'))]);
  const doc=root({owner:toggle(true,[show(ref('a')),{type:'show',asset:{group:'toggle button',name:'child',data:child}}])});

@@ -13,6 +13,7 @@ struct Entry {
     on: bool,
     targets: BTreeSet<usize>,
     hides: BTreeSet<usize>,
+    opens: BTreeSet<usize>,
 }
 
 struct Group {
@@ -178,6 +179,7 @@ fn assemble(input: &Input) -> Option<Preview> {
                 on: input.on,
                 targets: BTreeSet::new(),
                 hides: BTreeSet::new(),
+                opens: BTreeSet::new(),
             };
             for event in &input.events {
                 let target = event["target"].as_str();
@@ -201,6 +203,7 @@ fn assemble(input: &Input) -> Option<Preview> {
                     Some("show_scroll_group") if input.toggle => {
                         if let Some(group) = group {
                             groups[group].toggle_owners.insert(index);
+                            entry.opens.insert(group);
                         }
                     }
                     Some("show_scroll_group" | "toggle_scroll_group") if input.button => {
@@ -248,6 +251,12 @@ fn resolve(preview: &Preview) -> Result<(Vec<bool>, Vec<bool>), ()> {
                         .iter()
                         .map(|&target| ToggleEvent::Hide(&identities[target])),
                 )
+                .chain(
+                    entry
+                        .opens
+                        .iter()
+                        .map(|&group| ToggleEvent::ShowGroup(&groups[group])),
+                )
                 .collect()
         })
         .collect();
@@ -258,12 +267,28 @@ fn resolve(preview: &Preview) -> Result<(Vec<bool>, Vec<bool>), ()> {
         &strict_events,
         &BTreeSet::new(),
     ) {
-        return Ok(resolve_groups(
-            preview,
-            &strict,
-            &strict.initial_on(),
-            &identities,
-            &groups,
+        let overrides = preview
+            .groups
+            .iter()
+            .zip(&groups)
+            .filter_map(|(group, name)| {
+                let button_only = group.button_gate && group.toggle_owners.is_empty();
+                group
+                    .latched
+                    .or(button_only.then_some(false))
+                    .map(|open| (name.as_str(), open))
+            })
+            .collect();
+        let visible = strict.visibility(&strict.initial_on(), &overrides);
+        return Ok((
+            identities
+                .iter()
+                .map(|name| visible.nodes.contains(name.as_str()))
+                .collect(),
+            groups
+                .iter()
+                .map(|name| visible.groups[name.as_str()])
+                .collect(),
         ));
     }
 
