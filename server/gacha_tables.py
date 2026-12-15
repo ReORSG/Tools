@@ -13,6 +13,7 @@ import json
 import re
 from pathlib import Path
 
+from . import tools_core
 from .csv_diagnostics import check_header, check_columns
 from .storage import StorageError, atomic_write, list_files, read_bytes, safe_relative, sha256
 
@@ -190,7 +191,10 @@ def prepare(root: Path, table: object, master_path: object, master_sha256: objec
     master = load_master(root, master_path)
     if master['sha256'] != master_sha256:
         raise ValueError('Character Master CSVが更新されています。再読込してください。')
-    return validate_table(table, set(master['ids'])), master
+    binary = tools_core.selected_binary()
+    if binary is None:
+        return validate_table(table, set(master['ids'])), master
+    return tools_core.call('gacha.validate', {'table': table, 'valid_ids': master['ids']}, binary), master
 
 
 def save_table(root: Path, request: object) -> dict:
