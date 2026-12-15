@@ -199,6 +199,9 @@ const SceneStudio=(()=>{
    if(player.readyState>=3)ready();else {player.preload='auto';player.load();}
   });
  }
+ function currentBgmPlayer(){
+  return [...playingAudio].find(([player,entry])=>entry.type==='bgm'&&entry.sha256&&!player.paused);
+ }
  async function playSceneSound(name,type='se',data=previewData(),transition=null){
   if(!name)return;
   const current=state.doc,source=audioSource(name,type,data);
@@ -223,14 +226,18 @@ const SceneStudio=(()=>{
   };
   let player=null;
   try{
-   const result=type==='bgm'?await api('/api/scene/bgm-preview',{
-    bgm:data.assets.bgm,name,allow_hca:allowHcaDecoder,
-   },{quiet:true}):await audioPreviewData(source);
+   const requestBgm=playing=>api('/api/scene/bgm-preview',{
+    bgm:data.assets.bgm,name,allow_hca:allowHcaDecoder,...(playing&&{playing}),
+   },{quiet:true});
+   let result=type==='bgm'?await requestBgm(currentBgmPlayer()?.[1].sha256):await audioPreviewData(source);
+   if(!stillCurrent())return;
+   if(type==='bgm'&&result?.retain_bgm&&!result.uri&&currentBgmPlayer()?.[1].sha256!==result.sha256)
+    result=await requestBgm();
    if(!stillCurrent())return;
    if(!result)return;
    let musicTicket=0;
    if(type==='bgm'){
-    const existing=[...playingAudio].find(([p,entry])=>entry.type==='bgm'&&entry.sha256&&!p.paused);
+    const existing=currentBgmPlayer();
     const core=clock();writePreviewLayoutInput(core,result.sha256);
     musicTicket=core.prepare_preview_bgm(Number(!existing));
     if(!musicTicket)throw Error('BGMの再生要求を準備できません。');
@@ -239,6 +246,7 @@ const SceneStudio=(()=>{
      activeBgmName=name;pendingBgm=null;commit();return;
     }
    }
+   if(!result.uri)throw Error('Preview audio data is unavailable');
    player=new Audio(result.uri);request.player=player;player.volume=audioVolume[type];
    if(type==='bgm'){
     player.loop=true;await prepareAudio(player,request);

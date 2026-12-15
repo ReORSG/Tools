@@ -649,9 +649,10 @@ class NativeBridge:
             _require(isinstance(file, str) and file.startswith('./assets/'),
                      'シーンBGMの素材パスが不正です。')
             path = file[2:]
-            result = audio_preview(root, path, self._checked('audio', path, must_exist=True),
-                                   allow_hca=obj.get('allow_hca') is True)
             playing = obj.get('playing')
+            result = audio_preview(root, path, self._checked('audio', path, must_exist=True),
+                                   allow_hca=obj.get('allow_hca') is True,
+                                   known_sha256=playing if isinstance(playing, str) else '')
             if playing:
                 retain = scene_logic.call('retain-bgm', {
                     'playing': playing, 'candidate': result['sha256'],

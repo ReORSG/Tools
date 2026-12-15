@@ -140,7 +140,7 @@ test('preview navigation with no selected BGM keeps music and stops effects',asy
 test('preview navigation adopts selected BGM only after preparation succeeds',async()=>{
  const doc=root({});
  doc.assets.bgm={theme:{file:'./assets/theme.wav'}};
- const players=[],attempts=[],notices=[];
+ const players=[],attempts=[],notices=[],requests=[];
  class Audio extends EventTarget {
   constructor(){super();this.readyState=3;this.paused=true;players.push(this);}
   play(){attempts.push(this.muted);this.paused=false;}
@@ -156,7 +156,13 @@ test('preview navigation adopts selected BGM only after preparation succeeds',as
     return {data:result,layers:result.asset_order};
    }
    if(request.name==='broken')throw Error('cannot decode');
-   return {uri:'data:audio/wav;base64,AA==',sha256:(request.name==='different'?'b':'a').repeat(64)};
+   requests.push([request.name,request.playing]);
+   const sha256=(['different','expired'].includes(request.name)?'b':'a').repeat(64);
+   if(request.playing===sha256){
+    if(request.name==='expired')players.at(-1).paused=true;
+    return {sha256,retain_bgm:true};
+   }
+   return {uri:'data:audio/wav;base64,AA==',sha256};
   },
  });
  const open=name=>editor.applyInteraction({group:'background',item:{transition:{mode:'normal',scene:name}}},true);
@@ -173,6 +179,10 @@ test('preview navigation adopts selected BGM only after preparation succeeds',as
  assert.deepEqual(attempts,[true,true]);
  assert.equal(players[0].paused,true);
  assert.equal(players[1].muted,false);
+ await open('expired');
+ assert.ok(editor.previewOrder().includes(ref('expired')));
+ assert.deepEqual(requests.slice(-2),[['expired','b'.repeat(64)],['expired',undefined]]);
+ assert.equal(players.length,3);
 });
 test('an explicit play resumes only the current preview BGM after permission denial',async()=>{
  const doc=root({});

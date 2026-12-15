@@ -48,6 +48,7 @@ def test_scene_bgm_selection_keeps_multiple_registrations_unselected(tmp_path):
         selected=request(bridge,endpoint,{'bgm':registry,'name':'second',
                                           'playing':automatic['sha256']})
         assert selected['retain_bgm'] is True
+        assert 'uri' not in selected
         assert not bridge.request(endpoint,{'bgm':registry,'name':'unknown'})['ok']
     finally:
         bridge._close()
