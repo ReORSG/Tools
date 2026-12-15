@@ -16,8 +16,9 @@ pub extern "C" fn preview_transition_resolve() -> i32 {
         else {
             return -1;
         };
-        let Ok(binding) = TransitionBinding::parse(&value) else {
-            return -1;
+        let binding = match TransitionBinding::parse(&value) {
+            Ok(binding) => binding,
+            Err(error) => return -validation_code(error),
         };
         match binding
             .as_transition()
@@ -63,17 +64,20 @@ pub extern "C" fn preview_transition_validate() -> u32 {
         let Ok(value) = serde_json::from_slice::<Value>(bytes) else {
             return 1;
         };
-        match TransitionBinding::parse(&value) {
-            Ok(_) => 0,
-            Err(TransitionBindingError::Scene) => 2,
-            Err(
-                TransitionBindingError::Condition
-                | TransitionBindingError::Routes(
-                    RouteError::InvalidCondition(_) | RouteError::DuplicateCondition(_),
-                ),
-            ) => 3,
-            Err(TransitionBindingError::Routes(RouteError::InvalidCount)) => 4,
-            Err(_) => 1,
-        }
+        TransitionBinding::parse(&value)
+            .err()
+            .map_or(0, |error| validation_code(error) as u32)
     })
+}
+
+fn validation_code(error: TransitionBindingError<'_>) -> i32 {
+    match error {
+        TransitionBindingError::Scene => 2,
+        TransitionBindingError::Condition
+        | TransitionBindingError::Routes(
+            RouteError::InvalidCondition(_) | RouteError::DuplicateCondition(_),
+        ) => 3,
+        TransitionBindingError::Routes(RouteError::InvalidCount) => 4,
+        _ => 1,
+    }
 }

@@ -833,22 +833,19 @@ const SceneStudio=(()=>{
   drawSoon();
  }
  function previewTransitionResult(transition){
-  const core=clock(),input=JSON.stringify(transition);
-  writePreviewLayoutInput(core,input);
-  switch(core.preview_transition_validate()){
-   case 0:{
-    const condition=document.getElementById?.(id('preview-condition'))?.value||null;
-    writePreviewLayoutInput(core,JSON.stringify([transition,condition]));
-    const length=core.preview_transition_resolve();
-    if(length===0)return {message:'選択した試験条件に一致する遷移先がありません。'};
-    if(length<0)return {message:'ゲーム用の遷移設定が不正です。'};
-    const bytes=new Uint8Array(core.memory.buffer,core.preview_transition_destination(),length);
-    const destination=String.fromCharCode(...bytes);
-    return {destination,message:'シーン遷移要求：'+destination};
-   }
-   case 2:return {message:'ゲーム用の遷移先シーン名が不正です。'};
-   case 3:return {message:'ゲーム用の遷移条件名が不正または重複しています。'};
-   case 4:return {message:'ゲーム用の遷移条件の件数が不正です。'};
+  const core=clock(),condition=document.getElementById?.(id('preview-condition'))?.value||null;
+  writePreviewLayoutInput(core,JSON.stringify([transition,condition]));
+  const length=core.preview_transition_resolve();
+  if(length>0){
+   const bytes=new Uint8Array(core.memory.buffer,core.preview_transition_destination(),length);
+   const destination=String.fromCharCode(...bytes);
+   return {destination,message:'シーン遷移要求：'+destination};
+  }
+  switch(length){
+   case 0:return {message:'選択した試験条件に一致する遷移先がありません。'};
+   case -2:return {message:'ゲーム用の遷移先シーン名が不正です。'};
+   case -3:return {message:'ゲーム用の遷移条件名が不正または重複しています。'};
+   case -4:return {message:'ゲーム用の遷移条件の件数が不正です。'};
    default:return {message:'ゲーム用の遷移設定の形式が不正です。'};
   }
  }
