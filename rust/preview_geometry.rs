@@ -129,13 +129,14 @@ pub extern "C" fn preview_sprite_pick_path() -> i32 {
     };
     super::preview_layout::with_input(|bytes| {
         let Ok((nodes, points)) =
-            serde_json::from_slice::<(Vec<Option<SpriteHit>>, Vec<[f64; 2]>)>(bytes)
+            serde_json::from_slice::<(Vec<serde_json::Value>, Vec<[f64; 2]>)>(bytes)
         else {
             return -1;
         };
         let placements: Vec<_> = nodes
             .into_iter()
-            .map(|node| node.and_then(sprite_placement))
+            // Keep original indices when an editable draft has invalid geometry.
+            .map(|node| serde_json::from_value(node).ok().and_then(sprite_placement))
             .collect();
         let pick = |point| {
             placements.iter().rposition(|placement| {
