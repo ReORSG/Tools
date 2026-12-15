@@ -16,7 +16,7 @@ ARCHIVE_ROOT = "development_tool_suite"
 DOCS_DIRNAME = "docs"
 COMPRESSION_LEVEL = 6
 ZIP_TIMESTAMP = (1980, 1, 1, 0, 0, 0)
-IGNORED_DIRECTORIES = frozenset({"__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".git", ".venv", "venv", "out", "assets", "exports", "scene_generated", ".scene_generated", ".tox", "legacy_compat"})
+IGNORED_DIRECTORIES = frozenset({"__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".git", ".venv", "venv", "out", "assets", "exports", "scene_generated", ".scene_generated", ".tox", "legacy_compat", "target"})
 IGNORED_FILES = frozenset({".DS_Store", "migrate_scene_resolution.py", "scene_resolution.py", "legacy_compat.py", "skill_quest_logic.py"})
 IGNORED_SUFFIXES = frozenset({".pyc", ".pyo", ".bak", ".tmp", ".log"})
 

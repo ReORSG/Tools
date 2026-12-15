@@ -6,9 +6,13 @@ this conversion only adds optional v2 containers and explicit layer order.
 """
 from __future__ import annotations
 
-import copy
+import json
+import subprocess
+from pathlib import Path
 
-SCENE_GROUPS = ('image', 'button', 'toggle button', 'window')
+from engines.json_encoding import compact_json_bytes
+
+MANIFEST = Path(__file__).resolve().parent.parent / 'Cargo.toml'
 
 
 def upgrade_scene(document: dict) -> tuple[dict, bool]:
@@ -19,31 +23,14 @@ def upgrade_scene(document: dict) -> tuple[dict, bool]:
     if document['version'] == 2:
         return document, False
 
-    result = copy.deepcopy(document)
-    assets = result.get('assets')
-    if not isinstance(assets, dict):
-        raise ValueError('Scene v1にassetsがありません。')
-    ui = assets.get('ui')
-    if not isinstance(ui, dict) or not isinstance(ui.get('image'), dict) or not isinstance(ui.get('button'), dict):
-        raise ValueError('Scene v1にassets.ui.image/buttonがありません。')
-    for name in SCENE_GROUPS:
-        if name not in ui:
-            ui[name] = {}
-        elif not isinstance(ui[name], dict):
-            raise ValueError(f'Scene v1のassets.ui.{name}が不正です。')
-    for name in ('background', 'bgm', 'se', 'animation'):
-        if name not in assets:
-            assets[name] = {}
-        elif not isinstance(assets[name], dict):
-            raise ValueError(f'Scene v1のassets.{name}が不正です。')
-    for name in ('critical', 'prefetch'):
-        if name not in result:
-            result[name] = []
-        elif not isinstance(result[name], list):
-            raise ValueError(f'Scene v1の{name}が不正です。')
-    if 'asset_order' not in result:
-        result['asset_order'] = [f'ui.{name}.{key}'
-                                 for name in SCENE_GROUPS for key in ui[name]] + [
-                                     f'animation.{key}' for key in assets['animation']]
-    result['version'] = 2
-    return result, True
+    try:
+        process = subprocess.run(
+            ('cargo', 'run', '--quiet', '--offline', '--locked', '--manifest-path', str(MANIFEST)),
+            input=compact_json_bytes(document), capture_output=True, check=False,
+            cwd=MANIFEST.parent,
+        )
+    except OSError as error:
+        raise ValueError(f'SceneLogic migration could not start: {error}') from error
+    if process.returncode:
+        raise ValueError(process.stderr.decode('utf-8', errors='replace').strip())
+    return json.loads(process.stdout), True
