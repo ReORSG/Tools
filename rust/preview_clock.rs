@@ -92,8 +92,12 @@ mod browser {
     #[unsafe(no_mangle)]
     pub extern "C" fn clip_frame(ticks: f64, fps: f64, duration: u32, looping: u32) -> f64 {
         // Clip frame = floor(preview ticks * clip rate / preview rate).
-        let logical = ticks * fps / ARMATURE_FPS;
-        f64::from(frame_at(logical, 1.0, duration, looping != 0).expect("invalid preview clip"))
+        f64::from(clip_index(ticks * fps / ARMATURE_FPS, duration, looping))
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn clip_index(frame: f64, duration: u32, looping: u32) -> u32 {
+        frame_at(frame, 1.0, duration, looping != 0).expect("invalid preview clip")
     }
 }
 

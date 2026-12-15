@@ -3480,7 +3480,8 @@ const SceneStudio=(()=>{
   range.oninput=sync;frame.onchange=()=>{range.value=frame.value;sync()};
   host.querySelector('#scene-anim-play').onclick=()=>{if(running){stop();return}
    running=true;animationTimer=setInterval(()=>{if(!host.isConnected){stop();return}const next=Number(range.value)+1;
-    if(next>=current.duration&&!current.loop){stop();return}range.value=next%current.duration;sync();},1000/current.fps)};
+    if(next>=current.duration&&!current.loop){stop();return}
+    range.value=clock().clip_index(next,current.duration,Number(Boolean(current.loop)));sync();},1000/current.fps)};
   sync();
  }
  function render(){if(!state.doc)return;cancelScrollDrag();endNudge();const active=document.activeElement,sameDoc=renderedDoc===state.doc,restoreCanvas=sameDoc&&active===el('edit'),restoreLayer=sameDoc&&!!active?.closest('#scene-layers [data-pick]'),layerTop=sameDoc?(el('layers')?.scrollTop||0):0,inspectorTop=sameDoc?(el('inspector')?.scrollTop||0):0;renderedDoc=state.doc;clearPreviewPress();pruneSceneAudio();closeSceneContextMenu();version++;
