@@ -84,7 +84,7 @@ def _source_key(reference: str, record: dict, decoded=None):
 
 def is_generated_path(value: object) -> bool:
     return isinstance(value, str) and any(
-        part.casefold() in GENERATED_NAMES for part in value.replace('\\', '/').split('/'))
+        part.isascii() and part.lower() in GENERATED_NAMES for part in value.replace('\\', '/').split('/'))
 
 
 def generated_references(value: Any, label: str = '$'):
@@ -171,7 +171,7 @@ def _old_image(root: Path, reference: str, record: dict):
     # The two historically used directory names are accepted only for migration.
     normalized = reference.replace('\\', '/').removeprefix('./')
     path = safe_relative(root, normalized)
-    if not path.is_file() and normalized.split('/')[0].casefold() in GENERATED_NAMES:
+    if not path.is_file() and is_generated_path(normalized.split('/', 1)[0]):
         # Legacy scene-relative imports are accepted only when a single in-root
         # location can be established. No basename or unrestricted search.
         alternatives = [safe_relative(root, prefix + '/' + normalized)
