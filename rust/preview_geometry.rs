@@ -1,6 +1,6 @@
 use scene_logic::button::pressed_transform;
-use scene_logic::drawing::Rect;
-use scene_logic::geometry::{Affine, SCENE_HEIGHT, SCENE_WIDTH};
+use scene_logic::drawing::{Placement, Rect};
+use scene_logic::geometry::{Affine, SCENE_HEIGHT, SCENE_WIDTH, Viewport};
 use scene_logic::uv::{TextureSize, UvRect};
 use std::cell::Cell;
 
@@ -57,18 +57,20 @@ pub extern "C" fn sprite_geometry(
 ) {
     let matrix = Affine::placement([px, py], [sx, sy], angle, [flip & 1 != 0, flip & 2 != 0]);
     let matrix = pressed_transform(matrix, press).unwrap_or(matrix);
-    // Convert the Y-up Scene transform to the Y-down editor canvas.
-    SPRITE.set(WORLD_TO_CANVAS.compose(matrix));
+    SPRITE.set(matrix);
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sprite_matrix(index: usize) -> f64 {
-    SPRITE.get().compose(RASTER_TO_LOCAL).0[index]
+    WORLD_TO_CANVAS
+        .compose(SPRITE.get())
+        .compose(RASTER_TO_LOCAL)
+        .0[index]
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sprite_project(x: f64, y: f64, axis: usize) -> f64 {
-    SPRITE.get().project([x, y])[axis]
+    WORLD_TO_CANVAS.compose(SPRITE.get()).project([x, y])[axis]
 }
 
 #[unsafe(no_mangle)]
@@ -78,11 +80,54 @@ pub extern "C" fn sprite_hit(x: f64, y: f64, left: f64, bottom: f64, right: f64,
         size: [right - left, top - bottom],
     };
     u32::from(
-        SPRITE
-            .get()
+        WORLD_TO_CANVAS
+            .compose(SPRITE.get())
             .unproject([x, y])
             .is_some_and(|point| rect.contains(point)),
     )
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn preview_sprite_hit(
+    x: f64,
+    y: f64,
+    left: f64,
+    bottom: f64,
+    right: f64,
+    top: f64,
+    scroll: u32,
+    offset_x: f64,
+    offset_y: f64,
+) -> u32 {
+    let mut matrix = SPRITE.get();
+    let scroll_clip = if scroll != 0 {
+        let Some(group) = crate::preview_scroll::active_viewport() else {
+            return 0;
+        };
+        // Editor X translation has the opposite sign from the scroll offset.
+        let Some(position) = group.position([-offset_x, offset_y]) else {
+            return 0;
+        };
+        matrix = position.move_content(matrix);
+        Some(group.rect)
+    } else {
+        None
+    };
+    let Some(view) = Viewport::show_all([SCENE_WIDTH, SCENE_HEIGHT], [0.0; 4]) else {
+        return 0;
+    };
+    let placement = Placement {
+        draw: matrix,
+        input: matrix,
+        local_bounds: Rect {
+            origin: [left, bottom],
+            size: [right - left, top - bottom],
+        },
+        scroll_clip,
+        visible: true,
+        enabled: true,
+    };
+    u32::from(placement.hit(view, [x, y]))
 }
 
 #[unsafe(no_mangle)]

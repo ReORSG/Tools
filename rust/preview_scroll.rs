@@ -18,6 +18,10 @@ struct ScrollGeometry {
     content: Option<ContentBounds>,
 }
 
+pub(crate) fn active_viewport() -> Option<ScrollViewport> {
+    SCROLL.get().map(|geometry| geometry.viewport)
+}
+
 #[derive(Clone, Copy)]
 struct ContentBounds {
     min: [f64; 2],

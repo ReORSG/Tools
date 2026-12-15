@@ -475,8 +475,8 @@ const SceneStudio=(()=>{
   const b=data?.bounds;
   return Array.isArray(b)&&b.length===4&&b.every(Number.isFinite)?b:[-w/2,-h/2,w/2,h/2];
  }
- function spritePlacement(e,offset={x:0,y:0}){
-  return {px:value(e,'px')+offset.x,py:value(e,'py')+offset.y,r:value(e,'rotate'),
+ function spritePlacement(e){
+  return {px:value(e,'px'),py:value(e,'py'),r:value(e,'rotate'),
    sx:drawScale(e,'sx'),sy:drawScale(e,'sy'),flipX:!!e.item.flip_x,flipY:!!e.item.flip_y};
  }
  function spriteCore(g,press=1){
@@ -494,9 +494,9 @@ const SceneStudio=(()=>{
  function entryCorners(e,data=imageFor(e)){
   return spriteCorners(spritePlacement(e),sourceBounds(e,data),false);
  }
- function localHit(e,p,data=imageFor(e),tolerance=0,offset={x:0,y:0}){
+ function localHit(e,p,data=imageFor(e),tolerance=0){
   const [left,bottom,right,top]=sourceBounds(e,data);
-  return Boolean(spriteCore(spritePlacement(e,offset)).sprite_hit(p.x,p.y,
+  return Boolean(spriteCore(spritePlacement(e)).sprite_hit(p.x,p.y,
    left-tolerance,bottom-tolerance,right+tolerance,top+tolerance));
  }
  function value(e,k,defaultValue=0){const v=Number(e.item[k]??defaultValue);return Number.isFinite(v)?v:defaultValue}
@@ -847,17 +847,16 @@ const SceneStudio=(()=>{
   }
  }
  function paintedPreviewEntries(entries){return previewSnapshot(entries).entries}
- function previewViewportContains(name,x,y){
-  return Boolean(scrollGeometry(scrollGroups()[name])?.scroll_contains(x,y));
- }
  function previewHit(event){
   const p=toCanvas(event,false),all=paintedPreviewEntries(normalized());
   for(const ent of all.slice().reverse()){
    const parent=parentScrollGroup(ent.ref);
-   if(parent&&!previewViewportContains(parent[0],p.x,p.y))continue;
+   if(parent&&!scrollGeometry(scrollGroups()[parent[0]]))continue;
    const offset=parent?groupOffsets.get(parent[0])||{x:0,y:0}:{x:0,y:0};
    const active=ent.group==='toggle button'?(toggleStates.has(ent.key)?toggleStates.get(ent.key):ent.item.default==='on'):false;
-   if(localHit(ent,p,imageFor(ent,active),0,offset))return ent;
+   const bounds=sourceBounds(ent,imageFor(ent,active));
+   if(spriteCore(spritePlacement(ent)).preview_sprite_hit(p.x,p.y,...bounds,
+    Number(Boolean(parent)),offset.x,offset.y))return ent;
   }
   return null;
  }
