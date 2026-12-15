@@ -156,11 +156,11 @@ def collect(root: Path, *, include_quests=False, include_gacha=False, include_di
         if safe_relative(root, quest_routes.ROUTE_PATH).exists():
             raw = read(quest_routes.ROUTE_PATH, quest_routes.MAX_BYTES)
             routes = quest_routes.parse(raw)
-            buttons = []
+            buttons, ambiguous = [], []
             if routes:
-                buttons, _ = quest_routes.scene_buttons(read(quest_routes.SCENE_PATH))
+                buttons, ambiguous = quest_routes.scene_buttons(read(quest_routes.SCENE_PATH))
             ids = {int(Path(path).stem) for path, kind in kinds.items() if kind == 'quest_json'}
-            quest_routes.check_references(routes, buttons, ids)
+            quest_routes.check_references(routes, buttons, ids, ambiguous)
             add(quest_routes.ROUTE_PATH.removeprefix('out/'), raw, 'quest_routes_json')
     if include_dictionaries:
         # Build the same dictionary bytes as the dictionary editor, without writing out/.

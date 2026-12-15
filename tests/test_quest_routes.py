@@ -66,6 +66,18 @@ def test_nested_scene_candidates_and_ambiguous_key():
         routes.scene_buttons(b'{"scene":"quest_select","scene":"quest_select"}')
 
 
+@pytest.mark.unit
+def test_reference_check_reports_ambiguous_button_and_missing_quest_on_same_row():
+    routes.check_references({'日本語\nbutton': 1}, ['日本語\nbutton'], {1})
+    with pytest.raises(storage.StorageError) as error:
+        routes.check_references({'same': 2, 'missing': 1}, [], {1}, ['same'])
+    assert str(error.value).splitlines()[1:] == [
+        "'same': 実Sceneに一意な同名ボタンがありません。",
+        "'same': Quest 2.json がありません。",
+        "'missing': 実Sceneに一意な同名ボタンがありません。",
+    ]
+
+
 @pytest.mark.integration
 def test_save_validation_conflicts_and_renumber_guard(tmp_path):
     bridge=NativeBridge(tmp_path)

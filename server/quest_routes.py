@@ -7,6 +7,7 @@ names; UI-08 has not yet defined any other extraction convention.
 from __future__ import annotations
 
 import csv
+from collections.abc import Sequence
 import io
 import json
 from decimal import Decimal
@@ -207,28 +208,42 @@ def open_editor(root: Path) -> dict:
             'path': ROUTE_PATH}
 
 
-def check_references(routes: dict[str, int], buttons: list[str], quest_ids: set[int]) -> None:
-    candidates = set(buttons)
+def check_references(routes: dict[str, int], buttons: list[str], quest_ids: set[int],
+                     ambiguous: Sequence[str] = ()) -> None:
+    if not routes:
+        return
+    rows = list(routes.items())
+    indices = {key: index for index, (key, _) in enumerate(rows)}
+    button_indices = [indices[key] for key in buttons if key in indices]
+    for key in ambiguous:
+        if key in indices:
+            button_indices.extend((indices[key], indices[key]))
+    targets = list(routes.values())
+    try:
+        issues = scene_logic.call('validate-quest-routes', {
+            'targets': targets, 'buttons': button_indices, 'known': sorted(quest_ids.intersection(targets)),
+        })
+    except ValueError as error:
+        raise StorageError(f'Quest遷移辞書の参照を検証できませんでした: {error}') from error
     errors = []
-    for key, ident in routes.items():
-        if key not in candidates:
+    for index, issue in issues:
+        key, ident = rows[index]
+        if issue == 'button':
             errors.append(f'{key!r}: 実Sceneに一意な同名ボタンがありません。')
-        if ident not in quest_ids:
+        else:
             errors.append(f'{key!r}: Quest {ident}.json がありません。')
-        if len(errors) >= 20:
-            break
     if errors:
         raise StorageError('Quest遷移辞書の参照を確認してください。\n' + '\n'.join(errors))
 
 
 def validate(root: Path, rows: object, scene_sha256: object) -> dict:
     routes = mapping(rows)
-    buttons, _, current_hash = _scene(root)
+    buttons, ambiguous, current_hash = _scene(root)
     if scene_sha256 != current_hash:
         raise StorageError('Scene原本が変更されました。再読込して対応を確認してください。')
     if routes and current_hash is None:
         raise StorageError(f'{SCENE_PATH} がありません。')
-    check_references(routes, buttons, set(_quest_ids(root)))
+    check_references(routes, buttons, set(_quest_ids(root)), ambiguous)
     for ident in sorted(set(routes.values())):
         path = f'out/quest/{ident}.json'
         try:

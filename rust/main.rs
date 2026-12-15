@@ -49,6 +49,7 @@ fn run() -> io::Result<()> {
         Some("window-conversion-defaults") => window::conversion_defaults(&input),
         Some("uv-convert") => uv::convert(&input),
         Some("classify-buttons") => controls::classify_buttons(&input),
+        Some("validate-quest-routes") => controls::validate_routes(&input),
         Some("rename-references") => edit::rename_references(&input),
         Some("delete-plan") => edit::delete_plan(&input),
         Some("reorder-roots") => edit::reorder_roots(&input),
