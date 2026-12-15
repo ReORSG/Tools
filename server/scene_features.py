@@ -121,6 +121,7 @@ def validate_interactions(document: dict) -> list[dict]:
         return [{'severity': 'error', 'message': 'スクロールグループは128件以下のオブジェクトにしてください。'}]
     membership = {}
     sizes = []
+    member_lists = []
     for name, record in groups.items():
         if not isinstance(name, str) or not SCENE_NAME.fullmatch(name) or not isinstance(record, dict):
             _issue(issues, f'スクロールグループ {name}: 名前または設定が不正です。')
@@ -143,18 +144,25 @@ def validate_interactions(document: dict) -> list[dict]:
         if not isinstance(members, list) or any(not isinstance(ref,str) for ref in members):
             _issue(issues, f'{name}: membersはアセット参照の配列が必要です。')
             continue
-        if len(members) != len(set(members)):
-            _issue(issues, f'{name}: membersが重複しています。')
-        for ref in members:
-            if ref not in scroll_refs:
-                _issue(issues, f'{name}: 対象アセットがありません: {ref}')
-            if ref in membership:
-                _issue(issues, f'{name}: 1要素を複数のグループに入れることはできません: {ref}')
-            membership.setdefault(ref, name)
-    if sizes:
+        member_lists.append((name, members))
+    if sizes or member_lists:
         from . import scene_logic
-        for name in scene_logic.call('invalid-scroll-viewport-sizes', sizes):
+        checked = scene_logic.call('scroll-config-checks', [sizes, list(scroll_refs), member_lists])
+        for name in checked['invalid_sizes']:
             _issue(issues, f'{name}: 幅は1〜7680、高さは1〜4320で指定してください。')
+        if checked['membership'] is not None:
+            membership = checked['membership']
+        else:
+            # Retain each offending reference in draft diagnostics.
+            for name, members in member_lists:
+                if len(members) != len(set(members)):
+                    _issue(issues, f'{name}: membersが重複しています。')
+                for ref in members:
+                    if ref not in scroll_refs:
+                        _issue(issues, f'{name}: 対象アセットがありません: {ref}')
+                    if ref in membership:
+                        _issue(issues, f'{name}: 1要素を複数のグループに入れることはできません: {ref}')
+                    membership.setdefault(ref, name)
     assets = document.get('assets', {})
     sounds = assets.get('se', {}) if isinstance(assets, dict) else {}
     if not isinstance(sounds, dict):

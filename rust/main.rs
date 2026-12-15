@@ -155,7 +155,7 @@ fn run() -> io::Result<()> {
         Some("text-raster-bounds") => text::raster_bounds(&input),
         Some("validate-text-labels") => text::validate_labels(&input),
         Some("scene-text-labels") => text::document_labels(&input),
-        Some("invalid-scroll-viewport-sizes") => scroll_edit::invalid_viewport_sizes(&input),
+        Some("scroll-config-checks") => scroll_edit::config_checks(&input),
         Some("configure-toggle-group") => toggle_group::configure(&input),
         None | Some("upgrade-scene") => {
             scene_logic::migration::upgrade_document_with_limit(&input, limit)

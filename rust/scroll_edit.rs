@@ -1,11 +1,15 @@
 use crate::edit::{asset_edit_response, editable_scene};
 use crate::scroll_policy::command_changes;
 use scene_logic::document::{DocumentEditError, SceneDocument, scroll_commands};
-use scene_logic::scroll::ScrollViewport;
+use scene_logic::scroll::{ScrollViewport, membership_index};
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 
-pub fn invalid_viewport_sizes(input: &str) -> Result<String, String> {
-    let sizes: Vec<(String, [f64; 2])> = scene_logic::json::parse(input)?;
+pub fn config_checks(input: &str) -> Result<String, String> {
+    type Sizes = Vec<(String, [f64; 2])>;
+    type Groups = Vec<(String, Vec<String>)>;
+    let (sizes, references, groups): (Sizes, Vec<String>, Groups) =
+        scene_logic::json::parse(input)?;
     let invalid: Vec<_> = sizes
         .iter()
         .filter_map(|(name, size)| {
@@ -14,7 +18,20 @@ pub fn invalid_viewport_sizes(input: &str) -> Result<String, String> {
                 .then_some(name)
         })
         .collect();
-    serde_json::to_string(&invalid).map_err(|error| error.to_string())
+    let references: BTreeSet<_> = references.iter().map(String::as_str).collect();
+    let members: Vec<Vec<_>> = groups
+        .iter()
+        .map(|(_, members)| members.iter().map(String::as_str).collect())
+        .collect();
+    let membership = membership_index(
+        &references,
+        groups
+            .iter()
+            .zip(&members)
+            .map(|((name, _), members)| (name.as_str(), members.as_slice())),
+    )
+    .ok();
+    Ok(json!({"invalid_sizes": invalid, "membership": membership}).to_string())
 }
 
 pub fn edit_group(input: &str) -> Result<String, String> {
