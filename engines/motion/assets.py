@@ -7,16 +7,15 @@ from __future__ import annotations
 import base64
 import io
 import json
-import plistlib
 from pathlib import Path
 import re
 import zlib
 
 from .core import MAX_JSON_DEPTH, safe_json_load, sha256_file, uid
 from .animation import viewer_core as source_viewer
+from .plist import MAX_PLIST_BYTES, load as load_plist
 
 MAX_EXPORT_BYTES = 24 * 1024 * 1024
-MAX_PLIST_BYTES = 20 * 1024 * 1024
 MAX_IMAGE_BYTES = 40 * 1024 * 1024
 MAX_DECOMPRESSED_BYTES = 40 * 1024 * 1024
 MAX_PIXELS = 16_000_000
@@ -44,7 +43,7 @@ def read_plist(path: Path):
     if b'<!ENTITY' in raw.upper():
         # plistlib's XML reader does not need external entities.
         raise ValueError('外部Entityを含むplistは読み込めません。')
-    data = plistlib.loads(raw)
+    data = load_plist(io.BytesIO(raw))
     if not isinstance(data, dict):
         raise ValueError('plistのトップレベルが辞書ではありません。')
     return data

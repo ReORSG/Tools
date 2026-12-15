@@ -22,6 +22,8 @@ from typing import Any, Mapping, Optional, Sequence
 
 from PIL import Image, UnidentifiedImageError
 
+from ..plist import load as load_plist
+
 
 APP_TITLE = "PLIST / ExportJson テクスチャビューアー"
 WINDOW_SIZE = "1280x820"
@@ -392,7 +394,7 @@ def _embedded_atlas_texture(root: Mapping[str, Any], metadata: Mapping[str, Any]
 def load_atlas(plist_path: Path, image_path: Optional[Path] = None) -> Atlas:
     plist_path = plist_path.expanduser().resolve()
     with plist_path.open("rb") as source:
-        root = plistlib.load(source)
+        root = load_plist(source)
     if not isinstance(root, dict) or "frames" not in root:
         if classify_plist(root) == 'particle':
             # The viewer presents a standalone emitter's texture. Particle motion
@@ -1099,7 +1101,7 @@ def resolve_armature_images(model: ArmatureModel,
     for candidate in plist_paths:
         try:
             with candidate.open('rb') as stream:
-                sheet = plistlib.load(stream)
+                sheet = load_plist(stream)
             kind = classify_plist(sheet)
             if kind == 'atlas':
                 sheets[candidate] = sheet
@@ -2278,7 +2280,7 @@ def _load_ui_textures(model: UIAnimationModel, root: dict[str, Any]) -> None:
             # The metadata still defines sprite dimensions, useful for a missing-image preview.
             try:
                 with path.open('rb') as handle:
-                    plist_root = plistlib.load(handle)
+                    plist_root = load_plist(handle)
                 entries, _warnings, _images = _frame_entries(plist_root.get('frames', {}))
                 for sprite_name, desc in entries:
                     frame = parse_frame(sprite_name, desc)
