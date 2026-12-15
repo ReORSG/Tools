@@ -6,6 +6,10 @@ const path=require('node:path');
 const vm=require('node:vm');
 const {execFileSync}=require('node:child_process');
 
+const artifacts=execFileSync('cargo',['build','--offline','--locked','--release',
+ '--target','wasm32-unknown-unknown','--bin','scene-preview-clock','--message-format=json'],
+ {cwd:path.join(__dirname,'..'),encoding:'utf8'}).trim().split(/\r?\n/).map(line=>JSON.parse(line));
+const wasm=fs.readFileSync(artifacts.find(entry=>entry.executable).executable).toString('base64');
 const source=fs.readFileSync(path.join(__dirname,'../web/scene_editor.js'),'utf8');
 const marker='return {render,reset,readEntries,';
 assert.ok(source.includes(marker));
@@ -24,7 +28,8 @@ const root=(toggles,images=['a','b','shared'])=>{
   critical:[ref('a')],prefetch:[ref('b')]};
 };
 const setup=(doc,globals={})=>{
- const context=vm.createContext({state:{doc:{data:doc}},requestAnimationFrame:()=>{},window:{addEventListener:()=>{}},document:{addEventListener:()=>{}},...globals});
+ const context=vm.createContext({state:{doc:{data:doc}},requestAnimationFrame:()=>{},atob,
+  window:{__SCENE_PREVIEW_WASM_B64__:wasm,addEventListener:()=>{}},document:{addEventListener:()=>{}},...globals});
  vm.runInContext(instrumented,context);
  const editor=vm.runInContext('SceneStudio',context);
  const visible=()=>Array.from(editor.previewSnapshot().entries,e=>e.ref);

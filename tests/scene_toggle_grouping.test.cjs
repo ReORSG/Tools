@@ -6,6 +6,10 @@ const fs=require('node:fs');
 const path=require('node:path');
 const vm=require('node:vm');
 const {execFileSync}=require('node:child_process');
+const artifacts=execFileSync('cargo',['build','--offline','--locked','--release',
+ '--target','wasm32-unknown-unknown','--bin','scene-preview-clock','--message-format=json'],
+ {cwd:path.join(__dirname,'..'),encoding:'utf8'}).trim().split(/\r?\n/).map(line=>JSON.parse(line));
+const wasm=fs.readFileSync(artifacts.find(entry=>entry.executable).executable).toString('base64');
 const source=fs.readFileSync(path.join(__dirname,'../web/scene_editor.js'),'utf8');
 const marker='return {render,reset,readEntries,';
 assert.ok(source.includes(marker));
@@ -29,7 +33,8 @@ const setup=()=>{
    cwd:path.join(__dirname,'..'),input:JSON.stringify(request),encoding:'utf8'
   }));
  };
- const context=vm.createContext({state:{doc:{data:doc}},requestAnimationFrame:()=>{},window:{addEventListener:()=>{}},document:{addEventListener:()=>{}},api});
+ const context=vm.createContext({state:{doc:{data:doc}},requestAnimationFrame:()=>{},atob,
+  window:{__SCENE_PREVIEW_WASM_B64__:wasm,addEventListener:()=>{}},document:{addEventListener:()=>{}},api});
  vm.runInContext(instrumented,context);
  const editor=vm.runInContext('SceneStudio',context);
  // Preview sound is irrelevant to group state; use silent test entries on click.

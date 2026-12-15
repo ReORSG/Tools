@@ -11,6 +11,9 @@ mod preview_isometric;
 mod preview_scroll;
 
 #[cfg(target_arch = "wasm32")]
+mod preview_toggle;
+
+#[cfg(target_arch = "wasm32")]
 #[path = "preview_text.rs"]
 mod preview_text;
 

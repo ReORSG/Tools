@@ -880,11 +880,19 @@ const SceneStudio=(()=>{
   groupOffsets.set(name,{x,y});drawSoon();
  }
  function switchPreviewToggle(entry){
-  const group=entry.item.group,was=toggleStates.has(entry.key)?toggleStates.get(entry.key):entry.item.default==='on';
-  if(group){
-   for(const other of normalized())if(other.group==='toggle button'&&other.item.group===group)toggleStates.set(other.key,other.key===entry.key);
-  }else toggleStates.set(entry.key,!was);
-  const active=toggleStates.get(entry.key);
+  const group=entry.item.group;
+  const members=group?normalized().filter(other=>other.group==='toggle button'&&other.item.group===group):[entry];
+  const selected=members.findIndex(other=>other.key===entry.key);
+  if(group&&(members.length<2||selected<0)){
+   // Keep invalid drafts editable until their group membership is repaired.
+   for(const member of members)toggleStates.set(member.key,member.key===entry.key);
+  }else{
+   const core=clock();
+   core.toggle_start();
+   for(const member of members)core.toggle_member(Number(toggleIsOn(member)));
+   if(!core.toggle_propose(selected,Number(Boolean(group))))return;
+   members.forEach((member,index)=>toggleStates.set(member.key,Boolean(core.toggle_value(index))));
+  }
   if(entry.item.se)playSceneSound(entry.item.se);drawSoon();
  }
  function drawCanvas(key,editor){const canvas=el(key);if(!canvas||!state.doc)return;
