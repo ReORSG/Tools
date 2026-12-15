@@ -198,9 +198,10 @@ const SceneStudio=(()=>{
    if(player.readyState>=3)ready();else {player.preload='auto';player.load();}
   });
  }
- async function playSceneSound(name,type='se',data=previewData()){
+ async function playSceneSound(name,type='se',data=previewData(),transition=null){
   if(!name)return;
-  const current=state.doc,preview=previewData(),source=audioSource(name,type,data);
+  const current=state.doc,source=audioSource(name,type,data);
+  let preview=previewData();
   if(!source){notice(`音声「${name}」は登録されていません。`,true);return;}
   const request={name,source,player:null,cancel:null,effect:0};
   if(type==='bgm'){
@@ -212,7 +213,9 @@ const SceneStudio=(()=>{
    if(!request.effect)return;
   }
   const generation=audioGeneration[type];
-  const stillCurrent=()=>state.route==='scene'&&state.doc===current&&previewData()===preview&&generation===audioGeneration[type]&&audioSource(name,type,data)===source;
+  const stillCurrent=()=>state.route==='scene'&&state.doc===current&&previewData()===preview&&
+   generation===audioGeneration[type]&&audioSource(name,type,data)===source&&(!transition||transition.current());
+  const commit=()=>{if(transition){transition.commit();preview=previewData();}};
   let player=null;
   try{
    const result=type==='bgm'?await api('/api/scene/bgm-preview',{
@@ -228,25 +231,27 @@ const SceneStudio=(()=>{
     if(!musicTicket)throw Error('BGMの再生要求を準備できません。');
     if(existing&&core.retain_preview_bgm(musicTicket)){
      existing[1].name=name;existing[1].source=source;existing[1].carried=false;
-     activeBgmName=name;return;
+     activeBgmName=name;pendingBgm=null;commit();return;
     }
    }
    player=new Audio(result.uri);request.player=player;player.volume=audioVolume[type];
    if(type==='bgm'){
     player.loop=true;await prepareAudio(player,request);
     if(!stillCurrent())return;
-    await player.play();
+    // Start silently so the old track remains audible until the new player accepts playback.
+    player.muted=true;await player.play();
     if(!stillCurrent()||clock().finish_preview_bgm(musicTicket)!==2)return;
     for(const [old,entry] of playingAudio)if(entry.type==='bgm'){playingAudio.delete(old);releasePlayer(old);}
     activeBgmName=name;
     if(pendingBgm===request)pendingBgm=null;
+    player.muted=false;
    }
    if(request.effect&&!clock().start_effect(request.effect))return;
    playingAudio.set(player,{type,name,source,sha256:result.sha256,effect:request.effect});
    request.effect=0;
    const release=()=>{if(!untrackScenePlayer(player))return;if(type==='bgm'){activeBgmName='';updateAudioControls();}};
    player.addEventListener('ended',release,{once:true});player.addEventListener('error',release,{once:true});
-   if(type!=='bgm')await player.play();
+   if(type==='bgm')commit();else await player.play();
    if(!stillCurrent()&&!playingAudio.has(player))releasePlayer(player);
   }catch(error){
    if(player){if(untrackScenePlayer(player)&&type==='bgm')activeBgmName='';releasePlayer(player);}
@@ -876,12 +881,14 @@ const SceneStudio=(()=>{
    default:return {message:'ゲーム用の遷移設定の形式が不正です。'};
   }
  }
- function setPreviewDocument(data){
+ function setPreviewDocument(data,bgmReady=false){
   const entries=drawnEntries(readEntries(data??state.doc?.data));
-  if(data&&!automaticPreviewBgm(Object.keys(data.assets?.bgm??{}))){
+  if(data){
    stopSceneAudio('se');
-   audioGeneration.bgm++;cancelPendingBgm();
-   for(const entry of playingAudio.values())if(entry.type==='bgm')entry.carried=true;
+   if(!bgmReady){
+    audioGeneration.bgm++;cancelPendingBgm();
+    for(const entry of playingAudio.values())if(entry.type==='bgm')entry.carried=true;
+   }
   }else stopSceneAudio();
   previewDocument=data;previewBgmName='';
   clearPreviewPress();version++;
@@ -898,13 +905,18 @@ const SceneStudio=(()=>{
  }
  async function navigatePreview(name){
   const editor=state.doc,request=++previewNavigation;
+  const current=()=>state.doc===editor&&state.route==='scene'&&request===previewNavigation;
   try{
    const {data}=await api('/api/scene/preview-open',{name},{quiet:true});
-   if(state.doc!==editor||state.route!=='scene'||request!==previewNavigation)return;
-   setPreviewDocument(data);
-   notice('プレビュー：'+name);
+   if(!current())return;
+   const bgm=automaticPreviewBgm(Object.keys(data.assets?.bgm??{}));
+   const source=audioSource(bgm,'bgm',data);
+   const commit=bgmReady=>{setPreviewDocument(data,bgmReady);notice('プレビュー：'+name);};
+   if(bgm&&(allowHcaDecoder||!source.toLowerCase().endsWith('.hca'))){
+    await playSceneSound(bgm,'bgm',data,{current,commit:()=>commit(true)});
+   }else commit(false);
   }catch(error){
-   if(state.doc===editor&&state.route==='scene'&&request===previewNavigation)notice(error.message,true);
+   if(current())notice(error.message,true);
   }
  }
  function returnToEditedPreview(){

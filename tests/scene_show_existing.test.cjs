@@ -91,6 +91,42 @@ test('preview navigation with no selected BGM keeps music and stops effects',asy
  editor.returnToEditedPreview();
  assert.equal(music.paused,true);
 });
+test('preview navigation adopts selected BGM only after preparation succeeds',async()=>{
+ const doc=root({});
+ doc.assets.bgm={theme:{file:'./assets/theme.wav'}};
+ const players=[],attempts=[],notices=[];
+ class Audio extends EventTarget {
+  constructor(){super();this.readyState=3;this.paused=true;players.push(this);}
+  play(){attempts.push(this.muted);this.paused=false;}
+  pause(){this.paused=true;}
+ }
+ const {editor}=setup(doc,{Audio,setTimeout,clearTimeout,notice:message=>notices.push(message),
+  document:{addEventListener(){},getElementById(){return null;}},state:{route:'scene',doc:{data:doc}},
+  api:async (operation,request)=>{
+   if(operation==='/api/scene/preview-open'){
+    const result=root({},[request.name]);
+    result.assets.bgm={[request.name]:{file:`./assets/${request.name}.wav`}};
+    return {data:result};
+   }
+   if(request.name==='broken')throw Error('cannot decode');
+   return {uri:'data:audio/wav;base64,AA==',sha256:(request.name==='different'?'b':'a').repeat(64)};
+  },
+ });
+ const open=name=>editor.applyInteraction({group:'background',item:{transition:{mode:'normal',scene:name}}},true);
+ await editor.playSceneSound('theme','bgm');
+ await open('same');
+ assert.ok(editor.previewOrder().includes(ref('same')));
+ assert.equal(players.length,1);
+ await open('broken');
+ assert.ok(editor.previewOrder().includes(ref('same')));
+ assert.match(notices.at(-1),/cannot decode/);
+ assert.equal(players[0].paused,false);
+ await open('different');
+ assert.ok(editor.previewOrder().includes(ref('different')));
+ assert.deepEqual(attempts,[true,true]);
+ assert.equal(players[0].paused,true);
+ assert.equal(players[1].muted,false);
+});
 test('isometric edits apply the projected state only when valid',()=>{
  const {editor}=setup(root({}));
  const iso={x:-2.5,y:7.5,z:2,tile_width:128,tile_height:64,snap:true};
