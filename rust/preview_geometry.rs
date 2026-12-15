@@ -1,6 +1,7 @@
 use scene_logic::button::pressed_transform;
 use scene_logic::drawing::{Placement, Rect};
 use scene_logic::geometry::{Affine, SCENE_HEIGHT, SCENE_WIDTH, Viewport};
+use scene_logic::scroll::ScrollViewport;
 use scene_logic::uv::{TextureSize, UvRect};
 use std::cell::Cell;
 
@@ -99,35 +100,72 @@ pub extern "C" fn preview_sprite_hit(
     offset_x: f64,
     offset_y: f64,
 ) -> u32 {
-    let mut matrix = SPRITE.get();
-    let scroll_clip = if scroll != 0 {
-        let Some(group) = crate::preview_scroll::active_viewport() else {
-            return 0;
-        };
-        // Editor X translation has the opposite sign from the scroll offset.
-        let Some(position) = group.position([-offset_x, offset_y]) else {
-            return 0;
-        };
-        matrix = position.move_content(matrix);
-        Some(group.rect)
-    } else {
-        None
-    };
     let Some(view) = Viewport::show_all([SCENE_WIDTH, SCENE_HEIGHT], [0.0; 4]) else {
         return 0;
     };
-    let placement = Placement {
+    let mut placement = hit_placement(SPRITE.get(), [left, bottom, right, top]);
+    if scroll != 0
+        && !crate::preview_scroll::active_viewport()
+            .is_some_and(|group| apply_scroll(&mut placement, group, [offset_x, offset_y]))
+    {
+        return 0;
+    }
+    u32::from(placement.hit(view, [x, y]))
+}
+
+type ScrollHit = ([f64; 2], [f64; 2], [bool; 2], [f64; 2]);
+type SpriteHit = ([f64; 5], [bool; 2], [f64; 4], Option<ScrollHit>);
+
+#[unsafe(no_mangle)]
+pub extern "C" fn preview_sprite_pick(x: f64, y: f64) -> i32 {
+    let Some(view) = Viewport::show_all([SCENE_WIDTH, SCENE_HEIGHT], [0.0; 4]) else {
+        return -1;
+    };
+    super::preview_layout::with_input(|bytes| {
+        let Ok(nodes) = serde_json::from_slice::<Vec<Option<SpriteHit>>>(bytes) else {
+            return -1;
+        };
+        nodes
+            .iter()
+            .rposition(|node| {
+                let Some(([px, py, sx, sy, angle], flip, bounds, scroll)) = node else {
+                    return false;
+                };
+                let matrix = Affine::placement([*px, *py], [*sx, *sy], *angle, *flip);
+                let mut placement = hit_placement(matrix, *bounds);
+                let in_scroll = scroll.is_none_or(|(center, size, axes, offset)| {
+                    ScrollViewport::new(center, size, axes)
+                        .is_some_and(|group| apply_scroll(&mut placement, group, offset))
+                });
+                in_scroll && placement.hit(view, [x, y])
+            })
+            .and_then(|index| i32::try_from(index).ok())
+            .unwrap_or(-1)
+    })
+}
+
+fn apply_scroll(placement: &mut Placement, group: ScrollViewport, [x, y]: [f64; 2]) -> bool {
+    // Editor X translation has the opposite sign from the scroll offset.
+    let Some(position) = group.position([-x, y]) else {
+        return false;
+    };
+    placement.input = position.move_content(placement.input);
+    placement.scroll_clip = Some(group.rect);
+    true
+}
+
+fn hit_placement(matrix: Affine, [left, bottom, right, top]: [f64; 4]) -> Placement {
+    Placement {
         draw: matrix,
         input: matrix,
         local_bounds: Rect {
             origin: [left, bottom],
             size: [right - left, top - bottom],
         },
-        scroll_clip,
+        scroll_clip: None,
         visible: true,
         enabled: true,
-    };
-    u32::from(placement.hit(view, [x, y]))
+    }
 }
 
 #[unsafe(no_mangle)]

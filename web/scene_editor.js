@@ -838,16 +838,23 @@ const SceneStudio=(()=>{
  function paintedPreviewEntries(entries){return previewSnapshot(entries).entries}
  function previewHit(event){
   const p=toCanvas(event,false),{entries,assignments}=previewSnapshot();
-  for(const ent of entries.slice().reverse()){
+  const candidates=entries.map(ent=>{
    const parent=assignments.get(ent.key);
-   if(parent&&!scrollGeometry(scrollDrawRecord(parent[0],parent[1])))continue;
-   const offset=parent?groupOffsets.get(parent[0])||{x:0,y:0}:{x:0,y:0};
+   let scroll=null;
+   if(parent){
+    const [name,record]=parent,g=scrollDrawRecord(name,record);
+    if(!g||!['px','py','width','height'].every(key=>Number.isFinite(g[key])))return null;
+    const offset=groupOffsets.get(name)||{x:0,y:0};
+    scroll=[[g.px,g.py],[g.width,g.height],[Boolean(g.scroll_x),Boolean(g.scroll_y)],[offset.x,offset.y]];
+   }
    const active=ent.group==='toggle button'?(toggleStates.has(ent.key)?toggleStates.get(ent.key):ent.item.default==='on'):false;
    const bounds=sourceBounds(ent,imageFor(ent,active));
-   if(spriteCore(spritePlacement(ent)).preview_sprite_hit(p.x,p.y,...bounds,
-    Number(Boolean(parent)),offset.x,offset.y))return ent;
-  }
-  return null;
+   const {px,py,sx,sy,r,flipX,flipY}=spritePlacement(ent);
+   return [[px,py,sx,sy,r],[flipX,flipY],bounds,scroll];
+  });
+  const core=clock();
+  writePreviewLayoutInput(core,JSON.stringify(candidates));
+  return entries[core.preview_sprite_pick(p.x,p.y)]??null;
  }
  function previewScrollGroupAt(event){
   const p=toCanvas(event,false),groups=Object.entries(scrollGroups());
