@@ -1,6 +1,7 @@
 use crate::preview_geometry::{RASTER_TO_LOCAL, WORLD_TO_CANVAS};
 use scene_logic::drawing::Rect;
 use scene_logic::geometry::Affine;
+use scene_logic::text::TextPlacement;
 use serde_json::Value;
 use std::cell::Cell;
 
@@ -34,23 +35,18 @@ pub extern "C" fn text_geometry(
     flip: u32,
     offset_x: f64,
     offset_y: f64,
-    width: f64,
-    height: f64,
+    width: u32,
+    height: u32,
 ) {
     let flip = [flip & 1 != 0, flip & 2 != 0];
     let owner = Affine::placement([px, py], [sx, sy], angle, flip);
-    let label = Affine::placement([offset_x, offset_y], [1.0; 2], 0.0, flip);
+    let placement = TextPlacement::new(owner, flip, [offset_x, offset_y], [width, height]);
     // Canvas = viewport center * Y reflection * world label * raster Y reflection.
-    let size = [width, height];
     LABEL.set(Some(LabelGeometry {
         matrix: WORLD_TO_CANVAS
-            .compose(owner)
-            .compose(label)
+            .compose(placement.matrix)
             .compose(RASTER_TO_LOCAL),
-        bounds: Rect {
-            origin: size.map(|side| -side / 2.0),
-            size,
-        },
+        bounds: placement.bounds,
     }));
 }
 
