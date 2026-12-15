@@ -26,7 +26,10 @@ const SceneStudio=(()=>{
  let imageCache=new Map(),visible=new Set(),toggleStates=new Map(),pressedButtons=new Set(),selected='',selectedKeys=new Set(),marquee=null,pan={x:0,y:0},zoom=1,
      groupVisibility=new Map(),groupOffsets=new Map(),animationFrame=0,animationTimer=null,
      showGrid=false,snap=true,snapAlign=true,snapGap=true,snapStep=1,snapGuides=[],drag=null,panDrag=null,previewPress=null,skipClick=false,renderPending=false,drawEditorPending=false,version=0,searchText='',animationInfo=new Map(),previewAnimationTimer=null,previewAnimationPlaying=true,playingAudio=new Map(),audioCache=new Map(),pausedAnimations=new Set(),animationEpoch=new Map(),allowHcaDecoder=false,sceneContextMenu=null,assetClipboard=null,pasteCount=0,layerDragKey=null,expandedScrollGroups=new Set(),editorPreviewSync=false;
- let previewClock, previewClockLifecycle;
+ let previewClock, previewClockLifecycle, previewDocument=null, previewNavigation=0;
+ const previewData=()=>previewDocument??state.doc?.data;
+ function previewRoots(){return previewDocument?readEntries(previewDocument):normalized();}
+ function previewScrollGroups(){return scrollGroups(previewData());}
  function clearPreviewPress(){
   previewPress=null;
   pressedButtons.clear();
@@ -131,7 +134,7 @@ const SceneStudio=(()=>{
    if(!previewAnimationPlaying||!foreground())return;
    const next=clock().preview_frame(performance.now());
    if(next===animationFrame)return;
-   const animated=readEntries().filter(e=>e.group==='animation'&&!pausedAnimations.has(e.key));
+   const animated=readEntries(previewData()).filter(e=>e.group==='animation'&&!pausedAnimations.has(e.key));
    const previous=animated.map(frameFor);
    animationFrame=next;
    // Avoid redrawing the full 1280x720 preview after a non-looping
@@ -139,8 +142,8 @@ const SceneStudio=(()=>{
    if(animated.some((entry,index)=>frameFor(entry)!==previous[index]))drawSoon(true);
   },50);
  }
- function audioSource(name,type='se'){
-  const records=state.doc?.data?.assets?.[type]||{};
+ function audioSource(name,type='se',data=previewData()){
+  const records=data?.assets?.[type]||{};
   const reference=Object.hasOwn(records,name)?records[name]:null;
   return typeof reference?.file==='string'?reference.file.replace(/^\.\//,''):'';
  }
@@ -176,9 +179,9 @@ const SceneStudio=(()=>{
    if(player.readyState>=3)ready();else {player.preload='auto';player.load();}
   });
  }
- async function playSceneSound(name,type='se'){
+ async function playSceneSound(name,type='se',data=previewData()){
   if(!name)return;
-  const current=state.doc,source=audioSource(name,type);
+  const current=state.doc,preview=previewData(),source=audioSource(name,type,data);
   if(!source){notice(`音声「${name}」は登録されていません。`,true);return;}
   const request={name,source,player:null,cancel:null,effect:0};
   if(type==='bgm'){
@@ -190,11 +193,11 @@ const SceneStudio=(()=>{
    if(!request.effect)return;
   }
   const generation=audioGeneration[type];
-  const stillCurrent=()=>state.route==='scene'&&state.doc===current&&generation===audioGeneration[type]&&audioSource(name,type)===source;
+  const stillCurrent=()=>state.route==='scene'&&state.doc===current&&previewData()===preview&&generation===audioGeneration[type]&&audioSource(name,type,data)===source;
   let player=null;
   try{
    const result=type==='bgm'?await api('/api/scene/bgm-preview',{
-    bgm:current.data.assets.bgm,name,allow_hca:allowHcaDecoder,
+    bgm:data.assets.bgm,name,allow_hca:allowHcaDecoder,
    },{quiet:true}):await audioPreviewData(source);
    if(!stillCurrent())return;
    if(!result)return;
@@ -256,7 +259,7 @@ const SceneStudio=(()=>{
  }
  function updateAudioControls(){
   const select=el('preview-bgm');if(!select)return;
-  const names=Object.keys(state.doc?.data?.assets?.bgm||{});
+  const names=Object.keys(previewData()?.assets?.bgm||{});
   if(!names.includes(previewBgmName)){
    const core=clock();
    writePreviewLayoutInput(core,JSON.stringify([names,null]));
@@ -294,7 +297,7 @@ const SceneStudio=(()=>{
  }
  function normalized(){
   const entries=readEntries(),keys=new Set(entries.map(e=>e.key));
-  syncTogglePreviewConfig(entries);
+  if(!previewDocument)syncTogglePreviewConfig(entries);
   for(const key of selectedKeys)if(!keys.has(key))selectedKeys.delete(key);
   if(!keys.has(selected)){
    const name=selected.slice(selected.indexOf('/')+1),candidates=selected?entries.filter(e=>e.name===name&&CONVERTIBLE_GROUPS.has(e.group)):[];
@@ -565,6 +568,7 @@ const SceneStudio=(()=>{
   const used=new Set();
   const add=labels=>{for(const label of labels)if(!textLabelError(label))used.add(textRasterKey(label));};
   for(const entry of drawnEntries(readEntries()))add(attachedTexts(entry));
+  if(previewDocument)for(const entry of drawnEntries(readEntries(previewDocument)))add(attachedTexts(entry));
   if(textEditorView&&!textEditorView.canvas.isConnected)textEditorView=null;
   if(textEditorView)add(textEditorView.labels);
   for(const [key,job] of textRasterCache)if(!used.has(key)){
@@ -641,7 +645,7 @@ const SceneStudio=(()=>{
   return index>=0?{mode:'scale',corner:index}:null;
  }
  function polygon(ctx,points){ctx.beginPath();points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath()}
- function scrollGroups(){const g=state.doc?.data?.scroll_groups;return g&&typeof g==='object'?g:{}}
+ function scrollGroups(data=state.doc?.data){const g=data?.scroll_groups;return g&&typeof g==='object'?g:{}}
  // The original editor recalculates scene visibility from the CURRENT toggle
  // states. A hide event is not a permanent command, and initial ON toggles
  // must affect the first preview frame. Event children can contain toggles.
@@ -681,9 +685,9 @@ const SceneStudio=(()=>{
  }
  // Existing assets remain in the normal layer list. Their visibility is
  // gated by references, not by a copied event-owned asset.
- function previewSnapshot(entries=normalized()){
+ function previewSnapshot(entries=previewRoots()){
   const ordered=drawnEntries(entries),indexByKey=new Map(ordered.map((entry,index)=>[entry.key,index]));
-  const groups=Object.entries(scrollGroups()),groupNames=groups.map(([name])=>name),core=clock();
+  const groups=Object.entries(previewScrollGroups()),groupNames=groups.map(([name])=>name),core=clock();
   const input=[ordered.map(entry=>{
    const events=Array.isArray(entry.item.events)?entry.item.events.filter(event=>event&&typeof event==='object')
     .map(({type,target,group})=>({type,target,group})):[];
@@ -803,12 +807,12 @@ const SceneStudio=(()=>{
   mutate(doc=>{const group=doc.scroll_groups[d.name];group.px=d.px;group.py=d.py;},{full:false});
   if(el('cursor'))el('cursor').textContent=`スクロール枠 ${d.name}：X ${d.px.toFixed(1)} / Y ${d.py.toFixed(1)}`;
  }
- function applyInteraction(owner){
+ function applyInteraction(owner, navigate=false){
   const events=Array.isArray(owner.item.events)?owner.item.events:[];
   // Toggle show/hide/viewport events are derived from the ON state, rather
   // than latched as permanent effects. Normal button viewport commands latch.
   if(owner.group==='button'&&events.length){
-   const {visibleGroups,assignments}=previewSnapshot(),names=Object.keys(scrollGroups());
+   const {visibleGroups,assignments}=previewSnapshot(),names=Object.keys(previewScrollGroups());
    const source=assignments.get(owner.key)?.[0]??null,core=clock();
    writePreviewLayoutInput(core,JSON.stringify([names.map(name=>[name,visibleGroups.has(name)]),source,events]));
    if(!core.scroll_apply_commands()){
@@ -821,10 +825,14 @@ const SceneStudio=(()=>{
    });
   }
   if(owner.item.se)playSceneSound(owner.item.se);
-  if(owner.item.transition)notice(previewTransitionNotice(owner.item.transition));
+  if(owner.item.transition){
+   const result=previewTransitionResult(owner.item.transition);
+   if(navigate&&result.destination)return navigatePreview(result.destination);
+   notice(result.message);
+  }
   drawSoon();
  }
- function previewTransitionNotice(transition){
+ function previewTransitionResult(transition){
   const core=clock(),input=JSON.stringify(transition);
   writePreviewLayoutInput(core,input);
   switch(core.preview_transition_validate()){
@@ -832,18 +840,48 @@ const SceneStudio=(()=>{
     const condition=document.getElementById?.(id('preview-condition'))?.value||null;
     writePreviewLayoutInput(core,JSON.stringify([transition,condition]));
     const length=core.preview_transition_resolve();
-    if(length===0)return '選択した試験条件に一致する遷移先がありません。';
-    if(length<0)return 'ゲーム用の遷移設定が不正です。';
+    if(length===0)return {message:'選択した試験条件に一致する遷移先がありません。'};
+    if(length<0)return {message:'ゲーム用の遷移設定が不正です。'};
     const bytes=new Uint8Array(core.memory.buffer,core.preview_transition_destination(),length);
-    return 'シーン遷移要求：'+String.fromCharCode(...bytes);
+    const destination=String.fromCharCode(...bytes);
+    return {destination,message:'シーン遷移要求：'+destination};
    }
-   case 2:return 'ゲーム用の遷移先シーン名が不正です。';
-   case 3:return 'ゲーム用の遷移条件名が不正または重複しています。';
-   case 4:return 'ゲーム用の遷移条件の件数が不正です。';
-   default:return 'ゲーム用の遷移設定の形式が不正です。';
+   case 2:return {message:'ゲーム用の遷移先シーン名が不正です。'};
+   case 3:return {message:'ゲーム用の遷移条件名が不正または重複しています。'};
+   case 4:return {message:'ゲーム用の遷移条件の件数が不正です。'};
+   default:return {message:'ゲーム用の遷移設定の形式が不正です。'};
   }
  }
- function paintedPreviewEntries(entries){return previewSnapshot(entries).entries}
+ function setPreviewDocument(data){
+  const entries=drawnEntries(readEntries(data??state.doc?.data));
+  stopSceneAudio();
+  previewDocument=data;previewBgmName='';
+  clearPreviewPress();version++;
+  toggleStates.clear();togglePreviewConfig.clear();
+  groupVisibility.clear();groupOffsets.clear();
+  pausedAnimations.clear();animationEpoch.clear();
+  for(const entry of entries)
+   if(entry.group==='animation')animationEpoch.set(entry.key,animationFrame);
+  const back=document.getElementById?.(id('preview-back'));
+  if(back)back.disabled=!previewDocument;
+  const apply=document.getElementById?.(id('preview-apply'));
+  if(apply)apply.disabled=Boolean(previewDocument);
+  updateAudioControls();drawSoon();
+ }
+ async function navigatePreview(name){
+  const editor=state.doc,request=++previewNavigation;
+  try{
+   const {data}=await api('/api/scene/preview-open',{name},{quiet:true});
+   if(state.doc!==editor||state.route!=='scene'||request!==previewNavigation)return;
+   setPreviewDocument(data);
+   notice('プレビュー：'+name);
+  }catch(error){
+   if(state.doc===editor&&state.route==='scene'&&request===previewNavigation)notice(error.message,true);
+  }
+ }
+ function returnToEditedPreview(){
+  previewNavigation++;setPreviewDocument(null);
+ }
  function previewHit(event){
   const p=toCanvas(event,false),{entries,assignments}=previewSnapshot();
   const candidates=entries.map(ent=>{
@@ -865,7 +903,7 @@ const SceneStudio=(()=>{
   return entries[core.preview_sprite_pick(p.x,p.y)]??null;
  }
  function previewScrollGroupAt(event){
-  const p=toCanvas(event,false),groups=Object.entries(scrollGroups());
+  const p=toCanvas(event,false),groups=Object.entries(previewScrollGroups());
   if(!groups.length)return null;
   const {visibleGroups}=previewSnapshot(),core=clock();
   writePreviewLayoutInput(core,JSON.stringify(groups.map(([name,group])=>
@@ -873,10 +911,10 @@ const SceneStudio=(()=>{
   return groups[core.scroll_pick(p.x,p.y)]?.[0]??null;
  }
  function scrollContent(name){
-  const g=scrollGroups()[name],core=scrollGeometry(g);if(!core)return null;
+  const g=previewScrollGroups()[name],core=scrollGeometry(g);if(!core)return null;
   // Include toggle "show" event assets: they are first-class scroll members in
   // the legacy editor, although they are nested inside a toggle's JSON events.
-  const members=drawnEntries(normalized()).filter(entry=>g.members?.includes(entry.ref));
+  const members=drawnEntries(previewRoots()).filter(entry=>g.members?.includes(entry.ref));
   for(const entry of members){
    for(const [x,y] of entryCorners(entry))core.scroll_content_point(x,y);
    for(const [x,y] of attachedTextCorners(entry))core.scroll_content_point(x,y);
@@ -897,7 +935,7 @@ const SceneStudio=(()=>{
  }
  function switchPreviewToggle(entry){
   const group=entry.item.group;
-  const members=group?normalized().filter(other=>other.group==='toggle button'&&other.item.group===group):[entry];
+  const members=group?previewRoots().filter(other=>other.group==='toggle button'&&other.item.group===group):[entry];
   const selected=members.findIndex(other=>other.key===entry.key);
   const core=clock();
   core.toggle_start();
@@ -907,14 +945,14 @@ const SceneStudio=(()=>{
   if(entry.item.se)playSceneSound(entry.item.se);drawSoon();
  }
  function drawCanvas(key,editor){const canvas=el(key);if(!canvas||!state.doc)return;
-  const d=state.doc.data,ctx=canvasContext(canvas),entries=normalized();if(!ctx)return;
+  const d=editor?state.doc.data:previewData(),ctx=canvasContext(canvas),entries=editor?normalized():previewRoots();if(!ctx)return;
   ctx.save();if(editor){
    const core=setupEditorCamera(true);
    ctx.transform(...Array.from({length:6},(_,index)=>core.editor_camera_value(index)));
   }
   drawBackdrop(ctx,d);if(editor&&showGrid)drawGrid(ctx);
   const preview=editor?null:previewSnapshot(entries);
-  const previewEntries=editor?(editorPreviewSync?previewSnapshot(entries).entries:entries):preview.entries;
+  const previewEntries=editor?(editorPreviewSync&&!previewDocument?previewSnapshot(entries).entries:entries):preview.entries;
   let selectionGeometry=null;
   for(const e of previewEntries){if(editor&&visible.has(e.key))continue;
    const assigned=preview?.assignments.get(e.key);if(assigned&&!preview.visibleGroups.has(assigned[0]))continue;
@@ -1460,7 +1498,7 @@ const SceneStudio=(()=>{
    }
    if(event.target===el('edit')||event.target.closest('#scene-layers [data-pick]')){
     const entries=normalized();
-    const shown=editorPreviewSync?previewSnapshot(entries).visibleKeys:null;
+    const shown=editorPreviewSync&&!previewDocument?previewSnapshot(entries).visibleKeys:null;
     return nudge(event,entries.filter(e=>selectedKeys.has(e.key)&&!visible.has(e.key)&&(!shown||shown.has(e.key))),...direction);
    }
    endNudge();return false;
@@ -2863,7 +2901,7 @@ const SceneStudio=(()=>{
   };
   if(el('animation-se')){
    el('animation-se').onchange=event=>mutate(d=>{const record=groupData(d,e.group)[e.name];if(event.target.value)record.se=event.target.value;else delete record.se;},{full:false});
-   el('inspector-se-play').onclick=()=>playSceneSound(r.se);
+   el('inspector-se-play').onclick=()=>playSceneSound(r.se,'se',state.doc.data);
    el('inspector-se-manage').onclick=()=>attempt(()=>editSceneAudio('se',r.se));
   }
   if(e.group==='window'){
@@ -3548,11 +3586,13 @@ const SceneStudio=(()=>{
       <div class="scene-pane-bar scene-selection-bar"><span id="scene-selection-count" aria-live="polite"></span><button id="scene-select-listed" class="btn ghost mini" type="button">全要素を選択</button><button id="scene-clear-selection" class="btn ghost mini" type="button">選択解除</button><button id="scene-rename-selected" class="btn secondary mini" type="button">名前変更</button><button id="scene-copy-names" class="btn ghost mini" type="button">名前をコピー</button><button id="scene-bulk-delete" class="btn danger mini" type="button">選択を削除</button></div><div id="scene-layers" class="scene-layers"></div></div>
      <div class="scene-work-right"><div class="scene-pane-bar"><strong>プレビュー</strong><button class="btn ghost mini" id="scene-preview-apply" title="現在のプレビュー表示状態を編集画面の表示フィルターに反映します">表示状態を編集側へ反映</button><span class="scene-render-status" id="scene-render-status" role="status" aria-live="polite"></span><button class="btn ghost mini" id="scene-preview-animation-toggle" type="button">アニメ停止</button><label><input id="scene-preview-interact" type="checkbox" checked> ボタン操作</label></div>
        <div class="scene-preview-audio"><label for="scene-preview-bgm">BGM</label><select id="scene-preview-bgm" aria-label="試聴するBGM"></select><button class="btn mini secondary" id="scene-bgm-play" type="button">再生</button><button class="btn mini ghost" id="scene-bgm-stop" type="button">停止</button><span id="scene-bgm-status" class="muted" role="status"></span><label for="scene-bgm-volume">BGM音量 <output id="scene-bgm-volume-value">${Math.round(audioVolume.bgm*100)}%</output></label><input id="scene-bgm-volume" type="range" min="0" max="100" value="${Math.round(audioVolume.bgm*100)}"><label for="scene-se-volume">SE音量 <output id="scene-se-volume-value">${Math.round(audioVolume.se*100)}%</output></label><input id="scene-se-volume" type="range" min="0" max="100" value="${Math.round(audioVolume.se*100)}"></div>
-       <div class="scene-pane-bar"><label for="scene-preview-condition">試験用の遷移条件</label><input id="scene-preview-condition" type="text" maxlength="128" autocomplete="off" spellcheck="false"></div>
+       <div class="scene-pane-bar"><label for="scene-preview-condition">試験用の遷移条件</label><input id="scene-preview-condition" type="text" maxlength="128" autocomplete="off" spellcheck="false"><button id="scene-preview-back" class="btn ghost mini" type="button" ${previewDocument?'':'disabled'}>編集中のシーンに戻る</button></div>
        <div class="scene-canvas-wrap scene-preview-wrap"><canvas width="${W}" height="${H}" id="scene-preview" aria-label="シーンプレビュー" tabindex="0"></canvas></div>
        <div class="scene-pane-bar"><strong>選択要素の設定</strong></div><div id="scene-inspector" class="scene-inspector"></div>
      </div></div><div class="scene-message" id="scene-message"></div></div>`;
   wireDocToolbar();
+  el('preview-back').onclick=returnToEditedPreview;
+  el('preview-apply').disabled=Boolean(previewDocument);
   el('draft-review').onclick=showSceneDraftReview;
   el('diagnostic').onclick=()=>{
    const findings=state.doc?.findings||[],errors=[...imageCache.entries(),...textRasterCache.entries()].filter(([,item])=>item.status==='error');
@@ -3590,7 +3630,7 @@ const SceneStudio=(()=>{
    const hit=previewHit(e);
    const kind=hit?.group==='toggle button'?2:
     ['button','animation','background'].includes(hit?.group)?1:
-    !hit&&state.doc.data.assets?.background?.main?.button?3:0;
+    !hit&&previewData().assets?.background?.main?.button?3:0;
    if(!clock().preview_input_press(e.pointerId,e.button,0,version,kind))return;
    previewPress={id:e.pointerId,key:hit?.key??null,group:hit?.group};
    if(hit?.group==='button')pressedButtons.add(hit.key);
@@ -3616,7 +3656,7 @@ const SceneStudio=(()=>{
    const activate=clock().preview_input_release(e.pointerId,version,Number(!enabled),Number((hit?.key??null)===press.key));
    clearPreviewPress();drawSoon();
    if(!activate)return;
-   if(!hit&&!press.key){const button=state.doc.data.assets?.background?.main?.button;if(button?.se)playSceneSound(button.se);if(button?.transition)notice('シーン遷移：'+JSON.stringify(button.transition));return}
+   if(!hit&&!press.key){const button=previewData().assets?.background?.main?.button;if(button?.se)playSceneSound(button.se);if(button?.transition)notice('シーン遷移：'+JSON.stringify(button.transition));return}
    if(!hit||hit.key!==press.key)return;
    if(hit.group==='toggle button')switchPreviewToggle(hit);
    else if(hit.group==='button')applyInteraction(hit,true);
@@ -3638,7 +3678,7 @@ const SceneStudio=(()=>{
    // Own the wheel event inside the group even at the scroll limit, so that
    // the outer page never scrolls instead of the viewport.
    e.preventDefault();
-   const g=scrollGroups()[group];
+   const g=previewScrollGroups()[group];
    const core=clock(),axes=Number(Boolean(g.scroll_x))+2*Number(Boolean(g.scroll_y));
    if(core.scroll_wheel(e.deltaX,e.deltaY,e.deltaMode,Number(e.shiftKey),axes))
     applyScroll(group);
@@ -3662,6 +3702,6 @@ const SceneStudio=(()=>{
   const finding=state.doc.findings||[];const significant=finding.filter(x=>x.severity==='error');
   if(significant.length)el('message').textContent='検証エラー: '+significant.slice(0,2).map(x=>x.message).join(' / ');
  }
- function reset(){textEditorView=null;for(const job of textRasterQueue){job.status='cancelled';job.complete(job);}textRasterQueue=[];textRasterCache.clear();cancelScrollDrag();scrollMoveEnabled=false;endNudge();layerSelectionAnchor=null;selectionInitialized=false;renderedDoc=null;previewBgmName='';searchText='';closeSceneContextMenu();audioCache.clear();allowHcaDecoder=false;stopSceneAnimation();stopSceneAudio();animationInfo.clear();animationSheets.clear();lastAnimationImage.clear();previewAnimationPlaying=true;snapGuides=[];if(animationTimer){clearInterval(animationTimer);animationTimer=null;}animationFrame=0;groupVisibility.clear();groupOffsets.clear();expandedScrollGroups.clear();editorPreviewSync=false;visible.clear();toggleStates.clear();togglePreviewConfig.clear();clearPreviewPress();selected='';selectedKeys.clear();marquee=null;drag=null;panDrag=null;assetClipboard=null;pasteCount=0;layerDragKey=null;pausedAnimations.clear();animationEpoch.clear();zoom=1;pan={x:0,y:0};version++;imageCache.clear();}
- return {render,reset,readEntries,keyboard,scrollLimits,updateDraftStatus,updateToolbar,refreshFindings:()=>drawSoon(),selection:()=>[...selectedKeys],previewOrder:()=>paintedPreviewEntries(normalized()).map(e=>e.ref),previewState:()=>({toggles:Object.fromEntries(toggleStates),visible:previewSnapshot().entries.map(e=>e.ref),visibleGroups:[...previewSnapshot().visibleGroups],scroll:Object.fromEntries([...groupOffsets].map(([k,v])=>[k,{...v}])),playing:previewAnimationPlaying,animationFrame,pausedAnimations:[...pausedAnimations]})};
+ function reset(){previewDocument=null;previewNavigation++;textEditorView=null;for(const job of textRasterQueue){job.status='cancelled';job.complete(job);}textRasterQueue=[];textRasterCache.clear();cancelScrollDrag();scrollMoveEnabled=false;endNudge();layerSelectionAnchor=null;selectionInitialized=false;renderedDoc=null;previewBgmName='';searchText='';closeSceneContextMenu();audioCache.clear();allowHcaDecoder=false;stopSceneAnimation();stopSceneAudio();animationInfo.clear();animationSheets.clear();lastAnimationImage.clear();previewAnimationPlaying=true;snapGuides=[];if(animationTimer){clearInterval(animationTimer);animationTimer=null;}animationFrame=0;groupVisibility.clear();groupOffsets.clear();expandedScrollGroups.clear();editorPreviewSync=false;visible.clear();toggleStates.clear();togglePreviewConfig.clear();clearPreviewPress();selected='';selectedKeys.clear();marquee=null;drag=null;panDrag=null;assetClipboard=null;pasteCount=0;layerDragKey=null;pausedAnimations.clear();animationEpoch.clear();zoom=1;pan={x:0,y:0};version++;imageCache.clear();}
+ return {render,reset,readEntries,keyboard,scrollLimits,updateDraftStatus,updateToolbar,refreshFindings:()=>drawSoon(),selection:()=>[...selectedKeys],previewOrder:()=>previewSnapshot().entries.map(e=>e.ref),previewState:()=>({toggles:Object.fromEntries(toggleStates),visible:previewSnapshot().entries.map(e=>e.ref),visibleGroups:[...previewSnapshot().visibleGroups],scroll:Object.fromEntries([...groupOffsets].map(([k,v])=>[k,{...v}])),playing:previewAnimationPlaying,animationFrame,pausedAnimations:[...pausedAnimations]})};
 })();

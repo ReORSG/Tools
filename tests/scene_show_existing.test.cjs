@@ -14,7 +14,7 @@ const source=fs.readFileSync(path.join(__dirname,'../web/scene_editor.js'),'utf8
 const marker='return {render,reset,readEntries,';
 assert.ok(source.includes(marker));
 const instrumented=source.replace(marker,
- 'return {copyAsset,pasteAsset,updateSelection,updateIsometric,previewSnapshot,switchPreviewToggle,applyInteraction,rewriteAssetReferences,rewriteTargetEvents,renameDocument,planDeletion,planDuplicate,planRootOrder,rewriteScrollEventReferences,normalized,render,reset,readEntries,');
+ 'return {copyAsset,pasteAsset,updateSelection,updateIsometric,previewSnapshot,switchPreviewToggle,applyInteraction,returnToEditedPreview,rewriteAssetReferences,rewriteTargetEvents,renameDocument,planDeletion,planDuplicate,planRootOrder,rewriteScrollEventReferences,normalized,render,reset,readEntries,');
 const show=target=>({type:'show_existing',target});
 const hide=target=>({type:'hide',target});
 const image=name=>({file:'./assets/'+name+'.png',px:12,py:34,sx:1,sy:1,rotate:0});
@@ -45,14 +45,24 @@ test('isometric edits apply the projected state only when valid',()=>{
  assert.equal(editor.updateIsometric(record,iso,false),true);
  assert.deepEqual([record.isometric.x,record.isometric.y,record.px,record.py],[-2,8,-640,-64]);
 });
-test('button preview reports valid routes and Client-incompatible destinations',()=>{
+test('button preview resolves conditions and loads only the preview Scene',async()=>{
  const doc=root({});
  const button=doc.assets.ui.button.action;
  const notices=[];
  const field={value:''};
+ const requests=[];
+ let finishFirst;
+ const destination=root({},['destination']);
+ destination.scene='another_scene';
+ const state={route:'scene', doc:{data:doc}, dirty:true, history:[{data:root({})}], future:[]};
  const {editor}=setup(doc,{notice:message=>notices.push(message),
+  state,async api(path,data){
+   requests.push([path,data.name]);
+   if(data.name==='first_scene')return new Promise(resolve=>{finishFirst=resolve;});
+   return {data:destination};
+  },
   document:{addEventListener(){},getElementById:id=>id==='scene-preview-condition'?field:null}});
- const click=()=>editor.applyInteraction(editor.readEntries().find(entry=>entry.name==='action'));
+ const click=navigate=>editor.applyInteraction(editor.readEntries().find(entry=>entry.name==='action'),navigate);
  button.transition={mode:'normal',scene:'another_scene'};
  click();
  assert.match(notices.at(-1),/シーン遷移要求.*another_scene/);
@@ -66,6 +76,21 @@ test('button preview reports valid routes and Client-incompatible destinations',
  field.value='second';
  click();
  assert.match(notices.at(-1),/一致する遷移先がありません/);
+ editor.previewOrder();
+ const before=structuredClone(state);
+ field.value='First';
+ const old=click(true);
+ field.value='Second';
+ await click(true);
+ finishFirst({data:root({},['stale'])});
+ await old;
+ assert.deepEqual(requests,[['/api/scene/preview-open','first_scene'],['/api/scene/preview-open','another_scene']]);
+ assert.ok(Array.from(editor.previewSnapshot().entries,entry=>entry.ref).includes(ref('destination')));
+ assert.ok(!editor.readEntries().some(entry=>entry.ref===ref('destination')));
+ assert.deepEqual(state,before);
+ editor.returnToEditedPreview();
+ assert.ok(editor.previewOrder().includes(ref('shared')));
+ assert.deepEqual(state,before);
  button.transition={mode:'normal',scene:'a'.repeat(121)};
  click();
  assert.equal(notices.at(-1),'ゲーム用の遷移先シーン名が不正です。');
