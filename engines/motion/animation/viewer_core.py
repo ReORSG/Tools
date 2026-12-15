@@ -1803,17 +1803,20 @@ def pose_bounds(model: ArmatureModel, movement: MovementDef) -> tuple[float,floa
         positions.update(int(_numeric(frame,'fi')) for frame in timeline)
     for k in range(0,movement.duration, max(1,movement.duration//50)):
         positions.add(k)
-    xs = [-16.0, 16.0]
-    ys = [-16.0, 16.0]
-    for frame in sorted(positions):
-        if frame < 0 or frame >= movement.duration:
-            continue
-        for sprite in compose_pose(model, movement, frame):
-            for x,y in image_polygon(sprite):
-                xs.append(x)
-                ys.append(y)
-    x0,x1 = min(xs),max(xs)
-    y0,y1 = min(ys),max(ys)
+    from itertools import islice
+    from server import scene_logic
+
+    sprites = (
+        (sprite.matrix, sprite_size(sprite), (sprite.texture.pivot_x, sprite.texture.pivot_y))
+        for frame in sorted(positions) if 0 <= frame < movement.duration
+        for sprite in compose_pose(model, movement, frame)
+    )
+    x0 = y0 = -16.0
+    x1 = y1 = 16.0
+    while batch := list(islice(sprites, 2048)):
+        min_x, min_y, max_x, max_y = scene_logic.call('animation-sprite-bounds', batch)
+        x0, y0 = min(x0, min_x), min(y0, min_y)
+        x1, y1 = max(x1, max_x), max(y1, max_y)
     return (x0-CANVAS_PADDING,y0-CANVAS_PADDING,x1+CANVAS_PADDING,y1+CANVAS_PADDING)
 
 

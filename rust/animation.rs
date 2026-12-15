@@ -7,6 +7,32 @@ use std::collections::BTreeSet;
 
 pub const EXPORT_JSON_LIMIT: usize = 20_000_000;
 
+pub fn sprite_bounds(input: &str) -> Result<String, String> {
+    use scene_logic::animation::{SpriteGeometry, sprite_bounds};
+    use scene_logic::geometry::Affine;
+    use scene_logic::uv::TextureSize;
+
+    type SpriteInput = ([f64; 6], [u32; 2], [f64; 2]);
+    let sprites: Vec<SpriteInput> = scene_logic::json::parse(input)?;
+    let geometry = sprites
+        .into_iter()
+        .map(|(matrix, [width, height], pivot)| {
+            let size = TextureSize::new(width, height).ok_or("Invalid animation texture size")?;
+            SpriteGeometry::new(Affine(matrix), size, pivot, 1.0, 0)
+                .map_err(|_| "Invalid animation sprite geometry")
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let bounds = sprite_bounds(geometry.into_iter().flatten())
+        .map_err(|_| "Invalid animation sprite bounds")?
+        .map(|rect| {
+            let [x, y] = rect.origin;
+            let [width, height] = rect.size;
+            // The adapter uses minimum and maximum coordinates for camera framing.
+            [x, y, x + width, y + height]
+        });
+    serde_json::to_string(&bounds).map_err(|error| error.to_string())
+}
+
 pub fn read_exportjson(input: &str, kind_only: bool) -> Result<String, String> {
     let document = ExportDocument::parse(input.as_bytes(), EXPORT_JSON_LIMIT)
         .map_err(|error| format!("Invalid ExportJson: {error:?}"))?;
