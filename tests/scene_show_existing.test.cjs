@@ -14,7 +14,7 @@ const source=fs.readFileSync(path.join(__dirname,'../web/scene_editor.js'),'utf8
 const marker='return {render,reset,readEntries,';
 assert.ok(source.includes(marker));
 const instrumented=source.replace(marker,
- 'return {updateIsometric,previewSnapshot,switchPreviewToggle,applyInteraction,rewriteAssetReferences,rewriteTargetEvents,renameDocument,planDeletion,planDuplicate,planRootOrder,rewriteScrollEventReferences,normalized,render,reset,readEntries,');
+ 'return {copyAsset,pasteAsset,updateSelection,updateIsometric,previewSnapshot,switchPreviewToggle,applyInteraction,rewriteAssetReferences,rewriteTargetEvents,renameDocument,planDeletion,planDuplicate,planRootOrder,rewriteScrollEventReferences,normalized,render,reset,readEntries,');
 const show=target=>({type:'show_existing',target});
 const hide=target=>({type:'hide',target});
 const image=name=>({file:'./assets/'+name+'.png',px:12,py:34,sx:1,sy:1,rotate:0});
@@ -142,6 +142,28 @@ test('duplicate assigns new embedded names and rewrites only internal targets',a
  assert.equal(copy.events[2].target,ref('a'));
  assert.deepEqual(copy.texts,owner.texts);
  assert.equal(JSON.stringify(doc),before);
+});
+test('paste uses the copied snapshot and commits once',async()=>{
+ const doc={...root({},['a','b']),version:2,scene:'home'};
+ const history=[];
+ const {editor}=setup(doc,{clone:structuredClone,notice(){},
+  document:{addEventListener(){},getElementById:()=>null,querySelector:()=>null},
+  changeDoc(fn){history.push(structuredClone(doc));fn(doc);},
+  api(operation,request){
+   assert.equal(operation,'/api/scene/paste-roots');
+   return JSON.parse(execFileSync('cargo',['run','--quiet','--offline','--locked','--','paste-roots'],{
+    cwd:path.join(__dirname,'..'),input:JSON.stringify(request),encoding:'utf8'
+   }));
+  },
+ });
+ editor.updateSelection(['image/a','image/b'],'image/a');
+ assert.equal(editor.copyAsset(),true);
+ doc.assets.ui.image.a.px=400;
+ assert.equal(await editor.pasteAsset(),true);
+ assert.equal(history.length,1);
+ assert.deepEqual(Array.from(doc.asset_order).slice(-2),[ref('a_2'),ref('b_2')]);
+ assert.deepEqual([doc.assets.ui.image.a_2.px,doc.assets.ui.image.a_2.py],[44,2]);
+ assert.equal(doc.assets.ui.image.a.px,400);
 });
 test('exclusive tabs show existing roots once, with initial state and press switching',()=>{
  const doc=root({left:toggle(true,[show(ref('a')),show(ref('action','button'))],'tabs'),

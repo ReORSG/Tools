@@ -1326,45 +1326,55 @@ const SceneStudio=(()=>{
     children.map((_,index)=>$('#duplicate-child-'+index,host).value.trim())),'複製');
  }
  function copyAsset(){
-  const entries=normalized().filter(x=>selectedKeys.has(x.key));
-  if(!entries.length){notice('コピーする配置要素を選択してください。',true);return false;}
-  assetClipboard=entries.map(entry=>({name:entry.name,group:entry.group,item:clone(entry.item),
-    ref:entry.ref,scroll:parentScrollGroup(entry.ref)?.[0]||null}));
-  pasteCount=0;notice(`${entries.length}件の要素をコピーしました。`);return true;
- }
- function pasteAsset(){
-  if(!assetClipboard?.length){notice('先に配置要素をコピーしてください。',true);return false;}
-  // One paste creates all members as a single Undo/Redo transaction.
-  const step=pasteCount+1,assigned=new Map(),taken=new Set();
-  for(const entry of assetClipboard){
-   const existing=groupData(state.doc.data,entry.group);
-   let index=2,name;
-   do{name=`${entry.name}_${index++}`;}while(Object.hasOwn(existing,name)||taken.has(entry.group+'/'+name));
-   if(index>10001)throw Error('要素名の上限に達しました。');
-   taken.add(entry.group+'/'+name);
-   const record=clone(entry.item);
-   if(!syncIsoFromWorld(record,Number(record.px||0)+step*32,Number(record.py||0)-step*32)){
-    notice('等角座標の範囲外です。',true);return false;
-   }
-   assigned.set(entry.ref,{...entry,name,record,ref:(entry.group==='animation'?'animation.':'ui.'+entry.group+'.')+name});
+  const roots=normalized().filter(entry=>selectedKeys.has(entry.key));
+  if(!roots.length){notice('コピーする配置要素を選択してください。',true);return false;}
+  // Clipboard geometry is independent of the document's filename policy.
+  const snapshot={...sceneEditProjection(state.doc.data),scene:'clipboard'};
+  const entries=drawnEntries(readEntries(snapshot));
+  const copied=entries.filter(entry=>roots.some(root=>entry.key===root.key||entry.key.startsWith(root.key+':show:')));
+  for(const root of roots){
+   const record=groupData(snapshot,root.group)[root.name];
+   for(const key of ['px','py','sx','sy','rotate'])
+    record[key]=value(root,key,key==='sx'||key==='sy'?1:0);
   }
-  pasteCount=step;
+  assetClipboard={snapshot,roots,entries:copied};
+  pasteCount=0;notice(`${roots.length}件の要素をコピーしました。`);return true;
+ }
+ async function pasteAsset(){
+  const clipboard=assetClipboard;
+  if(!clipboard){notice('先に配置要素をコピーしてください。',true);return false;}
+  const doc=state.doc,baseline=JSON.stringify(doc.data),step=pasteCount+1;
+  const projection={...sceneEditProjection(doc.data),scene:'clipboard'};
+  const existing=new Set(drawnEntries(readEntries(projection)).map(entry=>entry.ref));
+  const taken=new Set(existing),assigned=new Map();
+  for(const entry of clipboard.entries){
+   const prefix=entry.ref.slice(0,entry.ref.length-entry.name.length);
+   let index=2,name,ref;
+   do{name=`${entry.name}_${index++}`;ref=prefix+name;}while(taken.has(ref)&&index<=10001);
+   if(taken.has(ref))throw Error('要素名の上限に達しました。');
+   taken.add(ref);
+   assigned.set(entry.ref,{group:entry.group,name,ref});
+  }
+  const plan=await api('/api/scene/paste-roots',{document:projection,snapshot:clipboard.snapshot,
+   roots:clipboard.roots.map(entry=>entry.ref),
+   names:Object.fromEntries([...assigned].map(([ref,item])=>[ref,item.name])),
+   offset:[step*32,-step*32]},{quiet:true});
+  if(state.doc!==doc||JSON.stringify(doc.data)!==baseline||assetClipboard!==clipboard||pasteCount!==step-1)return false;
+  const targets=clipboard.roots.map(entry=>assigned.get(entry.ref));
+  // One paste creates all members as a single Undo/Redo transaction.
   mutate(d=>{
-   const remap=new Map([...assigned].map(([ref,item])=>[ref,item.ref]));
-   const existingRefs=new Set(readEntries(d).map(e=>e.ref));
-   for(const target of assigned.values()){
-    const {record}=target;
-    if(target.group==='toggle button')delete record.group;
-    rewriteTargetEvents([record],ref=>remap.get(ref)??(existingRefs.has(ref)?ref:null));
+   for(const target of targets){
+    const record=groupData(plan,target.group)[target.name];
+    rewriteTargetEvents([record],ref=>taken.has(ref)?ref:null);
     groupData(d,target.group)[target.name]=record;
-    (d.asset_order??=[]).push(target.ref);
-    if(target.scroll&&d.scroll_groups?.[target.scroll])d.scroll_groups[target.scroll].members.push(target.ref);
    }
-  });
-  selectedKeys=new Set([...assigned.values()].map(x=>x.group+'/'+x.name));
-  selected=[...selectedKeys].at(-1)||'';state.sceneSelected=selected;
-  drawLayers();drawInspector();drawSoon();
-  notice(`${selectedKeys.size}件の要素を貼り付けました。`);return true;
+   d.asset_order=plan.asset_order;
+   if(d.scroll_groups)d.scroll_groups=plan.scroll_groups??{};
+  },{full:false});
+  pasteCount=step;
+  const keys=targets.map(target=>target.group+'/'+target.name);
+  updateSelection(keys,keys.at(-1));
+  notice(`${keys.length}件の要素を貼り付けました。`);return true;
  }
  async function planRootOrder(entries,from,to){
   const drawn=drawnEntries(entries),indexByKey=new Map(drawn.map((entry,index)=>[entry.key,index]));
@@ -1460,7 +1470,7 @@ const SceneStudio=(()=>{
   if(event.key==='F2'&&!shortcut&&!event.altKey&&selectedKeys.size===1){event.preventDefault();renameAsset();return true;}
   if(shortcut&&key==='a'){event.preventDefault();if(event.target===el('edit'))updateSelection(normalized().filter(e=>!visible.has(e.key)).map(e=>e.key));else selectListed();return true;}
   if(shortcut&&key==='c'){event.preventDefault();copyAsset();return true;}
-  if(shortcut&&key==='v'){event.preventDefault();pasteAsset();return true;}
+  if(shortcut&&key==='v'){event.preventDefault();void attempt(pasteAsset);return true;}
   if(event.key==='Delete' || event.key==='Backspace'){
    event.preventDefault();deleteAsset();return true;
   }
@@ -2016,7 +2026,7 @@ const SceneStudio=(()=>{
    if(hit.group==='button')addItem('シーン遷移を編集',()=>attempt(()=>editButtonTransition(hit)));
    if(['button','toggle button'].includes(hit.group))addItem('動作・イベントを編集',()=>attempt(()=>editElementActions(hit)));
    for(const [destination,label] of conversionOptions(hit))addItem(label,()=>attempt(()=>convertAsset(hit,destination)));
-   addItem('コピー',copyAsset);addItem('貼り付け',pasteAsset,!assetClipboard);
+   addItem('コピー',copyAsset);addItem('貼り付け',()=>attempt(pasteAsset),!assetClipboard);
    addItem('複製',duplicateAsset);
    addItem(visible.has(hit.key)?'編集画面で表示':'編集画面で非表示',()=>{
     visible.has(hit.key)?visible.delete(hit.key):visible.add(hit.key);drawLayers();drawSoon();
@@ -2027,7 +2037,7 @@ const SceneStudio=(()=>{
    addItem('削除',deleteAsset);
    }
   }
-  if(!hit&&assetClipboard)addItem('コピーした要素をここへ貼り付け',()=>{pasteAsset();});
+  if(!hit&&assetClipboard)addItem('コピーした要素をここへ貼り付け',()=>attempt(pasteAsset));
   if(!targetEntry){
   addHeading('ここに要素を追加');
   for(const [label,group,mode] of [

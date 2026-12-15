@@ -32,6 +32,7 @@ WRITE_OPERATIONS = frozenset({
     '/api/scene/window-defaults',
     '/api/scene/convert-root',
     '/api/scene/duplicate-root',
+    '/api/scene/paste-roots',
     '/api/scene/reorder-roots',
     '/api/scene/bgm-preview',
     '/api/quest-routes/import', '/api/quest-routes/validate', '/api/quest-routes/save', '/api/dictionary/preview', '/api/dictionary/generate', '/api/public-data/export',
@@ -611,6 +612,10 @@ class NativeBridge:
         if operation == '/api/scene/duplicate-root':
             from . import scene_logic
             return scene_logic.call('duplicate-root', _obj(data))
+
+        if operation == '/api/scene/paste-roots':
+            from . import scene_logic
+            return scene_logic.call('paste-roots', _obj(data))
 
         if operation == '/api/scene/reorder-roots':
             from . import scene_logic

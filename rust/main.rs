@@ -97,6 +97,7 @@ fn run() -> io::Result<()> {
         Some("delete-plan") => edit::delete_plan(&input),
         Some("reorder-roots") => edit::reorder_roots(&input),
         Some("duplicate-root") => edit::duplicate_root(&input),
+        Some("paste-roots") => edit::paste_roots(&input),
         Some("convert-root") => edit::convert_root(&input),
         Some("scroll-event-plan") => scroll_edit::event_plan(&input),
         Some("atlas-restore") => atlas::restore(&input),

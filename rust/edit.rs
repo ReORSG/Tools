@@ -115,6 +115,47 @@ pub fn duplicate_root(input: &str) -> Result<String, String> {
     Ok(copy.data.to_string())
 }
 
+pub fn paste_roots(input: &str) -> Result<String, String> {
+    let request = scene_logic::json::parse_value(input)?;
+    let parse_scene = |value: &serde_json::Value| {
+        let name = value["scene"]
+            .as_str()
+            .and_then(SceneName::new)
+            .ok_or("Invalid Scene name")?;
+        SceneDocument::parse(&value.to_string(), name)
+    };
+    let destination = parse_scene(&request["document"])?;
+    let snapshot = parse_scene(&request["snapshot"])?;
+    let roots = request["roots"]
+        .as_array()
+        .ok_or("Invalid clipboard roots")?
+        .iter()
+        .map(|reference| {
+            reference
+                .as_str()
+                .and_then(AssetRef::parse)
+                .ok_or("Invalid clipboard root")
+        })
+        .collect::<Result<BTreeSet<_>, _>>()?;
+    let names = request["names"]
+        .as_object()
+        .ok_or("Invalid clipboard names")?
+        .iter()
+        .map(|(reference, name)| {
+            Ok((
+                AssetRef::parse(reference).ok_or("Invalid clipboard reference")?,
+                name.as_str().ok_or("Invalid clipboard name")?.to_owned(),
+            ))
+        })
+        .collect::<Result<BTreeMap<_, _>, &str>>()?;
+    let offset: [f64; 2] = serde_json::from_value(request["offset"].clone())
+        .map_err(|_| "Invalid clipboard offset")?;
+    let next = destination
+        .copy_roots(&snapshot, &roots, &names, offset)
+        .map_err(|error| format!("{error:?}"))?;
+    serde_json::to_string(&next).map_err(|error| error.to_string())
+}
+
 pub fn reorder_roots(input: &str) -> Result<String, String> {
     let request = scene_logic::json::parse_value(input)?;
     let owners = request["owners"].as_array().ok_or("Invalid layers")?;
