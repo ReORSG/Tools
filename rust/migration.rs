@@ -17,6 +17,9 @@ pub fn preview_document(input: &str, limit: usize) -> Result<String, String> {
     button_transitions(&layout)
         .map_err(|(reference, error)| format!("{}: {error:?}", reference.as_str()))?;
     attached_text(&layout).map_err(|error| format!("Invalid Scene attached text: {error:?}"))?;
+    scene
+        .scroll_group_bindings()
+        .map_err(|error| format!("Invalid Scene scroll group: {error:?}"))?;
     Ok(document.to_string())
 }
 

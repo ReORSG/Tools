@@ -3460,8 +3460,8 @@ const SceneStudio=(()=>{
    const values={};for(const k of ['px','py','width','height']){
     const n=Number(host.querySelector('#group-'+k).value);if(!Number.isFinite(n)||Math.abs(n)>SCROLL_POSITION_LIMIT)throw Error('座標・寸法には有限数が必要です。');values[k]=n;
    }
-   if(values.width<=0||values.height<=0)throw Error('幅と高さは正の値にしてください。');
    values.scroll_x=host.querySelector('#group-x').checked;values.scroll_y=host.querySelector('#group-y').checked;
+   if(!scrollGeometry(values))throw Error('幅は1〜7680、高さは1〜4320で指定してください。');
    values.members=[...host.querySelectorAll('[data-member]:checked')].map(x=>x.dataset.member);
    const renamed=Boolean(original&&name!==original),dialogSelect=host.querySelector('#group-select');
    const next=renamed?await planScrollGroupEdit(doc.data,original,name,values):clone(doc.data);

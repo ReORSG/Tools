@@ -120,6 +120,7 @@ def validate_interactions(document: dict) -> list[dict]:
     if not isinstance(groups, dict) or len(groups) > MAX_SCROLL_GROUPS:
         return [{'severity': 'error', 'message': 'スクロールグループは128件以下のオブジェクトにしてください。'}]
     membership = {}
+    sizes = []
     for name, record in groups.items():
         if not isinstance(name, str) or not SCENE_NAME.fullmatch(name) or not isinstance(record, dict):
             _issue(issues, f'スクロールグループ {name}: 名前または設定が不正です。')
@@ -132,9 +133,10 @@ def validate_interactions(document: dict) -> list[dict]:
             v = record[key]
             if type(v) not in (int,float) or not math.isfinite(v) or abs(v)>100000:
                 _issue(issues, f'{name}: {key}は有限数が必要です。')
-        for key in ('width','height'):
-            if type(record[key]) in (float,int) and record[key] <= 0:
-                _issue(issues, f'{name}: {key}は正の値が必要です。')
+        dimensions = [record['width'], record['height']]
+        if all(type(value) in (int, float) and math.isfinite(value) and abs(value) <= 100000
+               for value in dimensions):
+            sizes.append((name, dimensions))
         if type(record['scroll_x']) is not bool or type(record['scroll_y']) is not bool:
             _issue(issues, f'{name}: scroll_x/scroll_yは真偽値が必要です。')
         members = record['members']
@@ -149,6 +151,10 @@ def validate_interactions(document: dict) -> list[dict]:
             if ref in membership:
                 _issue(issues, f'{name}: 1要素を複数のグループに入れることはできません: {ref}')
             membership.setdefault(ref, name)
+    if sizes:
+        from . import scene_logic
+        for name in scene_logic.call('invalid-scroll-viewport-sizes', sizes):
+            _issue(issues, f'{name}: 幅は1〜7680、高さは1〜4320で指定してください。')
     assets = document.get('assets', {})
     sounds = assets.get('se', {}) if isinstance(assets, dict) else {}
     if not isinstance(sounds, dict):

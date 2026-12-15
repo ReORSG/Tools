@@ -1,7 +1,21 @@
 use crate::edit::{asset_edit_response, editable_scene};
 use crate::scroll_policy::command_changes;
 use scene_logic::document::{DocumentEditError, SceneDocument, scroll_commands};
+use scene_logic::scroll::ScrollViewport;
 use serde_json::{Value, json};
+
+pub fn invalid_viewport_sizes(input: &str) -> Result<String, String> {
+    let sizes: Vec<(String, [f64; 2])> = scene_logic::json::parse(input)?;
+    let invalid: Vec<_> = sizes
+        .iter()
+        .filter_map(|(name, size)| {
+            ScrollViewport::new([0.0; 2], *size, [false; 2])
+                .is_none()
+                .then_some(name)
+        })
+        .collect();
+    serde_json::to_string(&invalid).map_err(|error| error.to_string())
+}
 
 pub fn edit_group(input: &str) -> Result<String, String> {
     let request = scene_logic::json::parse_value(input)?;
