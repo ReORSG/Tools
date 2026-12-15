@@ -1,3 +1,4 @@
+use scene_logic::edit::{AssetRef, Kind};
 use scene_logic::input::{Context, Hit, HitSelection, Input, Target};
 use std::cell::RefCell;
 
@@ -31,10 +32,11 @@ pub extern "C" fn preview_input_press(
             if !state.input.available(busy != 0, button) || (kind == 3) != reference.is_empty() {
                 return 0;
             }
-            let target = match kind {
-                1 => Some(Target::Button(())),
-                2 => Some(Target::Toggle(())),
-                3 => None,
+            let reference_kind = AssetRef::parse(reference).map(|asset| asset.parts().0);
+            let target = match (kind, reference_kind) {
+                (1, Some(Kind::Button)) => Some(Target::Button(())),
+                (2, Some(Kind::Toggle)) => Some(Target::Toggle(())),
+                (3, None) => None,
                 _ => return 0,
             };
             let hit = target.map(|target| Hit {
