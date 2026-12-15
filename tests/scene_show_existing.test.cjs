@@ -75,7 +75,7 @@ test('preview navigation with no selected BGM keeps music and stops effects',asy
  const {editor}=setup(doc,{Audio,setTimeout,clearTimeout,notice(){},
   document:{addEventListener(){},getElementById(){return null;}},
   state:{route:'scene',doc:{data:doc}},
-  api:async operation=>operation==='/api/scene/preview-open'?{data:root({})}:
+  api:async (operation,request)=>operation==='/api/scene/preview-open'?{data:{...root({}),scene:request.name}}:
    {uri:'data:audio/wav;base64,AA==',sha256:'a'.repeat(64)},
  });
  await editor.playSceneSound('theme','bgm');
@@ -105,6 +105,7 @@ test('preview navigation adopts selected BGM only after preparation succeeds',as
   api:async (operation,request)=>{
    if(operation==='/api/scene/preview-open'){
     const result=root({},[request.name]);
+    result.scene=request.name;
     result.assets.bgm={[request.name]:{file:`./assets/${request.name}.wav`}};
     return {data:result};
    }
@@ -143,6 +144,7 @@ test('an explicit play resumes only the current preview BGM after permission den
    if(operation==='/api/scene/preview-open'){
     if(request.name==='missing')throw Error('destination unavailable');
     const result=root({},[request.name]);
+    result.scene=request.name;
     result.assets.bgm={[request.name]:{file:`./assets/${request.name}.wav`}};
     return {data:result};
    }
@@ -226,6 +228,9 @@ test('button preview resolves conditions and loads only the preview Scene',async
  assert.equal(notices.at(-1),'プレビュー：another_scene');
  await editor.applyInteraction({group:'background',item:{transition:{mode:'normal',scene:'missing_scene'}}},true);
  assert.equal(notices.at(-1),'destination unavailable');
+ assert.ok(editor.previewOrder().includes(ref('destination')));
+ await editor.applyInteraction({group:'background',item:{transition:{mode:'normal',scene:'wrong_scene'}}},true);
+ assert.equal(notices.at(-1),'シーン名と遷移先が一致しません。');
  assert.ok(editor.previewOrder().includes(ref('destination')));
  assert.deepEqual(state,before);
  button.transition={mode:'normal',scene:'a'.repeat(121)};

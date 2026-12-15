@@ -26,7 +26,7 @@ const SceneStudio=(()=>{
  let imageCache=new Map(),visible=new Set(),toggleStates=new Map(),pressedButtons=new Set(),selected='',selectedKeys=new Set(),marquee=null,pan={x:0,y:0},zoom=1,
      groupVisibility=new Map(),groupOffsets=new Map(),animationFrame=0,animationTimer=null,
      showGrid=false,snap=true,snapAlign=true,snapGap=true,snapStep=1,snapGuides=[],drag=null,panDrag=null,previewPress=null,skipClick=false,renderPending=false,drawEditorPending=false,version=0,searchText='',animationInfo=new Map(),previewAnimationTimer=null,previewAnimationPlaying=true,playingAudio=new Map(),audioCache=new Map(),pausedAnimations=new Set(),animationEpoch=new Map(),allowHcaDecoder=false,sceneContextMenu=null,assetClipboard=null,pasteCount=0,layerDragKey=null,expandedScrollGroups=new Set(),editorPreviewSync=false;
- let previewClock, previewClockLifecycle, previewDocument=null, previewNavigation=0;
+ let previewClock, previewClockLifecycle, previewDocument=null;
  const previewData=()=>previewDocument??state.doc?.data;
  function previewRoots(){return previewDocument?readEntries(previewDocument):normalized();}
  function previewScrollGroups(){return scrollGroups(previewData());}
@@ -936,23 +936,34 @@ const SceneStudio=(()=>{
   updateAudioControls();drawSoon();
  }
  async function navigatePreview(name){
-  const editor=state.doc,request=++previewNavigation;
-  const current=()=>state.doc===editor&&state.route==='scene'&&request===previewNavigation;
+  const editor=state.doc,core=clock();
+  writePreviewLayoutInput(core,name);
+  const request=core.preview_route_begin();
+  if(request===0n)return;
+  const current=()=>state.doc===editor&&state.route==='scene'&&core.preview_route_pending(request);
   try{
    const {data}=await api('/api/scene/preview-open',{name},{quiet:true});
    if(!current())return;
+   if(data?.scene!==name)throw Error('シーン名と遷移先が一致しません。');
    const bgm=automaticPreviewBgm(Object.keys(data.assets?.bgm??{}));
    const source=audioSource(bgm,'bgm',data);
-   const commit=bgmReady=>{setPreviewDocument(data,bgmReady);notice('プレビュー：'+name);};
+   const commit=bgmReady=>{
+    if(!current())return;
+    writePreviewLayoutInput(core,data.scene);
+    if(!core.preview_route_commit(request))return;
+    setPreviewDocument(data,bgmReady);notice('プレビュー：'+name);
+   };
    if(bgm&&(allowHcaDecoder||!source.toLowerCase().endsWith('.hca'))){
     await playSceneSound(bgm,'bgm',data,{current,commit:()=>commit(true)});
    }else commit(false);
   }catch(error){
    if(current())notice(error.message,true);
+  }finally{
+   if(core.preview_route_pending(request))core.preview_route_cancel();
   }
  }
  function returnToEditedPreview(){
-  previewNavigation++;setPreviewDocument(null);
+  previewClock?.preview_route_cancel();setPreviewDocument(null);
  }
  function previewHit(event,followPress=false){
   const p=toCanvas(event,false),{entries,assignments}=previewSnapshot();
@@ -3851,6 +3862,6 @@ const SceneStudio=(()=>{
   const finding=state.doc.findings||[];const significant=finding.filter(x=>x.severity==='error');
   if(significant.length)el('message').textContent='検証エラー: '+significant.slice(0,2).map(x=>x.message).join(' / ');
  }
- function reset(){previewDocument=null;previewNavigation++;textEditorView=null;for(const job of textRasterQueue){job.status='cancelled';job.complete(job);}textRasterQueue=[];textRasterCache.clear();cancelScrollDrag();scrollMoveEnabled=false;endNudge();layerSelectionAnchor=null;selectionInitialized=false;renderedDoc=null;previewBgmName='';searchText='';closeSceneContextMenu();audioCache.clear();allowHcaDecoder=false;stopSceneAnimation();stopSceneAudio();animationInfo.clear();animationSheets.clear();lastAnimationImage.clear();previewAnimationPlaying=true;snapGuides=[];if(animationTimer){clearInterval(animationTimer);animationTimer=null;}animationFrame=0;groupVisibility.clear();groupOffsets.clear();expandedScrollGroups.clear();editorPreviewSync=false;visible.clear();toggleStates.clear();togglePreviewConfig.clear();clearPreviewPress();selected='';selectedKeys.clear();marquee=null;drag=null;panDrag=null;assetClipboard=null;pasteCount=0;layerDragKey=null;pausedAnimations.clear();animationEpoch.clear();zoom=1;pan={x:0,y:0};version++;imageCache.clear();}
+ function reset(){previewDocument=null;previewClock?.preview_route_cancel();textEditorView=null;for(const job of textRasterQueue){job.status='cancelled';job.complete(job);}textRasterQueue=[];textRasterCache.clear();cancelScrollDrag();scrollMoveEnabled=false;endNudge();layerSelectionAnchor=null;selectionInitialized=false;renderedDoc=null;previewBgmName='';searchText='';closeSceneContextMenu();audioCache.clear();allowHcaDecoder=false;stopSceneAnimation();stopSceneAudio();animationInfo.clear();animationSheets.clear();lastAnimationImage.clear();previewAnimationPlaying=true;snapGuides=[];if(animationTimer){clearInterval(animationTimer);animationTimer=null;}animationFrame=0;groupVisibility.clear();groupOffsets.clear();expandedScrollGroups.clear();editorPreviewSync=false;visible.clear();toggleStates.clear();togglePreviewConfig.clear();clearPreviewPress();selected='';selectedKeys.clear();marquee=null;drag=null;panDrag=null;assetClipboard=null;pasteCount=0;layerDragKey=null;pausedAnimations.clear();animationEpoch.clear();zoom=1;pan={x:0,y:0};version++;imageCache.clear();}
  return {render,reset,readEntries,keyboard,scrollLimits,updateDraftStatus,updateToolbar,refreshFindings:()=>drawSoon(),selection:()=>[...selectedKeys],previewOrder:()=>previewSnapshot().entries.map(e=>e.ref),previewState:()=>({toggles:Object.fromEntries(toggleStates),visible:previewSnapshot().entries.map(e=>e.ref),visibleGroups:[...previewSnapshot().visibleGroups],scroll:Object.fromEntries([...groupOffsets].map(([k,v])=>[k,{...v}])),playing:previewAnimationPlaying,animationFrame,pausedAnimations:[...pausedAnimations]})};
 })();
