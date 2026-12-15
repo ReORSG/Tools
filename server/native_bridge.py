@@ -29,6 +29,7 @@ READ_OPERATIONS = frozenset({
     '/api/demo/quest', '/api/demo/motion', '/api/gacha/list', '/api/gacha/master-files', '/api/character-master/files',
 })
 WRITE_OPERATIONS = frozenset({
+    '/api/scene/preview-open',
     '/api/scene/window-defaults',
     '/api/scene/convert-root',
     '/api/scene/duplicate-root',
@@ -326,6 +327,10 @@ class NativeBridge:
                 if row[key] is None or isinstance(row[key], bridge.quest_core.Decimal):
                     raise ValueError(f'{pointer}: nullではなくJSON整数または有効なSkill参照が必要です。')
             return {'valid': True}
+        if operation == '/api/scene/preview-open':
+            from .scene_migration import read_preview_scene
+
+            return {'data': read_preview_scene(root, _obj(data).get('name'))}
         if operation == '/api/document/open':
             obj = _obj(data)
             tool, path = obj.get('tool'), obj.get('path')
