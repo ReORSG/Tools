@@ -42,14 +42,14 @@ def _reference_index(document: dict) -> dict[str, dict]:
     return result
 
 
-def _scroll_reference_index(roots: dict[str, dict], issues: list[dict]) -> set[str]:
+def _scroll_reference_index(roots: dict[str, dict], issues: list[dict]) -> dict[str, dict]:
     """Resolve canonical refs of normal and event-added widgets before membership.
 
     A child's existence is independent of the current ON/OFF state of its
     owning toggle. Match the preview's eight-level show traversal. Keep this
     index separate from root-only contracts such as hide.target, show_existing.target and asset_order.
     """
-    refs = set(roots)
+    refs = dict(roots)
     pending = [(ref, item, 0) for ref, item in roots.items()
                if ref.startswith('ui.toggle button.')]
     while pending:
@@ -74,7 +74,7 @@ def _scroll_reference_index(roots: dict[str, dict], issues: list[dict]) -> set[s
             ref = f'animation.{name}' if group == 'animation' else f'ui.{group}.{name}'
             if ref in refs:
                 _issue(issues, f'{label}: アセット参照名が重複しています: {ref}')
-            refs.add(ref)
+            refs.setdefault(ref, data)
             if group == 'toggle button':
                 pending.append((ref, data, depth + 1))
     return refs
@@ -119,7 +119,7 @@ def validate_interactions(document: dict) -> list[dict]:
     groups = document.get('scroll_groups', {})
     if not isinstance(groups, dict) or len(groups) > MAX_SCROLL_GROUPS:
         return [{'severity': 'error', 'message': 'スクロールグループは128件以下のオブジェクトにしてください。'}]
-    membership = set()
+    membership = {}
     for name, record in groups.items():
         if not isinstance(name, str) or not SCENE_NAME.fullmatch(name) or not isinstance(record, dict):
             _issue(issues, f'スクロールグループ {name}: 名前または設定が不正です。')
@@ -148,7 +148,7 @@ def validate_interactions(document: dict) -> list[dict]:
                 _issue(issues, f'{name}: 対象アセットがありません: {ref}')
             if ref in membership:
                 _issue(issues, f'{name}: 1要素を複数のグループに入れることはできません: {ref}')
-            membership.add(ref)
+            membership.setdefault(ref, name)
     assets = document.get('assets', {})
     sounds = assets.get('se', {}) if isinstance(assets, dict) else {}
     if not isinstance(sounds, dict):
@@ -256,11 +256,13 @@ def validate_interactions(document: dict) -> list[dict]:
             if event_type == SHOW_EXISTING_EVENT:
                 continue  # Checked above, including nested event-owned assets.
             if event_type in SCROLL_EVENTS:
-                if set(event) != {'type','group'} or event.get('group') not in groups:
+                group = event.get('group')
+                target = groups.get(group) if isinstance(group, str) else None
+                if set(event) != {'type','group'} or not isinstance(group, str) or group not in groups:
                     _issue(issues, f'{label}: スクロールグループ参照が不正です。')
                 if kind == 'toggle button' and event_type != 'show_scroll_group':
                     _issue(issues, f'{label}: トグルのグループ操作は表示のみ対応です。')
-                if event.get('group') in groups and ref in groups[event['group']].get('members',[]) and event_type != 'hide_scroll_group':
+                if isinstance(target, dict) and membership.get(ref) == group and event_type != 'hide_scroll_group':
                     _issue(issues, f'{label}: 自身を含むグループを表示・切替できません。')
             elif event_type == 'hide':
                 if kind != 'toggle button' or set(event) != {'type','target'} or event.get('target') not in refs or event.get('target') == ref:
@@ -276,4 +278,16 @@ def validate_interactions(document: dict) -> list[dict]:
             _issue(issues, f'グループ {group_name}: 排他スイッチは2個以上必要です。')
         if sum(record.get('default') == 'on' for _, record in members) != 1:
             _issue(issues, f'グループ {group_name}: 初期ONのスイッチを1個にしてください。')
+    buttons = [
+        (ref, membership.get(ref), {'events': record['events']})
+        for ref, record in scroll_refs.items()
+        if ref.startswith('ui.button.') and record.get('events')
+    ]
+    if buttons and not issues:
+        from .scene_logic import call
+        try:
+            for ref, reason in call('scroll-action-issues', [list(groups), buttons]):
+                _issue(issues, f'{ref}: スクロールグループの操作設定が不正です。{reason}')
+        except ValueError as error:
+            _issue(issues, f'スクロールグループの操作設定を検証できませんでした。{error}')
     return issues

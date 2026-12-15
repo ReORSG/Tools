@@ -1,4 +1,28 @@
 use scene_logic::document::{SceneDocument, scroll_commands};
+use scene_logic::scroll::apply_group_commands;
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+
+pub fn action_issues(input: &str) -> Result<String, String> {
+    type Button = (String, Option<String>, Value);
+    let (groups, buttons): (Vec<String>, Vec<Button>) = scene_logic::json::parse(input)?;
+    let visible = groups.iter().map(|name| (name.as_str(), false)).collect();
+    let mut issues = Vec::new();
+    for (reference, source, button) in &buttons {
+        let issue = match scroll_commands(button) {
+            Ok(commands) => {
+                apply_group_commands(&visible, &mut BTreeMap::new(), source.as_deref(), &commands)
+                    .err()
+                    .map(|error| format!("{error:?}"))
+            }
+            Err(error) => Some(error.to_owned()),
+        };
+        if let Some(issue) = issue {
+            issues.push(json!([reference, issue]));
+        }
+    }
+    serde_json::to_string(&issues).map_err(|error| error.to_string())
+}
 
 pub fn event_plan(input: &str) -> Result<String, String> {
     let request = scene_logic::json::parse_value(input)?;

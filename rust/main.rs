@@ -99,6 +99,7 @@ fn run() -> io::Result<()> {
         Some("paste-roots") => edit::paste_roots(&input),
         Some("convert-root") => edit::convert_root(&input),
         Some("scroll-event-plan") => scroll_edit::event_plan(&input),
+        Some("scroll-action-issues") => scroll_edit::action_issues(&input),
         Some("atlas-restore") => atlas::restore(&input),
         Some("atlas-restore-batch") => atlas::restore_batch(&input),
         Some("atlas-frame-geometry") => atlas::frame_geometry_batch(&input),
