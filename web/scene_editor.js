@@ -885,13 +885,11 @@ const SceneStudio=(()=>{
   return {x:[core.scroll_clamp(-max,0,0),core.scroll_clamp(max,0,0)],
    y:[core.scroll_clamp(0,-max,1),core.scroll_clamp(0,max,1)]};
  }
- function applyScroll(name,dx,dy){
+ function applyScroll(name){
   const core=scrollContent(name);if(!core)return;
   const previous=groupOffsets.get(name)||{x:0,y:0};
-  const x=core.scroll_clamp(previous.x+dx,previous.y+dy,0);
-  const y=core.scroll_clamp(previous.x+dx,previous.y+dy,1);
-  if(Math.abs(x-previous.x)+Math.abs(y-previous.y)<1e-7)return;
-  groupOffsets.set(name,{x,y});drawSoon();
+  if(!core.scroll_apply_wheel(previous.x,previous.y))return;
+  groupOffsets.set(name,{x:core.scroll_wheel_position(0),y:core.scroll_wheel_position(1)});drawSoon();
  }
  function switchPreviewToggle(entry){
   const group=entry.item.group;
@@ -3624,7 +3622,7 @@ const SceneStudio=(()=>{
    const g=scrollGroups()[group];
    const core=clock(),axes=Number(Boolean(g.scroll_x))+2*Number(Boolean(g.scroll_y));
    if(core.scroll_wheel(e.deltaX,e.deltaY,e.deltaMode,Number(e.shiftKey),axes))
-    applyScroll(group,core.scroll_wheel_delta(0),core.scroll_wheel_delta(1));
+    applyScroll(group);
   },{passive:false});
   el('search').oninput=e=>{searchText=e.target.value;layerSelectionAnchor=null;drawLayers()};
   el('select-listed').onclick=selectListed;el('clear-selection').onclick=clearSelection;el('rename-selected').onclick=()=>renameAsset();el('copy-names').onclick=()=>copySelectionText('name');el('bulk-delete').onclick=deleteAsset;

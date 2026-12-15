@@ -1,6 +1,6 @@
 use crate::preview_geometry::WORLD_TO_CANVAS;
 use scene_logic::drawing::Rect;
-use scene_logic::geometry::SCENE_HEIGHT;
+use scene_logic::geometry::{SCENE_HEIGHT, SCENE_WIDTH, Viewport};
 use scene_logic::scroll::{GroupCommand, ScrollViewport, apply_group_commands};
 use serde_json::Value;
 use std::cell::Cell;
@@ -42,6 +42,7 @@ impl ContentBounds {
 thread_local! {
     static SCROLL: Cell<Option<ScrollGeometry>> = const { Cell::new(None) };
     static WHEEL: Cell<[f64; 2]> = const { Cell::new([0.0; 2]) };
+    static WHEEL_POSITION: Cell<[f64; 2]> = const { Cell::new([0.0; 2]) };
     static GROUP_OVERRIDES: RefCell<Vec<i32>> = const { RefCell::new(Vec::new()) };
 }
 
@@ -160,6 +161,43 @@ pub extern "C" fn scroll_wheel(dx: f64, dy: f64, mode: u32, shift: u32, axes: u3
 #[unsafe(no_mangle)]
 pub extern "C" fn scroll_wheel_delta(axis: usize) -> f64 {
     WHEEL.get()[axis]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn scroll_apply_wheel(x: f64, y: f64) -> u32 {
+    WHEEL_POSITION.set([x, y]);
+    let Some(geometry) = SCROLL.get() else {
+        return 0;
+    };
+    let Some(current) = geometry.viewport.position([-x, y]) else {
+        return 0;
+    };
+    let Some(view) = Viewport::show_all([SCENE_WIDTH, SCENE_HEIGHT], [0.0; 4]) else {
+        return 0;
+    };
+    let [dx, dy] = WHEEL.get();
+    if dx == 0.0 && dy == 0.0 {
+        return 0;
+    }
+    // The editor stores world translation; the shared API takes an offset with inverted X.
+    let Some(next) = geometry.viewport.wheel(current, view, [-dx, dy]) else {
+        return 0;
+    };
+    let [next_x, next_y] = geometry
+        .viewport
+        .clamp(next, geometry.content.and_then(ContentBounds::rect))
+        .offset();
+    let next = [-next_x, next_y];
+    if (next[0] - x).abs() + (next[1] - y).abs() < 1e-7 {
+        return 0;
+    }
+    WHEEL_POSITION.set(next.map(|offset| if offset == 0.0 { 0.0 } else { offset }));
+    1
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn scroll_wheel_position(axis: usize) -> f64 {
+    WHEEL_POSITION.get()[axis]
 }
 
 #[unsafe(no_mangle)]
