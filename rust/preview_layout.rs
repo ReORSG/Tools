@@ -16,6 +16,7 @@ struct PreviewLayout {
     entries: Vec<Entry>,
     ordered_entries: Vec<Entry>,
     order: Vec<usize>,
+    draft_only: bool,
 }
 
 thread_local! {
@@ -42,13 +43,14 @@ pub extern "C" fn preview_layout_add(owner: i32, layer: i32, toggle: u32) {
 pub extern "C" fn preview_layout_run() -> u32 {
     LAYOUT.with_borrow_mut(|layout| {
         if layout.entries == layout.ordered_entries {
-            return 1;
+            return u32::from(!layout.draft_only);
         }
         let Some(order) = order(&layout.entries) else {
             return 0;
         };
         layout.ordered_entries.clone_from(&layout.entries);
         layout.order = order;
+        layout.draft_only = false;
         1
     })
 }
@@ -56,6 +58,43 @@ pub extern "C" fn preview_layout_run() -> u32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn preview_layout_at(index: usize) -> usize {
     LAYOUT.with_borrow(|layout| layout.order[index])
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn preview_layout_run_draft() {
+    LAYOUT.with_borrow_mut(|layout| {
+        if layout.entries != layout.ordered_entries {
+            let strict = order(&layout.entries);
+            layout.draft_only = strict.is_none();
+            layout.order = strict.unwrap_or_else(|| draft_order(&layout.entries));
+            layout.ordered_entries.clone_from(&layout.entries);
+        }
+    });
+}
+
+fn draft_order(entries: &[Entry]) -> Vec<usize> {
+    let mut slots = vec![None; entries.len()];
+    let mut roots = Vec::new();
+    let mut unplaced = Vec::new();
+    for (index, entry) in entries.iter().enumerate() {
+        if entry.owner.is_none() {
+            roots.push(index);
+        } else if let Some(slot @ None) = slots.get_mut(entry.layer) {
+            *slot = Some(index);
+        } else {
+            unplaced.push(index);
+        }
+    }
+    // Drafts retain the first claimant to an absolute slot. Fill gaps in
+    // root order, then append children whose slot was missing or occupied.
+    let mut remaining = roots.into_iter().chain(unplaced);
+    slots
+        .into_iter()
+        .map(|slot| {
+            slot.or_else(|| remaining.next())
+                .expect("one entry per slot")
+        })
+        .collect()
 }
 
 fn order(entries: &[Entry]) -> Option<Vec<usize>> {

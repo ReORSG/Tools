@@ -648,18 +648,8 @@ const SceneStudio=(()=>{
    const layer=Number.isSafeInteger(entry.layer)&&entry.layer>=0&&entry.layer<all.length?entry.layer:-1;
    core.preview_layout_add(entry.eventChild?indices.get(entry.ownerKey):-1,layer,Number(entry.group==='toggle button'));
   });
-  if(core.preview_layout_run())return all.map((_,index)=>all[core.preview_layout_at(index)]);
-  return draftLayerOrder(entries,extra,all.length);
- }
- // Drafts with incomplete or competing child layers must stay editable.
- function draftLayerOrder(entries,extra,length){
-  const ordered=new Array(length).fill(null);
-  for(const entry of extra){
-   if(Number.isSafeInteger(entry.layer)&&entry.layer>=0&&entry.layer<ordered.length&&!ordered[entry.layer])ordered[entry.layer]=entry;
-  }
-  const roots=entries.concat(extra.filter(entry=>!ordered.includes(entry)));
-  let index=0;
-  return ordered.map(entry=>entry||roots[index++]);
+  core.preview_layout_run_draft();
+  return all.map((_,index)=>all[core.preview_layout_at(index)]);
  }
  // Existing assets remain in the normal layer list. Their visibility is
  // gated by references, not by a copied event-owned asset.
