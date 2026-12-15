@@ -9,8 +9,6 @@ from __future__ import annotations
 import csv
 from collections.abc import Sequence
 import io
-import json
-from decimal import Decimal
 import re
 from pathlib import Path
 
@@ -110,24 +108,10 @@ def import_rows(text: object, fmt: object) -> list[list]:
 def scene_buttons(raw: bytes) -> tuple[list[str], list[str]]:
     """Collect exact names, including event-added buttons; never guess actions."""
     # Scene has a different (32 MiB) existing storage limit than Quest.
-    def unique_pairs(pairs):
-        obj = {}
-        for key, value in pairs:
-            if key in obj:
-                raise StorageError(f'SceneのJSONキーが重複しています: {key!r}')
-            obj[key] = value
-        return obj
-
-    def reject_constant(value):
-        raise StorageError(f'Sceneの非有限数値は使用できません: {value}')
-
     if len(raw) > MAX_READ:
         raise StorageError('Sceneの容量が上限を超えています。')
-    source = raw.decode('utf-8-sig')
-    json.loads(source, object_pairs_hook=unique_pairs,
-               parse_float=Decimal, parse_constant=reject_constant)
     try:
-        unique, ambiguous = scene_logic.call('quest-scene-buttons', source.encode('utf-8'))
+        unique, ambiguous = scene_logic.call('quest-scene-buttons', raw.removeprefix(b'\xef\xbb\xbf'))
     except ValueError as error:
         raise StorageError(f'Sceneのボタン参照を検証できませんでした: {error}') from error
     return unique, ambiguous

@@ -1,11 +1,18 @@
 use scene_logic::bindings::{BindingError, Control, Controls, InteractiveKind};
 use scene_logic::document::{Assets, SceneDocument, Ui};
-use serde_json::Value;
+use scene_logic::migration::{DocumentUpgradeError, upgrade_document_with_limit};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub fn quest_scene_buttons(input: &str) -> Result<String, String> {
-    let mut document: Value = serde_json::from_str(input).map_err(|error| error.to_string())?;
-    if document["version"].as_u64() != Some(2) || document["scene"] != "quest_select" {
+pub fn quest_scene_buttons(input: &str, limit: usize) -> Result<String, String> {
+    // The shared v2 pass-through parser checks duplicate keys at the Tools file limit.
+    let (mut document, upgraded) =
+        upgrade_document_with_limit(input, limit).map_err(|error| match error {
+            DocumentUpgradeError::Json(error) if error.starts_with("duplicate JSON key") => {
+                format!("SceneのJSONキーが重複しています。 {error}")
+            }
+            other => format!("{other:?}"),
+        })?;
+    if upgraded || document["scene"] != "quest_select" {
         return Err("quest_selectのScene v2原本が必要です。".into());
     }
     let ui = document["assets"]["ui"]
@@ -86,8 +93,16 @@ pub fn validate_routes(input: &str) -> Result<String, String> {
         root: false,
         has_transition: false,
     }));
+    let mut references = BTreeSet::new();
+    if let Some((name, _)) = rows
+        .iter()
+        .find(|(name, _)| !references.insert(name.as_str()))
+    {
+        return Err(format!("{:?}", BindingError::DuplicateKey(name)));
+    }
     let mut issues = Vec::new();
-    for (index, (name, &target)) in rows.iter().map(|(name, target)| (name, target)).enumerate() {
+    for (index, (name, target)) in rows.iter().enumerate() {
+        let target = *target;
         let exists = known.contains(&target);
         match controls.external_mapping([(name.as_str(), target)], |target| known.contains(target))
         {
