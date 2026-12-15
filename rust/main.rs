@@ -9,6 +9,7 @@ mod edit;
 mod scroll_edit;
 mod toggle_group;
 mod uv;
+mod widget;
 mod window;
 
 fn main() -> ExitCode {
@@ -49,6 +50,7 @@ fn run() -> io::Result<()> {
         Some("atlas-restore") => atlas::restore(&input),
         Some("animation-raster-frames") => animation::raster_frames(&input),
         Some("animation-bone-matrices") => animation::bone_matrices(&input),
+        Some("animation-widget-matrices") => widget::matrices(&input),
         Some("configure-toggle-group") => toggle_group::configure(&input),
         None | Some("upgrade-scene") => scene_logic::migration::upgrade_document(&input)
             .map(|(document, _)| document.to_string())

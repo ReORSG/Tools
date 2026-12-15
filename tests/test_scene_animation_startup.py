@@ -12,7 +12,9 @@ import pytest
 from PIL import Image
 
 from server import scene_animation_batch as batch
-from server.scene_render import animation_raster_frames, prepare_animation_raster, scene_image
+from server.scene_render import (
+    animation_raster_frames, prepare_animation_raster, render_animation_raster, scene_image,
+)
 
 SOURCE = Path(__file__).parent / 'fixtures' / 'motion'
 
@@ -62,6 +64,35 @@ def test_lossless_sheet_matches_individual_renderer(tmp_path):
             assert reference.size == actual.size
             assert reference.tobytes() == actual.tobytes(), f'Frame {index} changed pixels'
     assert sheet['bounds'] == frame['bounds']
+
+
+@pytest.mark.integration
+def test_widget_raster_uses_inherited_pose_and_stepped_visibility(tmp_path):
+    from engines.motion.animation import viewer_core
+
+    child = {'classname': 'ImageView', 'options': {
+        'name': 'sprite', 'texture': 'fixture.png', 'x': 5, 'y': 5, 'width': 4, 'height': 4,
+    }}
+    root = {'classname': 'Panel', 'options': {
+        'x': 10, 'y': 10, 'width': 10, 'height': 10, 'opacity': 128,
+    }, 'children': [child]}
+    action = viewer_core.UIAction('show', 2, False, 60, {
+        'sprite': ({'frameid': 0}, {'frameid': 1, 'visible': False}),
+    })
+    with Image.new('RGBA', (4, 4), 'white') as sprite:
+        model = viewer_core.UIAnimationModel(
+            tmp_path / 'widget.ExportJson', 20, 20, root, (action,), {'fixture.png': sprite})
+        prepared = {'model': model, 'movement': action, 'is_ui': True,
+                    'raster_width': 20, 'raster_height': 20, 'camera': (0, 0)}
+        assert animation_raster_frames(prepared, 0, 2) == [0, 1]
+        index, matrix, alpha = prepared['widget_poses'][0][1]
+        assert index == 1
+        assert matrix == pytest.approx([1, 0, 0, 1, 0, 0])
+        assert alpha == pytest.approx(128 / 255)
+        with render_animation_raster(prepared, 0) as first:
+            assert first.getchannel('A').getbbox()
+        with render_animation_raster(prepared, 1) as second:
+            assert second.getchannel('A').getbbox() is None
 
 
 @pytest.mark.integration

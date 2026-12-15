@@ -284,7 +284,19 @@ def animation_raster_frames(prepared: dict, start: int, count: int) -> list[int]
     frames = scene_logic.call('animation-raster-frames', {
         'start': start, 'count': count, 'duration': prepared['movement'].duration,
     })
-    if not prepared['is_ui']:
+    if prepared['is_ui']:
+        from engines.motion.animation import viewer_core
+        nodes = viewer_core.widget_raster_nodes(prepared['model'])
+        unique_frames = list(dict.fromkeys(frames))
+        poses = scene_logic.call('animation-widget-matrices', {
+            'layout': [prepared['model'].width, prepared['model'].height],
+            'geometry': [node.geometry for node in nodes],
+            'poses': [viewer_core.widget_raster_states(nodes, prepared['movement'], frame)
+                      for frame in unique_frames],
+        })
+        prepared['widget_nodes'] = nodes
+        prepared['widget_poses'] = dict(zip(unique_frames, poses))
+    else:
         prepared['bone_matrices'] = _animation_bone_matrices(prepared, frames)
     return frames
 
@@ -323,7 +335,8 @@ def render_animation_raster(prepared: dict, frame: int) -> Image.Image:
     args = (model, movement, frame, prepared['raster_width'],
             prepared['raster_height'], 1.0, prepared['camera'])
     if prepared['is_ui']:
-        frame_image, _ = viewer_core.render_ui_export(*args)
+        frame_image = viewer_core.render_ui_export(
+            model, prepared['widget_nodes'], prepared['widget_poses'][frame], *args[3:])
     else:
         frame_image, _ = viewer_core.render_armature(
             *args, opaque_background=False, bone_matrices=prepared['bone_matrices'][frame])

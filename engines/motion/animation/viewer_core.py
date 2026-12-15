@@ -2406,74 +2406,117 @@ def _ui_font(font_size: int) -> Any:
         return ImageFont.load_default()
 
 
-def render_ui_export(model: UIAnimationModel, movement: UIAction, frame: int,
+@dataclass
+class WidgetRasterNode:
+    options: dict[str, Any]
+    classname: str
+    geometry: dict[str, Any]
+    loading_fraction: float | None
+
+
+def widget_raster_nodes(model: UIAnimationModel) -> list[WidgetRasterNode]:
+    nodes = []
+    pending = [(model.widget_tree, None)]
+    visited = 0
+    while pending and visited < UI_MAX_WIDGETS * 10:
+        node, parent = pending.pop()
+        if not isinstance(node, dict):
+            continue
+        visited += 1
+        opts = _ui_options(node)
+        if not opts:
+            continue
+        classname = str(node.get('classname', ''))
+        width = max(1, _ui_value(opts.get('width'), 1))
+        height = max(1, _ui_value(opts.get('height'), 1))
+        fraction = None
+        if classname == 'LoadingBar' and _ui_image(model, opts) is not None:
+            # A loading bar contributes only its visible width to the child anchor.
+            fraction = min(100, max(0, _ui_value(opts.get('percent'), 100))) / 100
+            width *= fraction
+        geometry = {
+            'size': [width, height],
+            'anchor': [_ui_value(opts.get('anchorPointX'), .5),
+                       _ui_value(opts.get('anchorPointY'), .5)],
+            'children': [],
+        }
+        if parent is not None:
+            parent.append(len(nodes))
+        nodes.append(WidgetRasterNode(opts, classname, geometry, fraction))
+        children = node.get('children')
+        if isinstance(children, list):
+            ordered = sorted((child for child in children if isinstance(child, dict)),
+                             key=lambda child: _ui_value(_ui_options(child).get('ZOrder')))
+            pending.extend((child, geometry['children']) for child in reversed(ordered))
+    return nodes
+
+
+def widget_raster_states(nodes: list[WidgetRasterNode], movement: UIAction,
+                         frame: int) -> list[dict]:
+    states = []
+    for node in nodes:
+        state = _ui_track_pose(node.options, movement, frame)
+        states.append({
+            'position': [state['x'], state['y']],
+            'scale': [state['sx'], state['sy']],
+            'rotation': state['rotation'],
+            'opacity': max(0, min(255, state['opacity'])),
+            'visible': state['visible'] and abs(state['sx'] * state['sy']) >= .000001,
+        })
+    return states
+
+
+def _widget_raster_image(model: UIAnimationModel, node: WidgetRasterNode) -> Image.Image | None:
+    opts = node.options
+    if node.classname == 'Panel':
+        return None
+    if node.classname != 'Label':
+        return _ui_image(model, opts)
+    text = str(opts.get('text') or '')
+    if not text:
+        return None
+    width, height = node.geometry['size']
+    image = Image.new('RGBA', (max(2, int(width)), max(2, int(height))), (0, 0, 0, 0))
+    color = tuple(max(0, min(255, int(_ui_value(opts.get(key), 255))))
+                  for key in ('colorR', 'colorG', 'colorB')) + (255,)
+    font_size = int(_ui_value(opts.get('fontSize'), 18))
+    ImageDraw.Draw(image).text((0, 0), text[:200], fill=color, font=_ui_font(font_size))
+    return image
+
+
+def render_ui_export(model: UIAnimationModel, nodes: list[WidgetRasterNode], pose: list,
                      width: int, height: int, scale: float,
-                     camera: tuple[float, float]) -> tuple[Image.Image, list[Any]]:
-    """Render a UI widget tree with animated transformations, including nested widgets."""
+                     camera: tuple[float, float]) -> Image.Image:
+    """Rasterize the ordered Widget drawing instructions produced by SceneLogic."""
     if width <= 0 or height <= 0 or width * height > UI_MAX_RENDER_PIXELS:
         raise ValueError('プレビューの描画サイズが上限を超えています。')
     output = Image.new('RGBA', (width, height), (0, 0, 0, 0))
-    root_transform = (1.0, 0.0, 0.0, 1.0, -model.width / 2, -model.height / 2)
-    visited = [0]
-    def visit(node: Any, parent_matrix: tuple[float, ...], parent_offset: tuple[float, float], parent_opacity: float) -> None:
-        if not isinstance(node, dict):
-            return
-        visited[0] += 1
-        if visited[0] > UI_MAX_WIDGETS * 10:
-            return
-        opts = _ui_options(node)
-        if not opts:
-            return
-        pose = _ui_track_pose(opts, movement, frame)
-        if not pose['visible'] or abs(pose['sx'] * pose['sy']) < 0.000001:
-            return
-        angle = -math.radians(pose['rotation'])
-        cs, sn = math.cos(angle), math.sin(angle)
-        local = (pose['sx'] * cs, pose['sx'] * sn,
-                 -pose['sy'] * sn, pose['sy'] * cs,
-                 pose['x'] + parent_offset[0], pose['y'] + parent_offset[1])
-        matrix = matrix_mul(parent_matrix, local)
-        nw = max(1, _ui_value(opts.get('width'), 1))
-        nh = max(1, _ui_value(opts.get('height'), 1))
-        anchor_x = _ui_value(opts.get('anchorPointX'), 0.5)
-        anchor_y = _ui_value(opts.get('anchorPointY'), 0.5)
-        opacity = parent_opacity * max(0, min(255, pose['opacity'])) / 255.0
-        classname = str(node.get('classname', ''))
-        img = _ui_image(model, opts) if classname not in ('Panel', 'Label') else None
-        if classname == 'Label':
-            text = str(opts.get('text') or '')
-            if text:
-                font_size = int(_ui_value(opts.get('fontSize'), 18))
-                img = Image.new('RGBA', (max(2, int(nw)), max(2, int(nh))), (0, 0, 0, 0))
-                draw = ImageDraw.Draw(img)
-                color = (max(0, min(255, int(_ui_value(opts.get('colorR'), 255)))),
-                         max(0, min(255, int(_ui_value(opts.get('colorG'), 255)))),
-                         max(0, min(255, int(_ui_value(opts.get('colorB'), 255)))), 255)
-                draw.text((0, 0), text[:200], fill=color, font=_ui_font(font_size))
-        if img is not None:
-            if classname == 'LoadingBar':
-                percent = min(100, max(0, _ui_value(opts.get('percent'), 100))) / 100
-                clipped_width = max(1, int(img.width * percent))
-                img = img.crop((0, 0, clipped_width, img.height))
-                nw *= percent
-            if opacity > 0 and nw > 0 and nh > 0:
-                alpha = max(0, min(255, int(round(opacity * 255))))
-                item = PlacedSprite(
-                    str(opts.get('name', 'widget')), '',
-                    TextureDef(str(opts.get('name', 'widget')), img.width, img.height, anchor_x, anchor_y),
-                    img,
-                    matrix_mul(matrix, (nw / img.width, 0, 0, nh / img.height, 0, 0)),
-                    _ui_value(opts.get('ZOrder')), BLEND_DEFAULT, (255, 255, 255, alpha))
-                _draw_affine_sprite(output, item, scale, camera)
-        child_offset = (-nw * anchor_x, -nh * anchor_y)
-        children = node.get('children', [])
-        if isinstance(children, list):
-            # ZOrder controls sibling order; parent graphics always precede children.
-            for child in sorted((c for c in children if isinstance(c, dict)),
-                    key=lambda c: _ui_value(_ui_options(c).get('ZOrder'))):
-                visit(child, matrix, child_offset, opacity)
-    visit(model.widget_tree, root_transform, (0, 0), 1.0)
-    return output, []
+    for index, matrix, opacity in pose:
+        if opacity <= 0:
+            continue
+        node = nodes[index]
+        image = _widget_raster_image(model, node)
+        if image is None:
+            continue
+        cropped = node.loading_fraction is not None
+        if cropped:
+            # Raster crop width = floor(source pixels * visible fraction).
+            crop_width = max(1, int(image.width * node.loading_fraction))
+            image = image.crop((0, 0, crop_width, image.height))
+        try:
+            name = str(node.options.get('name', 'widget'))
+            nw, nh = node.geometry['size']
+            anchor_x, anchor_y = node.geometry['anchor']
+            item = PlacedSprite(
+                name, '', TextureDef(name, image.width, image.height, anchor_x, anchor_y),
+                image, matrix_mul(matrix, (nw / image.width, 0, 0, nh / image.height, 0, 0)),
+                _ui_value(node.options.get('ZOrder')), BLEND_DEFAULT,
+                (255, 255, 255, max(0, min(255, int(round(opacity * 255))))))
+            _draw_affine_sprite(output, item, scale, camera)
+        finally:
+            if cropped or node.classname == 'Label':
+                image.close()
+    return output
 
 
 def exportjson_family(path: Path) -> str:
