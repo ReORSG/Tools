@@ -3632,8 +3632,10 @@ const SceneStudio=(()=>{
    const kind=hit?.group==='toggle button'?2:
     ['button','animation','background'].includes(hit?.group)?1:
     !hit&&previewData().assets?.background?.main?.button?3:0;
-   if(!clock().preview_input_press(e.pointerId,e.button,0,version,kind))return;
-   previewPress={id:e.pointerId,key:hit?.key??null,group:hit?.group};
+   const core=clock();
+   writePreviewLayoutInput(core,hit?.key??'');
+   if(!core.preview_input_press(e.pointerId,e.button,0,version,kind))return;
+   previewPress={id:e.pointerId,group:hit?.group};
    if(hit?.group==='button')pressedButtons.add(hit.key);
    el('preview').setPointerCapture(e.pointerId);drawSoon();
   });
@@ -3641,8 +3643,9 @@ const SceneStudio=(()=>{
   // unscaled hit area, even if the same pointer later re-enters it.
   el('preview').addEventListener('pointermove',e=>{
    const press=previewPress;if(!press||press.id!==e.pointerId||press.group!=='button')return;
-   const inside=el('preview-interact').checked&&previewHit(e)?.key===press.key;
-   if(clock().preview_input_move(e.pointerId,version,Number(inside))){clearPreviewPress();drawSoon();}
+   const hit=el('preview-interact').checked?previewHit(e):null,core=clock();
+   writePreviewLayoutInput(core,hit?.key??'');
+   if(core.preview_input_move(e.pointerId,version)){clearPreviewPress();drawSoon();}
   });
   el('preview-interact').addEventListener('change',()=>{
    if(!el('preview-interact').checked&&previewPress){clearPreviewPress();drawSoon();}
@@ -3652,15 +3655,16 @@ const SceneStudio=(()=>{
    if(!press||press.id!==e.pointerId)return;
    const enabled=el('preview-interact').checked;
    const hit=enabled?previewHit(e):null;
-   const activate=clock().preview_input_release(e.pointerId,version,Number(!enabled),Number((hit?.key??null)===press.key));
+   const core=clock();
+   writePreviewLayoutInput(core,hit?.key??'');
+   const activate=core.preview_input_release(e.pointerId,version,Number(!enabled));
    clearPreviewPress();drawSoon();
    if(!activate)return;
-   if(!hit&&!press.key){
+   if(!hit){
     const button=previewData().assets?.background?.main?.button;
     if(button)void applyInteraction({group:'background',item:button},true);
     return;
    }
-   if(!hit||hit.key!==press.key)return;
    if(hit.group==='toggle button')switchPreviewToggle(hit);
    else if(hit.group==='button')applyInteraction(hit,true);
    else if(hit.group==='animation'){
