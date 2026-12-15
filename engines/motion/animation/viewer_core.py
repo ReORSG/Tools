@@ -26,7 +26,7 @@ from PIL import Image, UnidentifiedImageError
 from ..exportjson import (ambiguous_sprite_names, read_classified_exportjson,
                           resolve_dependencies, sprite_ambiguities)
 from ..plist import load as load_plist
-from ..plist import RECT_KEYS, choose_atlas_texture, frame_entries, load_atlas_document, particle_texture_file
+from ..plist import DecodedPlist, RECT_KEYS, choose_atlas_texture, frame_entries, load_atlas_document, particle_texture_file
 
 
 APP_TITLE = "PLIST / ExportJson テクスチャビューアー"
@@ -307,7 +307,7 @@ def prepare_atlas_geometry(raw_frames: Any) -> AtlasGeometry:
 
 
 def load_atlas(
-    plist_path: Path, image_path: Optional[Path] = None, *, decoded: Optional[tuple[object, bytes | None]] = None,
+    plist_path: Path, image_path: Optional[Path] = None, *, decoded: Optional[DecodedPlist] = None,
     observed_files: Optional[set[Path]] = None,
     geometry: Optional[AtlasGeometry] = None,
 ) -> Atlas:
@@ -315,12 +315,12 @@ def load_atlas(
     if decoded is None:
         with plist_path.open("rb") as source:
             decoded = load_atlas_document(source)
-    root, embedded_bytes = decoded
-    if not isinstance(root, dict) or "frames" not in root:
-        if classify_plist(root) == 'particle':
+    root, embedded_bytes, kind = decoded
+    if kind != 'atlas':
+        if kind == 'particle':
             # The viewer presents a standalone emitter's texture. Particle motion
             # requires an ExportJson, but its embedded pixel data is still useful.
-            effect = load_particle_definition(plist_path, root, image_path, observed_files=observed_files)
+            effect = load_particle_definition(plist_path, decoded, image_path, observed_files=observed_files)
             texture_path = plist_path if effect.texture_source == 'embedded' else effect.texture_path
             if texture_path is None:
                 raise FileNotFoundError('パーティクル画像の参照先が見つかりません')
@@ -587,17 +587,6 @@ PARTICLE_MAX_ACTIVE = 128  # Preview safety limit, independent of authored maxPa
 PARTICLE_TIMEBASE_FPS = 60.0
 
 
-def classify_plist(root: Any) -> str:
-    """A particle emitter plist is NOT a sprite-frame atlas, even if referenced in config_file_path."""
-    if not isinstance(root, dict):
-        return 'unknown'
-    if isinstance(root.get('frames'), (dict, list)):
-        return 'atlas'
-    if all(key in root for key in ('emitterType', 'maxParticles', 'particleLifespan')):
-        return 'particle'
-    return 'unknown'
-
-
 def decode_particle_embedded_image(compressed: bytes) -> Image.Image:
     """Decode embedded PNG/TIFF bytes, including gzip-wrapped images."""
     if not isinstance(encoded, (str, bytes)) or len(encoded) > PARTICLE_EMBEDDED_MAX_BYTES * 2:
@@ -625,11 +614,12 @@ def decode_particle_embedded_image(compressed: bytes) -> Image.Image:
         raise ValueError(f'パーティクル内蔵画像を復元できません: {exc}') from exc
 
 
-def load_particle_definition(plist_path: Path, sheet: Mapping[str, Any],
+def load_particle_definition(plist_path: Path, decoded: DecodedPlist,
                              external_png: Optional[Path] = None, *,
                              observed_files: Optional[set[Path]] = None) -> ParticleDef:
     """Load particle parameters and an external or embedded texture image."""
-    if classify_plist(sheet) != 'particle':
+    sheet = decoded.document
+    if decoded.kind != 'particle' or not isinstance(sheet, dict):
         raise ValueError('パーティクル設定ファイルではありません')
     texture_path = particle_texture_file(plist_path, sheet, external_png)
     if texture_path is None:
@@ -1034,7 +1024,7 @@ def resolve_armature_images(model: ArmatureModel,
     # Classify each referenced plist before trying to interpret it as a sprite
     # atlas. Cocos Studio includes Particle Designer emitters in the same
     # config_file_path array as sprite atlases.
-    sheets: dict[Path, tuple[object, bytes | None]] = {}
+    sheets: dict[Path, DecodedPlist] = {}
     atlas_paths: list[Path] = []
     particle_paths: list[Path] = []
     packed_sprite_names: set[str] = set()
@@ -1043,8 +1033,7 @@ def resolve_armature_images(model: ArmatureModel,
         try:
             with candidate.open('rb') as stream:
                 decoded = load_atlas_document(stream)
-                sheet, _ = decoded
-            kind = classify_plist(sheet)
+                sheet, _, kind = decoded
             if kind == 'atlas':
                 sheets[candidate] = decoded
                 atlas_paths.append(candidate)
@@ -1063,9 +1052,9 @@ def resolve_armature_images(model: ArmatureModel,
     loaded_particles: list[Path] = []
     particle_image = image_paths[0] if explicit_image is not None else None
     for plist_path in particle_paths:
-        sheet, _ = sheets[plist_path]
         try:
-            effect = load_particle_definition(plist_path, sheet, particle_image, observed_files=model.observed_files)
+            effect = load_particle_definition(plist_path, sheets[plist_path], particle_image,
+                                              observed_files=model.observed_files)
             model.particle_effects[plist_path.name.casefold()] = effect
             loaded_particles.append(plist_path)
             if effect.texture_path is not None and effect.texture_path not in loaded_images:

@@ -97,17 +97,6 @@ def parse_exportjson(path: Path) -> dict:
             'bone_count': sum(len(_list(a.get('bone_data'))) for a in armatures)}
 
 
-def classify_plist(data: object) -> str:
-    if not isinstance(data, dict):
-        return 'unknown'
-    frames = data.get('frames')
-    if isinstance(frames, (dict, list)) and frames:
-        return 'atlas'
-    if any(key in data for key in ('particleLifespan', 'emitterType', 'maxParticles')):
-        return 'particle'
-    return 'unknown'
-
-
 def _atlas_dependency(root: Path, plist_path: Path, document: dict) -> Path:
     _, _, pages = frame_entries(document['frames'])
     metadata = document.get('metadata', {})
@@ -143,10 +132,9 @@ def load_asset(path: Path, root: Path | None = None) -> tuple[str, dict, list[st
         if typ == 'plist':
             try:
                 with reference.open('rb') as stream:
-                    plist, embedded = load_atlas_document(stream)
+                    plist, embedded, plist_type = load_atlas_document(stream)
                 if not isinstance(plist, dict):
                     raise ValueError('plist のルートは辞書を指定してください。')
-                plist_type = classify_plist(plist)
                 typ = f'plist_{plist_type}'
                 source = None
                 if plist_type == 'atlas' and embedded is None:

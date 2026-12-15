@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any, BinaryIO
+from typing import Any, BinaryIO, NamedTuple
 from xml.parsers import expat
 
 MAX_PLIST_BYTES = 20 * 1024 * 1024
@@ -17,10 +17,17 @@ def load(source: BinaryIO):
     return _decode(_read(source, binary='decode-binary-plist', xml='decode-xml-plist'))
 
 
-def load_atlas_document(source: BinaryIO) -> tuple[object, bytes | None]:
+class DecodedPlist(NamedTuple):
+    document: object
+    embedded: bytes | None
+    kind: str
+
+
+def load_atlas_document(source: BinaryIO) -> DecodedPlist:
     result = _read(source, binary='read-binary-atlas', xml='read-xml-atlas')
     embedded = result['embedded']
-    return _decode(result['document']), None if embedded is None else bytes.fromhex(embedded)
+    return DecodedPlist(_decode(result['document']),
+                        None if embedded is None else bytes.fromhex(embedded), result['kind'])
 
 
 def choose_atlas_texture(

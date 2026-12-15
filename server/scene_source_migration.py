@@ -236,8 +236,8 @@ def _candidates(root: Path, wanted: set):
             if path.stat().st_size > MAX_READ:
                 raise ValueError('plistの容量が上限を超えています。')
             decoded = load_atlas_document(io.BytesIO(read_bytes(root, relative)))
-            data, _ = decoded
-            if not isinstance(data, dict) or 'frames' not in data:
+            data, _, kind = decoded
+            if kind != 'atlas':
                 continue
             geometry = bridge.viewer_core.prepare_atlas_geometry(data['frames'])
             warnings.extend(f'{relative}: {message}' for message in geometry.warnings)

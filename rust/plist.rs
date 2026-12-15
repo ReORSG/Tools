@@ -43,16 +43,7 @@ fn output(plist: &Plist, input_size: usize, atlas: bool) -> Result<Value, &'stat
     if !atlas {
         return project(plist, &mut remaining, 0);
     }
-    if let Plist::Object(fields) = plist
-        && fields
-            .get("textureImageData")
-            .is_some_and(|value| match value.as_ref() {
-                Plist::String(text) => !text.is_empty(),
-                Plist::Data(bytes) => !bytes.is_empty(),
-                Plist::Array(bytes) => !bytes.is_empty(),
-                _ => false,
-            })
-    {
+    if let Plist::Object(fields) = plist {
         match particle_texture(plist) {
             Ok(bytes) => {
                 let mut document = fields.clone();
@@ -61,15 +52,23 @@ fn output(plist: &Plist, input_size: usize, atlas: bool) -> Result<Value, &'stat
                     Rc::new(Plist::Data(bytes.into_owned())),
                 );
                 return Ok(
-                    json!({"document":project(&Plist::Object(document), &mut remaining, 0)?,"embedded":null}),
+                    json!({"document":project(&Plist::Object(document), &mut remaining, 0)?,"embedded":null,"kind":"particle"}),
+                );
+            }
+            Err(ParticleTextureError::MissingImage) => {
+                return Ok(
+                    json!({"document":project(plist, &mut remaining, 0)?,"embedded":null,"kind":"particle"}),
                 );
             }
             Err(ParticleTextureError::InvalidParticle) => {}
             Err(_) => return Err("Invalid embedded particle image"),
         }
     }
-    if let Plist::Object(fields) = plist
-        && fields.contains_key("frames")
+    let is_atlas = matches!(plist, Plist::Object(fields) if matches!(
+        fields.get("frames").map(AsRef::as_ref), Some(Plist::Object(_) | Plist::Array(_))
+    ));
+    if is_atlas
+        && let Plist::Object(fields) = plist
         && let Some((key, value, from_metadata)) = embedded_field(fields)
     {
         // The shared extractor only requires a path for external lookup.
@@ -98,9 +97,10 @@ fn output(plist: &Plist, input_size: usize, atlas: bool) -> Result<Value, &'stat
         }
         charge(&mut remaining, bytes.len())?;
         let document = project(&Plist::Object(document), &mut remaining, 0)?;
-        return Ok(json!({"document":document,"embedded":hex(bytes.as_ref())}));
+        return Ok(json!({"document":document,"embedded":hex(bytes.as_ref()),"kind":"atlas"}));
     }
-    Ok(json!({"document":project(plist, &mut remaining, 0)?,"embedded":null}))
+    let kind = if is_atlas { "atlas" } else { "unknown" };
+    Ok(json!({"document":project(plist, &mut remaining, 0)?,"embedded":null,"kind":kind}))
 }
 
 fn embedded_field(root: &BTreeMap<String, Rc<Plist>>) -> Option<(&'static str, &Rc<Plist>, bool)> {
