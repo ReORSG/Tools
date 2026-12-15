@@ -40,7 +40,7 @@ pub fn diagnostics(input: &str) -> Result<String, String> {
     let mut resources: BTreeMap<&str, BTreeSet<Usage<'_>>> = BTreeMap::new();
     for stage in [Stage::Entry, Stage::Visible] {
         let plan = document
-            .load_plan(&layout, ticket, stage, &visible.nodes, &empty, bgm)
+            .load_plan(&layout, &ticket, stage, &visible.nodes, &empty, bgm)
             .map_err(|error| format!("{error:?}"))?;
         for (&path, resource) in plan.resources() {
             resources.entry(path).or_default().extend(
