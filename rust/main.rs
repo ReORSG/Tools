@@ -57,6 +57,8 @@ fn run() -> io::Result<()> {
         Some("read-exportjson" | "read-exportjson-kind" | "read-exportjson-references")
     ) {
         animation::EXPORT_JSON_LIMIT
+    } else if operation.as_deref() == Some("read-motion-exportjson") {
+        animation::MOTION_EXPORT_LIMIT
     } else if operation.as_deref() == Some("rewrite-generated-sources") {
         SCENE_FILE_LIMIT + 1 + scene_logic::json::MAX_JSON_BYTES
     } else if matches!(
@@ -127,6 +129,7 @@ fn run() -> io::Result<()> {
         Some("read-exportjson") => animation::read_exportjson(&input, false),
         Some("read-exportjson-kind") => animation::read_exportjson(&input, true),
         Some("read-exportjson-references") => animation::exportjson_references(&input),
+        Some("read-motion-exportjson") => animation::motion_exportjson(&input),
         Some("resolve-animation-dependencies") => animation::dependencies(&input),
         Some("animation-bone-draws") => animation::bone_draws(&input),
         Some("animation-sprite-bounds") => animation::sprite_bounds(&input),

@@ -6,6 +6,7 @@ use scene_logic::export::{
 use std::collections::BTreeSet;
 
 pub const EXPORT_JSON_LIMIT: usize = 20_000_000;
+pub const MOTION_EXPORT_LIMIT: usize = 24 * 1024 * 1024;
 
 pub fn sprite_bounds(input: &str) -> Result<String, String> {
     use scene_logic::animation::{SpriteGeometry, sprite_bounds};
@@ -34,7 +35,7 @@ pub fn sprite_bounds(input: &str) -> Result<String, String> {
 }
 
 pub fn read_exportjson(input: &str, kind_only: bool) -> Result<String, String> {
-    let document = parsed_exportjson(input)?;
+    let document = parsed_exportjson(input, EXPORT_JSON_LIMIT)?;
     let family = match document.kind() {
         Kind::Armature => "armature",
         Kind::Widget => "ui",
@@ -46,8 +47,8 @@ pub fn read_exportjson(input: &str, kind_only: bool) -> Result<String, String> {
     }
 }
 
-fn parsed_exportjson(input: &str) -> Result<ExportDocument, String> {
-    let document = ExportDocument::parse(input.as_bytes(), EXPORT_JSON_LIMIT)
+fn parsed_exportjson(input: &str, limit: usize) -> Result<ExportDocument, String> {
+    let document = ExportDocument::parse(input.as_bytes(), limit)
         .map_err(|error| format!("Invalid ExportJson: {error:?}"))?;
     if document.kind() == Kind::Widget && !document.raw()["widgetTree"].is_object() {
         return Err("Unsupported ExportJson structure".into());
@@ -56,21 +57,32 @@ fn parsed_exportjson(input: &str) -> Result<ExportDocument, String> {
 }
 
 pub fn exportjson_references(input: &str) -> Result<String, String> {
-    let document = parsed_exportjson(input)?;
+    let document = parsed_exportjson(input, EXPORT_JSON_LIMIT)?;
+    serde_json::to_string(&declared_references(&document)?).map_err(|error| error.to_string())
+}
+
+pub fn motion_exportjson(input: &str) -> Result<String, String> {
+    let document = parsed_exportjson(input, MOTION_EXPORT_LIMIT)?;
+    if document.kind() != Kind::Armature {
+        return Err("ExportJson 1.x の Armature が必要です。".into());
+    }
+    Ok(serde_json::json!({"document": document.raw(), "references": declared_references(&document)?}).to_string())
+}
+
+fn declared_references(document: &ExportDocument) -> Result<Vec<String>, String> {
     // The host resolves the paths separately against its actual material root.
     let base = AssetPath::new("./assets/source.ExportJson", PathUse::Authoring).unwrap();
     let catalog = Catalog::new(base, []).map_err(|error| format!("{error:?}"))?;
     let dependencies = document
         .dependencies(base, &catalog)
         .map_err(|error| format!("Invalid ExportJson dependency: {error:?}"))?;
-    let references: Vec<_> = dependencies
+    Ok(dependencies
         .atlases
         .into_iter()
         .chain(dependencies.images)
         .filter(|dependency| !dependency.inferred)
         .map(|dependency| dependency.reference)
-        .collect();
-    serde_json::to_string(&references).map_err(|error| error.to_string())
+        .collect())
 }
 
 fn dependency_path(value: &serde_json::Value) -> Result<AssetPath<'_>, &'static str> {

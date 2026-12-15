@@ -148,7 +148,7 @@ def _collect_matches(folder, fragment, root, directory_cache, paths):
 def read_exportjson_document(path: Path, size: int | None = None, *,
                              limit: int = JSON_SIZE_LIMIT, expected_digest: str | None = None):
     from server.scene_logic import call
-    source = _read_exportjson(path, size, limit=limit)
+    source = _read_exportjson(path, size, limit=min(limit, JSON_SIZE_LIMIT))
     if expected_digest is not None and sha256(source).hexdigest() != expected_digest:
         raise ValueError('読み込み中に ExportJson が変更されました。')
     return call('read-exportjson', source)
@@ -159,8 +159,12 @@ def read_exportjson_references(path: Path) -> list[str]:
     return call('read-exportjson-references', _read_exportjson(path, None))
 
 
+def read_motion_exportjson(path: Path, limit: int):
+    from server.scene_logic import call
+    return call('read-motion-exportjson', _read_exportjson(path, None, limit=limit))
+
+
 def _read_exportjson(path: Path, size: int | None, *, limit: int = JSON_SIZE_LIMIT) -> bytes:
-    limit = min(limit, JSON_SIZE_LIMIT)
     if size is None:
         size = path.stat().st_size
     if size > limit:

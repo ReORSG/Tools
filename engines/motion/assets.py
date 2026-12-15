@@ -11,8 +11,8 @@ from pathlib import Path
 import re
 import zlib
 
-from .core import MAX_JSON_DEPTH, safe_json_load, sha256_file, uid
-from .exportjson import classify_document, resolve_dependencies
+from .core import _depth, sha256_file, uid
+from .exportjson import read_motion_exportjson, resolve_dependencies
 from .plist import MAX_PLIST_BYTES, load as load_plist
 
 MAX_EXPORT_BYTES = 24 * 1024 * 1024
@@ -92,9 +92,9 @@ def _loop_flag(motion: dict) -> bool:
 
 
 def parse_exportjson(path: Path) -> dict:
-    obj = safe_json_load(path, MAX_EXPORT_BYTES)
-    if classify_document(obj) != 'armature':
-        raise ValueError('ExportJson 1.xの形式を確認できません。2.x UI Actionは初版未対応です。')
+    parsed = read_motion_exportjson(path, MAX_EXPORT_BYTES)
+    obj = parsed['document']
+    _depth(obj)
     armatures = _list(obj.get('armature_data'))
     animations = _list(obj.get('animation_data'))
     if not armatures and not animations:
@@ -115,12 +115,7 @@ def parse_exportjson(path: Path) -> dict:
         result.setdefault(name, {})
     if not result:
         raise ValueError('Armature名が読み取れません。')
-    refs = []
-    for field in ('config_file_path', 'config_png_path'):
-        value = obj.get(field, [])
-        for v in value if isinstance(value, list) else [value]:
-            if isinstance(v, str) and v.strip():
-                refs.append(v)
+    refs = parsed['references']
     return {'armatures': result, 'references': list(dict.fromkeys(refs)),
             'bone_count': sum(len(_list(a.get('bone_data'))) for a in armatures)}
 
