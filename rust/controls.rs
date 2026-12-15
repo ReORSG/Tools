@@ -59,40 +59,27 @@ pub fn quest_scene_buttons(input: &str, limit: usize) -> Result<String, String> 
 pub fn classify_buttons(input: &str) -> Result<String, String> {
     let identifiers: Vec<String> =
         serde_json::from_str(input).map_err(|error| error.to_string())?;
-    let controls = Controls::new(identifiers.iter().map(|name| Control {
+    if identifiers.iter().any(|name| name.trim().is_empty()) {
+        return Err(format!("{:?}", BindingError::EmptyKey));
+    }
+    let names = route_controls(&identifiers).button_names();
+    serde_json::to_string(&[names.unique, names.ambiguous]).map_err(|error| error.to_string())
+}
+
+fn route_controls(buttons: &[String]) -> Controls<'_> {
+    Controls::new(buttons.iter().map(|name| Control {
         name,
         kind: InteractiveKind::Button,
         root: false,
         has_transition: false,
-    }));
-    let mut unique = Vec::new();
-    let mut ambiguous = Vec::new();
-    for name in identifiers
-        .iter()
-        .map(String::as_str)
-        .collect::<BTreeSet<_>>()
-    {
-        // Query the same lookup that checks authored external bindings.
-        let classification = match controls.external_mapping([(name, ())], |_| true) {
-            Ok(_) => &mut unique,
-            Err(BindingError::AmbiguousControl(_)) => &mut ambiguous,
-            Err(error) => return Err(format!("{error:?}")),
-        };
-        classification.push(name);
-    }
-    serde_json::to_string(&[unique, ambiguous]).map_err(|error| error.to_string())
+    }))
 }
 
 pub fn validate_routes(input: &str) -> Result<String, String> {
     type RouteRequest = (Vec<(String, u32)>, Vec<String>, BTreeSet<u32>);
     let (rows, buttons, known): RouteRequest =
         serde_json::from_str(input).map_err(|error| error.to_string())?;
-    let controls = Controls::new(buttons.iter().map(|name| Control {
-        name,
-        kind: InteractiveKind::Button,
-        root: false,
-        has_transition: false,
-    }));
+    let controls = route_controls(&buttons);
     let mut references = BTreeSet::new();
     if let Some((name, _)) = rows
         .iter()
