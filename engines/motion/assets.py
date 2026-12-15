@@ -12,8 +12,7 @@ import re
 import zlib
 
 from .core import MAX_JSON_DEPTH, safe_json_load, sha256_file, uid
-from .animation import viewer_core as source_viewer
-from .exportjson import classify_document
+from .exportjson import classify_document, resolve_dependencies
 from .plist import MAX_PLIST_BYTES, load as load_plist
 
 MAX_EXPORT_BYTES = 24 * 1024 * 1024
@@ -160,18 +159,8 @@ def load_asset(path: Path, root: Path | None = None) -> tuple[str, dict, list[st
     if not candidates:
         candidates = [path.stem + '.plist']
         warnings.append('素材参照の明示指定がないため同名plistを候補にしました（確定探索規則ではありません）。')
-    for name in candidates:
-        try:
-            # Preserve v26's deterministic ExportJson-first asset search order,
-            # but constrain it to the user-selected root. Unlike basename-only
-            # guessing, the source path is retained with its SHA-256.
-            if not isinstance(name, str) or '..' in Path(name.replace('\\', '/')).parts:
-                raise ValueError('素材Root外への相対参照は許可されません。')
-            reference = source_viewer._find_export_asset(path.parent, name, root)
-        except ValueError as exc:
-            unresolved.append(name)
-            warnings.append(f'{name}: {exc}')
-            continue
+    resolved_paths = resolve_dependencies(path.parent, candidates, root, warnings)
+    for name, reference in zip(candidates, resolved_paths):
         if reference is None or not reference.is_file():
             unresolved.append(name)
             warnings.append(f'依存素材がありません: {name}。「素材を再指定」から対応してください。')

@@ -22,7 +22,7 @@ from typing import Any, Mapping, Optional, Sequence
 
 from PIL import Image, UnidentifiedImageError
 
-from ..exportjson import (JSON_SIZE_LIMIT, RESOURCE_FOLDERS, ambiguous_sprite_names,
+from ..exportjson import (JSON_SIZE_LIMIT, ambiguous_sprite_names,
                           classify_document, resolve_dependencies, sprite_ambiguities)
 from ..plist import load as load_plist
 from ..plist import choose_atlas_texture, load_atlas_document
@@ -616,55 +616,6 @@ def _asset_file(base: Path, value: str) -> Optional[Path]:
     return None
 
 
-def _find_export_asset(base: Path, reference: str, allowed_root: Optional[Path] = None) -> Optional[Path]:
-    """Locate a file named by ExportJson without interpreting arbitrary paths.
-
-    Search order is deterministic: ExportJson directory, its immediate subdirs,
-    then a limited sibling search if the JSON itself is inside a conventional
-    resource directory. No unrestricted recursive scan or arbitrary '..' access.
-    """
-    if not isinstance(reference, str) or not reference.strip():
-        return None
-    cleaned = reference.strip().replace('\\', '/')
-    rel = Path(cleaned)
-    if rel.is_absolute() or '..' in rel.parts or rel.name in ('', '.', '..'):
-        return None
-
-    base = base.resolve()
-    root = allowed_root.resolve() if allowed_root is not None else None
-    if root is not None and not base.is_relative_to(root):
-        return None
-    paths = [base]
-    try:
-        paths.extend(sorted((d for d in base.iterdir() if d.is_dir() and not d.is_symlink()),
-                            key=lambda d: d.name.casefold())[:128])
-    except OSError:
-        pass
-    if base.name.casefold() in RESOURCE_FOLDERS:
-        parent = base.parent
-        paths.append(parent)
-        try:
-            paths.extend(sorted((d for d in parent.iterdir() if d.is_dir() and not d.is_symlink()),
-                                key=lambda d: d.name.casefold())[:128])
-        except OSError:
-            pass
-    seen = set()
-    # Search every exact relative path before trying any basename fallback.
-    # This avoids accidentally selecting an unrelated file with the same name.
-    for part in (rel, Path(rel.name)):
-        seen.clear()
-        for folder in paths:
-            folder = folder.resolve()
-            if folder in seen:
-                continue
-            seen.add(folder)
-            result = (folder / part).resolve()
-            if (result != folder and folder in result.parents and result.is_file()
-                    and (root is None or result.is_relative_to(root))):
-                return result
-    return None
-
-
 def _load_limited_image(path: Path) -> Image.Image:
     with Image.open(path) as img:
         if img.width * img.height > MAX_TEXTURE_PIXELS:
@@ -908,6 +859,28 @@ def _armature_image(model: ArmatureModel, name: str, scope: Optional[str]) -> Op
     return model.atlas_sprites.get(path, {}).get(name) if path is not None else None
 
 
+def _loose_armature_paths(model: ArmatureModel, base: Path, allowed_root: Optional[Path],
+                         packed_names: set[str]) -> dict[str, Path]:
+    names = [name for name in _armature_sprite_names(model) if name not in packed_names]
+    extensions = ('.png', '.webp', '.jpg')
+    references = [name + ext for name in names for ext in extensions]
+    ambiguous = set()
+    resolved = dict(zip(references, resolve_dependencies(
+        base, references, allowed_root, ambiguous=ambiguous)))
+    paths = {}
+    for name in names:
+        for extension in extensions:
+            reference = name + extension
+            if reference in ambiguous:
+                model.warnings.append(f'参照ファイル: ExportJson の参照先が一意ではありません。 {reference}')
+                break
+            path = resolved[reference]
+            if path is not None:
+                paths[name] = path
+                break
+    return paths
+
+
 def _plist_reference(value: Any) -> Optional[str]:
     if value is None:
         return None
@@ -1119,16 +1092,6 @@ def resolve_armature_images(model: ArmatureModel,
                 model.warnings.append(f'参照ファイル: {candidate.name}: 未対応の plist 構造です')
         except (OSError, ValueError, TypeError, plistlib.InvalidFileException) as exc:
             model.warnings.append(f'参照ファイル: {candidate.name}: {exc}')
-    if inspected_plists:
-        orphan_names = [name for name in model.textures
-                        if name not in packed_sprite_names
-                        and not any(_find_export_asset(base, name + ext, allowed_root)
-                                    for ext in ('.png', '.webp', '.jpg', '.jpeg'))]
-        if orphan_names:
-            model.warnings.append('アトラス未収録: ' + ', '.join(orphan_names[:35]) +
-                                  (f' (ほか {len(orphan_names)-35} 件)' if len(orphan_names)>35 else '') +
-                                  '。該当する元画像を別途用意する必要があります。')
-
     loaded_plists: list[Path] = []
     loaded_images: list[Path] = []
     loaded_particles: list[Path] = []
@@ -1201,18 +1164,22 @@ def resolve_armature_images(model: ArmatureModel,
                 if message not in model.warnings:
                     model.warnings.append(message)
 
-    for tex_name in _armature_sprite_names(model):
-        if tex_name in model.sprites or tex_name in ambiguous:
-            continue
-        match = next((p for filename in (f'{tex_name}.png', f'{tex_name}.webp', f'{tex_name}.jpg')
-                      if (p := _find_export_asset(base, filename, allowed_root)) is not None), None)
-        if match is not None:
-            try:
-                model.sprites[tex_name] = _load_limited_image(match)
-                if match not in loaded_images:
-                    loaded_images.append(match)
-            except (OSError, ValueError) as exc:
-                model.warnings.append(f'画像がありません: {match.name} ({exc})')
+    loose_paths = _loose_armature_paths(model, base, allowed_root, set(model.sprites) | ambiguous)
+    if inspected_plists:
+        orphan_names = [name for name in _armature_sprite_names(model)
+                        if name in model.textures and name not in packed_sprite_names
+                        and name not in loose_paths]
+        if orphan_names:
+            model.warnings.append('アトラス未収録: ' + ', '.join(orphan_names[:35]) +
+                                  (f' (ほか {len(orphan_names)-35} 件)' if len(orphan_names)>35 else '') +
+                                  '。該当する元画像を別途用意する必要があります。')
+    for tex_name, match in loose_paths.items():
+        try:
+            model.sprites[tex_name] = _load_limited_image(match)
+            if match not in loaded_images:
+                loaded_images.append(match)
+        except (OSError, ValueError) as exc:
+            model.warnings.append(f'画像がありません: {match.name} ({exc})')
     model.loaded_plists = tuple(loaded_plists)
     model.loaded_images = tuple(loaded_images)
     discrepancies = []
@@ -2198,6 +2165,8 @@ class UIAnimationModel:
     warnings: list[str] = field(default_factory=list)
     missing_sprite_names: set[str] = field(default_factory=set)
     ambiguous_atlas_names: set[str] = field(default_factory=set)
+    loose_paths: dict[str, Optional[Path]] = field(default_factory=dict)
+    ambiguous_loose_names: set[str] = field(default_factory=set)
     loaded_plists: tuple[Path, ...] = ()
     loaded_images: tuple[Path, ...] = ()
 
@@ -2291,10 +2260,9 @@ def _load_ui_textures(model: UIAnimationModel, root: dict[str, Any]) -> None:
     loaded_images: list[Path] = []
     sprite_pages: list[list[str]] = []
     seen_plists: set[Path] = set()
-    for name in sources:
-        if not isinstance(name, str) or not name.casefold().endswith('.plist'):
-            continue
-        path = _find_export_asset(model.json_path.parent, name)
+    sources = [name for name in sources if isinstance(name, str) and name.casefold().endswith('.plist')]
+    paths = resolve_dependencies(model.json_path.parent, sources, warnings=model.warnings)
+    for name, path in zip(sources, paths):
         if path is None:
             model.warnings.append(f'参照 plist がありません: {name}')
             continue
@@ -2339,8 +2307,10 @@ def _load_ui_textures(model: UIAnimationModel, root: dict[str, Any]) -> None:
     if not atlas_loaded:
         pngs = root.get('texturesPng', [])
         if isinstance(pngs, list):
-            for name in pngs:
-                if isinstance(name, str) and _find_export_asset(model.json_path.parent, name) is None:
+            names = [name for name in pngs if isinstance(name, str)]
+            paths = resolve_dependencies(model.json_path.parent, names, warnings=model.warnings)
+            for name, path in zip(names, paths):
+                if path is None:
                     model.warnings.append(f'参照テクスチャ画像がありません: {name}')
 
     model.loaded_plists = tuple(dict.fromkeys(loaded_plists))
@@ -2391,8 +2361,13 @@ def _ui_image(model: UIAnimationModel, opts: dict[str, Any]) -> Optional[Image.I
         image = model.sprites.get(norm) or model.sprites.get(Path(norm).name) or model.sprites.get(Path(norm).stem)
         if image is not None:
             return image
-        # Standalone resources are resolved from the ExportJson directory only.
-        resolved = _find_export_asset(model.json_path.parent, name)
+        if name not in model.loose_paths:
+            resolved, = resolve_dependencies(model.json_path.parent, [name], warnings=model.warnings,
+                                             ambiguous=model.ambiguous_loose_names)
+            model.loose_paths[name] = resolved
+        if name in model.ambiguous_loose_names:
+            return None
+        resolved = model.loose_paths[name]
         if resolved is not None and resolved.suffix.casefold() in ('.png', '.jpg', '.jpeg'):
             try:
                 image = _load_limited_image(resolved)

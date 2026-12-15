@@ -47,6 +47,7 @@ def sprite_ambiguities(pages: list[list[str]]) -> tuple[set[str], list[set[str]]
 def resolve_dependencies(
     base: Path, references: list[str], allowed_root: Path | None = None,
     warnings: list[str] | None = None,
+    ambiguous: set[str] | None = None,
 ) -> list[Path | None]:
     if not references:
         return []
@@ -84,9 +85,12 @@ def resolve_dependencies(
     for reference, result in zip(references, results):
         if result.get('error') == 'AmbiguousDependency':
             message = f'参照ファイル: ExportJson の参照先が一意ではありません。 {reference}'
-            if warnings is None:
+            if warnings is not None:
+                warnings.append(message)
+            elif ambiguous is None:
                 raise ValueError(message)
-            warnings.append(message)
+            if ambiguous is not None:
+                ambiguous.add(reference)
         resolved.append(paths.get(result.get('path')))
     return resolved
 
