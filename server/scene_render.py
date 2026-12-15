@@ -201,7 +201,7 @@ def animation_source_signature(root: Path, file: Path) -> tuple[tuple[str, int, 
 
 
 @lru_cache(maxsize=40)
-def _animation_bounds_cached(path: str, modified: int, motion: str, root: str,
+def _animation_bounds_cached(path: str, motion: str, root: Path,
                              dependencies: tuple) -> tuple[float,float,float,float]:
     """Use the source editor's stable motion bounds in world units (not a thumbnail)."""
     file=Path(path)
@@ -210,12 +210,16 @@ def _animation_bounds_cached(path: str, modified: int, motion: str, root: str,
         model=_ui_model(file)
         if not any(m.name==motion for m in model.movements):
             raise ValueError('指定したUI Actionがありません。')
-        return (-model.width/2.0,-model.height/2.0,model.width/2.0,model.height/2.0)
-    model=bridge._cached_model(file,Path(root)/'assets','')
-    movement=next((m for m in model.movements if m.name==motion),None)
-    if movement is None:
-        raise ValueError('指定したMotionが素材にありません。')
-    return viewer_core.pose_bounds(model,movement)
+        bounds = (-model.width/2.0,-model.height/2.0,model.width/2.0,model.height/2.0)
+    else:
+        model=bridge._cached_model(file,root/'assets','')
+        movement=next((m for m in model.movements if m.name==motion),None)
+        if movement is None:
+            raise ValueError('指定したMotionが素材にありません。')
+        bounds = viewer_core.pose_bounds(model,movement)
+    if animation_source_signature(root, file) != dependencies:
+        raise ValueError('配置範囲の計算中にアニメーション素材が変更されました。')
+    return bounds
 
 
 def scene_animation_bounds(root: Path, record: dict) -> tuple[float,float,float,float]:
@@ -223,8 +227,7 @@ def scene_animation_bounds(root: Path, record: dict) -> tuple[float,float,float,
     motion=record.get('key')
     if not isinstance(motion,str) or not motion:
         raise ValueError('Animationにはkeyが必要です。')
-    return _animation_bounds_cached(str(file),file.stat().st_mtime_ns,motion,str(root),
-                                    animation_source_signature(root,file))
+    return _animation_bounds_cached(str(file), motion, root, animation_source_signature(root, file))
 
 
 def scene_animation_info(root: Path, record: dict) -> dict:
