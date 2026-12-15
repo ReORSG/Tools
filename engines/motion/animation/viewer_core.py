@@ -676,8 +676,8 @@ def particle_placements(bone: BoneDef, effect: ParticleDef,
     This is a simplified deterministic preview, not an exact particle engine.
     """
     settings = effect.settings
-    if int(_particle_number(settings, 'emitterType')) != 0:
-        return []  # Radius mode is deliberately not approximated as gravity.
+    if _particle_number(settings, 'emitterType', -1.0) != 0.0:
+        return []
     max_count = min(PARTICLE_MAX_ACTIVE, max(0, int(_particle_number(settings, 'maxParticles'))))
     life_base = _particle_number(settings, 'particleLifespan', 1.0)
     life_var = abs(_particle_number(settings, 'particleLifespanVariance'))
