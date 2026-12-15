@@ -14,7 +14,7 @@ const source=fs.readFileSync(path.join(__dirname,'../web/scene_editor.js'),'utf8
 const marker='return {render,reset,readEntries,';
 assert.ok(source.includes(marker));
 const instrumented=source.replace(marker,
- 'return {editSceneAudioRegistration,audioPreviewData,playSceneSound,playSelectedPreviewBgm,pruneSceneAudio,copyAsset,pasteAsset,updateSelection,updateIsometric,previewSnapshot,switchPreviewToggle,applyInteraction,returnToEditedPreview,rewriteAssetReferences,rewriteTargetEvents,renameDocument,planDeletion,planDuplicate,planRootOrder,rewriteScrollEventReferences,normalized,render,reset,readEntries,clearPreviewPress,setPreviewPress:press=>{previewPress=press;},');
+ 'return {beginSceneAnimation,stopSceneAnimation,editSceneAudioRegistration,audioPreviewData,playSceneSound,playSelectedPreviewBgm,pruneSceneAudio,copyAsset,pasteAsset,updateSelection,updateIsometric,previewSnapshot,switchPreviewToggle,applyInteraction,returnToEditedPreview,rewriteAssetReferences,rewriteTargetEvents,renameDocument,planDeletion,planDuplicate,planRootOrder,rewriteScrollEventReferences,normalized,render,reset,readEntries,clearPreviewPress,setPreviewPress:press=>{previewPress=press;},');
 const show=target=>({type:'show_existing',target});
 const hide=target=>({type:'hide',target});
 const image=name=>({file:'./assets/'+name+'.png',px:12,py:34,sx:1,sy:1,rotate:0});
@@ -36,6 +36,39 @@ const setup=(doc,globals={})=>{
  const click=name=>editor.switchPreviewToggle(editor.normalized().find(e=>e.group==='toggle button'&&e.name===name));
  return {editor,visible,click};
 };
+
+test('a visible embedded animation advances the preview without root animations',async()=>{
+ const embedded={type:'show',asset:{group:'animation',name:'embedded',layer:0,
+  data:{file:'./assets/embedded.ExportJson',key:'idle'}}};
+ const doc=root({owner:toggle(true,[embedded])});
+ delete doc.assets.animation.effect;
+ doc.asset_order=doc.asset_order.filter(reference=>reference!=='animation.effect');
+ const requests=[];
+ let tick,paint,now=0,redraws=0,canvasMounted=true;
+ const {editor}=setup(doc,{
+  state:{route:'scene',doc:{data:doc}},
+  AbortController,performance:{now:()=>now},
+  document:{hidden:false,addEventListener(){},getElementById:id=>
+   canvasMounted&&id==='scene-preview'?{}:null},
+  setInterval(callback){tick=callback;return 1;},clearInterval(){},
+  requestAnimationFrame(callback){paint=callback;redraws++;},
+  async api(route,request){
+   requests.push(request.entry.file);
+   assert.equal(route,'/api/scene/animation-info');
+   return {movements:[{name:'idle',fps:60,duration:30,loop:true}]};
+  },
+ });
+ try{
+  editor.beginSceneAnimation();
+  now=100;tick();
+  assert.deepEqual(requests,['./assets/embedded.ExportJson']);
+  await new Promise(resolve=>setImmediate(resolve));
+  canvasMounted=false;paint();canvasMounted=true;
+  const afterLoad=redraws;
+  now=200;tick();
+  assert.equal(redraws,afterLoad+1);
+ }finally{editor.stopSceneAnimation();}
+});
 test('clearing a preview press releases browser capture once',()=>{
  const released=[];
  const canvas={hasPointerCapture:id=>id===7,releasePointerCapture:id=>released.push(id)};

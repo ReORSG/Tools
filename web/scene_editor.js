@@ -143,7 +143,7 @@ const SceneStudio=(()=>{
    if(!previewAnimationPlaying||!foreground())return;
    const next=clock().preview_frame(performance.now());
    if(next===animationFrame)return;
-   const animated=readEntries(previewData()).filter(e=>e.group==='animation'&&!pausedAnimations.has(e.key));
+   const animated=previewSnapshot().entries.filter(e=>e.group==='animation'&&!pausedAnimations.has(e.key));
    const previous=animated.map(frameFor);
    animationFrame=next;
    // Avoid redrawing the full 1280x720 preview after a non-looping
