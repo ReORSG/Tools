@@ -261,6 +261,7 @@ def validate_scene(document: dict) -> list[dict]:
     refs: set[str] = set()
     keys: list[str] = []
     kinds = {'image', 'button', 'toggle button', 'window', 'animation'}
+    path_checks = []
     def image_ref(item: dict, name: str) -> None:
         source = item.get('source')
         if source is not None:
@@ -280,11 +281,7 @@ def validate_scene(document: dict) -> list[dict]:
         if not isinstance(path, str) or not path.startswith('./assets/') or len(path) > 4096:
             report('error', f'{name}: 素材は ./assets/ 配下を指定してください。')
         else:
-            from .asset_dictionary import validate_asset_path
-            try:
-                validate_asset_path(path.removeprefix('./assets/'))
-            except ValueError as exc:
-                report('error', f'{name}: {exc}')
+            path_checks.append((name, path))
         uv = item.get('uv')
         if uv is not None:
             if not isinstance(uv, dict) or set(uv) != {'u0', 'v0', 'u1', 'v1'}:
@@ -359,7 +356,6 @@ def validate_scene(document: dict) -> list[dict]:
             refs.add(ref + '.' + key)
             if ref in ('bgm', 'se'):
                 from .scene_features import SCENE_NAME
-                from .asset_dictionary import validate_asset_path
                 if not SCENE_NAME.fullmatch(key) or not isinstance(entry, dict) or set(entry) != {'file'}:
                     report('error', f'{ref}.{key}: 音声登録は識別名とfileのみのObjectが必要です。')
                     continue
@@ -369,10 +365,7 @@ def validate_scene(document: dict) -> list[dict]:
                     continue
                 if not path.lower().endswith(('.wav', '.mp3', '.ogg', '.hca')):
                     report('error', f'{ref}.{key}: Scene音源はWAV/MP3/OGG/HCAが必要です。')
-                try:
-                    validate_asset_path(path.removeprefix('./assets/'))
-                except ValueError as exc:
-                    report('error', f'{ref}.{key}: {exc}')
+                path_checks.append((f'{ref}.{key}', path))
         if ref == 'background' and 'main' in elements and isinstance(elements['main'], dict):
             image_ref(elements['main'], 'background.main')
     ordering = document.get('asset_order')
@@ -403,6 +396,11 @@ def validate_scene(document: dict) -> list[dict]:
                     image_ref(layout['right'], f'{label}.{key}.edge_layout.right')
                 if '.events[' in label and ('repeat_width' in record or 'press_scale' in record):
                     image_ref(part, f'{label}.{key}')
+    from .paths import scene_asset_path_errors
+    path_errors = scene_asset_path_errors(path for _, path in path_checks)
+    for label, path in path_checks:
+        if (error := path_errors.get(path)) and error != 'Generated':
+            report('error', f'{label}: 素材Pathが不正または予約領域です: {path!r} ({error})')
     from .scene_text import document_text_errors
     for message in document_text_errors(document):
         report('error', message)

@@ -6,6 +6,7 @@ Paths are validated on the server even if the browser UI already restricts them.
 from __future__ import annotations
 
 import os
+from collections.abc import Iterable
 from functools import lru_cache
 from pathlib import Path, PurePosixPath
 
@@ -22,6 +23,22 @@ def scene_asset_path(path: str) -> str:
         if str(error) == 'Generated':
             raise ValueError('生成素材は使用できません。Scene素材参照変換を実行してください。') from error
         raise ValueError(f'アセットの参照パスが不正です。 {error}') from error
+
+
+def scene_asset_path_errors(paths: Iterable[str]) -> dict[str, str]:
+    from . import scene_logic
+
+    unique = list(dict.fromkeys(paths))
+    errors = {}
+    # Bound each bridge message even when a draft has thousands of references.
+    batch_size = 256
+    for start in range(0, len(unique), batch_size):
+        batch = unique[start:start + batch_size]
+        results = scene_logic.call('scene-asset-path-errors', batch)
+        if len(results) != len(batch):
+            raise ValueError('素材パスの検証結果の件数が一致しません。')
+        errors.update((path, error) for path, error in zip(batch, results) if error is not None)
+    return errors
 
 FORMATION_CSV_PATH = 'out/data/formation/formation.csv'
 PREVIOUS_FORMATION_CSV_PATH = 'out/assets/data/formation/formation.csv'

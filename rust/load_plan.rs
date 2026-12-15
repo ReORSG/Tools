@@ -1,5 +1,5 @@
 use scene_logic::{
-    asset::{AssetPath, PathUse},
+    asset::{AssetPath, PathError, PathUse},
     audio::BgmSelection,
     document::{AudioBindings, AudioSelection, SceneDocument, button_transitions},
     loading::{Priority, Stage, Usage},
@@ -14,9 +14,25 @@ pub fn scene_asset_path(input: &str) -> Result<String, String> {
     let authored = request["path"].as_str().ok_or("Missing Scene asset path")?;
     let relative = authored.strip_prefix("./").unwrap_or(authored);
     let logical = format!("./{relative}");
-    let path =
-        AssetPath::new(&logical, PathUse::Authoring).map_err(|error| format!("{error:?}"))?;
+    let path = checked_asset_path(&logical).map_err(|error| format!("{error:?}"))?;
     serde_json::to_string(&format!("assets/{}", path.relative())).map_err(|error| error.to_string())
+}
+
+pub fn scene_asset_path_errors(input: &str) -> Result<String, String> {
+    let paths: Vec<String> = scene_logic::json::parse(input)?;
+    let errors: Vec<_> = paths
+        .iter()
+        .map(|path| {
+            checked_asset_path(path)
+                .err()
+                .map(|error| format!("{error:?}"))
+        })
+        .collect();
+    serde_json::to_string(&errors).map_err(|error| error.to_string())
+}
+
+fn checked_asset_path(path: &str) -> Result<AssetPath<'_>, PathError> {
+    AssetPath::new(path, PathUse::Authoring)
 }
 
 pub fn diagnostics(input: &str) -> Result<String, String> {
