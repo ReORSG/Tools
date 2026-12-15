@@ -27,6 +27,9 @@ mod preview_visibility;
 mod preview_text;
 
 #[cfg(target_arch = "wasm32")]
+mod text_label;
+
+#[cfg(target_arch = "wasm32")]
 mod browser {
     use scene_logic::animation::{ARMATURE_FPS, AnimationClock, HiddenPlayback, frame_at};
     use std::cell::RefCell;

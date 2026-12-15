@@ -7,12 +7,12 @@ from __future__ import annotations
 
 import base64
 import io
-import re
 from functools import lru_cache
 from itertools import islice
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
+from engines.json_encoding import compact_json_bytes
 
 from . import scene_logic
 from .asset_dictionary import validate_asset_path
@@ -24,14 +24,17 @@ TEXT_FIELDS = frozenset({'text', 'offset_x', 'offset_y', 'font', 'font_size', 'c
 TEXT_OWNER_GROUPS = ('image', 'button', 'toggle button', 'window', 'animation')
 MAX_OWNER_TEXTS = 32
 MAX_SCENE_TEXTS = 4096
-MAX_TEXT_LENGTH = 2048
-MAX_TEXT_LINES = 32
-MAX_FONT_SIZE = 512
-MAX_OFFSET = 1_000_000
 MAX_SCENE_TEXT_PIXELS = 67_108_864
 MAX_FONT_BYTES = MAX_READ
 MAX_SHOW_DEPTH = 8
-RGBA_HEX = re.compile(r'#[0-9A-Fa-f]{8}\Z')
+TEXT_VALIDATION_ERRORS = {
+    1: 'テキストの設定項目が不足または過剰です。',
+    2: '文字列は空白のみを除く2048文字・32行以下にしてください。',
+    3: 'オフセットは±1000000の範囲の有限数で指定してください。',
+    4: 'フォントサイズは1～512pxの整数で指定してください。',
+    5: 'フォントは ./assets/ 配下のTTF・OTF・TTCファイルを指定してください。',
+    6: '色は #RRGGBBAA 形式で指定してください。',
+}
 
 
 def font_path(value: object) -> str:
@@ -43,31 +46,33 @@ def font_path(value: object) -> str:
     return value[2:]
 
 
-def text_errors(label: object) -> list[str]:
-    if not isinstance(label, dict) or set(label) != TEXT_FIELDS:
-        return ['テキストの設定項目が不足または過剰です。']
-    issues = []
-    text = label['text']
-    if (not isinstance(text, str) or not text.strip()
-            or len(text) > MAX_TEXT_LENGTH or text.count('\n') >= MAX_TEXT_LINES
-            or any((ord(c) < 32 and c != '\n') or ord(c) == 127
-                   or 0xD800 <= ord(c) <= 0xDFFF for c in text)):
-        issues.append(f'文字列は空白のみを除く{MAX_TEXT_LENGTH}文字・{MAX_TEXT_LINES}行以下にしてください。')
-    for key in ('offset_x', 'offset_y'):
-        value = label[key]
-        if type(value) not in (int, float) or not -MAX_OFFSET <= value <= MAX_OFFSET:
-            issues.append(f'{key}は±{MAX_OFFSET}の範囲の有限数で指定してください。')
-    size = label['font_size']
-    if type(size) is not int or not 1 <= size <= MAX_FONT_SIZE:
-        issues.append(f'フォントサイズは1～{MAX_FONT_SIZE}pxの整数で指定してください。')
-    try:
-        font_path(label['font'])
-    except ValueError as error:
-        issues.append(str(error))
-    color = label['color']
-    if not isinstance(color, str) or not RGBA_HEX.fullmatch(color):
-        issues.append('色は #RRGGBBAA 形式で指定してください。')
-    return issues
+def text_batch_errors(labels: list) -> list[list[str]]:
+    findings = [[] for _ in labels]
+    pending = []
+    for index, label in enumerate(labels):
+        if not isinstance(label, dict) or label.keys() != TEXT_FIELDS:
+            findings[index].append(TEXT_VALIDATION_ERRORS[1])
+            continue
+        try:
+            compact_json_bytes(label)
+        except (ValueError, RecursionError):
+            findings[index].append('テキストにJSONで表現できない値が含まれています。')
+            continue
+        pending.append((index, label))
+    if not pending:
+        return findings
+    codes = scene_logic.call('validate-text-labels', [label for _, label in pending])
+    if len(codes) != len(pending):
+        raise ValueError('テキストの検証結果の件数が一致しません。')
+    for (index, label), code in zip(pending, codes):
+        if code:
+            findings[index].append(TEXT_VALIDATION_ERRORS[code])
+            continue
+        try:
+            font_path(label['font'])
+        except ValueError as error:
+            findings[index].append(str(error))
+    return findings
 
 
 def iter_text_owners(document):
@@ -117,8 +122,8 @@ def document_text_errors(document) -> list[str]:
         if count > MAX_SCENE_TEXTS:
             issues.append(f'テキストはシーン全体で{MAX_SCENE_TEXTS}個以下にしてください。')
             break
-        for index, label in enumerate(labels):
-            issues.extend(f'{ref}.texts[{index}]: {msg}' for msg in text_errors(label))
+        for index, errors in enumerate(text_batch_errors(labels)):
+            issues.extend(f'{ref}.texts[{index}]: {msg}' for msg in errors)
     return issues
 
 
@@ -195,7 +200,7 @@ def document_text_resource_errors(root: Path, document) -> list[str]:
 
 
 def text_raster(root: Path, label: dict) -> dict:
-    errors = text_errors(label)
+    errors = text_batch_errors([label])[0]
     if errors:
         raise ValueError(errors[0])
     font = _load_font(root, label['font'], label['font_size'])

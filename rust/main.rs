@@ -13,6 +13,7 @@ mod migration;
 mod plist;
 mod scroll_edit;
 mod text;
+mod text_label;
 mod toggle_group;
 mod uv;
 mod widget;
@@ -86,6 +87,7 @@ fn run() -> io::Result<()> {
         Some("animation-bone-matrices") => animation::bone_matrices(&input),
         Some("animation-widget-matrices") => widget::matrices(&input),
         Some("text-raster-bounds") => text::raster_bounds(&input),
+        Some("validate-text-labels") => text::validate_labels(&input),
         Some("configure-toggle-group") => toggle_group::configure(&input),
         None | Some("upgrade-scene") => scene_logic::migration::upgrade_document(&input)
             .map(|(document, _)| document.to_string())
