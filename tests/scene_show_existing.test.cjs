@@ -14,7 +14,7 @@ const source=fs.readFileSync(path.join(__dirname,'../web/scene_editor.js'),'utf8
 const marker='return {render,reset,readEntries,';
 assert.ok(source.includes(marker));
 const instrumented=source.replace(marker,
- 'return {beginSceneAnimation,stopSceneAnimation,editSceneAudioRegistration,audioPreviewData,playSceneSound,playSelectedPreviewBgm,pruneSceneAudio,copyAsset,pasteAsset,updateSelection,updateIsometric,previewSnapshot,switchPreviewToggle,applyInteraction,returnToEditedPreview,rewriteAssetReferences,rewriteTargetEvents,renameDocument,planDeletion,planDuplicate,planRootOrder,rewriteScrollEventReferences,normalized,render,reset,readEntries,clearPreviewPress,setPreviewPress:press=>{previewPress=press;},');
+ 'return {beginSceneAnimation,stopSceneAnimation,sceneAnimationFrame,frameFor,editSceneAudioRegistration,audioPreviewData,playSceneSound,playSelectedPreviewBgm,pruneSceneAudio,copyAsset,pasteAsset,updateSelection,updateIsometric,previewSnapshot,switchPreviewToggle,applyInteraction,returnToEditedPreview,rewriteAssetReferences,rewriteTargetEvents,renameDocument,planDeletion,planDuplicate,planRootOrder,rewriteScrollEventReferences,normalized,render,reset,readEntries,clearPreviewPress,setPreviewPress:press=>{previewPress=press;},');
 const show=target=>({type:'show_existing',target});
 const hide=target=>({type:'hide',target});
 const image=name=>({file:'./assets/'+name+'.png',px:12,py:34,sx:1,sy:1,rotate:0});
@@ -37,7 +37,7 @@ const setup=(doc,globals={})=>{
  return {editor,visible,click};
 };
 
-test('a visible embedded animation advances the preview without root animations',async()=>{
+test('embedded preview animation advances and each placement starts at its first ready frame',async()=>{
  const embedded={type:'show',asset:{group:'animation',name:'embedded',layer:0,
   data:{file:'./assets/embedded.ExportJson',key:'idle'}}};
  const doc=root({owner:toggle(true,[embedded])});
@@ -48,11 +48,14 @@ test('a visible embedded animation advances the preview without root animations'
  const {editor}=setup(doc,{
   state:{route:'scene',doc:{data:doc}},
   AbortController,performance:{now:()=>now},
+  Image:class {set src(_uri){queueMicrotask(()=>this.onload());}},
   document:{hidden:false,addEventListener(){},getElementById:id=>
    canvasMounted&&id==='scene-preview'?{}:null},
   setInterval(callback){tick=callback;return 1;},clearInterval(){},
   requestAnimationFrame(callback){paint=callback;redraws++;},
   async api(route,request){
+   if(route==='/api/scene/animation-sheet')return {start:request.start,count:request.count,
+    columns:request.count,tile_width:1,tile_height:1,width:1,height:1,image:'test-sheet'};
    requests.push(request.entry.file);
    assert.equal(route,'/api/scene/animation-info');
    return {movements:[{name:'idle',fps:60,duration:30,loop:true}]};
@@ -67,6 +70,16 @@ test('a visible embedded animation advances the preview without root animations'
   const afterLoad=redraws;
   now=200;tick();
   assert.equal(redraws,afterLoad+1);
+  const entry=editor.previewSnapshot().entries.find(asset=>asset.ref==='animation.embedded');
+  assert.equal(editor.sceneAnimationFrame(entry),null);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(editor.frameFor(entry),0);
+  now=300;tick();
+  const second={...entry,key:'another-placement'};
+  assert.ok(editor.frameFor(second)>0);
+  assert.equal(editor.sceneAnimationFrame(second).status,'ready');
+  assert.equal(editor.frameFor(second),0);
+  assert.ok(editor.frameFor(entry)>0);
  }finally{editor.stopSceneAnimation();}
 });
 test('clearing a preview press releases browser capture once',()=>{

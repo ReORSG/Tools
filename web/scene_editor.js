@@ -429,7 +429,6 @@ const SceneStudio=(()=>{
      Object.assign(data,{status:'ready',pages,width:result.width,height:result.height,
       bounds:result.bounds,start:result.start,count:result.count});
      if(start===0){
-      if(!lastAnimationImage.has(stableKey))animationEpoch.set(e.key,animationFrame);
       // Store the first frame before requesting later frames.
       sceneAnimationFrame(e,0);
       if(total>1)sceneAnimationFrame(e,1);
@@ -449,10 +448,11 @@ const SceneStudio=(()=>{
    const out={status:'ready',image:page.image,width:data.width,height:data.height,bounds:data.bounds,
     crop:[n%page.columns*page.tileWidth,Math.floor(n/page.columns)*page.tileHeight,
      page.tileWidth,page.tileHeight]};
-   lastAnimationImage.set(JSON.stringify([e.key,e.item.file,e.item.key]),out);
+   if(!firstFrameReady)animationEpoch.set(e.key,animationFrame);
+   lastAnimationImage.set(stableKey,out);
    return out;
   }
-  return lastAnimationImage.get(JSON.stringify([e.key,e.item.file,e.item.key]))||null;
+  return lastAnimationImage.get(stableKey)||null;
  }
  // Window scale changes its raster dimensions, not the source frame thickness.
  const WINDOW_MAX_SIDE=8192,WINDOW_MAX_PIXELS=16777216;
