@@ -13,6 +13,12 @@ pub(crate) fn preview_viewport() -> Option<Viewport> {
     Viewport::show_all([SCENE_WIDTH, SCENE_HEIGHT], [0.0; 4])
 }
 
+pub(crate) fn canvas_raster_transform(draw: Affine) -> Option<Affine> {
+    let placement = hit_placement(draw, [0.0; 4]);
+    let (matrix, _) = placement.draw_on_surface(preview_viewport()?)?;
+    Some(matrix.compose(RASTER_TO_LOCAL))
+}
+
 pub(crate) fn sprite_placement_matrix() -> Affine {
     SPRITE_INPUT.get()
 }
@@ -121,15 +127,7 @@ pub extern "C" fn sprite_geometry(
     SPRITE_INPUT.set(matrix);
     let draw = pressed_transform(matrix, press).unwrap_or(matrix);
     SPRITE.set(draw);
-    let placement = Placement {
-        draw,
-        ..hit_placement(matrix, [0.0; 4])
-    };
-    SPRITE_CANVAS.set(preview_viewport().and_then(|view| {
-        placement
-            .draw_on_surface(view)
-            .map(|(matrix, _)| matrix.compose(RASTER_TO_LOCAL))
-    }));
+    SPRITE_CANVAS.set(canvas_raster_transform(draw));
 }
 
 #[unsafe(no_mangle)]

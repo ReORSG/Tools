@@ -711,14 +711,14 @@ const SceneStudio=(()=>{
  function textGeometry(e,label,raster,press=1){
   const core=clock();
   const flip=Number(Boolean(e.item.flip_x))+2*Number(Boolean(e.item.flip_y));
-  core.text_geometry(value(e,'px'),value(e,'py'),drawScale(e,'sx'),drawScale(e,'sy'),
-   value(e,'rotate'),flip,label.offset_x,label.offset_y,raster.width,raster.height,press);
-  return core;
+  return core.text_geometry(value(e,'px'),value(e,'py'),drawScale(e,'sx'),drawScale(e,'sy'),
+   value(e,'rotate'),flip,label.offset_x,label.offset_y,raster.width,raster.height,press)?core:null;
  }
  function drawAttachedTexts(ctx,e,press=1){
   for(const label of attachedTexts(e)){
    const raster=textRasterFor(label);if(raster?.status!=='ready')continue;
    const core=textGeometry(e,label,raster,press);
+   if(!core)continue;
    ctx.save();ctx.transform(...Array.from({length:6},(_,index)=>core.text_matrix(index)));
    ctx.drawImage(raster.image,-raster.width/2,-raster.height/2,raster.width,raster.height);ctx.restore();
   }
@@ -728,13 +728,14 @@ const SceneStudio=(()=>{
   for(const label of attachedTexts(e)){
    const raster=textRasterFor(label);if(raster?.status!=='ready')continue;
    const core=textGeometry(e,label,raster);
+   if(!core)continue;
    for(let index=0;index<4;index++)points.push([core.text_corner(index,0),core.text_corner(index,1)]);
   }
   return points;
  }
  function attachedTextHit(e,p){
   return attachedTexts(e).some(label=>{const raster=textRasterFor(label);return raster?.status==='ready'&&
-   Boolean(textGeometry(e,label,raster).text_hit(p.x,p.y));});
+   Boolean(textGeometry(e,label,raster)?.text_hit(p.x,p.y));});
  }
  function drawImageEntry(ctx,e,active){
   const data=imageFor(e,active);
