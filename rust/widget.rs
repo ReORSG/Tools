@@ -1,5 +1,18 @@
+use scene_logic::export::WidgetTiming;
 use scene_logic::widget::{Keyframe, Node, State, Track, pose};
 use serde_json::Value;
+
+pub fn timings(input: &str) -> Result<String, String> {
+    let actions: Vec<(f64, u64)> = scene_logic::json::parse(input)?;
+    let timing: Vec<_> = actions
+        .into_iter()
+        .map(|(unit, last)| {
+            WidgetTiming::new(unit, last)
+                .map(|timing| (timing.duration, timing.frames_per_second()))
+        })
+        .collect();
+    serde_json::to_string(&timing).map_err(|error| error.to_string())
+}
 
 pub fn matrices(input: &str) -> Result<String, String> {
     let request = scene_logic::json::parse_value(input)?;

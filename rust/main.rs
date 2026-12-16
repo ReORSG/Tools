@@ -177,6 +177,7 @@ fn run() -> io::Result<()> {
         Some("particle-texture-path") => plist::particle_texture_path(&input),
         Some("animation-sprite-bounds") => animation::sprite_bounds(&input),
         Some("animation-widget-matrices") => widget::matrices(&input),
+        Some("animation-widget-timings") => widget::timings(&input),
         Some("text-raster-bounds") => text::raster_bounds(&input),
         Some("text-raster-budget") => text::raster_budget(&input),
         Some("validate-text-labels") => text::validate_labels(&input),

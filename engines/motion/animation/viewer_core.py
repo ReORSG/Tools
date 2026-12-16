@@ -2018,7 +2018,8 @@ def parse_ui_export(path: Path, root: dict[str, Any]) -> UIAnimationModel:
     actions = animation.get('actionlist', []) if isinstance(animation, dict) else []
     if not isinstance(actions, list) or len(actions) > 256:
         raise ValueError('animation.actionlist の形式または件数が不正です。')
-    movements: list[UIAction] = []
+    timings = []
+    candidates = []
     names: set[str] = set()
     for index, action in enumerate(actions):
         if not isinstance(action, dict):
@@ -2030,13 +2031,12 @@ def parse_ui_export(path: Path, root: dict[str, Any]) -> UIAnimationModel:
             name = f'{base_name}_{counter}'
             counter += 1
         names.add(name)
-        unit_time = _ui_checked_float(action.get('unittime', 1 / UI_DEFAULT_FPS), 'unittime',
-                                  min_value=1 / 240, max_value=60)
+        unit_time = _as_real(action.get('unittime', 1 / UI_DEFAULT_FPS), 'unittime')
         nodes = action.get('actionnodelist', [])
         if not isinstance(nodes, list) or len(nodes) > UI_MAX_WIDGETS * 10:
             raise ValueError('actionnodelist が不正です。')
         tracks: dict[str, tuple[dict[str, Any], ...]] = {}
-        duration = 1
+        last_frame = 0
         for node in nodes:
             if not isinstance(node, dict):
                 continue
@@ -2049,7 +2049,7 @@ def parse_ui_export(path: Path, root: dict[str, Any]) -> UIAnimationModel:
                     continue
                 position = int(_ui_checked_float(frame.get('frameid', 0), 'frameid', min_value=0, max_value=MOVEMENT_FRAME_LIMIT))
                 frames.append({**frame, 'frameid': position})
-                duration = max(duration, position + 1)
+                last_frame = max(last_frame, position)
             frames.sort(key=lambda f: f['frameid'])
             identifiers = []
             if node.get('name') is not None:
@@ -2059,8 +2059,19 @@ def parse_ui_export(path: Path, root: dict[str, Any]) -> UIAnimationModel:
             for identifier in identifiers:
                 if identifier:
                     tracks[identifier] = tuple(frames)
-        movements.append(UIAction(name, duration, bool(action.get('loop', False)),
-                                  1.0 / unit_time, tracks))
+        timings.append((unit_time, last_frame))
+        candidates.append((name, bool(action.get('loop', False)), tracks))
+    movements = []
+    if timings:
+        from server import scene_logic
+        results = scene_logic.call('animation-widget-timings', timings)
+        if len(results) != len(candidates):
+            raise ValueError('SceneLogic returned an incomplete Widget timing batch')
+        for (name, loop, tracks), timing in zip(candidates, results):
+            if timing is None:
+                raise ValueError(f'{name}: unittime の数値が有効範囲外です')
+            duration, fps = timing
+            movements.append(UIAction(name, duration, loop, fps, tracks))
     if not movements:
         movements.append(UIAction('default', 1, False, UI_DEFAULT_FPS, {}))
     model = UIAnimationModel(path, width, height, tree, tuple(movements), {})
