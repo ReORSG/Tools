@@ -1,6 +1,22 @@
 use scene_logic::audio::{BgmCommand, EffectCommand, OwnedAudio, OwnedTrack, Token, Volume};
+use scene_logic::document::resolve_attached_effect;
+use serde_json::Value;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
+
+#[unsafe(no_mangle)]
+pub extern "C" fn preview_attached_effect() -> i32 {
+    super::preview_layout::with_input(|bytes| {
+        let Ok((entry, names)) = serde_json::from_slice::<(Value, Vec<String>)>(bytes) else {
+            return -2;
+        };
+        match resolve_attached_effect(&entry, |name| names.iter().position(|value| value == name)) {
+            Ok(Some(index)) => i32::try_from(index).unwrap_or(-2),
+            Ok(None) => -1,
+            Err(_) => -2,
+        }
+    })
+}
 
 #[unsafe(no_mangle)]
 pub extern "C" fn preview_bgm_select() -> i32 {

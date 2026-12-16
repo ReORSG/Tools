@@ -218,6 +218,13 @@ const SceneStudio=(()=>{
  function currentBgmPlayer(){
   return [...playingAudio].find(([player,entry])=>entry.type==='bgm'&&entry.sha256&&!player.paused);
  }
+ function playAttachedEffect(item){
+  const data=previewData(),names=Object.keys(data.assets?.se??{}),core=clock();
+  writePreviewLayoutInput(core,JSON.stringify([{se:item.se},names]));
+  const index=core.preview_attached_effect();
+  if(index>=0)void playSceneSound(names[index],'se',data);
+  else if(index===-2)notice(`効果音「${item.se}」の参照が不正です。`,true);
+ }
  async function playSceneSound(name,type='se',data=previewData(),transition=null){
   if(!name)return;
   const current=state.doc,source=audioSource(name,type,data);
@@ -974,7 +981,7 @@ const SceneStudio=(()=>{
     if(override>=0)groupVisibility.set(name,Boolean(override));
    });
   }
-  if(owner.item.se)playSceneSound(owner.item.se);
+  playAttachedEffect(owner.item);
   if(owner.item.transition){
    const result=previewTransitionResult(owner.item.transition);
    if(navigate&&result.destination){drawSoon();return navigatePreview(result.destination);}
@@ -1124,7 +1131,7 @@ const SceneStudio=(()=>{
   for(const member of members)core.toggle_member(Number(toggleIsOn(member)));
   if(!core.toggle_propose(selected,Number(Boolean(group))))return;
   members.forEach((member,index)=>toggleStates.set(member.key,Boolean(core.toggle_value(index))));
-  if(entry.item.se)playSceneSound(entry.item.se);drawSoon();
+  playAttachedEffect(entry.item);drawSoon();
  }
  function drawCanvas(key,editor){const canvas=el(key);if(!canvas||!state.doc)return;
   const d=editor?state.doc.data:previewData(),ctx=canvasContext(canvas);if(!ctx)return;
@@ -3934,10 +3941,10 @@ const SceneStudio=(()=>{
    else if(hit.group==='animation'){
     if(pausedAnimations.has(hit.key)){
      pausedAnimations.delete(hit.key);animationEpoch.set(hit.key,animationFrame);
-     if(hit.item.se)playSceneSound(hit.item.se);
+     playAttachedEffect(hit.item);
     }else pausedAnimations.add(hit.key);
     drawSoon();
-   }else if(hit.group==='background'){if(hit.item.se)playSceneSound(hit.item.se)}
+   }else if(hit.group==='background')playAttachedEffect(hit.item);
   };
   el('preview').addEventListener('pointerup',previewRelease);
   const cancelPreviewPress=e=>{if(previewPress&&previewPress.id!==e.pointerId)return;clearPreviewPress();drawSoon();};
