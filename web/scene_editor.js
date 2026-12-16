@@ -286,7 +286,10 @@ const SceneStudio=(()=>{
    if(request.effect&&!clock().start_effect(request.effect))return;
    trackScenePlayer(request,type,result.sha256);
    await player.play();
-   if(!stillCurrent()&&!playingAudio.has(player))releasePlayer(player);
+   if(!stillCurrent()){
+    untrackScenePlayer(player);
+    releasePlayer(player);
+   }
   }catch(error){
    if(player){if(untrackScenePlayer(player)&&type==='bgm')activeBgmName='';releasePlayer(player);}
    if(stillCurrent())notice(`音声「${name}」を再生できません：${error.message}`,true);

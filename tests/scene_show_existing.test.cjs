@@ -235,6 +235,32 @@ test('audio preview revalidates cached bytes and shares pending requests',async(
  assert.ok(!requests[0].includes('known_sha256='));
  assert.ok(requests[1].endsWith('known_sha256='+old.sha256));
 });
+test('editing an effect source while playback starts discards the old player',async()=>{
+ const doc=root({});
+ doc.assets.se={click:{file:'./assets/old.wav'}};
+ let onStart,finishStart;
+ const starting=new Promise(resolve=>{onStart=resolve;});
+ class Audio extends EventTarget {
+  play(){
+   onStart(this);
+   return new Promise(resolve=>{finishStart=resolve;});
+  }
+  pause(){this.paused=true;}
+ }
+ const {editor}=setup(doc,{
+  Audio,notice(){},state:{route:'scene',doc:{data:doc}},
+  document:{addEventListener(){},getElementById(){return null;}},
+  api:async()=>({uri:'data:audio/wav;base64,AA==',sha256:'a'.repeat(64)}),
+ });
+ const pending=editor.playSceneSound('click');
+ const player=await starting;
+ doc.assets.se.click.file='./assets/new.wav';
+ finishStart();
+ await pending;
+ assert.equal(player.paused,true);
+ assert.equal(player.src,'');
+});
+
 test('preview navigation with no selected BGM keeps music and stops effects',async()=>{
  const doc=root({});
  doc.assets.bgm={theme:{file:'./assets/theme.wav'}};
