@@ -66,7 +66,7 @@ pub extern "C" fn scroll_group_override(index: usize) -> i32 {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn scroll_pick(x: f64, y: f64) -> i32 {
-    let Some(point) = WORLD_TO_CANVAS.unproject([x, y]) else {
+    let Some(view) = Viewport::show_all([SCENE_WIDTH, SCENE_HEIGHT], [0.0; 4]) else {
         return -1;
     };
     super::preview_layout::with_input(|bytes| {
@@ -76,7 +76,11 @@ pub extern "C" fn scroll_pick(x: f64, y: f64) -> i32 {
         // The last visible authored group that contains the pointer is picked.
         groups
             .iter()
-            .rposition(|group| scroll_candidate(group).is_some_and(|rect| rect.contains(point)))
+            .rposition(|group| {
+                scroll_candidate(group)
+                    .and_then(|rect| view.surface_clip(Some(rect)))
+                    .is_some_and(|clip| clip.contains([x, y]))
+            })
             .and_then(|index| i32::try_from(index).ok())
             .unwrap_or(-1)
     })
