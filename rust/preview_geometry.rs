@@ -1,5 +1,5 @@
 use scene_logic::button::{ButtonVisual, pressed_transform};
-use scene_logic::drawing::{Placement, Rect};
+use scene_logic::drawing::{Placement, Rect, frontmost_hit_path};
 use scene_logic::geometry::{Affine, SCENE_HEIGHT, SCENE_WIDTH, Viewport};
 use scene_logic::scroll::ScrollViewport;
 use scene_logic::uv::{TextureSize, UvRect};
@@ -144,23 +144,13 @@ pub extern "C" fn preview_sprite_pick_path() -> i32 {
             // Keep original indices when an editable draft has invalid geometry.
             .map(|node| serde_json::from_value(node).ok().and_then(sprite_placement))
             .collect();
-        let pick = |point| {
-            placements.iter().rposition(|placement| {
-                placement
-                    .as_ref()
-                    .is_some_and(|placement| placement.hit(view, point))
-            })
-        };
-        let Some((first, remaining)) = points.split_first() else {
-            return -1;
-        };
-        let Some(hit) = pick(*first) else {
-            return -1;
-        };
-        if remaining.iter().any(|&point| pick(point) != Some(hit)) {
-            return -1;
-        }
-        i32::try_from(hit).unwrap_or(-1)
+        let entries = placements
+            .iter()
+            .enumerate()
+            .filter_map(|(index, placement)| Some((index, placement.as_ref()?)));
+        frontmost_hit_path(entries, view, &points)
+            .and_then(|hit| i32::try_from(hit).ok())
+            .unwrap_or(-1)
     })
 }
 
