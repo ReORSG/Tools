@@ -112,7 +112,12 @@ pub fn duplicate_root(input: &str) -> Result<String, String> {
         .map_err(|error| format!("{error:?}"))?;
     let layout = duplicate.layout().map_err(|error| format!("{error:?}"))?;
     let copy = layout.nodes.get(&destination).ok_or("Missing duplicate")?;
-    Ok(copy.data.to_string())
+    Ok(serde_json::json!({
+        "record": copy.data,
+        "asset_order": duplicate.asset_order,
+        "scroll_groups": duplicate.scroll_groups,
+    })
+    .to_string())
 }
 
 pub fn paste_roots(input: &str) -> Result<String, String> {

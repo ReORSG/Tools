@@ -1564,14 +1564,15 @@ const SceneStudio=(()=>{
     notice('使用できない名前が含まれています。',true);return false;
    }
    const childNames=Object.fromEntries(children.map((child,index)=>[child.ref,names[index]]));
-   const copy=await planDuplicate(doc.data,entry,name,childNames);
+   const plan=await planDuplicate(doc.data,entry,name,childNames);
    if(state.doc!==doc||JSON.stringify(doc.data)!==baseline)return false;
-   const ref=(entry.group==='animation'?'animation.':'ui.'+entry.group+'.')+name;
    mutate(d=>{
-    d.asset_order=readEntries(d).map(item=>item.ref).concat(ref);
-    groupData(d,entry.group)[name]=copy;
-    for(const group of Object.values(d.scroll_groups??{}))
-     if(group.members?.includes(entry.ref))group.members.push(ref);
+    d.asset_order=plan.asset_order;
+    groupData(d,entry.group)[name]=plan.record;
+    for(const [group,record] of Object.entries(d.scroll_groups??{})){
+     const members=plan.scroll_groups?.[group]?.members;
+     if(Array.isArray(members))record.members=members;
+    }
    },{full:false});
    focusSelection(entry.group+'/'+name);return true;
   };

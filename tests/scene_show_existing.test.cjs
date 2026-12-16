@@ -583,6 +583,8 @@ test('duplicate assigns new embedded names and rewrites only internal targets',a
  const owner={...image('owner'),...toggle(true,[{type:'show',asset:child},hide(ref('panel')),show(ref('a'))],'tabs'),
   texts:[{text:'label'}]};
  const doc={...root({owner},['a','b']),version:2,scene:'home'};
+ doc.scroll_groups={list:{px:0,py:0,width:100,height:100,scroll_x:false,scroll_y:true,
+  members:[ref('owner','toggle button')]}};
  const before=JSON.stringify(doc);
  const {editor}=setup(doc,{clone:structuredClone,api:(operation,request)=>{
   assert.equal(operation,'/api/scene/duplicate-root');
@@ -591,7 +593,11 @@ test('duplicate assigns new embedded names and rewrites only internal targets',a
   }));
  }});
  const entry=editor.readEntries().find(item=>item.name==='owner');
- const copy=await editor.planDuplicate(doc,entry,'owner_copy',{[ref('panel')]:'panel_copy'});
+ const plan=await editor.planDuplicate(doc,entry,'owner_copy',{[ref('panel')]:'panel_copy'});
+ const copy=plan.record;
+ const copyRef=ref('owner_copy','toggle button');
+ assert.deepEqual(plan.asset_order,[...doc.asset_order,copyRef]);
+ assert.deepEqual(plan.scroll_groups.list.members,[ref('owner','toggle button'),copyRef]);
  assert.equal(copy.group,undefined);
  assert.deepEqual([copy.px,copy.py],[44,2]);
  assert.equal(copy.events[0].asset.name,'panel_copy');
