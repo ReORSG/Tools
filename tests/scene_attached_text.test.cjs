@@ -28,13 +28,18 @@ test('toggle appearance validation rejects extra image states',()=>{
 
 test('Scene load diagnostics keep valid required resources beside invalid registrations',()=>{
  const panel='ui.image.panel';
- const document={version:2,scene:'home',asset_order:[panel],critical:[panel],prefetch:[],
-  assets:{bgm:{bad:{file:'./assets/bad.wav'},valid:{file:'./assets/valid.hca'}},se:{},background:{},animation:{},
+ const document={version:2,scene:'home',asset_order:[panel],critical:[panel,'background.main'],prefetch:[],
+  assets:{bgm:{bad:{file:'./assets/bad.wav'},valid:{file:'./assets/valid.hca'}},
+   se:{tap:{file:'./assets/tap.hca'}},background:{main:{file:'./assets/back.png',button:{se:'tap'}}},animation:{},
    ui:{image:{panel:{file:'./assets/panel.png'}},button:{},window:{},'toggle button':{}}}};
  const diagnostics=JSON.parse(execFileSync('cargo',
   ['run','--quiet','--offline','--locked','--','scene-load-checks'],
   {cwd:root,input:JSON.stringify(document),encoding:'utf8'}));
- assert.deepEqual(diagnostics.resources,[{path:'panel.png',required:true,references:[panel]}]);
+ assert.deepEqual(diagnostics.resources,[
+  {path:'back.png',required:true,references:['background.main']},
+  {path:'panel.png',required:true,references:[panel]},
+  {path:'tap.hca',required:true,references:['background.main']},
+ ]);
  assert.equal(diagnostics.dependency_issues.length,1);
  assert.match(diagnostics.dependency_issues[0],/Audio.*bgm.bad/);
 });
