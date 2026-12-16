@@ -545,13 +545,25 @@ const SceneStudio=(()=>{
   const sig=signature(e,active);const cached=imageCache.get(sig);
   if(cached)return cached.status==='ready'?cached:null;
   if(imageCache.size>=96)imageCache.clear();
-  const token=version;
-  imageCache.set(sig,{status:'loading'});
+  const request={status:'loading'};
+  imageCache.set(sig,request);
+  const current=()=>imageCache.get(sig)===request;
+  const fail=reason=>{
+   if(!current())return;
+   Object.assign(request,{status:'error',reason});
+   if(state.route==='scene')drawSoon();
+  };
   api('/api/scene/image',{group:e.group,entry:e.item,state:active?'active':'normal',frame:e.group==='animation'?frameFor(e):0}).then(result=>{
-   const img=new Image();img.onload=()=>{imageCache.set(sig,{status:'ready',image:img,width:result.width,height:result.height,bounds:result.bounds,approximation:result.approximation});if(state.route==='scene')drawSoon()};
-   img.onerror=()=>{imageCache.set(sig,{status:'error',reason:'画像データを表示できません'});drawSoon()};
+   if(!current())return;
+   const img=new Image();
+   img.onload=()=>{
+    if(!current())return;
+    Object.assign(request,{status:'ready',image:img,width:result.width,height:result.height,bounds:result.bounds,approximation:result.approximation});
+    if(state.route==='scene')drawSoon();
+   };
+   img.onerror=()=>fail('画像データを表示できません');
    img.src=result.image;
-  }).catch(err=>{imageCache.set(sig,{status:'error',reason:err.message});if(state.route==='scene')drawSoon()});
+  }).catch(err=>fail(err.message));
   return null;
  }
  function sourceBounds(entry,data){

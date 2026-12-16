@@ -14,7 +14,7 @@ const source=fs.readFileSync(path.join(__dirname,'../web/scene_editor.js'),'utf8
 const marker='return {render,reset,readEntries,';
 assert.ok(source.includes(marker));
 const instrumented=source.replace(marker,
- 'return {beginSceneAnimation,stopSceneAnimation,sceneAnimationFrame,frameFor,editSceneAudioRegistration,audioPreviewData,playSceneSound,playSelectedPreviewBgm,pruneSceneAudio,copyAsset,pasteAsset,updateSelection,updateIsometric,previewSnapshot,switchPreviewToggle,applyInteraction,returnToEditedPreview,rewriteAssetReferences,rewriteTargetEvents,renameDocument,planDeletion,planDuplicate,planRootOrder,rewriteScrollEventReferences,normalized,render,reset,readEntries,clearPreviewPress,setPreviewPress:press=>{previewPress=press;},');
+ 'return {imageFor,beginSceneAnimation,stopSceneAnimation,sceneAnimationFrame,frameFor,editSceneAudioRegistration,audioPreviewData,playSceneSound,playSelectedPreviewBgm,pruneSceneAudio,copyAsset,pasteAsset,updateSelection,updateIsometric,previewSnapshot,switchPreviewToggle,applyInteraction,returnToEditedPreview,rewriteAssetReferences,rewriteTargetEvents,renameDocument,planDeletion,planDuplicate,planRootOrder,rewriteScrollEventReferences,normalized,render,reset,readEntries,clearPreviewPress,setPreviewPress:press=>{previewPress=press;},');
 const show=target=>({type:'show_existing',target});
 const hide=target=>({type:'hide',target});
 const image=name=>({file:'./assets/'+name+'.png',px:12,py:34,sx:1,sy:1,rotate:0});
@@ -36,6 +36,38 @@ const setup=(doc,globals={})=>{
  const click=name=>editor.switchPreviewToggle(editor.normalized().find(e=>e.group==='toggle button'&&e.name===name));
  return {editor,visible,click};
 };
+
+test('Scene image cache ignores both late responses and late image decodes after reset',async()=>{
+ const doc=root({});
+ const entry={group:'image',item:doc.assets.ui.image.a};
+ const requests=[],decoders=[];
+ const {editor}=setup(doc,{
+  state:{route:'scene',doc:{data:doc}},
+  document:{addEventListener(){},getElementById(){return null;}},
+  Image:class {set src(uri){decoders.push([uri,this]);}},
+  api:()=>new Promise(resolve=>requests.push(resolve)),
+ });
+ const tick=()=>new Promise(resolve=>setImmediate(resolve));
+ const result=image=>({image,width:10,height:12});
+ assert.equal(editor.imageFor(entry),null);
+ editor.reset();
+ assert.equal(editor.imageFor(entry),null);
+ requests[0](result('stale-response'));
+ await tick();
+ assert.deepEqual(decoders,[]);
+
+ requests[1](result('stale-decode'));
+ await tick();
+ assert.equal(decoders[0][0],'stale-decode');
+ editor.reset();
+ assert.equal(editor.imageFor(entry),null);
+ requests[2](result('current'));
+ await tick();
+ assert.equal(decoders[1][0],'current');
+ decoders[1][1].onload();
+ decoders[0][1].onload();
+ assert.equal(editor.imageFor(entry).image,decoders[1][1]);
+});
 
 test('embedded preview animation advances and each placement starts at its first ready frame',async()=>{
  const embedded={type:'show',asset:{group:'animation',name:'embedded',layer:0,
