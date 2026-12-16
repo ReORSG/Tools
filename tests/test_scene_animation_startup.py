@@ -104,6 +104,20 @@ def test_scene_atlas_diagnostics_check_texture_extent(tmp_path, embedded, monkey
 
 
 @pytest.mark.integration
+def test_scene_image_diagnostics_reject_header_only_jpeg(tmp_path):
+    from server.scene_load_diagnostics import _image_dimensions
+
+    path = tmp_path / 'truncated.jpg'
+    with Image.new('RGB', (128, 128)) as image:
+        image.save(path)
+    path.write_bytes(path.read_bytes()[:-32])
+    with Image.open(path) as image:
+        assert image.size == (128, 128)
+    with pytest.raises(ValueError, match='画像ファイルの形式を検証できません。'):
+        _image_dimensions(path)
+
+
+@pytest.mark.integration
 def test_scene_particle_diagnostics_verify_embedded_image(tmp_path):
     from server.scene_load_diagnostics import _resource_check
 

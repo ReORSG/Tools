@@ -7,7 +7,7 @@ from typing import NamedTuple
 
 from PIL import Image
 
-from engines.motion.animation.viewer_core import _inflate_embedded_texture
+from engines.motion.animation.viewer_core import MAX_TEXTURE_PIXELS, _inflate_embedded_texture
 from engines.motion.exportjson import read_runtime_exportjson_references, resolve_dependencies
 from engines.motion.plist import choose_atlas_texture, inspect_scene_atlas, particle_texture_file
 
@@ -181,7 +181,16 @@ def _image_dimensions(source: Path | BytesIO) -> tuple[int, int]:
             if isinstance(source, Path) and image.format != IMAGE_FORMATS.get(source.suffix.lower()):
                 raise ValueError(f'画像の形式と拡張子が一致しません。 {source.name}')
             size = image.size
+            if size[0] * size[1] > MAX_TEXTURE_PIXELS:
+                raise ValueError('画像サイズが上限を超えています。')
+            if image.format != 'PNG':
+                image.load()
+                return size
             image.verify()
+        # PNG verification checks the container. Decode once as well so a
+        # structurally valid image with corrupt compressed data is reported.
+        with Image.open(source) as image:
+            image.load()
     except Image.DecompressionBombError as error:
         raise ValueError('画像サイズが上限を超えています。') from error
     except (OSError, SyntaxError) as error:
