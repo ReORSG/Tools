@@ -572,6 +572,15 @@ test('asset rename applies shared reference slots without changing the edited so
  assert.equal(next.assets.ui['toggle button'].owner.events[0].target,ref('renamed'));
  assert.equal(next.assets.ui['toggle button'].owner.events[1].asset.data.events[0].target,ref('renamed'));
 });
+test('effect references distinguish missing values from malformed and unknown names',()=>{
+ const references=[['omitted',{}],['valid',{se:'tap'}],['empty',{se:''}],
+  ['unknown',{se:'Tap'}],['null',{se:null}]];
+ const result=JSON.parse(execFileSync('cargo',
+  ['run','--quiet','--offline','--locked','--','effect-reference-issues'],
+  {cwd:path.join(__dirname,'..'),input:JSON.stringify([['tap'],references]),encoding:'utf8'}));
+ assert.deepEqual(result,['empty','unknown','null']);
+});
+
 test('audio registration edits use the typed scene bridge for background references',async()=>{
  const doc=root({});
  doc.version=2;

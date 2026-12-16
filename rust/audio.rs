@@ -1,5 +1,22 @@
 use super::audio_policy::{bgm_content_id, selection_index};
 use scene_logic::audio::{Audio, BgmIntent, Track, Volume};
+use scene_logic::document::resolve_attached_effect;
+use serde_json::Value;
+use std::collections::BTreeSet;
+
+pub fn effect_reference_issues(input: &str) -> Result<String, String> {
+    let (names, entries): (BTreeSet<String>, Vec<(String, Value)>) =
+        scene_logic::json::parse(input)?;
+    let issues: Vec<_> = entries
+        .iter()
+        .filter_map(|(reference, entry)| {
+            resolve_attached_effect(entry, |name| names.get(name))
+                .err()
+                .map(|_| reference)
+        })
+        .collect();
+    serde_json::to_string(&issues).map_err(|error| error.to_string())
+}
 
 pub fn select_registration(input: &str) -> Result<String, String> {
     let request = scene_logic::json::parse_value(input)?;

@@ -148,6 +148,7 @@ fn run() -> io::Result<()> {
         Some("scene-image-source-errors") => load_plan::scene_image_source_errors(&input),
         Some("retain-bgm") => audio::retain_bgm(&input),
         Some("select-bgm") => audio::select_registration(&input),
+        Some("effect-reference-issues") => audio::effect_reference_issues(&input),
         Some("pose-cache-preimage") => fingerprint::pose_preimage(&input),
         Some("compare-animation-revisions") => fingerprint::animation_revision(&input),
         Some("rewrite-generated-sources") => migration::rewrite_sources(&input, SCENE_FILE_LIMIT),

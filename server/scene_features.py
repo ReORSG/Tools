@@ -206,9 +206,10 @@ def validate_interactions(document: dict) -> list[dict]:
     sounds = assets.get('se', {}) if isinstance(assets, dict) else {}
     if not isinstance(sounds, dict):
         sounds = {}
+    effect_bindings = []
     def check_se(item, label):
-        if 'se' in item and (not isinstance(item['se'], str) or item['se'] not in sounds):
-            _issue(issues, f'{label}: 未登録または不正なSEが指定されています。')
+        if 'se' in item:
+            effect_bindings.append((label, {'se': item['se']}))
 
     def check_event_audio(events, label):
         pending = [(events, label)]
@@ -284,9 +285,8 @@ def validate_interactions(document: dict) -> list[dict]:
                     _issue(issues, f'{ref}: 排他グループ名が不正です。')
                 else:
                     toggle_groups.setdefault(group_name,[]).append((ref,item))
-        if kind == 'animation' and item.get('se') is not None:
-            if not isinstance(item['se'], str) or item['se'] not in sounds:
-                _issue(issues, f'{ref}: 再生開始SEが登録されていません。')
+        if kind == 'animation':
+            check_se(item, ref)
         if kind == 'toggle button' and item.get('default', 'off') not in ('on', 'off'):
             _issue(issues, f'{ref}: トグルの初期状態はon/offが必要です。')
         if kind not in ('button','toggle button'):
@@ -328,6 +328,12 @@ def validate_interactions(document: dict) -> list[dict]:
                     _issue(issues, f'{label}: 追加表示アセットの形式が不正です。')
             else:
                 _issue(issues, f'{label}: 未対応のイベント種別です。')
+    if effect_bindings:
+        try:
+            for label in scene_logic.call('effect-reference-issues', [list(sounds), effect_bindings]):
+                _issue(issues, f'{label}: 未登録または不正なSEが指定されています。')
+        except ValueError as error:
+            _issue(issues, f'SE参照を検証できませんでした。{error}')
     _validate_transition_bindings(bindings, issues)
     for group_name, members in toggle_groups.items():
         if len(members) < 2:
