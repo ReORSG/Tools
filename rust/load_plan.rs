@@ -108,11 +108,21 @@ pub fn diagnostics_for_layout(
             if references.is_empty() {
                 return None;
             }
-            let required = resource
-                .uses
-                .iter()
-                .any(|usage| usage.priority == Priority::Required);
-            Some(json!({"path": path, "required": required, "references": references}))
+            let required = resource.priority() == Priority::Required;
+            let mut check = json!({"path": path, "required": required, "references": references});
+            if required {
+                let required_references: BTreeSet<_> = resource
+                    .uses
+                    .iter()
+                    .filter(|usage| usage.priority == Priority::Required)
+                    .map(|usage| usage.reference)
+                    .collect();
+                let prefetch: Vec<_> = references.difference(&required_references).collect();
+                if !prefetch.is_empty() {
+                    check["prefetch_references"] = json!(prefetch);
+                }
+            }
+            Some(check)
         })
         .collect();
     let dependency_issues: Vec<_> = plan

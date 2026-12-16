@@ -39,7 +39,9 @@ def planned_resource_findings(root: Path, result: dict) -> list[dict[str, str]]:
     for check in diagnostics['resources']:
         relative = f"assets/{check['path']}"
         purpose = '初期表示' if check['required'] else '先読み'
-        references = ', '.join(check['references'])
+        prefetch = set(check.get('prefetch_references', ()))
+        references = ', '.join(f'{ref}（先読み）' if ref in prefetch else ref
+                               for ref in check['references'])
         try:
             path = safe_relative(root, relative, must_exist=True)
         except (ValueError, OSError) as error:
