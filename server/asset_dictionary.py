@@ -39,11 +39,20 @@ READ_CHUNK = 1024 * 1024
 MAX_FILES = 250_000
 
 
-def hash_file(path: Path) -> str:
+def _file_revision(stat: os.stat_result) -> tuple[int, ...]:
+    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+
+
+def hash_file(path: Path, *, stable: bool = False) -> str:
     digest = hashlib.sha256()
     with path.open('rb') as source:
+        if stable:
+            revision = _file_revision(os.fstat(source.fileno()))
         for block in iter(lambda: source.read(READ_CHUNK), b''):
             digest.update(block)
+        if stable and (revision != _file_revision(os.fstat(source.fileno()))
+                       or revision != _file_revision(path.stat())):
+            raise ValueError(f'ハッシュ計算中に素材が変更されました: {path.name}')
     return digest.hexdigest()
 
 

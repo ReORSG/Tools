@@ -116,7 +116,7 @@ def animation_dependency_signature(paths: tuple[Path, ...]) -> tuple[tuple[str, 
     for path in dict.fromkeys(paths):
         try:
             stat = path.stat()
-            digest = None if path.is_dir() else hash_file(path)
+            digest = None if path.is_dir() else hash_file(path, stable=True)
             # Only directory observations need metadata to detect a change
             # in dependency resolution. Files are identified by content.
             stamp = stat.st_mtime_ns if digest is None else 0

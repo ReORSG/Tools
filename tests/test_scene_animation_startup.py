@@ -200,6 +200,32 @@ def test_armature_scopes_each_display_to_its_authored_atlas(tmp_path):
 
 
 @pytest.mark.integration
+def test_animation_dependency_rejects_a_file_changed_during_hashing(tmp_path, monkeypatch):
+    from server import asset_dictionary, bridge
+
+    texture = tmp_path / 'texture.png'
+    texture.write_bytes(b'initial contents')
+    original_sha256 = asset_dictionary.hashlib.sha256
+
+    class ChangingDigest:
+        def __init__(self):
+            self.digest = original_sha256()
+
+        def update(self, block):
+            self.digest.update(block)
+            texture.write_bytes(b'changed')
+
+        def hexdigest(self):
+            return self.digest.hexdigest()
+
+    with monkeypatch.context() as patched:
+        patched.setattr(asset_dictionary.hashlib, 'sha256', ChangingDigest)
+        with pytest.raises(ValueError, match='ハッシュ計算中に素材が変更されました'):
+            bridge.animation_dependency_signature((texture,))
+    assert bridge.animation_dependency_signature((texture,))[0][2] == original_sha256(b'changed').hexdigest()
+
+
+@pytest.mark.integration
 def test_disk_sheet_identity_uses_content_and_relative_dependency_paths(tmp_path, monkeypatch):
     from server.bridge import animation_dependency_signature
 
