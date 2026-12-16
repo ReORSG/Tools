@@ -2009,9 +2009,11 @@ class UIAnimationModel:
     ambiguous_loose_names: set[str] = field(default_factory=set)
     loaded_plists: tuple[Path, ...] = ()
     loaded_images: tuple[Path, ...] = ()
+    scene_assets: Optional[Path] = None
+    search_dirs: set[Path] = field(default_factory=set)
 
 
-def parse_ui_export(path: Path, root: dict[str, Any]) -> UIAnimationModel:
+def parse_ui_export(path: Path, root: dict[str, Any], *, scene_assets: Optional[Path] = None) -> UIAnimationModel:
     """Read Cocos Studio 2.x UI exports without relying on armature_data."""
     tree = root.get('widgetTree')
     if not isinstance(tree, dict):
@@ -2080,7 +2082,7 @@ def parse_ui_export(path: Path, root: dict[str, Any]) -> UIAnimationModel:
             movements.append(UIAction(name, duration, loop, fps, tracks))
     if not movements:
         movements.append(UIAction('default', 1, False, UI_DEFAULT_FPS, {}))
-    model = UIAnimationModel(path, width, height, tree, tuple(movements), {})
+    model = UIAnimationModel(path, width, height, tree, tuple(movements), {}, scene_assets=scene_assets)
     _load_ui_textures(model, root)
     return model
 
@@ -2109,7 +2111,8 @@ def _load_ui_textures(model: UIAnimationModel, root: dict[str, Any]) -> None:
     sprite_pages: list[list[str]] = []
     seen_plists: set[Path] = set()
     sources = [name for name in sources if isinstance(name, str) and name.casefold().endswith('.plist')]
-    paths = resolve_dependencies(model.json_path.parent, sources, warnings=model.warnings)
+    paths = resolve_dependencies(model.json_path.parent, sources, model.scene_assets, warnings=model.warnings,
+                                 search_dirs=model.search_dirs, runtime=model.scene_assets is not None)
     for name, path in zip(sources, paths):
         if path is None:
             model.warnings.append(f'参照 plist がありません: {name}')
@@ -2120,7 +2123,7 @@ def _load_ui_textures(model: UIAnimationModel, root: dict[str, Any]) -> None:
         loaded_plists.append(path)
         page_names: list[str] = []
         try:
-            atlas = load_atlas(path)
+            atlas = load_atlas(path, runtime=model.scene_assets is not None)
             loaded_images.append(atlas.texture_path)
             atlas_loaded = True
             model.warnings.extend(atlas.warnings[:20])
@@ -2157,7 +2160,8 @@ def _load_ui_textures(model: UIAnimationModel, root: dict[str, Any]) -> None:
         pngs = root.get('texturesPng', [])
         if isinstance(pngs, list):
             names = [name for name in pngs if isinstance(name, str)]
-            paths = resolve_dependencies(model.json_path.parent, names, warnings=model.warnings)
+            paths = resolve_dependencies(model.json_path.parent, names, model.scene_assets, warnings=model.warnings,
+                                         search_dirs=model.search_dirs, runtime=model.scene_assets is not None)
             for name, path in zip(names, paths):
                 if path is None:
                     model.warnings.append(f'参照テクスチャ画像がありません: {name}')
@@ -2216,8 +2220,9 @@ def _ui_image(model: UIAnimationModel, opts: dict[str, Any]) -> Optional[Image.I
         if image is not None:
             return image
         if name not in model.loose_paths:
-            resolved, = resolve_dependencies(model.json_path.parent, [name], warnings=model.warnings,
-                                             ambiguous=model.ambiguous_loose_names)
+            resolved, = resolve_dependencies(model.json_path.parent, [name], model.scene_assets,
+                                             warnings=model.warnings, ambiguous=model.ambiguous_loose_names,
+                                             search_dirs=model.search_dirs, runtime=model.scene_assets is not None)
             model.loose_paths[name] = resolved
         if name in model.ambiguous_loose_names:
             return None
@@ -2311,8 +2316,9 @@ def resolve_widget_raster_paths(model: UIAnimationModel) -> None:
                 break
             names.setdefault(name, None)
     if names:
-        paths = resolve_dependencies(model.json_path.parent, list(names), warnings=model.warnings,
-                                     ambiguous=model.ambiguous_loose_names)
+        paths = resolve_dependencies(model.json_path.parent, list(names), model.scene_assets,
+                                     warnings=model.warnings, ambiguous=model.ambiguous_loose_names,
+                                     search_dirs=model.search_dirs, runtime=model.scene_assets is not None)
         model.loose_paths.update(zip(names, paths))
 
 

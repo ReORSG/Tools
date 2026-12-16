@@ -356,9 +356,10 @@ def test_widget_loose_image_is_in_the_signature_before_rendering(tmp_path):
     from server.scene_render import _ui_model
 
     assets = tmp_path / 'assets'
-    assets.mkdir()
-    source = assets / 'widget.ExportJson'
-    sprite = assets / 'sprite.png'
+    source = assets / 'animation' / 'widget.ExportJson'
+    sprite = assets / 'textures' / 'sprite.png'
+    source.parent.mkdir(parents=True)
+    sprite.parent.mkdir()
     source.write_text(json.dumps({
         'designWidth': 20, 'designHeight': 20,
         'widgetTree': {'classname': 'ImageView', 'options': {
@@ -368,13 +369,13 @@ def test_widget_loose_image_is_in_the_signature_before_rendering(tmp_path):
     }), encoding='utf-8')
     with Image.new('RGBA', (4, 4), 'white') as image:
         image.save(sprite)
-    entry = {'file': './assets/widget.ExportJson', 'key': 'show'}
+    entry = {'file': './assets/animation/widget.ExportJson', 'key': 'show'}
     before = batch.animation_source_signature(tmp_path, source)
     assert str(sprite) in {path for path, _, _ in before}
-    model = _ui_model(source)
+    model = _ui_model(source, scene_assets=assets)
     stamp = source.stat()
     os.utime(source, ns=(stamp.st_atime_ns, stamp.st_mtime_ns + 2_000_000_000))
-    assert _ui_model(source) is model
+    assert _ui_model(source, scene_assets=assets) is model
     prepared = prepare_animation_raster(tmp_path, entry)
     assert not prepared['model'].loaded_images
     assert animation_raster_frames(prepared, 0, 1) == [0]

@@ -146,14 +146,14 @@ def _nine_slice(source: Image.Image, record: dict) -> Image.Image:
 
 
 @lru_cache(maxsize=3)
-def _ui_animation_cached(path: str, source_signature: tuple):
+def _ui_animation_cached(path: str, source_signature: tuple, scene_assets: Path | None):
     file = Path(path)
     data = read_exportjson_document(file, limit=MAX_SCENE_WIDGET_JSON_BYTES,
                                     expected_digest=source_signature[0][2])
     from engines.motion.animation import viewer_core
     if not isinstance(data.get('widgetTree'), dict):
         raise ValueError('Cocos Studio 2.x UIではありません。')
-    model = viewer_core.parse_ui_export(file, data)
+    model = viewer_core.parse_ui_export(file, data, scene_assets=scene_assets)
     viewer_core.resolve_widget_raster_paths(model)
     return model
 
@@ -163,19 +163,19 @@ def _ui_dependencies(path: Path, model) -> tuple[Path, ...]:
     images = set(model.loaded_images)
     images.update(image for image in model.loose_paths.values() if image is not None
                   and image.suffix.casefold() in ('.png', '.jpg', '.jpeg'))
-    return (path, path.parent, *model.loaded_plists, *sorted(images))
+    return tuple(dict.fromkeys((path, path.parent, *model.loaded_plists, *sorted(images), *sorted(model.search_dirs))))
 
 
-def _ui_model(path: Path):
+def _ui_model(path: Path, *, scene_assets: Path | None = None):
     file = str(path)
     source_signature = bridge.animation_dependency_signature((path,))
-    model = _ui_animation_cached(file, source_signature)
+    model = _ui_animation_cached(file, source_signature, scene_assets)
     dependencies = _ui_dependencies(path, model)
     current = bridge.animation_dependency_signature(dependencies)
     if not bridge.same_animation_revision(getattr(model, '_dependency_fingerprint', current), current):
         # A reference image or plist changed but the ExportJson did not.
         _ui_animation_cached.cache_clear()
-        model = _ui_animation_cached(file, source_signature)
+        model = _ui_animation_cached(file, source_signature, scene_assets)
         dependencies = _ui_dependencies(path, model)
         current = bridge.animation_dependency_signature(dependencies)
     if not bridge.same_animation_revision(source_signature, current[:1]):
@@ -188,7 +188,7 @@ def animation_source_signature(root: Path, file: Path) -> tuple[tuple[str, int, 
     """Fingerprint authored animation and its actual referenced textures."""
     folders = ()
     if exportjson_family(file) == 'ui':
-        model = _ui_model(file)
+        model = _ui_model(file, scene_assets=root / 'assets')
         dependencies = _ui_dependencies(file, model)
     else:
         model = bridge._cached_model(file, root / 'assets', '', scene=True)
@@ -207,7 +207,7 @@ def _animation_bounds_cached(path: str, motion: str, root: Path,
     file=Path(path)
     from engines.motion.animation import viewer_core
     if exportjson_family(file) == 'ui':
-        model=_ui_model(file)
+        model=_ui_model(file, scene_assets=root / 'assets')
         if not any(m.name==motion for m in model.movements):
             raise ValueError('指定したUI Actionがありません。')
         bounds = (-model.width/2.0,-model.height/2.0,model.width/2.0,model.height/2.0)
@@ -234,7 +234,7 @@ def scene_animation_info(root: Path, record: dict) -> dict:
     path = _asset_path(root, record.get('file'), suffixes=('.exportjson', '.json'))
     animation_source_signature(root, path)
     if exportjson_family(path) == 'ui':
-        model = _ui_model(path)
+        model = _ui_model(path, scene_assets=root / 'assets')
         return {'movements': [{'name': m.name, 'duration': m.duration, 'fps': m.fps, 'loop': m.loop}
                               for m in model.movements], 'warnings': model.warnings}
     model = bridge._cached_model(path, root / 'assets', '', scene=True)
@@ -264,7 +264,8 @@ def prepare_animation_raster(root: Path, record: dict) -> dict:
             raster_width * raster_height > MAX_OUTPUT_PIXELS):
         raise ValueError('アニメーションの実寸描画が上限を超えています。画質を下げずに表示を中止しました。')
     is_ui = exportjson_family(file) == 'ui'
-    model = _ui_model(file) if is_ui else bridge._cached_model(file, root / 'assets', '', scene=True)
+    model = (_ui_model(file, scene_assets=root / 'assets') if is_ui
+             else bridge._cached_model(file, root / 'assets', '', scene=True))
     movement = next((m for m in model.movements if m.name == motion), None)
     if movement is None:
         raise ValueError('指定したUI Actionがありません。' if is_ui else '指定したMotionが素材にありません。')
