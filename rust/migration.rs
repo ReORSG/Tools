@@ -21,8 +21,7 @@ pub fn preview_document(input: &str, limit: usize) -> Result<String, String> {
         .scroll_group_bindings()
         .map_err(|error| format!("Invalid Scene scroll group: {error:?}"))?;
     let layers: Vec<_> = layout
-        .layers
-        .iter()
+        .draw_order()
         .map(|reference| reference.as_str())
         .collect();
     let diagnostics = super::load_plan::diagnostics_for_layout(&scene, &layout);

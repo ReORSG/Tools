@@ -26,7 +26,7 @@ const SceneStudio=(()=>{
  let imageCache=new Map(),visible=new Set(),toggleStates=new Map(),pressedButtons=new Set(),selected='',selectedKeys=new Set(),marquee=null,pan={x:0,y:0},zoom=1,
      groupVisibility=new Map(),groupOffsets=new Map(),animationFrame=0,animationTimer=null,
      showGrid=false,snap=true,snapAlign=true,snapGap=true,snapStep=1,snapGuides=[],drag=null,panDrag=null,previewPress=null,skipClick=false,renderPending=false,drawEditorPending=false,version=0,searchText='',animationInfo=new Map(),previewAnimationTimer=null,previewAnimationPlaying=true,playingAudio=new Map(),audioCache=new Map(),pausedAnimations=new Set(),animationEpoch=new Map(),allowHcaDecoder=false,sceneContextMenu=null,assetClipboard=null,pasteCount=0,layerDragKey=null,expandedScrollGroups=new Set(),editorPreviewSync=false;
- let previewClock, previewClockLifecycle, previewDocument=null,previewLayers=[],previewFindings=[];
+ let previewClock, previewClockLifecycle, previewDocument=null,previewLayers=[],previewFindings=[],previewBackdrop=false;
  const previewData=()=>previewDocument??state.doc?.data;
  function previewRoots(){return previewDocument?readEntries(previewDocument):normalized();}
  function previewScrollGroups(){return scrollGroups(previewData());}
@@ -997,7 +997,7 @@ const SceneStudio=(()=>{
    default:return {message:'ゲーム用の遷移設定の形式が不正です。'};
   }
  }
- function setPreviewDocument(data,bgmReady=false,findings=[],layers=[]){
+ function setPreviewDocument(data,bgmReady=false,findings=[],layers=[],backdrop=false){
   const entries=data?layers:drawnEntries(readEntries());
   if(data){
    stopSceneAudio('se');
@@ -1006,7 +1006,7 @@ const SceneStudio=(()=>{
     for(const entry of playingAudio.values())if(entry.type==='bgm')entry.carried=true;
    }
   }else stopSceneAudio();
-  previewDocument=data;previewLayers=layers;previewFindings=findings;previewBgmName='';
+  previewDocument=data;previewLayers=layers;previewFindings=findings;previewBackdrop=backdrop;previewBgmName='';
   clearPreviewPress();version++;
   toggleStates.clear();togglePreviewConfig.clear();
   groupVisibility.clear();groupOffsets.clear();
@@ -1031,14 +1031,15 @@ const SceneStudio=(()=>{
    const {data,layers,findings=[]}=await api('/api/scene/preview-open',{name},{quiet:true});
    if(!current())return;
    if(data?.scene!==name)throw Error('シーン名と遷移先が一致しません。');
-   const ordered=drawnEntries(readEntries(data,false),layers??null);
+   const backdrop=layers?.[0]==='background.main';
+   const ordered=drawnEntries(readEntries(data,false),backdrop?layers.slice(1):layers??null);
    const bgm=automaticPreviewBgm(Object.keys(data.assets?.bgm??{}));
    const source=audioSource(bgm,'bgm',data);
    const commit=bgmReady=>{
     if(!current())return;
     writePreviewLayoutInput(core,data.scene);
     if(!core.preview_route_commit(request))return;
-    setPreviewDocument(data,bgmReady,findings,ordered);
+    setPreviewDocument(data,bgmReady,findings,ordered,backdrop);
     const warning=findings.length?`（ゲーム用の素材・設定に警告 ${findings.length} 件。診断の詳細を確認してください）`:'';
     notice('プレビュー：'+name+warning);
    };
@@ -1129,7 +1130,8 @@ const SceneStudio=(()=>{
    const core=setupEditorCamera(true);
    ctx.transform(...Array.from({length:6},(_,index)=>core.editor_camera_value(index)));
   }
-  drawBackdrop(ctx,d);if(editor&&showGrid)drawGrid(ctx);
+  if(editor||!previewDocument||previewBackdrop)drawBackdrop(ctx,d);
+  if(editor&&showGrid)drawGrid(ctx);
   const preview=editor?null:previewSnapshot();
   const entries=editor?normalized():null;
   const previewEntries=editor?(editorPreviewSync&&!previewDocument?previewSnapshot(entries).entries:entries):preview.entries;
