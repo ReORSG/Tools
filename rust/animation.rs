@@ -154,9 +154,19 @@ pub fn dependencies(input: &str) -> Result<String, String> {
         .map(dependency_path)
         .collect::<Result<Vec<_>, _>>()?;
     let runtime = request["runtime"].as_bool().unwrap_or_default();
-    let candidates = paths
-        .into_iter()
-        .filter(|path| !runtime || path.is_one_of(&["png", "jpg", "plist"]));
+    let candidates = paths.into_iter().filter(|path| {
+        if !runtime {
+            return true;
+        }
+        // Tools wraps project paths to preserve the catalog's parent search tier.
+        let relative = path
+            .relative()
+            .strip_prefix("workspace/root/")
+            .unwrap_or(path.relative());
+        let logical = format!("./assets/{relative}");
+        AssetPath::new(&logical, PathUse::Runtime)
+            .is_ok_and(|path| path.is_one_of(&["png", "jpg", "plist"]))
+    });
     let catalog = Catalog::new(base, candidates).map_err(|error| format!("{error:?}"))?;
     let references = request["references"]
         .as_array()
