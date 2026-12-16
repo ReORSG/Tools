@@ -3,7 +3,7 @@ use scene_logic::drawing::{Placement, Rect, frontmost_hit_path};
 use scene_logic::geometry::{Affine, SCENE_HEIGHT, SCENE_WIDTH, Viewport};
 use scene_logic::scroll::ScrollViewport;
 use scene_logic::uv::{TextureSize, UvRect};
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 pub const WORLD_TO_CANVAS: Affine =
     Affine([1.0, 0.0, 0.0, -1.0, SCENE_WIDTH / 2.0, SCENE_HEIGHT / 2.0]);
@@ -28,6 +28,31 @@ thread_local! {
     static COVER: Cell<[f64; 4]> = const { Cell::new([0.0; 4]) };
     static CAMERA: Cell<Affine> = const { Cell::new(Affine::IDENTITY) };
     static POINTER: Cell<[f64; 4]> = const { Cell::new([0.0; 4]) };
+    static RASTER_KEY: RefCell<String> = const { RefCell::new(String::new()) };
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn preview_raster_key() -> usize {
+    super::preview_layout::with_input(|bytes| {
+        let Some(mut value) = std::str::from_utf8(bytes)
+            .ok()
+            .and_then(|text| scene_logic::json::parse_value(text).ok())
+        else {
+            return 0;
+        };
+        value.sort_all_objects();
+        let Ok(key) = serde_json::to_string(&value) else {
+            return 0;
+        };
+        let length = key.len();
+        RASTER_KEY.replace(key);
+        length
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn preview_raster_key_bytes() -> *const u8 {
+    RASTER_KEY.with_borrow(|key| key.as_ptr())
 }
 
 #[unsafe(no_mangle)]

@@ -28,7 +28,7 @@ const root=(toggles,images=['a','b','shared'])=>{
   critical:[ref('a')],prefetch:[ref('b')]};
 };
 const setup=(doc,globals={})=>{
- const context=vm.createContext({state:{doc:{data:doc}},TextEncoder,requestAnimationFrame:()=>{},atob,
+ const context=vm.createContext({state:{doc:{data:doc}},TextEncoder,TextDecoder,requestAnimationFrame:()=>{},atob,
   window:{__SCENE_PREVIEW_WASM_B64__:wasm,addEventListener:()=>{}},document:{addEventListener:()=>{}},...globals});
  vm.runInContext(instrumented,context);
  const editor=vm.runInContext('SceneStudio',context);
@@ -36,6 +36,23 @@ const setup=(doc,globals={})=>{
  const click=name=>editor.switchPreviewToggle(editor.normalized().find(e=>e.group==='toggle button'&&e.name===name));
  return {editor,visible,click};
 };
+
+test('Scene image cache normalizes key order and distinguishes a changed UV',()=>{
+ const doc=root({});
+ const image=doc.assets.ui.image.a;
+ const requests=[];
+ const {editor}=setup(doc,{api:(route,request)=>{
+  assert.equal(route,'/api/scene/image');
+  requests.push(request.entry);
+  return new Promise(()=>{});
+ }});
+ const read=uv=>editor.imageFor({group:'image',item:{...image,uv}});
+ read({u0:0,v0:0,u1:1,v1:1});
+ read({v1:1,u1:1,v0:0,u0:0});
+ assert.equal(requests.length,1);
+ read({v1:1,u1:0.5,v0:0,u0:0});
+ assert.equal(requests.length,2);
+});
 
 test('Scene image cache ignores both late responses and late image decodes after reset',async()=>{
  const doc=root({});

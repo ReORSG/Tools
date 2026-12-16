@@ -391,8 +391,19 @@ const SceneStudio=(()=>{
   state.sceneSelected=selected;
   return entries;
  }
+ const rasterKeys=new Map();
  function signature(e,active=false){let r=e.item;let spec=e.group==='button'||e.group==='toggle button'?r.state?.[e.group==='button'?(active?'on push':'idle'):(active?'on':'off')]:r;
-  return JSON.stringify({group:e.group,source:spec?.source,file:spec?.file,uv:spec?.uv,repeat:spec?.repeat,edge_layout:spec?.edge_layout,repeat_width:r.repeat_width,key:spec?.key,size:r.size,slice:r.slice,slice_mode:r.slice_mode,fill:r.fill,key:r.key,frame:e.group==='animation'?frameFor(e):0,state:active?'active':'normal'});
+  const raw=JSON.stringify({group:e.group,source:spec?.source,file:spec?.file,uv:spec?.uv,repeat:spec?.repeat,edge_layout:spec?.edge_layout,repeat_width:r.repeat_width,size:r.size,slice:r.slice,slice_mode:r.slice_mode,fill:r.fill,key:r.key,frame:e.group==='animation'?frameFor(e):0,state:active?'active':'normal'});
+  if(rasterKeys.has(raw))return rasterKeys.get(raw);
+  const core=clock(),bytes=new TextEncoder().encode(raw),pointer=core.preview_layout_buffer(bytes.length);
+  if(!pointer)return raw;
+  new Uint8Array(core.memory.buffer,pointer,bytes.length).set(bytes);
+  const length=core.preview_raster_key();
+  if(!length)return raw;
+  const key=new TextDecoder().decode(new Uint8Array(core.memory.buffer,core.preview_raster_key_bytes(),length));
+  if(rasterKeys.size>=96)rasterKeys.clear();
+  rasterKeys.set(raw,key);
+  return key;
  }
  function sceneAnimationStatus(){
   const status=el('render-status');if(!status)return;
