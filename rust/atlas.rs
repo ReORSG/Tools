@@ -1,6 +1,6 @@
 use scene_logic::asset::{AssetPath, PathUse, TextureStorage};
 use scene_logic::atlas::{
-    AtlasError, AtlasTexture, Frame, Rotation, Trim, frame_geometry, plist_texture, select_texture,
+    AtlasError, AtlasTexture, Frame, FrameGeometry, Rotation, Trim, plist_texture, select_texture,
 };
 use scene_logic::plist::Value as Plist;
 use scene_logic::uv::{PixelRect, TextureSize, UvRect};
@@ -37,10 +37,8 @@ pub fn frame_geometry_batch(input: &str) -> Result<String, String> {
                 "rotated".into(),
                 Rc::new(Plist::Boolean(frame["rotated"] == true)),
             );
-            fields.insert("name".into(), Rc::new(Plist::String("frame".into())));
-            match frame_geometry(&Plist::Object(fields)) {
-                Ok(frames) => {
-                    let frame = frames["frame"];
+            match FrameGeometry::from_plist_record(&Plist::Object(fields)) {
+                Some(frame) => {
                     let [x, y] = frame.packed_origin();
                     let [sw, sh] = frame.packed_size();
                     let rotated = frame.rotation() == Rotation::Clockwise;
@@ -49,7 +47,7 @@ pub fn frame_geometry_batch(input: &str) -> Result<String, String> {
                     let [ox, oy] = frame.trim_origin();
                     serde_json::json!({"frame":[x,y,tw,th,width,height,ox,oy,rotated]})
                 }
-                Err(_) => serde_json::json!({"error":"Invalid atlas frame geometry"}),
+                None => serde_json::json!({"error":"Invalid atlas frame geometry"}),
             }
         })
         .collect();
