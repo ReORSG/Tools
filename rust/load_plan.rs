@@ -1,6 +1,5 @@
 use scene_logic::{
     asset::{AssetPath, ImageSource, PathError, PathUse, TextureStorage},
-    audio::{BgmSelection, BgmTarget, select_bgm},
     document::{
         SceneDocument, VisualError, VisualSources, button_appearance, button_transitions,
         image_source, visual_sources,
@@ -75,17 +74,15 @@ pub fn diagnostics_for_layout(
         .map_err(|error| format!("{error:?}"))?;
     let empty = BTreeSet::new();
     let visible = graph.visibility(&graph.initial_on(), &BTreeMap::new());
-    let bgm_references = layout
+    let bgm_references: Vec<_> = layout
         .nodes
         .keys()
         .filter(|reference| reference.parts().0 == Kind::Bgm)
         .map(AssetRef::as_str)
         .collect();
-    let bgm = match select_bgm(&bgm_references, BgmSelection::Automatic) {
-        Ok(BgmTarget::Play(reference)) => Some(reference),
-        Ok(BgmTarget::Keep | BgmTarget::Silence) => None,
-        Err(error) => return Err(format!("{error:?}")),
-    };
+    let bgm = super::audio_policy::selection_index(&bgm_references, None)
+        .map_err(|error| format!("{error:?}"))?
+        .map(|index| bgm_references[index]);
     let ticket = Controller::default()
         .begin(
             name,
