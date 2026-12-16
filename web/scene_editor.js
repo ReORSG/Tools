@@ -1554,6 +1554,12 @@ const SceneStudio=(()=>{
    source[key]=value(entry,key,key==='sx'||key==='sy'?1:0);
   return api('/api/scene/duplicate-root',{document:projection,source:entry.ref,name,children},{quiet:true});
  }
+ function applyCopiedScrollMembers(document,plan){
+  for(const [group,record] of Object.entries(document.scroll_groups??{})){
+   const members=plan.scroll_groups?.[group]?.members;
+   if(Array.isArray(members))record.members=members;
+  }
+ }
  function duplicateAsset(){
   const entries=normalized(),entry=entries.find(e=>e.key===selected);if(!entry)return;
   const doc=state.doc,baseline=JSON.stringify(doc.data);
@@ -1569,10 +1575,7 @@ const SceneStudio=(()=>{
    mutate(d=>{
     d.asset_order=plan.asset_order;
     groupData(d,entry.group)[name]=plan.record;
-    for(const [group,record] of Object.entries(d.scroll_groups??{})){
-     const members=plan.scroll_groups?.[group]?.members;
-     if(Array.isArray(members))record.members=members;
-    }
+    applyCopiedScrollMembers(d,plan);
    },{full:false});
    focusSelection(entry.group+'/'+name);return true;
   };
@@ -1626,7 +1629,7 @@ const SceneStudio=(()=>{
     groupData(d,target.group)[target.name]=record;
    }
    d.asset_order=plan.asset_order;
-   if(d.scroll_groups)d.scroll_groups=plan.scroll_groups??{};
+   applyCopiedScrollMembers(d,plan);
   },{full:false});
   pasteCount=step;
   const keys=targets.map(target=>target.group+'/'+target.name);

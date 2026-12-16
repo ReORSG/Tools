@@ -609,6 +609,8 @@ test('duplicate assigns new embedded names and rewrites only internal targets',a
 });
 test('paste uses the copied snapshot and commits once',async()=>{
  const doc={...root({},['a','b']),version:2,scene:'home'};
+ const group={px:0,py:0,width:100,height:100,scroll_x:false,scroll_y:true};
+ doc.scroll_groups={zebra:{...group,members:[ref('a')]},alpha:{...group,members:[ref('b')]}};
  const history=[];
  const {editor}=setup(doc,{clone:structuredClone,notice(){},
   document:{addEventListener(){},getElementById:()=>null,querySelector:()=>null},
@@ -628,6 +630,9 @@ test('paste uses the copied snapshot and commits once',async()=>{
  assert.deepEqual(Array.from(doc.asset_order).slice(-2),[ref('a_2'),ref('b_2')]);
  assert.deepEqual([doc.assets.ui.image.a_2.px,doc.assets.ui.image.a_2.py],[44,2]);
  assert.equal(doc.assets.ui.image.a.px,400);
+ assert.deepEqual(Object.keys(doc.scroll_groups),['zebra','alpha']);
+ assert.equal(JSON.stringify(doc.scroll_groups.zebra.members),JSON.stringify([ref('a'),ref('a_2')]));
+ assert.equal(JSON.stringify(doc.scroll_groups.alpha.members),JSON.stringify([ref('b'),ref('b_2')]));
 });
 test('exclusive tabs show existing roots once, with initial state and press switching',()=>{
  const doc=root({left:toggle(true,[show(ref('a')),show(ref('action','button'))],'tabs'),
