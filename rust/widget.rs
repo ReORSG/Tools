@@ -120,20 +120,19 @@ pub fn matrices(input: &str) -> Result<String, String> {
 }
 
 fn raster_track(track: &Value) -> Result<(State, Vec<PreviewKey>), &'static str> {
-    let mut base = [0.0; 6];
-    for (index, value) in base.iter_mut().enumerate() {
-        *value = track["base"][index].as_f64().ok_or("Invalid Widget base")?;
+    let options = &track["options"];
+    if !options.is_object() {
+        return Err("Invalid Widget options");
     }
+    let value = |field: &str, default| options[field].as_f64().unwrap_or(default);
     let state = State {
-        position: [base[0], base[1]],
-        scale: [base[2], base[3]],
-        rotation_degrees: base[4],
-        opacity: base[5],
-        visible: track["visible"]
-            .as_bool()
-            .ok_or("Invalid Widget visibility")?,
+        position: [value("x", 0.0), value("y", 0.0)],
+        scale: [value("scaleX", 1.0), value("scaleY", 1.0)],
+        rotation_degrees: value("rotation", 0.0),
+        opacity: value("opacity", 255.0),
+        visible: visibility(options).unwrap_or(true),
     };
-    let keys = track["keys"].as_array().ok_or("Invalid Widget keys")?;
+    let keys = track["keyframes"].as_array().ok_or("Invalid Widget keys")?;
     let keys = keys
         .iter()
         .map(preview_key)
@@ -142,20 +141,33 @@ fn raster_track(track: &Value) -> Result<(State, Vec<PreviewKey>), &'static str>
 }
 
 fn preview_key(key: &Value) -> Result<PreviewKey, &'static str> {
-    let value = |index: usize| key["values"][index].as_f64();
-    let frame = key["frame"].as_u64().ok_or("Invalid Widget key frame")?;
+    const FIELDS: [&str; 6] = [
+        "positionx",
+        "positiony",
+        "scalex",
+        "scaley",
+        "rotation",
+        "opacity",
+    ];
+    let [x, y, sx, sy, rotation, opacity] = FIELDS.map(|field| key[field].as_f64());
+    let frame = key["frameid"].as_u64().ok_or("Invalid Widget key frame")?;
     Ok(PreviewKey {
         key: Keyframe {
             frame,
-            position: [value(0), value(1)],
-            scale: [value(2), value(3)],
-            rotation_degrees: value(4),
-            opacity: value(5),
-            visible: key["visible"].as_bool(),
-            linear: key["linear"].as_bool() == Some(true),
+            position: [x, y],
+            scale: [sx, sy],
+            rotation_degrees: rotation,
+            opacity,
+            visible: visibility(key),
+            linear: key["tweenType"].as_f64().unwrap_or_default() == 0.0,
         },
-        use_base_if_invalid: std::array::from_fn(|index| key["present"][index] == true),
+        use_base_if_invalid: FIELDS.map(|field| key.get(field).is_some()),
     })
+}
+
+fn visibility(record: &Value) -> Option<bool> {
+    let value = record["visible"].as_str()?;
+    Some(value != "0" && !value.eq_ignore_ascii_case("false"))
 }
 
 fn raster_state(mut state: State) -> State {

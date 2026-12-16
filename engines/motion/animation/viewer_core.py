@@ -2233,27 +2233,23 @@ def _widget_raster_track(opts: dict[str, Any], movement: UIAction) -> dict:
     tag = str(opts.get('actiontag', ''))
     track = movement.tracks.get(name) or movement.tracks.get('tag:' + tag) or []
     fields = ('positionx', 'positiony', 'scalex', 'scaley', 'rotation', 'opacity')
-    defaults = (0, 0, 1, 1, 0, 255)
     options = ('x', 'y', 'scaleX', 'scaleY', 'rotation', 'opacity')
 
-    def visible(value: Any) -> bool:
-        return str(value).lower() not in ('false', '0')
-
-    def key(item: dict[str, Any]) -> dict:
-        values = [_ui_value(item.get(field), float('nan')) for field in fields]
-        return {
-            'frame': item['frameid'],
-            'values': [value if math.isfinite(value) else None for value in values],
-            'present': [field in item for field in fields],
-            'visible': visible(item['visible']) if 'visible' in item else None,
-            'linear': _ui_value(item.get('tweenType')) == 0,
-        }
+    def authored_values(record: Mapping[str, Any], names: tuple[str, ...]) -> dict:
+        values = {}
+        for name in names:
+            if name in record:
+                value = _ui_value(record[name], float('nan'))
+                values[name] = value if math.isfinite(value) else None
+        if 'visible' in record:
+            # Preserve the legacy input spelling, including integer 0 versus decimal 0.0.
+            values['visible'] = str(record['visible'])
+        return values
 
     return {
-        'base': [_ui_value(opts.get(field), default)
-                 for field, default in zip(options, defaults)],
-        'visible': visible(opts.get('visible', True)),
-        'keys': [key(item) for item in track],
+        'options': authored_values(opts, options),
+        'keyframes': [dict(authored_values(item, (*fields, 'tweenType')), frameid=item['frameid'])
+                      for item in track],
     }
 
 
