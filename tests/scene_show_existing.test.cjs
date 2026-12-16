@@ -63,6 +63,12 @@ test('preview drawing and coalesced pointer input respect the same scroll clip',
  assert.equal(editor.previewHit(pointer(669,326)),null);
  const inside=pointer(652,326);
  assert.equal(editor.previewHit({...inside,getCoalescedEvents:()=>[pointer(669,326)]},true),null);
+ doc.scroll_groups.clip.px=-800;
+ clips.length=0;
+ transforms.length=0;
+ editor.drawCanvas('preview',false);
+ assert.deepEqual(clips,[]);
+ assert.deepEqual(transforms,[]);
 });
 
 test('Scene image cache normalizes key order and distinguishes a changed UV',()=>{

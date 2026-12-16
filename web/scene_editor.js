@@ -849,12 +849,13 @@ const SceneStudio=(()=>{
  }
  function groupViewport(ctx,name,record){
   const core=scrollGeometry(scrollDrawRecord(name,record));
+  if(!core||!core.scroll_has_clip())return false;
   ctx.beginPath();
-  if(core)ctx.rect(core.scroll_clip(0),core.scroll_clip(1),core.scroll_clip(2),core.scroll_clip(3));
+  ctx.rect(core.scroll_clip(0),core.scroll_clip(1),core.scroll_clip(2),core.scroll_clip(3));
   ctx.clip();
-  if(!core)return;
   const offset=groupOffsets.get(name)||{x:0,y:0};
   ctx.translate(core.scroll_render_offset(offset.x,offset.y,0),core.scroll_render_offset(offset.x,offset.y,1));
+  return true;
  }
  // A scroll group is a viewport, not a transform parent. Keep its position
  // in a transient drag draft until release, so autosave/Undo never see a
@@ -1137,7 +1138,7 @@ const SceneStudio=(()=>{
    const assigned=preview?.assignments.get(e.key);if(assigned&&!preview.visibleGroups.has(assigned[0]))continue;
    const active=!editor&&(e.group==='button'?pressedButtons.has(e.key):e.group==='toggle button'?(toggleStates.has(e.key)?toggleStates.get(e.key):e.item.default==='on'):false);
    ctx.save();
-   if(assigned)groupViewport(ctx,...assigned);
+   if(assigned&&!groupViewport(ctx,...assigned)){ctx.restore();continue;}
    const g=drawImageEntry(ctx,e,active);ctx.restore();
    if(editor){
     if(e.key===selected&&selectedKeys.size===1)selectionGeometry=g;

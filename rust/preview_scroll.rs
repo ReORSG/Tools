@@ -241,6 +241,11 @@ pub extern "C" fn scroll_frame(index: usize) -> f64 {
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn scroll_has_clip() -> u32 {
+    u32::from(SCROLL.get().is_some_and(|geometry| geometry.clip.is_some()))
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn scroll_clip(index: usize) -> f64 {
     let clip = SCROLL.get().and_then(|geometry| geometry.clip);
     clip.map_or(0.0, |clip| {
