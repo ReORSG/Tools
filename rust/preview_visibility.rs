@@ -48,7 +48,7 @@ struct InputGroup {
 }
 
 thread_local! {
-    static VISIBLE: RefCell<Vec<bool>> = const { RefCell::new(Vec::new()) };
+    static DRAW_ORDER: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
     static OPEN: RefCell<Vec<bool>> = const { RefCell::new(Vec::new()) };
     static MEMBERSHIP: RefCell<Vec<Option<usize>>> = const { RefCell::new(Vec::new()) };
 }
@@ -94,7 +94,15 @@ pub extern "C" fn reach_run() -> u32 {
         let Ok((visible, open)) = resolve(&preview) else {
             return 0;
         };
-        VISIBLE.replace(visible);
+        DRAW_ORDER.with_borrow_mut(|order| {
+            order.clear();
+            order.extend(
+                visible
+                    .into_iter()
+                    .enumerate()
+                    .filter_map(|(index, visible)| visible.then_some(index)),
+            );
+        });
         OPEN.replace(open);
         MEMBERSHIP.replace(preview.entries.iter().map(|entry| entry.group).collect());
         1
@@ -431,8 +439,13 @@ fn resolve_groups(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn reach_visible(index: usize) -> u32 {
-    VISIBLE.with_borrow(|visible| u32::from(visible[index]))
+pub extern "C" fn reach_draw_count() -> usize {
+    DRAW_ORDER.with_borrow(Vec::len)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn reach_draw_at(index: usize) -> usize {
+    DRAW_ORDER.with_borrow(|order| order[index])
 }
 
 #[unsafe(no_mangle)]

@@ -869,7 +869,8 @@ const SceneStudio=(()=>{
    if(!core.reach_run())throw Error('Scene の表示参照を解決できません。');
    previewVisibilityInput=serialized;
   }
-  const visibleEntries=ordered.filter((_,index)=>core.reach_visible(index));
+  const visibleEntries=Array.from({length:core.reach_draw_count()},
+   (_,index)=>ordered[core.reach_draw_at(index)]);
   const assignments=new Map(ordered.map((entry,index)=>[entry.key,groups[core.reach_group(index)]]));
   return {ordered,assignments,visibleKeys:new Set(visibleEntries.map(entry=>entry.key)),
    visibleGroups:new Set(groupNames.filter((_,index)=>core.reach_open(index))),entries:visibleEntries};
