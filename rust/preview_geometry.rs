@@ -9,6 +9,10 @@ pub const WORLD_TO_CANVAS: Affine =
     Affine([1.0, 0.0, 0.0, -1.0, SCENE_WIDTH / 2.0, SCENE_HEIGHT / 2.0]);
 pub const RASTER_TO_LOCAL: Affine = Affine([1.0, 0.0, 0.0, -1.0, 0.0, 0.0]);
 
+pub(crate) fn sprite_placement_matrix() -> Affine {
+    SPRITE_INPUT.get()
+}
+
 thread_local! {
     static SPRITE: Cell<Affine> = const { Cell::new(Affine::IDENTITY) };
     static SPRITE_INPUT: Cell<Affine> = const { Cell::new(Affine::IDENTITY) };

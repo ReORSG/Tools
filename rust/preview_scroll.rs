@@ -1,6 +1,6 @@
-use crate::preview_geometry::{RASTER_TO_LOCAL, WORLD_TO_CANVAS};
+use crate::preview_geometry::{RASTER_TO_LOCAL, WORLD_TO_CANVAS, sprite_placement_matrix};
 use crate::scroll_policy::command_changes;
-use scene_logic::drawing::Rect;
+use scene_logic::drawing::{ContentBounds, Rect};
 use scene_logic::geometry::{Affine, SCENE_HEIGHT, SCENE_WIDTH, Viewport};
 use scene_logic::scroll::ScrollViewport;
 use serde_json::{Value, json};
@@ -15,28 +15,11 @@ const WORLD_UNITS_PER_STEP: f64 = 56.0;
 #[derive(Clone, Copy)]
 struct ScrollGeometry {
     viewport: ScrollViewport,
-    content: Option<ContentBounds>,
+    content: ContentBounds,
 }
 
 pub(crate) fn active_viewport() -> Option<ScrollViewport> {
     SCROLL.get().map(|geometry| geometry.viewport)
-}
-
-#[derive(Clone, Copy)]
-struct ContentBounds {
-    min: [f64; 2],
-    max: [f64; 2],
-}
-
-impl ContentBounds {
-    fn rect(self) -> Option<Rect> {
-        // The content rectangle spans the min and max corners on each axis.
-        let size = std::array::from_fn(|axis| self.max[axis] - self.min[axis]);
-        size.into_iter().all(f64::is_finite).then_some(Rect {
-            origin: self.min,
-            size,
-        })
-    }
 }
 
 thread_local! {
@@ -168,7 +151,7 @@ pub extern "C" fn scroll_apply_wheel(x: f64, y: f64) -> u32 {
     };
     let [next_x, next_y] = geometry
         .viewport
-        .clamp(next, geometry.content.and_then(ContentBounds::rect))
+        .clamp(next, geometry.content.rect().ok().flatten())
         .offset();
     let next = [-next_x, next_y];
     if (next[0] - x).abs() + (next[1] - y).abs() < 1e-7 {
@@ -188,7 +171,7 @@ pub extern "C" fn scroll_geometry(x: f64, y: f64, width: f64, height: f64, axes:
     let viewport = ScrollViewport::new([x, y], [width, height], [axes & 1 != 0, axes & 2 != 0]);
     SCROLL.set(viewport.map(|viewport| ScrollGeometry {
         viewport,
-        content: None,
+        content: ContentBounds::default(),
     }));
     u32::from(viewport.is_some())
 }
@@ -198,21 +181,31 @@ pub extern "C" fn scroll_content_point(canvas_x: f64, canvas_y: f64) {
     let Some(mut geometry) = SCROLL.get() else {
         return;
     };
-    let Some(point) = WORLD_TO_CANVAS
-        .unproject([canvas_x, canvas_y])
-        .filter(|point| point.iter().all(|axis| axis.is_finite()))
-    else {
+    let Some(point) = WORLD_TO_CANVAS.unproject([canvas_x, canvas_y]) else {
         return;
     };
-    let bounds = geometry.content.get_or_insert(ContentBounds {
-        min: point,
-        max: point,
-    });
-    for (axis, coordinate) in point.into_iter().enumerate() {
-        bounds.min[axis] = bounds.min[axis].min(coordinate);
-        bounds.max[axis] = bounds.max[axis].max(coordinate);
+    if geometry.content.include(point).is_ok() {
+        SCROLL.set(Some(geometry));
     }
-    SCROLL.set(Some(geometry));
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn scroll_content_sprite(left: f64, bottom: f64, right: f64, top: f64) {
+    let Some(mut geometry) = SCROLL.get() else {
+        return;
+    };
+    // The local rectangle extent is the far edge minus the near edge.
+    let rect = Rect {
+        origin: [left, bottom],
+        size: [right - left, top - bottom],
+    };
+    if geometry
+        .content
+        .include_transformed(rect, sprite_placement_matrix())
+        .is_ok()
+    {
+        SCROLL.set(Some(geometry));
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -269,7 +262,7 @@ pub extern "C" fn scroll_clamp(x: f64, y: f64, axis: usize) -> f64 {
     };
     let [x, y] = geometry
         .viewport
-        .clamp(position, geometry.content.and_then(ContentBounds::rect))
+        .clamp(position, geometry.content.rect().ok().flatten())
         .offset();
     let offset = [-x, y][axis];
     if offset == 0.0 { 0.0 } else { offset }

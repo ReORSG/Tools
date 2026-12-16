@@ -1045,7 +1045,8 @@ const SceneStudio=(()=>{
   // the legacy editor, although they are nested inside a toggle's JSON events.
   const members=(previewDocument?previewLayers:drawnEntries(previewRoots())).filter(entry=>g.members?.includes(entry.ref));
   for(const entry of members){
-   for(const [x,y] of entryCorners(entry))core.scroll_content_point(x,y);
+   const bounds=sourceBounds(entry,imageFor(entry));
+   spriteCore(spritePlacement(entry)).scroll_content_sprite(...bounds);
    for(const [x,y] of attachedTextCorners(entry))core.scroll_content_point(x,y);
   }
   return core;
