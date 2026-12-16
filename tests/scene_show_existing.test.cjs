@@ -47,7 +47,10 @@ test('slice preview enables linear smoothing on the output and repeated tile',()
  }}});
  const record={size:{width:11,height:8},slice:{left:1,right:1,top:0,bottom:0},
   fill:'repeat',slice_mode:'horizontal'};
- editor.windowRaster(record,{image:{},width:5,height:5});
+ const image={};
+ const raster=editor.windowRaster(record,{image,width:5,height:5});
+ assert.equal(editor.windowRaster(record,{image,width:5,height:5}),raster);
+ assert.notEqual(editor.windowRaster(record,{image,width:6,height:5}),raster);
  assert.ok(contexts.length>1);
  for(const ctx of contexts){
   assert.equal(ctx.imageSmoothingEnabled,true);

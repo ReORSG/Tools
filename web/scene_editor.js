@@ -571,7 +571,7 @@ const SceneStudio=(()=>{
   const core=clock();
   const w=core.window_output_extent(0),h=core.window_output_extent(1);
   const {left:l,right:r,top:t,bottom:b}=record.slice,mode=windowSliceMode(record),fill=record.fill??'repeat';
-  const key=JSON.stringify([w,h,l,r,t,b,fill,mode]);
+  const key=JSON.stringify([w,h,l,r,t,b,fill,mode,source.width,source.height]);
   const cached=windowRasters.get(record);if(cached?.key===key&&cached.source===source.image)return cached.canvas;
   const canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;
   const ctx=linearContext(canvas);
