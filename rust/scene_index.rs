@@ -1,28 +1,41 @@
 use scene_logic::fingerprint::Digest;
-use scene_logic::index::SceneId;
+use scene_logic::index::{IndexError, SceneId, SceneIndex};
 use scene_logic::transition::SceneName;
-use std::collections::{BTreeMap, BTreeSet};
 
 pub fn validate_ids(input: &str) -> Result<String, String> {
     let entries: Vec<(String, Digest)> = scene_logic::json::parse(input)?;
-    let mut names_by_id = BTreeMap::new();
-    let mut names = BTreeSet::new();
-    let mut ids = Vec::with_capacity(entries.len());
-    for (name, digest) in &entries {
-        if SceneName::new(name).is_none() {
-            return Err(format!("{name}: invalid Scene name"));
-        }
-        if !names.insert(name) {
-            return Err(format!("{name}: duplicate Scene name"));
-        }
-        let id = SceneId::from_digest(*digest).ok_or_else(|| format!("{name}: SceneID is zero"))?;
-        if let Some(other) = names_by_id.insert(id, name) {
-            return Err(format!(
-                "{other}, {name}: SceneID collision ({})",
-                id.value()
-            ));
-        }
-        ids.push(id.value());
-    }
+    let entries = entries
+        .iter()
+        .map(|(name, digest)| {
+            let name = SceneName::new(name).ok_or_else(|| format!("{name}: invalid Scene name"))?;
+            Ok((name, *digest))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    let index = SceneIndex::from_digests(entries.iter().copied())
+        .map_err(|error| index_diagnostic(error, &entries))?;
+    let ids = entries
+        .iter()
+        .map(|(name, _)| index.id(*name).map(SceneId::value))
+        .collect::<Option<Vec<_>>>()
+        .ok_or("Validated Scene missing from index")?;
     serde_json::to_string(&ids).map_err(|error| error.to_string())
+}
+
+fn index_diagnostic(error: IndexError<'_>, entries: &[(SceneName<'_>, Digest)]) -> String {
+    match error {
+        IndexError::InvalidId(name) => format!("{}: SceneID is zero", name.as_str()),
+        IndexError::IdMismatch(name) => format!("{}: SceneID mismatch", name.as_str()),
+        IndexError::DuplicateName(name) => format!("{}: duplicate Scene name", name.as_str()),
+        IndexError::Collision { first, second } => {
+            let message = format!("{}, {}: SceneID collision", first.as_str(), second.as_str());
+            if let Some(id) = entries
+                .iter()
+                .find(|(name, _)| *name == first)
+                .and_then(|(_, digest)| SceneId::from_digest(*digest))
+            {
+                return format!("{message} ({})", id.value());
+            }
+            message
+        }
+    }
 }
