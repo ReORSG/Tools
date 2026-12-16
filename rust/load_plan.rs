@@ -5,7 +5,7 @@ use scene_logic::{
         AudioBindings, AudioSelection, SceneDocument, VisualError, button_transitions, image_source,
     },
     layout::SceneLayout,
-    loading::{Priority, Stage, Usage},
+    loading::{Priority, Stage},
     migration::CURRENT_SCENE_VERSION,
     transition::{Controller, Identity, SceneName},
 };
@@ -88,27 +88,27 @@ pub fn diagnostics_for_layout(
             },
         )
         .map_err(|error| format!("{error:?}"))?;
-    let mut resources: BTreeMap<&str, BTreeSet<Usage<'_>>> = BTreeMap::new();
-    for stage in [Stage::Entry, Stage::Visible] {
-        let plan = document
-            .load_plan(layout, &ticket, stage, &visible.nodes, &empty, bgm)
-            .map_err(|error| format!("{error:?}"))?;
-        for (&path, resource) in plan.resources() {
-            resources.entry(path).or_default().extend(
-                resource
-                    .uses
-                    .iter()
-                    .copied()
-                    .filter(|usage| usage.priority != Priority::OnDemand),
-            );
-        }
-    }
-    let checks: Vec<_> = resources
-        .into_iter()
-        .filter_map(|(path, uses)| {
-            let priority = uses.iter().map(|usage| usage.priority).max()?;
-            let references: BTreeSet<_> = uses.iter().map(|usage| usage.reference).collect();
-            Some(json!({"path": path, "required": priority == Priority::Required, "references": references}))
+    let plan = document
+        .load_plan(layout, &ticket, Stage::Initial, &visible.nodes, &empty, bgm)
+        .map_err(|error| format!("{error:?}"))?;
+    let checks: Vec<_> = plan
+        .resources()
+        .iter()
+        .filter_map(|(path, resource)| {
+            let references: BTreeSet<_> = resource
+                .uses
+                .iter()
+                .filter(|usage| usage.priority != Priority::OnDemand)
+                .map(|usage| usage.reference)
+                .collect();
+            if references.is_empty() {
+                return None;
+            }
+            let required = resource
+                .uses
+                .iter()
+                .any(|usage| usage.priority == Priority::Required);
+            Some(json!({"path": path, "required": required, "references": references}))
         })
         .collect();
     Ok(json!({"resources": checks, "transition_issue": transition_issue}))
