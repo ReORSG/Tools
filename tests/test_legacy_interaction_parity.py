@@ -230,6 +230,7 @@ def test_scene_scroll_group_rename_and_delete_repair_events(tmp_path):
     from playwright.sync_api import expect
     scene=create_scene(tmp_path)
     scene['assets']['ui']['button']['sound']['events']=[{'type':'show_scroll_group','group':'list'}]
+    scene['scroll_groups']['other'] = {**scene['scroll_groups']['list'], 'members': []}
     destination=tmp_path/'out/scene/test.json'
     destination.parent.mkdir(parents=True,exist_ok=True)
     destination.write_text(json.dumps(scene,ensure_ascii=False),encoding='utf-8')
@@ -241,13 +242,12 @@ def test_scene_scroll_group_rename_and_delete_repair_events(tmp_path):
         page.locator('#group-name').fill('gallery')
         page.locator('#modal-host [data-action=submit]').click()
         state_after=page.evaluate('state.doc.data')
-        assert 'list' not in state_after['scroll_groups']
-        assert 'gallery' in state_after['scroll_groups']
+        assert list(state_after['scroll_groups']) == ['gallery','other']
         assert state_after['assets']['ui']['button']['sound']['events'][0]['group']=='gallery'
         page.locator('[data-action=scene-scroll]').click()
         page.locator('[data-action=group-remove]').click()
         state_after=page.evaluate('state.doc.data')
-        assert not state_after.get('scroll_groups')
+        assert list(state_after['scroll_groups']) == ['other']
         assert not state_after['assets']['ui']['button']['sound'].get('events')
         assert not errors,errors
     finally:

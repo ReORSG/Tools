@@ -1243,16 +1243,19 @@ const SceneStudio=(()=>{
    });
   }
  }
- function preserveSceneRegistryOrder(original,updated){
+ function preserveSceneRegistryOrder(original,updated,rename){
   // The editor uses registry order as a tie-breaker when repairing toggle defaults.
-  const reorder=(previous,next)=>Object.fromEntries([...new Set([
-   ...Object.keys(previous??{}),...Object.keys(next),
-  ])].filter(name=>Object.hasOwn(next,name)).map(name=>[name,next[name]]));
+  const reorder=(previous,next,kind)=>{
+   const names=Object.keys(previous??{}).map(name=>
+    rename?.kind===kind&&typeof rename.replacement==='string'&&name===rename.previous?rename.replacement:name);
+   return Object.fromEntries([...new Set([...names,...Object.keys(next)])]
+    .filter(name=>Object.hasOwn(next,name)).map(name=>[name,next[name]]));
+  };
   for(const kind of ['bgm','se','background','animation'])
-   updated.assets[kind]=reorder(original.assets[kind],updated.assets[kind]);
+   updated.assets[kind]=reorder(original.assets[kind],updated.assets[kind],kind);
   for(const kind of Object.keys(updated.assets.ui))
-   updated.assets.ui[kind]=reorder(original.assets.ui[kind],updated.assets.ui[kind]);
-  if(updated.scroll_groups)updated.scroll_groups=reorder(original.scroll_groups,updated.scroll_groups);
+   updated.assets.ui[kind]=reorder(original.assets.ui[kind],updated.assets.ui[kind],kind);
+  if(updated.scroll_groups)updated.scroll_groups=reorder(original.scroll_groups,updated.scroll_groups,'scroll_groups');
   return updated;
  }
  async function renameDocument(doc,entry,name){
@@ -1262,7 +1265,7 @@ const SceneStudio=(()=>{
   next.asset_order=readEntries(next).map(e=>e.ref);
   if(next.version===2){
    const renamed=await api('/api/scene/rename-asset',{source:entry.ref,name,document:next},{quiet:true});
-   if(renamed)return preserveSceneRegistryOrder(doc,renamed);
+   if(renamed)return preserveSceneRegistryOrder(doc,renamed,{kind:entry.group,previous:entry.name,replacement:name});
   }
   const references=new Set();
   rewriteAssetReferences(next,old=>{references.add(old);return old;});
@@ -3477,7 +3480,7 @@ const SceneStudio=(()=>{
  async function planScrollGroupEdit(doc,previous,replacement,settings){
   if(doc.version===2){
    const updated=await api('/api/scene/edit-scroll-group',{document:doc,previous,replacement,settings},{quiet:true});
-   if(updated)return preserveSceneRegistryOrder(doc,updated);
+   if(updated)return preserveSceneRegistryOrder(doc,updated,{kind:'scroll_groups',previous,replacement});
   }
   const next=clone(doc);
   const groups=next.scroll_groups??={};
@@ -3571,7 +3574,7 @@ const SceneStudio=(()=>{
    const updated=destination===null
     ?await api('/api/scene/delete-assets',{document:next,selected:[source],initial_choices:{}},{quiet:true})
     :await api('/api/scene/rename-asset',{document:next,source,name:destination},{quiet:true});
-   if(updated)return preserveSceneRegistryOrder(doc,updated);
+   if(updated)return preserveSceneRegistryOrder(doc,updated,{kind:type,previous:name,replacement:destination});
   }
   const draft=clone(doc);
   if(destination===null)removeSceneAudio(draft,type,name);
