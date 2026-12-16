@@ -27,6 +27,7 @@ pub(crate) fn sprite_local_bounds([left, bottom, right, top]: [f64; 4]) -> Rect 
 
 thread_local! {
     static SPRITE: Cell<Affine> = const { Cell::new(Affine::IDENTITY) };
+    static SPRITE_CANVAS: Cell<Option<Affine>> = const { Cell::new(None) };
     static SPRITE_INPUT: Cell<Affine> = const { Cell::new(Affine::IDENTITY) };
     static SPRITE_DESTINATION: Cell<[f64; 4]> = const { Cell::new([0.0; 4]) };
     static SPRITE_CORNERS: Cell<[[f64; 2]; 4]> = const { Cell::new([[0.0; 2]; 4]) };
@@ -118,7 +119,17 @@ pub extern "C" fn sprite_geometry(
 ) {
     let matrix = Affine::placement([px, py], [sx, sy], angle, [flip & 1 != 0, flip & 2 != 0]);
     SPRITE_INPUT.set(matrix);
-    SPRITE.set(pressed_transform(matrix, press).unwrap_or(matrix));
+    let draw = pressed_transform(matrix, press).unwrap_or(matrix);
+    SPRITE.set(draw);
+    let placement = Placement {
+        draw,
+        ..hit_placement(matrix, [0.0; 4])
+    };
+    SPRITE_CANVAS.set(preview_viewport().and_then(|view| {
+        placement
+            .draw_on_surface(view)
+            .map(|(matrix, _)| matrix.compose(RASTER_TO_LOCAL))
+    }));
 }
 
 #[unsafe(no_mangle)]
@@ -134,10 +145,12 @@ pub extern "C" fn button_uses_pressed_image(has_scale: u32, scale: f64) -> u32 {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sprite_matrix(index: usize) -> f64 {
-    WORLD_TO_CANVAS
-        .compose(SPRITE.get())
-        .compose(RASTER_TO_LOCAL)
-        .0[index]
+    SPRITE_CANVAS.get().map_or(0.0, |matrix| matrix.0[index])
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sprite_draw_ready() -> u32 {
+    u32::from(SPRITE_CANVAS.get().is_some())
 }
 
 #[unsafe(no_mangle)]

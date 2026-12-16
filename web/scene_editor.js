@@ -745,9 +745,10 @@ const SceneStudio=(()=>{
   const placement=spritePlacement(e);
   const b=sourceBounds(e,data);
   const core=spriteCore(placement,press);
+  const geometry={...placement,width:data?.width||96,height:data?.height||72,bounds:b,missing:!data};
+  if(!core.sprite_draw_ready())return geometry;
   core.sprite_raster_destination(...b);
   const destination=Array.from({length:4},(_,index)=>core.sprite_raster_value(index));
-  const width=data?.width||96,height=data?.height||72;
   ctx.save();ctx.transform(...Array.from({length:6},(_,index)=>core.sprite_matrix(index)));
   if(data&&data.status==='ready'){
    if(data.crop)ctx.drawImage(data.image,...data.crop,...destination);
@@ -756,7 +757,7 @@ const SceneStudio=(()=>{
   else {ctx.fillStyle='#7b8ca633';ctx.strokeStyle='#a3b9d0';ctx.setLineDash([8,6]);ctx.fillRect(...destination);ctx.strokeRect(...destination);ctx.setLineDash([]);}
   ctx.restore();
   drawAttachedTexts(ctx,e,press);
-  return {...placement,width,height,bounds:b,missing:!data};
+  return geometry;
  }
  function corners(g){
   const b=g.bounds||[-g.width/2,-g.height/2,g.width/2,g.height/2];
