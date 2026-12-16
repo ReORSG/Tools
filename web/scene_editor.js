@@ -615,10 +615,8 @@ const SceneStudio=(()=>{
  }
  function spriteCorners(g,b,topFirst){
   const core=spriteCore(g);
-  const [left,bottom,right,top]=b;
-  const rows=topFirst?[top,bottom]:[bottom,top];
-  return [[left,rows[0]],[right,rows[0]],[right,rows[1]],[left,rows[1]]].map(([x,y])=>
-   [core.sprite_project(x,y,0),core.sprite_project(x,y,1)]);
+  core.sprite_corners(...b,Number(topFirst));
+  return Array.from({length:4},(_,index)=>[core.sprite_corner(index,0),core.sprite_corner(index,1)]);
  }
  function entryCorners(e,data=imageFor(e)){
   return spriteCorners(spritePlacement(e),sourceBounds(e,data),false);

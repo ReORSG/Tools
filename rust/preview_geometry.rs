@@ -25,6 +25,7 @@ thread_local! {
     static SPRITE: Cell<Affine> = const { Cell::new(Affine::IDENTITY) };
     static SPRITE_INPUT: Cell<Affine> = const { Cell::new(Affine::IDENTITY) };
     static SPRITE_DESTINATION: Cell<[f64; 4]> = const { Cell::new([0.0; 4]) };
+    static SPRITE_CORNERS: Cell<[[f64; 2]; 4]> = const { Cell::new([[0.0; 2]; 4]) };
     static COVER: Cell<[f64; 4]> = const { Cell::new([0.0; 4]) };
     static CAMERA: Cell<Affine> = const { Cell::new(Affine::IDENTITY) };
     static POINTER: Cell<[f64; 4]> = const { Cell::new([0.0; 4]) };
@@ -152,6 +153,23 @@ pub extern "C" fn sprite_raster_value(index: usize) -> f64 {
 #[unsafe(no_mangle)]
 pub extern "C" fn sprite_project(x: f64, y: f64, axis: usize) -> f64 {
     WORLD_TO_CANVAS.compose(SPRITE.get()).project([x, y])[axis]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sprite_corners(left: f64, bottom: f64, right: f64, top: f64, top_first: u32) {
+    let corners = sprite_local_bounds([left, bottom, right, top]).corners();
+    let outline = if top_first != 0 {
+        [2, 3, 1, 0]
+    } else {
+        [0, 1, 3, 2]
+    };
+    let matrix = WORLD_TO_CANVAS.compose(SPRITE.get());
+    SPRITE_CORNERS.set(outline.map(|index| matrix.project(corners[index])));
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sprite_corner(index: usize, axis: usize) -> f64 {
+    SPRITE_CORNERS.get()[index][axis]
 }
 
 #[unsafe(no_mangle)]
