@@ -107,7 +107,7 @@ def _validate_structured_resource(root: Path, path: Path, checked: dict[Path, Re
     suffix = path.suffix.lower()
     if suffix == '.exportjson':
         references = list(dict.fromkeys(read_runtime_exportjson_references(path)))
-        resolved = resolve_dependencies(path.parent, references, root / 'assets')
+        resolved = resolve_dependencies(path.parent, references, root / 'assets', runtime=True)
         missing = [reference for reference, material in zip(references, resolved) if material is None]
         if missing:
             raise ValueError('ExportJson の参照先が見つかりません。 ' + ', '.join(missing))

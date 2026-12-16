@@ -153,7 +153,11 @@ pub fn dependencies(input: &str) -> Result<String, String> {
         .iter()
         .map(dependency_path)
         .collect::<Result<Vec<_>, _>>()?;
-    let catalog = Catalog::new(base, paths).map_err(|error| format!("{error:?}"))?;
+    let runtime = request["runtime"].as_bool().unwrap_or_default();
+    let candidates = paths
+        .into_iter()
+        .filter(|path| !runtime || path.is_one_of(&["png", "jpg", "plist"]));
+    let catalog = Catalog::new(base, candidates).map_err(|error| format!("{error:?}"))?;
     let references = request["references"]
         .as_array()
         .ok_or("Invalid animation references")?;

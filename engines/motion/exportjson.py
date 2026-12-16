@@ -56,6 +56,7 @@ def resolve_dependencies(
     ambiguous: set[str] | None = None,
     *,
     search_dirs: set[Path] | None = None,
+    runtime: bool = False,
 ) -> list[Path | None]:
     if not references:
         return []
@@ -88,6 +89,7 @@ def resolve_dependencies(
         'base': './assets/' + virtual_base,
         'paths': ['./assets/' + path for path in paths],
         'references': normalized,
+        'runtime': runtime,
     })
     if search_dirs is not None:
         search_dirs.update(folders)
