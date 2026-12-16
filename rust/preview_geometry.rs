@@ -14,9 +14,12 @@ pub(crate) fn preview_viewport() -> Option<Viewport> {
 }
 
 pub(crate) fn canvas_raster_transform(draw: Affine) -> Option<Affine> {
-    let placement = hit_placement(draw, [0.0; 4]);
-    let (matrix, _) = placement.draw_on_surface(preview_viewport()?)?;
-    Some(matrix.compose(RASTER_TO_LOCAL))
+    canvas_raster_plan(hit_placement(draw, [0.0; 4])).map(|(matrix, _)| matrix)
+}
+
+fn canvas_raster_plan(placement: Placement) -> Option<(Affine, Rect)> {
+    let (matrix, clip) = placement.draw_on_surface(preview_viewport()?)?;
+    Some((matrix.compose(RASTER_TO_LOCAL), clip))
 }
 
 pub(crate) fn sprite_placement_matrix() -> Affine {
@@ -33,7 +36,7 @@ pub(crate) fn sprite_local_bounds([left, bottom, right, top]: [f64; 4]) -> Rect 
 
 thread_local! {
     static SPRITE: Cell<Affine> = const { Cell::new(Affine::IDENTITY) };
-    static SPRITE_CANVAS: Cell<Option<Affine>> = const { Cell::new(None) };
+    static SPRITE_CANVAS: Cell<Option<(Affine, Rect)>> = const { Cell::new(None) };
     static SPRITE_INPUT: Cell<Affine> = const { Cell::new(Affine::IDENTITY) };
     static SPRITE_DESTINATION: Cell<[f64; 4]> = const { Cell::new([0.0; 4]) };
     static SPRITE_CORNERS: Cell<[[f64; 2]; 4]> = const { Cell::new([[0.0; 2]; 4]) };
@@ -127,7 +130,7 @@ pub extern "C" fn sprite_geometry(
     SPRITE_INPUT.set(matrix);
     let draw = pressed_transform(matrix, press).unwrap_or(matrix);
     SPRITE.set(draw);
-    SPRITE_CANVAS.set(canvas_raster_transform(draw));
+    SPRITE_CANVAS.set(canvas_raster_plan(hit_placement(draw, [0.0; 4])));
 }
 
 #[unsafe(no_mangle)]
@@ -143,7 +146,18 @@ pub extern "C" fn button_uses_pressed_image(has_scale: u32, scale: f64) -> u32 {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sprite_matrix(index: usize) -> f64 {
-    SPRITE_CANVAS.get().map_or(0.0, |matrix| matrix.0[index])
+    SPRITE_CANVAS
+        .get()
+        .map_or(0.0, |(matrix, _)| matrix.0[index])
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sprite_clip(index: usize) -> f64 {
+    SPRITE_CANVAS.get().map_or(0.0, |(_, clip)| {
+        let [left, top] = clip.origin;
+        let [width, height] = clip.size;
+        [left, top, width, height][index]
+    })
 }
 
 #[unsafe(no_mangle)]
@@ -161,8 +175,8 @@ pub extern "C" fn sprite_apply_scroll(x: f64, y: f64) -> u32 {
     if !apply_scroll(&mut placement, group, [x, y]) {
         return 0;
     }
-    let canvas = preview_viewport().and_then(|view| placement.draw_on_surface(view));
-    SPRITE_CANVAS.set(canvas.map(|(matrix, _)| matrix.compose(RASTER_TO_LOCAL)));
+    let canvas = canvas_raster_plan(placement);
+    SPRITE_CANVAS.set(canvas);
     u32::from(canvas.is_some())
 }
 

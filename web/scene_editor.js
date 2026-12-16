@@ -769,6 +769,11 @@ const SceneStudio=(()=>{
   const geometry={...placement,width:data?.width||96,height:data?.height||72,bounds:b,missing:!data};
   const ready=scroll?core.sprite_apply_scroll(scroll.x,scroll.y):core.sprite_draw_ready();
   if(!ready)return geometry;
+  if(scroll){
+   ctx.beginPath();
+   ctx.rect(...Array.from({length:4},(_,index)=>core.sprite_clip(index)));
+   ctx.clip();
+  }
   core.sprite_raster_destination(...b);
   const destination=Array.from({length:4},(_,index)=>core.sprite_raster_value(index));
   ctx.save();ctx.transform(...Array.from({length:6},(_,index)=>core.sprite_matrix(index)));
@@ -869,14 +874,6 @@ const SceneStudio=(()=>{
   const assignments=new Map(ordered.map((entry,index)=>[entry.key,groups[core.reach_group(index)]]));
   return {ordered,assignments,visibleKeys:new Set(visibleEntries.map(entry=>entry.key)),
    visibleGroups:new Set(groupNames.filter((_,index)=>core.reach_open(index))),entries:visibleEntries};
- }
- function groupViewport(ctx,name,record){
-  const core=scrollGeometry(scrollDrawRecord(name,record));
-  if(!core||!core.scroll_has_clip())return false;
-  ctx.beginPath();
-  ctx.rect(core.scroll_clip(0),core.scroll_clip(1),core.scroll_clip(2),core.scroll_clip(3));
-  ctx.clip();
-  return true;
  }
  // A scroll group is a viewport, not a transform parent. Keep its position
  // in a transient drag draft until release, so autosave/Undo never see a
@@ -1161,7 +1158,7 @@ const SceneStudio=(()=>{
    const assigned=preview?.assignments.get(e.key);if(assigned&&!preview.visibleGroups.has(assigned[0]))continue;
    const active=!editor&&(e.group==='button'?pressedButtons.has(e.key):e.group==='toggle button'?(toggleStates.has(e.key)?toggleStates.get(e.key):e.item.default==='on'):false);
    ctx.save();
-   if(assigned&&!groupViewport(ctx,...assigned)){ctx.restore();continue;}
+   if(assigned&&!scrollGeometry(scrollDrawRecord(...assigned))?.scroll_has_clip()){ctx.restore();continue;}
    const scroll=assigned?(groupOffsets.get(assigned[0])||{x:0,y:0}):null;
    const g=drawImageEntry(ctx,e,active,scroll);ctx.restore();
    if(editor){
