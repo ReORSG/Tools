@@ -23,7 +23,6 @@ MAX_SOURCE_PIXELS = 40_000_000
 MAX_OUTPUT_PIXELS = 16_777_216
 MAX_SCENE_WIDGET_JSON_BYTES = 12_000_000
 MAX_IMAGE_SIDE = 8192
-RESAMPLE = getattr(Image, 'Resampling', Image).BICUBIC
 BILINEAR = getattr(Image, 'Resampling', Image).BILINEAR
 
 
@@ -313,7 +312,7 @@ def render_animation_raster(prepared: dict, frame: int) -> Image.Image:
             model, prepared['widget_nodes'], prepared['widget_poses'][frame], *args[3:])
     else:
         frame_image, _ = viewer_core.render_armature(
-            *args, opaque_background=False, bone_draws=prepared['bone_draws'][frame])
+            *args, opaque_background=False, bone_draws=prepared['bone_draws'][frame], resample=BILINEAR)
     return frame_image
 
 def repeat_raster_inputs(root: Path, state: dict):

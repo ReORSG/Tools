@@ -411,6 +411,7 @@ MISSING_COLOR = (237, 154, 70, 220)
 SELECTION_COLOR = (69, 227, 255, 255)
 IMAGE_TRANSFORM_AFFINE = _pillow_constant("Transform", "AFFINE")
 RESAMPLE_BICUBIC = _pillow_constant("Resampling", "BICUBIC")
+RESAMPLE_BILINEAR = _pillow_constant("Resampling", "BILINEAR")
 
 # The left and right exports can contain entirely different armatures and
 # atlas pages. They must be switched as data sets, not by flipping pixels.
@@ -1660,7 +1661,8 @@ def _draw_affine_sprite(target: Image.Image, item: PlacedSprite,
                         scale: float, camera: tuple[float,float],
                         flip_uv_y: bool = False,
                         flip_screen_y: bool = False,
-                        flip_uv_x: bool = False) -> None:
+                        flip_uv_x: bool = False, *,
+                        resample: int = RESAMPLE_BICUBIC) -> None:
     if item.image is None:
         return
     tw, th = target.size
@@ -1684,7 +1686,7 @@ def _draw_affine_sprite(target: Image.Image, item: PlacedSprite,
     coeffs=(aa,bb,-aa*tx-bb*ty+aa*x0+bb*y0,
             dd,ee,-dd*tx-ee*ty+dd*x0+ee*y0)
     small = src.transform((x1-x0,y1-y0), IMAGE_TRANSFORM_AFFINE,
-                          coeffs, resample=RESAMPLE_BICUBIC)
+                          coeffs, resample=resample)
     small = _tint_image(small, item.tint)
     if item.blend == BLEND_DEFAULT or item.blend == (1, 771):
         target.alpha_composite(small, (x0, y0))
@@ -1709,7 +1711,8 @@ def render_armature(model: ArmatureModel, movement: MovementDef, frame: float,
                     flip_uv_x: bool = False,
                     hair_layer: str = 'original',
                     opaque_background: bool = False, *,
-                    bone_draws: Mapping[str, ArmatureRasterDraw] | None = None) -> tuple[Image.Image,list[tuple[str,list[tuple[float,float]]]]]:
+                    bone_draws: Mapping[str, ArmatureRasterDraw] | None = None,
+                    resample: int = RESAMPLE_BICUBIC) -> tuple[Image.Image,list[tuple[str,list[tuple[float,float]]]]]:
     if width<=0 or height<=0 or width*height>RENDER_PIXEL_LIMIT:
         raise ValueError('描画領域のサイズが上限を超えています')
     # Opaque GUI output matches the GPU framebuffer for additive sprites.
@@ -1721,7 +1724,7 @@ def render_armature(model: ArmatureModel, movement: MovementDef, frame: float,
     for item in placed:
         _draw_affine_sprite(output,item,scale,camera,
                             flip_uv_y=flip_uv_y,flip_screen_y=flip_screen_y,
-                            flip_uv_x=flip_uv_x)
+                            flip_uv_x=flip_uv_x,resample=resample)
     overlay = ImageDraw.Draw(output,'RGBA')
     y_direction = 1.0 if flip_screen_y else -1.0
     for item in placed:
@@ -2395,7 +2398,7 @@ def render_ui_export(model: UIAnimationModel, nodes: list[WidgetRasterNode], pos
                 image, matrix_mul(matrix, (nw / image.width, 0, 0, nh / image.height, 0, 0)),
                 _ui_value(node.options.get('ZOrder')), BLEND_DEFAULT,
                 (255, 255, 255, max(0, min(255, int(round(opacity * 255))))))
-            _draw_affine_sprite(output, item, scale, camera)
+            _draw_affine_sprite(output, item, scale, camera, resample=RESAMPLE_BILINEAR)
         finally:
             if cropped or node.classname == 'Label':
                 image.close()
