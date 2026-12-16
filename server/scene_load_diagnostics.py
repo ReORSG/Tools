@@ -4,7 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from engines.motion.exportjson import read_runtime_exportjson_references, resolve_dependencies
-from engines.motion.plist import choose_atlas_texture, frame_entries, load_atlas_document, particle_texture_file
+from engines.motion.plist import choose_atlas_texture, inspect_scene_atlas, particle_texture_file
 
 from .paths import scene_asset_path
 from .scene_logic import call
@@ -105,7 +105,9 @@ def _validate_structured_resource(root: Path, path: Path, checked: dict[Path, Re
                     raise ValueError(f'{relative}: {error}')
     elif suffix == '.plist':
         with path.open('rb') as source:
-            document, embedded, kind = load_atlas_document(source, validate_frames=True, frame_names=frames)
+            decoded, frame_names, pages = inspect_scene_atlas(source)
+        document, embedded, kind = decoded
+        frames.update(frame_names)
         if not isinstance(document, dict):
             raise ValueError('Scene の plist は辞書をルートに指定してください。')
         if kind == 'particle':
@@ -116,7 +118,6 @@ def _validate_structured_resource(root: Path, path: Path, checked: dict[Path, Re
             return None
         if kind != 'atlas':
             raise ValueError('plist の構造をアトラスまたはパーティクルとして認識できません。')
-        _, _, pages = frame_entries(document['frames'])
         if embedded is not None:
             return 'embedded'
         metadata = document.get('metadata', {})

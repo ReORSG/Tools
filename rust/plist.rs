@@ -1,7 +1,7 @@
 use scene_logic::asset::{AssetPath, PathUse, TextureStorage};
 use scene_logic::atlas::{
-    AtlasTexture, ParticleTextureError, TextureError, particle_external_texture_path,
-    particle_texture, plist_frame_geometry, plist_texture,
+    AtlasTexture, ParticleTextureError, TextureError, atlas_page_names,
+    particle_external_texture_path, particle_texture, plist_frame_geometry, plist_texture,
 };
 use scene_logic::plist::{Value as Plist, binary, xml_tree};
 use serde_json::{Value, json};
@@ -104,6 +104,9 @@ fn output(plist: &Plist, input_size: usize, mode: ReadMode) -> Result<Value, Str
         None
     };
     if is_atlas && let Plist::Object(fields) = plist {
+        let page_names = frame_names
+            .as_ref()
+            .map(|_| atlas_page_names(&fields["frames"]).collect::<Vec<_>>());
         let field = embedded_field(fields);
         let bytes = match (mode, &field) {
             (ReadMode::SceneAtlas, _) => atlas_embedded(plist)?,
@@ -116,7 +119,7 @@ fn output(plist: &Plist, input_size: usize, mode: ReadMode) -> Result<Value, Str
         let Some(bytes) = bytes else {
             return Ok(
                 json!({"document":project(plist, &mut remaining, 0)?,"embedded":null,"kind":"atlas",
-                    "frame_names":frame_names}),
+                    "frame_names":frame_names,"page_names":page_names}),
             );
         };
         let (key, _, from_metadata) = field.ok_or("Embedded atlas image missing")?;
@@ -134,7 +137,7 @@ fn output(plist: &Plist, input_size: usize, mode: ReadMode) -> Result<Value, Str
         let document = project(&Plist::Object(document), &mut remaining, 0)?;
         return Ok(
             json!({"document":document,"embedded":hex(bytes.as_ref()),"kind":"atlas",
-            "frame_names":frame_names}),
+            "frame_names":frame_names,"page_names":page_names}),
         );
     }
     Ok(json!({"document":project(plist, &mut remaining, 0)?,"embedded":null,"kind":"unknown"}))
