@@ -14,4 +14,4 @@ path = "rust/preview_clock.rs"
 
 [dependencies]
 scene_logic = { path = "SceneLogic" }
-serde_json = "1"
+serde_json = { version = "1", features = ["float_roundtrip"] }
