@@ -23,7 +23,7 @@ const SceneStudio=(()=>{
  }
 
  const LABELS={'image':'画像','button':'ボタン','toggle button':'トグル','window':'スライス画像','animation':'アニメーション'};
- let imageCache=new Map(),visible=new Set(),toggleStates=new Map(),pressedButtons=new Set(),selected='',selectedKeys=new Set(),marquee=null,pan={x:0,y:0},zoom=1,
+ let imageCache=new Map(),visible=new Set(),toggleStates=new Map(),selected='',selectedKeys=new Set(),marquee=null,pan={x:0,y:0},zoom=1,
      groupVisibility=new Map(),groupOffsets=new Map(),animationFrame=0,animationTimer=null,
      showGrid=false,snap=true,snapAlign=true,snapGap=true,snapStep=1,snapGuides=[],drag=null,panDrag=null,previewPress=null,skipClick=false,renderPending=false,drawEditorPending=false,version=0,searchText='',animationInfo=new Map(),previewAnimationTimer=null,previewAnimationPlaying=true,playingAudio=new Map(),audioCache=new Map(),pausedAnimations=new Set(),animationEpoch=new Map(),allowHcaDecoder=false,sceneContextMenu=null,assetClipboard=null,pasteCount=0,layerDragKey=null,expandedScrollGroups=new Set(),editorPreviewSync=false;
  let previewClock, previewClockLifecycle, previewDocument=null,previewLayers=[],previewFindings=[],previewBackdrop=false;
@@ -33,7 +33,6 @@ const SceneStudio=(()=>{
  function clearPreviewPress(){
   const press=previewPress;
   previewPress=null;
-  pressedButtons.clear();
   previewClock?.preview_input_cancel();
   const canvas=press&&el('preview');
   if(canvas?.hasPointerCapture?.(press.id)){
@@ -1142,6 +1141,10 @@ const SceneStudio=(()=>{
   members.forEach((member,index)=>toggleStates.set(member.key,Boolean(core.toggle_value(index))));
   playAttachedEffect(entry.item);drawSoon();
  }
+ function previewPressedKey(){
+  const core=clock(),length=core.preview_pressed_key_len(version);
+  return length?new TextDecoder().decode(new Uint8Array(core.memory.buffer,core.preview_pressed_key_data(version),length)):null;
+ }
  function drawCanvas(key,editor){const canvas=el(key);if(!canvas||!state.doc)return;
   const d=editor?state.doc.data:previewData(),ctx=canvasContext(canvas);if(!ctx)return;
   ctx.save();if(editor){
@@ -1151,12 +1154,13 @@ const SceneStudio=(()=>{
   if(editor||!previewDocument||previewBackdrop)drawBackdrop(ctx,d);
   if(editor&&showGrid)drawGrid(ctx);
   const preview=editor?null:previewSnapshot();
+  const pressedKey=editor?null:previewPressedKey();
   const entries=editor?normalized():null;
   const previewEntries=editor?(editorPreviewSync&&!previewDocument?previewSnapshot(entries).entries:entries):preview.entries;
   let selectionGeometry=null;
   for(const e of previewEntries){if(editor&&visible.has(e.key))continue;
    const assigned=preview?.assignments.get(e.key);if(assigned&&!preview.visibleGroups.has(assigned[0]))continue;
-   const active=!editor&&(e.group==='button'?pressedButtons.has(e.key):e.group==='toggle button'?(toggleStates.has(e.key)?toggleStates.get(e.key):e.item.default==='on'):false);
+   const active=!editor&&(e.group==='button'?pressedKey===e.key:e.group==='toggle button'?toggleIsOn(e):false);
    ctx.save();
    if(assigned&&!scrollGeometry(scrollDrawRecord(...assigned))?.scroll_has_clip()){ctx.restore();continue;}
    const scroll=assigned?(groupOffsets.get(assigned[0])||{x:0,y:0}):null;
@@ -1493,11 +1497,10 @@ const SceneStudio=(()=>{
     document.data.assets.ui['toggle button'][name]?.group===entry.item.group).map(name=>'toggle button/'+name):[];
   changeDoc(raw=>{Object.keys(raw).forEach(key=>delete raw[key]);Object.assign(raw,d);});
   const wasHidden=visible.delete(entry.key);if(wasHidden)visible.add(newKey);
-  for(const key of [entry.key,newKey,...affected]){toggleStates.delete(key);pressedButtons.delete(key);}
+  for(const key of [entry.key,newKey,...affected])toggleStates.delete(key);
   if(removed.length){
    // Nested preview keys contain event indices; removal may shift them.
    for(const key of [...toggleStates.keys()])if(key.includes(':show:'))toggleStates.delete(key);
-   for(const key of [...pressedButtons])if(key.includes(':show:'))pressedButtons.delete(key);
   }
   for(const event of entry.item.events||[])if(event.group)groupVisibility.delete(event.group);
   clearPreviewPress();selected=newKey;selectedKeys=new Set([newKey]);state.sceneSelected=selected;
@@ -3910,7 +3913,6 @@ const SceneStudio=(()=>{
    writePreviewLayoutInput(core,JSON.stringify([hit?.key??'',hit?.ref??'']));
    if(!core.preview_input_press(e.pointerId,e.button,0,version,Number(allowBackground)))return;
    previewPress={id:e.pointerId,group:hit?.group};
-   if(hit?.group==='button')pressedButtons.add(hit.key);
    try{el('preview').setPointerCapture(e.pointerId);}
    catch(error){
     clearPreviewPress();drawSoon();

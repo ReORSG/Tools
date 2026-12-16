@@ -96,6 +96,29 @@ pub extern "C" fn preview_input_cancel() {
     });
 }
 
+#[unsafe(no_mangle)]
+pub extern "C" fn preview_pressed_key_len(revision: u32) -> usize {
+    with_pressed_button(revision, str::len).unwrap_or(0)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn preview_pressed_key_data(revision: u32) -> *const u8 {
+    // The adapter decodes these bytes before its next input-state mutation.
+    with_pressed_button(revision, str::as_ptr).unwrap_or(std::ptr::null())
+}
+
+fn with_pressed_button<T>(revision: u32, read: impl FnOnce(&str) -> T) -> Option<T> {
+    INPUT.with_borrow(|state| {
+        let press = state.active_press()?;
+        if press.context == context(revision)
+            && let Target::Button(key) = &press.target
+        {
+            return Some(read(key));
+        }
+        None
+    })
+}
+
 fn with_key(action: impl FnOnce(&str) -> u32) -> u32 {
     super::preview_layout::with_input(|bytes| std::str::from_utf8(bytes).map_or(0, action))
 }
