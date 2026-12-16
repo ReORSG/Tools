@@ -235,13 +235,22 @@ def validate_interactions(document: dict) -> list[dict]:
                 check_se(data, child)
                 pending.append((data.get('events'), child))
 
-    def check_existing_show_events(item, ref, kind):
+    bindings = []
+
+    def check_widget_routes(item, ref, kind):
         # Validate reference-only events at every supported nesting depth.
         # The same root can be shared by multiple owners, but not duplicated
         # inside one owner's events. Embedded show still owns its own asset.
         pending = [(item, ref, kind, 0)]
         while pending:
             current, owner, owner_kind, depth = pending.pop()
+            if 'transition' in current:
+                if owner_kind == 'button':
+                    bindings.append((owner, current['transition']))
+                else:
+                    _issue(issues, f'{owner}: 遷移は通常ボタンに指定してください。')
+            if owner_kind == 'button' and 'action' in current:
+                _issue(issues, f'{owner}: ActionはScene内に指定できません。')
             events = current.get('events', [])
             if not isinstance(events, list):
                 continue
@@ -268,7 +277,6 @@ def validate_interactions(document: dict) -> list[dict]:
                         child = f'animation.{name}' if group == 'animation' else f'ui.{group}.{name}'
                         pending.append((data, child, group, depth + 1))
 
-    bindings = []
     background = assets.get('background', {}) if isinstance(assets, dict) else {}
     if isinstance(background, dict):
         bg = background.get('main', {})
@@ -284,7 +292,7 @@ def validate_interactions(document: dict) -> list[dict]:
     toggle_groups: dict[str, list[tuple[str, dict]]] = {}
     for ref, item in refs.items():
         kind = ref.split('.',2)[1] if ref.startswith('ui.') else 'animation'
-        check_existing_show_events(item, ref, kind)
+        check_widget_routes(item, ref, kind)
         if kind == 'toggle button':
             group_name = item.get('group')
             if group_name is not None:
@@ -300,8 +308,6 @@ def validate_interactions(document: dict) -> list[dict]:
             continue
         check_se(item, ref)
         check_event_audio(item.get('events'), ref)
-        if kind == 'button' and 'transition' in item:
-            bindings.append((ref, item['transition']))
         events = item.get('events', [])
         if not isinstance(events, list) or len(events) > MAX_EVENTS:
             _issue(issues, f'{ref}: イベントは500件以下の配列にしてください。')

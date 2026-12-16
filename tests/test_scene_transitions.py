@@ -7,7 +7,7 @@ import pytest
 from browser_support import chromium_path
 from server.native_bridge import NativeBridge
 from server.native_html import build_html
-from server.scene_features import validate_transition
+from server.scene_features import validate_interactions, validate_transition
 from support import fixture
 
 
@@ -29,6 +29,23 @@ def test_transition_contract(value, valid):
     issues=[]
     validate_transition(value, 'button', issues)
     assert (not issues) is valid
+
+
+@pytest.mark.unit
+def test_embedded_transition_is_checked_before_preview():
+    child = {'transition': {'mode': 'normal', 'scene': 'invalid.json'}}
+    asset = {'group': 'button', 'name': 'child', 'layer': 1, 'data': child}
+    document = {'assets': {'ui': {'toggle button': {
+        'menu': {'events': [{'type': 'show', 'asset': asset}]},
+    }}}}
+    assert any('ui.button.child' in issue['message'] for issue in validate_interactions(document))
+    child['transition']['scene'] = 'home'
+    assert not validate_interactions(document)
+    child['action'] = 'start'
+    assert any('Action' in issue['message'] for issue in validate_interactions(document))
+    child.pop('action')
+    asset['group'] = 'image'
+    assert any('ui.image.child' in issue['message'] for issue in validate_interactions(document))
 
 
 @pytest.mark.browser
