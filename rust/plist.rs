@@ -93,15 +93,17 @@ fn output(plist: &Plist, input_size: usize, mode: ReadMode) -> Result<Value, Str
     let is_atlas = matches!(plist, Plist::Object(fields) if matches!(
         fields.get("frames").map(AsRef::as_ref), Some(Plist::Object(_) | Plist::Array(_))
     ));
-    let frame_names = if is_atlas && matches!(mode, ReadMode::SceneAtlas) {
-        Some(
-            plist_frame_geometry(plist)
-                .map_err(|error| format!("Invalid Scene atlas frame geometry: {error:?}"))?
-                .into_keys()
-                .collect::<Vec<_>>(),
-        )
+    let (frame_names, extent) = if is_atlas && matches!(mode, ReadMode::SceneAtlas) {
+        let frames = plist_frame_geometry(plist)
+            .map_err(|error| format!("Invalid Scene atlas frame geometry: {error:?}"))?;
+        // Required image extent is the maximum packed right and bottom edge.
+        let extent = frames.values().fold([0; 2], |[width, height], frame| {
+            let [right, bottom] = frame.packed_extent();
+            [width.max(right), height.max(bottom)]
+        });
+        (Some(frames.into_keys().collect::<Vec<_>>()), Some(extent))
     } else {
-        None
+        (None, None)
     };
     if is_atlas && let Plist::Object(fields) = plist {
         let page_names = frame_names
@@ -119,7 +121,7 @@ fn output(plist: &Plist, input_size: usize, mode: ReadMode) -> Result<Value, Str
         let Some(bytes) = bytes else {
             return Ok(
                 json!({"document":project(plist, &mut remaining, 0)?,"embedded":null,"kind":"atlas",
-                    "frame_names":frame_names,"page_names":page_names}),
+                    "frame_names":frame_names,"page_names":page_names,"extent":extent}),
             );
         };
         let (key, _, from_metadata) = field.ok_or("Embedded atlas image missing")?;
@@ -137,7 +139,7 @@ fn output(plist: &Plist, input_size: usize, mode: ReadMode) -> Result<Value, Str
         let document = project(&Plist::Object(document), &mut remaining, 0)?;
         return Ok(
             json!({"document":document,"embedded":hex(bytes.as_ref()),"kind":"atlas",
-            "frame_names":frame_names,"page_names":page_names}),
+            "frame_names":frame_names,"page_names":page_names,"extent":extent}),
         );
     }
     Ok(json!({"document":project(plist, &mut remaining, 0)?,"embedded":null,"kind":"unknown"}))

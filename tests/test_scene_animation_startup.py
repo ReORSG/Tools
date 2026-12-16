@@ -45,6 +45,41 @@ def image_for_frame(sheet, frame):
 
 
 @pytest.mark.integration
+@pytest.mark.parametrize('embedded', [False, True])
+def test_scene_atlas_diagnostics_check_texture_extent(tmp_path, embedded):
+    from server.scene_load_diagnostics import resource_findings
+
+    assets = tmp_path / 'assets'
+    assets.mkdir()
+    scene = {
+        'version': 2, 'scene': 'home', 'asset_order': ['ui.image.hero'],
+        'critical': [], 'prefetch': [],
+        'assets': {'background': {}, 'animation': {}, 'bgm': {}, 'se': {}, 'ui': {
+            'image': {'hero': {'source': {
+                'type': 'plist_sprite', 'plist': './assets/hero.plist', 'sprite': 'hero',
+            }}},
+            'button': {}, 'toggle button': {}, 'window': {},
+        }},
+    }
+    atlas = {'frames': {'hero': {'frame': '{0,0,4,4}'}}}
+    for width in (3, 4):
+        with Image.new('RGBA', (width, 4)) as image:
+            if embedded:
+                data = io.BytesIO()
+                image.save(data, format='PNG')
+                atlas['textureImageData'] = data.getvalue()
+            else:
+                image.save(assets / 'hero.png')
+        (assets / 'hero.plist').write_bytes(plistlib.dumps(atlas))
+        findings = resource_findings(tmp_path, scene)
+        if width == 3:
+            assert len(findings) == 1
+            assert '必要範囲 4×4、画像 3×4' in findings[0]['message']
+        else:
+            assert findings == []
+
+
+@pytest.mark.integration
 def test_lossless_sheet_matches_individual_renderer(tmp_path):
     from engines.motion.animation import viewer_core
 

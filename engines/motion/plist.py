@@ -28,9 +28,17 @@ def load_atlas_document(source: BinaryIO) -> DecodedPlist:
     return _atlas_document(result)
 
 
-def inspect_scene_atlas(source: BinaryIO) -> tuple[DecodedPlist, list[str], list[str]]:
+class SceneAtlasInspection(NamedTuple):
+    decoded: DecodedPlist
+    frame_names: list[str]
+    page_names: list[str]
+    extent: list[int] | None
+
+
+def inspect_scene_atlas(source: BinaryIO) -> SceneAtlasInspection:
     result = _read(source, binary='check-binary-scene-atlas', xml='check-xml-scene-atlas')
-    return _atlas_document(result), result.get('frame_names') or [], result.get('page_names') or []
+    return SceneAtlasInspection(_atlas_document(result), result.get('frame_names') or [],
+                                result.get('page_names') or [], result.get('extent'))
 
 
 def _atlas_document(result) -> DecodedPlist:

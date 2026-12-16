@@ -1,8 +1,12 @@
 """Check local files identified by the shared Scene load plan."""
 from __future__ import annotations
 
+from io import BytesIO
 from pathlib import Path
 
+from PIL import Image
+
+from engines.motion.animation.viewer_core import _inflate_embedded_texture
 from engines.motion.exportjson import read_runtime_exportjson_references, resolve_dependencies
 from engines.motion.plist import choose_atlas_texture, inspect_scene_atlas, particle_texture_file
 
@@ -105,9 +109,9 @@ def _validate_structured_resource(root: Path, path: Path, checked: dict[Path, Re
                     raise ValueError(f'{relative}: {error}')
     elif suffix == '.plist':
         with path.open('rb') as source:
-            decoded, frame_names, pages = inspect_scene_atlas(source)
-        document, embedded, kind = decoded
-        frames.update(frame_names)
+            atlas = inspect_scene_atlas(source)
+        document, embedded, kind = atlas.decoded
+        frames.update(atlas.frame_names)
         if not isinstance(document, dict):
             raise ValueError('Scene の plist は辞書をルートに指定してください。')
         if kind == 'particle':
@@ -119,12 +123,26 @@ def _validate_structured_resource(root: Path, path: Path, checked: dict[Path, Re
         if kind != 'atlas':
             raise ValueError('plist の構造をアトラスまたはパーティクルとして認識できません。')
         if embedded is not None:
+            _check_atlas_extent(BytesIO(_inflate_embedded_texture(embedded)), atlas.extent)
             return 'embedded'
         metadata = document.get('metadata', {})
         if not isinstance(metadata, dict):
             raise ValueError('plist の metadata は辞書を指定してください。')
-        texture = choose_atlas_texture(path, metadata, None, pages, runtime=True)
+        texture = choose_atlas_texture(path, metadata, None, atlas.page_names, runtime=True)
         relative = scene_asset_path('./' + texture.relative_to(root.resolve()).as_posix())
-        safe_relative(root, relative, must_exist=True)
+        texture = safe_relative(root, relative, must_exist=True)
+        _check_atlas_extent(texture, atlas.extent)
         return 'external'
     return None
+
+
+def _check_atlas_extent(source: Path | BytesIO, extent: list[int] | None) -> None:
+    if extent is None:
+        raise ValueError('アトラスのフレーム範囲を確認できません。')
+    try:
+        with Image.open(source) as image:
+            width, height = image.size
+    except Image.DecompressionBombError as error:
+        raise ValueError('アトラスの画像サイズが上限を超えています。') from error
+    if extent[0] > width or extent[1] > height:
+        raise ValueError(f'アトラスのフレームが画像の範囲外です。 必要範囲 {extent[0]}×{extent[1]}、画像 {width}×{height}')
