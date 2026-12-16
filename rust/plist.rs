@@ -1,10 +1,11 @@
 use scene_logic::asset::{AssetPath, PathUse, TextureStorage};
 use scene_logic::atlas::{
-    AtlasTexture, ParticleTextureError, particle_external_texture_path, particle_texture,
-    plist_frame_geometry, plist_texture,
+    AtlasTexture, ParticleTextureError, TextureError, particle_external_texture_path,
+    particle_texture, plist_frame_geometry, plist_texture,
 };
 use scene_logic::plist::{Value as Plist, binary, xml_tree};
 use serde_json::{Value, json};
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fmt::Write;
 use std::io::{self, Read};
@@ -96,24 +97,22 @@ fn output(plist: &Plist, input_size: usize, mode: ReadMode) -> Result<Value, Str
         plist_frame_geometry(plist)
             .map_err(|error| format!("Invalid Scene atlas frame geometry: {error:?}"))?;
     }
-    if is_atlas
-        && let Plist::Object(fields) = plist
-        && let Some((key, value, from_metadata)) = embedded_field(fields)
-    {
-        // The shared extractor only requires a path for external lookup.
-        let placeholder = AssetPath::new("./assets/atlas.plist", PathUse::Authoring).unwrap();
-        let embedded = Plist::Object(BTreeMap::from([(key.to_owned(), Rc::clone(value))]));
-        let AtlasTexture::Embedded(bytes) = plist_texture(
-            &embedded,
-            placeholder,
-            Some(TextureStorage::Embedded),
-            None,
-            None,
-        )
-        .map_err(|_| "Invalid embedded atlas image")?
-        else {
-            return Err("Embedded atlas image missing".into());
+    if is_atlas && let Plist::Object(fields) = plist {
+        let field = embedded_field(fields);
+        let bytes = match (mode, &field) {
+            (ReadMode::SceneAtlas, _) => atlas_embedded(plist)?,
+            (_, Some((key, value, _))) => {
+                let embedded = Plist::Object(BTreeMap::from([((*key).into(), Rc::clone(value))]));
+                atlas_embedded(&embedded)?.map(|bytes| Cow::Owned(bytes.into_owned()))
+            }
+            _ => None,
         };
+        let Some(bytes) = bytes else {
+            return Ok(
+                json!({"document":project(plist, &mut remaining, 0)?,"embedded":null,"kind":"atlas"}),
+            );
+        };
+        let (key, _, from_metadata) = field.ok_or("Embedded atlas image missing")?;
         let mut document = fields.clone();
         if from_metadata {
             if let Some(Plist::Object(metadata)) = document.get("metadata").map(AsRef::as_ref) {
@@ -128,8 +127,23 @@ fn output(plist: &Plist, input_size: usize, mode: ReadMode) -> Result<Value, Str
         let document = project(&Plist::Object(document), &mut remaining, 0)?;
         return Ok(json!({"document":document,"embedded":hex(bytes.as_ref()),"kind":"atlas"}));
     }
-    let kind = if is_atlas { "atlas" } else { "unknown" };
-    Ok(json!({"document":project(plist, &mut remaining, 0)?,"embedded":null,"kind":kind}))
+    Ok(json!({"document":project(plist, &mut remaining, 0)?,"embedded":null,"kind":"unknown"}))
+}
+
+fn atlas_embedded(plist: &Plist) -> Result<Option<Cow<'_, [u8]>>, &'static str> {
+    // The shared extractor only requires a path for external lookup.
+    let placeholder = AssetPath::new("./assets/atlas.plist", PathUse::Authoring).unwrap();
+    match plist_texture(
+        plist,
+        placeholder,
+        Some(TextureStorage::Embedded),
+        None,
+        None,
+    ) {
+        Ok(AtlasTexture::Embedded(bytes)) => Ok(Some(bytes)),
+        Err(TextureError::EmbeddedMissing) => Ok(None),
+        _ => Err("Invalid embedded atlas image"),
+    }
 }
 
 fn embedded_field(root: &BTreeMap<String, Rc<Plist>>) -> Option<(&'static str, &Rc<Plist>, bool)> {
