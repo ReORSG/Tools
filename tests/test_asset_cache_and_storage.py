@@ -137,6 +137,11 @@ def test_atlas_sprite_reference_records_legacy_texture_mode(tmp_path):
         source['texture'] = 'embedded'
         with pytest.raises(ValueError, match='格納方式'):
             scene_image(tmp_path, 'image', {'source': source})
+        source['texture'] = 'external'
+        plist['frames']['broken'] = {'frame': '{invalid}'}
+        plist_path.write_bytes(plistlib.dumps(plist))
+        with pytest.raises(ValueError, match='Invalid Scene atlas frame geometry'):
+            scene_image(tmp_path, 'image', {'source': source})
     finally:
         native._close()
 

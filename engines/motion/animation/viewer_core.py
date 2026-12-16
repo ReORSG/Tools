@@ -326,7 +326,7 @@ def load_atlas(
     plist_path = plist_path.expanduser().resolve()
     if decoded is None:
         with plist_path.open("rb") as source:
-            decoded = load_atlas_document(source)
+            decoded = load_atlas_document(source, runtime=runtime)
     root, embedded_bytes, kind = decoded
     if kind != 'atlas':
         if kind == 'particle':
@@ -938,7 +938,7 @@ def resolve_armature_images(model: ArmatureModel,
     for candidate in dict.fromkeys(plist_paths):
         try:
             with candidate.open('rb') as stream:
-                decoded = load_atlas_document(stream)
+                decoded = load_atlas_document(stream, runtime=scene_assets is not None)
                 sheet, _, kind = decoded
             if kind == 'atlas':
                 sheets[candidate] = decoded

@@ -23,7 +23,9 @@ class DecodedPlist(NamedTuple):
     kind: str
 
 
-def load_atlas_document(source: BinaryIO) -> DecodedPlist:
+def load_atlas_document(source: BinaryIO, *, runtime: bool = False) -> DecodedPlist:
+    if runtime:
+        return inspect_scene_atlas(source).decoded
     result = _read(source, binary='read-binary-atlas', xml='read-xml-atlas')
     return _atlas_document(result)
 
