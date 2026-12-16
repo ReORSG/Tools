@@ -36,7 +36,10 @@ const SceneStudio=(()=>{
   pressedButtons.clear();
   previewClock?.preview_input_cancel();
   const canvas=press&&el('preview');
-  if(canvas?.hasPointerCapture?.(press.id))canvas.releasePointerCapture(press.id);
+  if(canvas?.hasPointerCapture?.(press.id)){
+   try{canvas.releasePointerCapture(press.id);}
+   catch(error){if(error.name!=='NotFoundError')throw error;}
+  }
  }
  const NUDGE_STEP=1, NUDGE_LARGE_STEP=10, POSITION_LIMIT=1000000;
  const ARROW_DIRECTIONS={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,1],ArrowDown:[0,-1]};
@@ -3828,7 +3831,13 @@ const SceneStudio=(()=>{
    if(!core.preview_input_press(e.pointerId,e.button,0,version,kind))return;
    previewPress={id:e.pointerId,group:hit?.group};
    if(hit?.group==='button')pressedButtons.add(hit.key);
-   el('preview').setPointerCapture(e.pointerId);drawSoon();
+   try{el('preview').setPointerCapture(e.pointerId);}
+   catch(error){
+    clearPreviewPress();drawSoon();
+    if(error.name!=='NotFoundError')notice(error.message,true);
+    return;
+   }
+   drawSoon();
   });
   // A normal button's press is irrevocably cancelled on exit from its
   // unscaled hit area, even if the same pointer later re-enters it.

@@ -252,6 +252,17 @@ def test_browser_edit_repeat_and_press_scale(tmp_path):
                 page.wait_for_function("()=>document.querySelector('#scene-preview').getContext('2d').getImageData(736,360,1,1).data[0]===220")
                 page.mouse.up()
                 assert page.evaluate("notificationHistory.filter(x=>x.message.startsWith('シーン遷移：')).length")==transition_count
+                page.locator('#scene-preview').evaluate('''canvas => {
+                    const capture = canvas.setPointerCapture;
+                    canvas.setPointerCapture = () => {
+                        canvas.setPointerCapture = capture;
+                        throw new DOMException('Pointer was retired', 'NotFoundError');
+                    };
+                }''')
+                page.mouse.down(); page.mouse.up()
+                assert page.evaluate("notificationHistory.filter(x=>x.message.startsWith('シーン遷移：')).length")==transition_count
+                page.mouse.down(); page.mouse.up()
+                page.wait_for_function("count=>notificationHistory.filter(x=>x.message.startsWith('シーン遷移：')).length===count+1",arg=transition_count)
                 page.locator('[data-action=doc-save]').click()
                 expect(page.locator('[data-action=doc-save]')).to_be_disabled()
                 saved = json.loads((tmp_path/'out/scene/sample.json').read_text())['assets']['ui']['button']['start']
