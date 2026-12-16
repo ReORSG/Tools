@@ -86,7 +86,10 @@ fn run() -> io::Result<()> {
         animation::EXPORT_JSON_LIMIT + 1 + scene_logic::json::MAX_JSON_BYTES
     } else if operation.as_deref() == Some("read-motion-exportjson") {
         animation::MOTION_EXPORT_LIMIT
-    } else if operation.as_deref() == Some("rewrite-generated-sources") {
+    } else if matches!(
+        operation.as_deref(),
+        Some("rewrite-generated-sources" | "scene-load-results")
+    ) {
         SCENE_FILE_LIMIT + 1 + scene_logic::json::MAX_JSON_BYTES
     } else if matches!(
         operation.as_deref(),
@@ -131,6 +134,7 @@ fn run() -> io::Result<()> {
         Some("quest-scene-buttons") => controls::quest_scene_buttons(&input, limit),
         Some("validate-quest-routes") => controls::validate_routes(&input),
         Some("scene-load-checks") => load_plan::diagnostics(&input),
+        Some("scene-load-results") => load_plan::inspection_results(&input, limit),
         Some("validate-scene-ids") => scene_index::validate_ids(&input),
         Some("validate-transition-bindings") => transition_validation::validate(&input),
         Some("isometric-project") => isometric::project(&input),
