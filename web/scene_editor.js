@@ -52,7 +52,7 @@ const SceneStudio=(()=>{
  const audioVolume={bgm:0.25,se:0.35},audioGeneration={bgm:0,se:0};
  let previewBgmName='',activeBgmName='',pendingBgm=null;
  const AUDIO_READY_TIMEOUT_MS=15000;
- const ANIMATION_BATCH_FRAMES=12, MAX_ANIMATION_SHEETS=12, ANIMATION_POLL_MS=160;
+ const MAX_ANIMATION_SHEETS=12, ANIMATION_POLL_MS=160;
  const animationSheets=new Map(),lastAnimationImage=new Map();
  const groups=['image','button','toggle button','window','animation'];
  const PLIST_GROUPS=new Set(['image','button','toggle button']);
@@ -435,13 +435,13 @@ const SceneStudio=(()=>{
   // Keep the first non-looping motion at frame zero while its sheet is prepared.
   // Otherwise it can finish playing before its first pixels reach the preview.
   const frame=forcedFrame===null&&!lastAnimationImage.has(stableKey)?0:(forcedFrame??current);
-  const total=Math.max(1,Number(info.duration)||1);
+  const total=Math.min(0xffffffff,Math.max(1,Number(info.duration)||1));
   // First frame is a separate one-frame request. Waiting for the full
   // 12-frame PNG previously delayed *all* animation feedback.
   const firstFrameReady=lastAnimationImage.has(stableKey);
   const requestedFrame=firstFrameReady?frame:0;
-  const start=requestedFrame===0?0:(Math.floor((requestedFrame-1)/(ANIMATION_BATCH_FRAMES-1))*(ANIMATION_BATCH_FRAMES-1)+1);
-  const count=start===0?1:Math.max(1,Math.min(ANIMATION_BATCH_FRAMES-1,total-start));
+  const core=clock(),start=core.preview_sheet_start(requestedFrame)>>>0;
+  const count=core.preview_sheet_count(start,total);
   const key=JSON.stringify([e.item.file,e.item.key,start,count]);
   let data=animationSheets.get(key);
   if(!data){

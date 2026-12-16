@@ -53,6 +53,7 @@ mod browser {
     use std::cell::RefCell;
 
     const PREVIEW: &str = "preview";
+    const LATER_SHEET_FRAMES: u32 = 11;
 
     struct PreviewClock {
         clock: AnimationClock,
@@ -122,6 +123,24 @@ mod browser {
             return f64::NAN;
         }
         frame_at(next, 1.0, duration, looping != 0).map_or(f64::NAN, f64::from)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn preview_sheet_start(frame: u32) -> u32 {
+        if frame == 0 {
+            return 0;
+        }
+        // Frame zero has its own sheet. Later sheets start at 1 + floor((frame - 1) / span) * span.
+        1 + (frame - 1) / LATER_SHEET_FRAMES * LATER_SHEET_FRAMES
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn preview_sheet_count(start: u32, duration: u32) -> u32 {
+        if start == 0 {
+            return 1;
+        }
+        // Count is the remaining frames from start, bounded by the later sheet capacity.
+        duration.saturating_sub(start).clamp(1, LATER_SHEET_FRAMES)
     }
 }
 
