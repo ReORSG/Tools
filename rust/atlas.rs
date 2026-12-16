@@ -1,6 +1,7 @@
 use scene_logic::asset::{AssetPath, PathUse, TextureStorage};
 use scene_logic::atlas::{
-    AtlasError, AtlasTexture, Frame, FrameGeometry, Rotation, Trim, plist_texture, select_texture,
+    AtlasError, AtlasTexture, ExternalTextures, Frame, FrameGeometry, Rotation, TextureError, Trim,
+    plist_texture,
 };
 use scene_logic::plist::Value as Plist;
 use scene_logic::uv::{PixelRect, TextureSize, UvRect};
@@ -65,31 +66,42 @@ pub fn resolve_texture(input: &str) -> Result<String, String> {
     let root = Path::new(root)
         .canonicalize()
         .map_err(|error| error.to_string())?;
-    for tier in texture_tiers(&request)? {
-        let matches: Vec<_> = tier
-            .iter()
-            .filter_map(|candidate| {
-                let path = root.join(candidate).canonicalize().ok()?;
-                let relative = path.strip_prefix(&root).ok()?;
-                if !path.is_file() {
-                    return None;
-                }
-                relative.to_str().map(str::to_owned)
-            })
-            .collect();
-        match select_texture(matches.iter().map(String::as_str)) {
-            Ok(path) => return Ok(serde_json::json!({"path":path}).to_string()),
-            Err(AtlasError::TextureMissing) => {}
-            Err(AtlasError::TextureAmbiguous) => {
-                return Ok(serde_json::json!({"ambiguous":true}).to_string());
-            }
-            Err(error) => return Err(format!("{error:?}")),
+    let candidates = external_textures(&request)?;
+    match candidates.select(|candidate| {
+        let candidate = candidate.strip_prefix("./assets/")?;
+        let path = root.join(candidate).canonicalize().ok()?;
+        let relative = path.strip_prefix(&root).ok()?;
+        if !path.is_file() {
+            return None;
         }
+        relative.to_str().map(str::to_owned)
+    }) {
+        Ok(path) => Ok(serde_json::json!({"path":path}).to_string()),
+        Err(TextureError::Lookup(AtlasError::TextureMissing)) => Ok("{}".into()),
+        Err(TextureError::Lookup(AtlasError::TextureAmbiguous)) => {
+            Ok(serde_json::json!({"ambiguous":true}).to_string())
+        }
+        Err(error) => Err(format!("{error:?}")),
     }
-    Ok("{}".into())
 }
 
 fn texture_tiers(request: &serde_json::Value) -> Result<Vec<Vec<String>>, String> {
+    external_textures(request)?
+        .tiers()
+        .iter()
+        .map(|tier| {
+            tier.iter()
+                .map(|file| {
+                    file.strip_prefix("./assets/")
+                        .map(str::to_owned)
+                        .ok_or_else(|| "Invalid external atlas path".to_owned())
+                })
+                .collect()
+        })
+        .collect()
+}
+
+fn external_textures(request: &serde_json::Value) -> Result<ExternalTextures, String> {
     let filename = request["filename"]
         .as_str()
         .ok_or("Invalid atlas filename")?;
@@ -120,22 +132,9 @@ fn texture_tiers(request: &serde_json::Value) -> Result<Vec<Vec<String>>, String
         .iter()
         .map(|page| page.as_str().ok_or("Invalid atlas page name"))
         .collect::<Result<Vec<_>, _>>()?;
-    let candidates = candidates
-        .with_page_names(path, pages)
-        .map_err(|error| format!("Invalid external atlas texture: {error:?}"))?;
     candidates
-        .tiers()
-        .iter()
-        .map(|tier| {
-            tier.iter()
-                .map(|file| {
-                    file.strip_prefix("./assets/")
-                        .map(str::to_owned)
-                        .ok_or_else(|| "Invalid external atlas path".to_owned())
-                })
-                .collect()
-        })
-        .collect()
+        .with_page_names(path, pages)
+        .map_err(|error| format!("Invalid external atlas texture: {error:?}"))
 }
 
 pub fn restore(input: &str) -> Result<String, String> {
