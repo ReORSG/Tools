@@ -8,6 +8,7 @@ Cocos coordinate Y points upward; Pillow image Y points downward.
 from __future__ import annotations
 
 import argparse
+import gzip
 import io
 import zlib
 import math
@@ -35,6 +36,7 @@ MIN_ZOOM = 0.05
 MAX_ZOOM = 8.0
 MAX_DISPLAY_SIDE = 8192
 MAX_TEXTURE_PIXELS = 40_000_000
+EMBEDDED_TEXTURE_MAX_BYTES = 16 * 1024 * 1024
 PREVIEW_SIDE = 320
 ZOOM_STEP = 1.25
 HIT_TOLERANCE = 0.0
@@ -287,14 +289,23 @@ def parse_frame(name: str, item: Mapping[str, Any]) -> Frame:
     return frame
 
 
+def _inflate_embedded_texture(value: bytes) -> bytes:
+    if not value.startswith(b"\x1f\x8b"):
+        return value
+    try:
+        with gzip.GzipFile(fileobj=io.BytesIO(value)) as stream:
+            content = stream.read(EMBEDDED_TEXTURE_MAX_BYTES + 1)
+    except (OSError, EOFError, zlib.error) as exc:
+        raise ValueError("内蔵画像のgzipデータが不正です") from exc
+    if not content or len(content) > EMBEDDED_TEXTURE_MAX_BYTES:
+        raise ValueError("展開後の内蔵画像サイズが不正です")
+    return content
+
+
 def _decode_atlas_image(value: bytes) -> Image.Image:
-    if len(value) > PARTICLE_EMBEDDED_MAX_BYTES:
+    if len(value) > EMBEDDED_TEXTURE_MAX_BYTES:
         raise ValueError("埋め込み画像が大きすぎます")
-    if value[:2] == b"\x1f\x8b":
-        inflater = zlib.decompressobj(16 + zlib.MAX_WBITS)
-        value = inflater.decompress(value, PARTICLE_EMBEDDED_MAX_BYTES + 1)
-        if not inflater.eof or len(value) > PARTICLE_EMBEDDED_MAX_BYTES:
-            raise ValueError("展開後の画像が大きすぎます")
+    value = _inflate_embedded_texture(value)
     with Image.open(io.BytesIO(value)) as decoded:
         if decoded.width * decoded.height > MAX_TEXTURE_PIXELS:
             raise ValueError("埋め込み画像の画素数が上限を超えています")
@@ -582,22 +593,15 @@ def _load_limited_image(path: Path) -> Image.Image:
         return img.convert('RGBA')
 
 
-PARTICLE_EMBEDDED_MAX_BYTES = 16 * 1024 * 1024
 
 
 def decode_particle_embedded_image(encoded: str | bytes) -> Image.Image:
     """Decode embedded PNG/TIFF bytes, including gzip-wrapped images."""
-    if not isinstance(encoded, (str, bytes)) or len(encoded) > PARTICLE_EMBEDDED_MAX_BYTES * 2:
+    if not isinstance(encoded, (str, bytes)) or len(encoded) > EMBEDDED_TEXTURE_MAX_BYTES * 2:
         raise ValueError('パーティクル画像のデータサイズが不正です')
     try:
         compressed = base64.b64decode(encoded, validate=True) if isinstance(encoded, str) else encoded
-        if compressed[:2] == b'\x1f\x8b':
-            inflater = zlib.decompressobj(16 + zlib.MAX_WBITS)
-            content = inflater.decompress(compressed, PARTICLE_EMBEDDED_MAX_BYTES + 1)
-            if not inflater.eof or len(content) > PARTICLE_EMBEDDED_MAX_BYTES:
-                raise ValueError('展開後のパーティクル画像が大きすぎます')
-        else:
-            content = compressed
+        content = _inflate_embedded_texture(compressed)
         with Image.open(io.BytesIO(content)) as image:
             if image.width * image.height > MAX_TEXTURE_PIXELS:
                 raise ValueError('パーティクル画像が大きすぎます')
@@ -607,7 +611,7 @@ def decode_particle_embedded_image(encoded: str | bytes) -> Image.Image:
             if image.format not in ('PNG', 'TIFF'):
                 raise ValueError(f'未対応のパーティクル内蔵画像形式: {image.format}')
             return image.convert('RGBA')
-    except (ValueError, OSError, TypeError, zlib.error,
+    except (ValueError, OSError, TypeError,
             UnidentifiedImageError) as exc:
         raise ValueError(f'パーティクル内蔵画像を復元できません: {exc}') from exc
 
