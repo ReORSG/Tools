@@ -98,6 +98,7 @@ pub fn diagnostics_for_layout(
     let plan = document
         .diagnostic_load_plan(layout, &ticket, Stage::Initial, &visible.nodes, &empty, bgm)
         .map_err(|error| format!("{error:?}"))?;
+    let mut images_by_reference = BTreeMap::new();
     let checks: Vec<_> = plan
         .resources()
         .iter()
@@ -129,7 +130,10 @@ pub fn diagnostics_for_layout(
             let mut storage_modes = BTreeMap::<_, BTreeSet<_>>::new();
             for &reference in &references {
                 let asset = AssetRef::parse(reference)?;
-                for source in binding_images(asset.parts().0, layout.nodes[&asset].data) {
+                let images = images_by_reference
+                    .entry(reference)
+                    .or_insert_with(|| binding_images(asset.parts().0, layout.nodes[&asset].data));
+                for &source in images.iter() {
                     if let ImageSource::PlistSprite {
                         path: plist,
                         sprite,
