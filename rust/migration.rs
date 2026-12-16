@@ -12,8 +12,7 @@ use std::fmt::Write;
 pub fn preview_document(input: &str, limit: usize) -> Result<String, String> {
     let (document, _) =
         upgrade_document_with_limit(input, limit).map_err(|error| format!("{error:?}"))?;
-    let scene: SceneDocument =
-        serde_json::from_value(document.clone()).map_err(|error| error.to_string())?;
+    let scene = SceneDocument::from_value(document.clone(), None)?;
     let layout = scene.layout().map_err(|error| format!("{error:?}"))?;
     button_transitions(&layout)
         .map_err(|(reference, error)| format!("{}: {error:?}", reference.as_str()))?;
