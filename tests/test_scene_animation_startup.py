@@ -65,6 +65,24 @@ class SceneMaterialLookupTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'Scene material file missing'):
                 scene_preview_material_path(root, 'assets/UI/sprite.png')
 
+    def test_scene_hca_lookup_does_not_bypass_decoder_consent(self):
+        from server.audio_preview import audio_preview
+        from server.paths import checked_path, scene_preview_material_path
+        from server.storage import StorageError
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            assets = root / 'assets'
+            assets.mkdir()
+            (assets / 'tone.hca').touch()
+            path = scene_preview_material_path(root, 'assets/TONE.HCA')
+            source = checked_path(root, 'audio', path, must_exist=True)
+            self.assertEqual(source.name, 'tone.hca')
+            with patch('server.audio_preview.subprocess.run') as decode:
+                with self.assertRaisesRegex(StorageError, '外部デコーダー'):
+                    audio_preview(root, path, source)
+                decode.assert_not_called()
+
 
 @unittest.skipIf(Image is None, 'Pillow is unavailable')
 class SceneAnimationStartupTests(unittest.TestCase):
