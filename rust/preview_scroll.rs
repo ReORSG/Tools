@@ -1,10 +1,9 @@
 use crate::preview_geometry::{
-    RASTER_TO_LOCAL, WORLD_TO_CANVAS, preview_viewport, sprite_local_bounds,
-    sprite_placement_matrix,
+    WORLD_TO_CANVAS, preview_viewport, sprite_local_bounds, sprite_placement_matrix,
 };
 use crate::scroll_policy::command_changes;
 use scene_logic::drawing::{ContentBounds, Rect};
-use scene_logic::geometry::{Affine, SCENE_HEIGHT};
+use scene_logic::geometry::SCENE_HEIGHT;
 use scene_logic::scroll::{ScrollPosition, ScrollViewport};
 use serde_json::{Value, json};
 use std::cell::Cell;
@@ -253,16 +252,6 @@ pub extern "C" fn scroll_clip(index: usize) -> f64 {
         let [width, height] = clip.size;
         [left, top, width, height][index]
     })
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn scroll_render_offset(x: f64, y: f64, axis: usize) -> f64 {
-    let Some(position) = active_viewport().and_then(|view| preview_scroll_position(view, [x, y]))
-    else {
-        return 0.0;
-    };
-    let [_, _, _, _, x, y] = position.move_content(Affine::IDENTITY).0;
-    RASTER_TO_LOCAL.project([x, y])[axis]
 }
 
 #[unsafe(no_mangle)]

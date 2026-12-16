@@ -1,4 +1,5 @@
 use crate::preview_geometry::canvas_raster_transform;
+use crate::preview_scroll::{active_viewport, preview_scroll_position};
 use scene_logic::button::pressed_transform;
 use scene_logic::drawing::Rect;
 use scene_logic::geometry::Affine;
@@ -8,6 +9,7 @@ use std::cell::{Cell, RefCell};
 
 #[derive(Clone, Copy)]
 struct LabelGeometry {
+    world: Affine,
     matrix: Affine,
     bounds: Rect,
 }
@@ -72,7 +74,23 @@ pub extern "C" fn text_geometry(
     let placement = TextPlacement::new(owner, flip, [offset_x, offset_y], [width, height]);
     let geometry = canvas_raster_transform(placement.matrix).map(|matrix| LabelGeometry {
         matrix,
+        world: placement.matrix,
         bounds: placement.bounds,
+    });
+    LABEL.set(geometry);
+    u32::from(geometry.is_some())
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn text_apply_scroll(x: f64, y: f64) -> u32 {
+    let Some(position) =
+        active_viewport().and_then(|viewport| preview_scroll_position(viewport, [x, y]))
+    else {
+        return 0;
+    };
+    let geometry = LABEL.get().and_then(|geometry| {
+        let matrix = canvas_raster_transform(position.move_content(geometry.world))?;
+        Some(LabelGeometry { matrix, ..geometry })
     });
     LABEL.set(geometry);
     u32::from(geometry.is_some())

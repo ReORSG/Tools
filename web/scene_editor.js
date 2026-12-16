@@ -734,11 +734,11 @@ const SceneStudio=(()=>{
   return core.text_geometry(value(e,'px'),value(e,'py'),drawScale(e,'sx'),drawScale(e,'sy'),
    value(e,'rotate'),flip,label.offset_x,label.offset_y,raster.width,raster.height,press)?core:null;
  }
- function drawAttachedTexts(ctx,e,press=1){
+ function drawAttachedTexts(ctx,e,press=1,scroll=null){
   for(const label of attachedTexts(e)){
    const raster=textRasterFor(label);if(raster?.status!=='ready')continue;
    const core=textGeometry(e,label,raster,press);
-   if(!core)continue;
+   if(!core||(scroll&&!core.text_apply_scroll(scroll.x,scroll.y)))continue;
    ctx.save();ctx.transform(...Array.from({length:6},(_,index)=>core.text_matrix(index)));
    ctx.drawImage(raster.image,...Array.from({length:4},(_,index)=>core.text_destination(index)));ctx.restore();
   }
@@ -778,12 +778,7 @@ const SceneStudio=(()=>{
   }
   else {ctx.fillStyle='#7b8ca633';ctx.strokeStyle='#a3b9d0';ctx.setLineDash([8,6]);ctx.fillRect(...destination);ctx.strokeRect(...destination);ctx.setLineDash([]);}
   ctx.restore();
-  if(scroll){
-   ctx.save();
-   ctx.translate(core.scroll_render_offset(scroll.x,scroll.y,0),core.scroll_render_offset(scroll.x,scroll.y,1));
-  }
-  drawAttachedTexts(ctx,e,press);
-  if(scroll)ctx.restore();
+  drawAttachedTexts(ctx,e,press,scroll);
   return geometry;
  }
  function corners(g){
