@@ -14,7 +14,7 @@ const source=fs.readFileSync(path.join(__dirname,'../web/scene_editor.js'),'utf8
 const marker='return {render,reset,readEntries,';
 assert.ok(source.includes(marker));
 const instrumented=source.replace(marker,
- 'return {drawCanvas,previewHit,imageFor,beginSceneAnimation,stopSceneAnimation,sceneAnimationFrame,frameFor,editSceneAudioRegistration,audioPreviewData,playSceneSound,playSelectedPreviewBgm,pruneSceneAudio,copyAsset,pasteAsset,updateSelection,updateIsometric,previewSnapshot,switchPreviewToggle,applyInteraction,returnToEditedPreview,rewriteAssetReferences,rewriteTargetEvents,renameDocument,planDeletion,planDuplicate,planRootOrder,rewriteScrollEventReferences,normalized,render,reset,readEntries,clearPreviewPress,setPreviewPress:press=>{previewPress=press;},');
+ 'return {windowRaster,drawCanvas,previewHit,imageFor,beginSceneAnimation,stopSceneAnimation,sceneAnimationFrame,frameFor,editSceneAudioRegistration,audioPreviewData,playSceneSound,playSelectedPreviewBgm,pruneSceneAudio,copyAsset,pasteAsset,updateSelection,updateIsometric,previewSnapshot,switchPreviewToggle,applyInteraction,returnToEditedPreview,rewriteAssetReferences,rewriteTargetEvents,renameDocument,planDeletion,planDuplicate,planRootOrder,rewriteScrollEventReferences,normalized,render,reset,readEntries,clearPreviewPress,setPreviewPress:press=>{previewPress=press;},');
 const show=target=>({type:'show_existing',target});
 const hide=target=>({type:'hide',target});
 const image=name=>({file:'./assets/'+name+'.png',px:12,py:34,sx:1,sy:1,rotate:0});
@@ -36,6 +36,24 @@ const setup=(doc,globals={})=>{
  const click=name=>editor.switchPreviewToggle(editor.normalized().find(e=>e.group==='toggle button'&&e.name===name));
  return {editor,visible,click};
 };
+
+test('slice preview enables linear smoothing on the output and repeated tile',()=>{
+ const contexts=[];
+ const {editor}=setup(root({}),{document:{addEventListener(){},createElement(tag){
+  assert.equal(tag,'canvas');
+  const context={save(){},restore(){},translate(){},fillRect(){},drawImage(){},createPattern(){return {};}};
+  contexts.push(context);
+  return {getContext:()=>context};
+ }}});
+ const record={size:{width:11,height:8},slice:{left:1,right:1,top:0,bottom:0},
+  fill:'repeat',slice_mode:'horizontal'};
+ editor.windowRaster(record,{image:{},width:5,height:5});
+ assert.ok(contexts.length>1);
+ for(const ctx of contexts){
+  assert.equal(ctx.imageSmoothingEnabled,true);
+  assert.equal(ctx.imageSmoothingQuality,'low');
+ }
+});
 
 test('preview drawing and coalesced pointer input respect the same scroll clip',()=>{
  const doc=root({},['a']);

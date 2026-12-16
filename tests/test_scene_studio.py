@@ -900,6 +900,7 @@ def test_scene_window_three_slice_modes_repeat_and_stretch(tmp_path):
     stretch=unpack_image(scene_image(tmp_path,'window',horizontal))
     assert stretch.getpixel((0,4))==column_colors[0]
     assert stretch.getpixel((10,4))==column_colors[4]
+    assert stretch.getpixel((3,4)) == (85,255,0,255)
 
     vertical_source=Image.new('RGBA',(5,5))
     for y in range(5):
