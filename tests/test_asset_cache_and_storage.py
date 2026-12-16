@@ -126,6 +126,10 @@ def test_atlas_sprite_reference_records_legacy_texture_mode(tmp_path):
         assert reply['ok'], reply
         assert reply['data']['texture_mode'] == 'external'
         sprite = reply['data']['frames'][0]['name']
+        plist_path = tmp_path / 'assets' / 'synthetic.plist'
+        plist = plistlib.loads(plist_path.read_bytes())
+        plist.setdefault('metadata', {})['realTextureFileName'] = 'SYNTHETIC.PNG'
+        plist_path.write_bytes(plistlib.dumps(plist))
         source = {'type': 'plist_sprite', 'plist': './assets/synthetic.plist',
                   'sprite': sprite, 'texture': 'external'}
         preview = scene_image(tmp_path, 'image', {'source': source})

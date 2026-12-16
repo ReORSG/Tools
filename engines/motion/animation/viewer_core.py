@@ -321,6 +321,7 @@ def load_atlas(
     plist_path: Path, image_path: Optional[Path] = None, *, decoded: Optional[DecodedPlist] = None,
     observed_files: Optional[set[Path]] = None,
     geometry: Optional[AtlasGeometry] = None,
+    runtime: bool = False,
 ) -> Atlas:
     plist_path = plist_path.expanduser().resolve()
     if decoded is None:
@@ -352,7 +353,7 @@ def load_atlas(
     if image is not None:
         texture_path = plist_path
     else:
-        texture_path = choose_atlas_texture(plist_path, metadata, image_path, image_names)
+        texture_path = choose_atlas_texture(plist_path, metadata, image_path, image_names, runtime=runtime)
         if observed_files is not None:
             observed_files.add(texture_path)
         with Image.open(texture_path) as source:
@@ -979,7 +980,8 @@ def resolve_armature_images(model: ArmatureModel,
         if match is None and len(plist_paths) == 1 and len(image_paths) == 1:
             match = image_paths[0]
         try:
-            atlas = load_atlas(plist_path, match, decoded=sheets[plist_path], observed_files=model.observed_files)
+            atlas = load_atlas(plist_path, match if scene_assets is None else None, decoded=sheets[plist_path],
+                               observed_files=model.observed_files, runtime=scene_assets is not None)
         except (OSError, ValueError, TypeError, plistlib.InvalidFileException,
                 UnidentifiedImageError) as exc:
             model.warnings.append(f'アトラス: {plist_path.name}: {exc}')

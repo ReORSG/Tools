@@ -38,13 +38,13 @@ def _asset_path(root: Path, raw: Any, *, suffixes: tuple[str, ...] | None = None
     return target
 
 
-def _load_source_atlas(root: Path, plist: Path, *, decoded=None, geometry=None):
+def _load_source_atlas(root: Path, plist: Path, *, decoded=None, geometry=None, runtime: bool = False):
     """Use only original, in-root atlas/texture dependencies."""
     from .storage import safe_relative
     from .scene_source_migration import is_generated_path
     relative = plist.relative_to(root.resolve()).as_posix()
     _asset_path(root, './' + relative, suffixes=('.plist',))
-    atlas = bridge.viewer_core.load_atlas(plist, decoded=decoded, geometry=geometry)
+    atlas = bridge.viewer_core.load_atlas(plist, decoded=decoded, geometry=geometry, runtime=runtime)
     try:
         texture = atlas.texture_path.relative_to(root.resolve()).as_posix()
     except ValueError as exc:
@@ -76,7 +76,7 @@ def _source_image(root: Path, record: dict, *, crop: bool = True) -> Image.Image
         sprite = source.get('sprite')
         if not isinstance(sprite, str) or not sprite or len(sprite) > 512:
             raise ValueError('Sprite名が不正です。')
-        atlas = _load_source_atlas(root, plist)
+        atlas = _load_source_atlas(root, plist, runtime=True)
         actual_mode = 'embedded' if atlas.texture_path == atlas.plist_path else 'external'
         if source.get('texture', actual_mode) != actual_mode:
             raise ValueError('plistのテクスチャ格納方式が素材と一致しません。')
