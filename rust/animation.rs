@@ -1,3 +1,4 @@
+use super::animation_particles::ParticleTrack;
 use scene_logic::animation::{Bone, DrawProperties, Keyframe, Timeline, Transform, frame_at, pose};
 use scene_logic::asset::{AssetPath, PathUse};
 use scene_logic::export::{
@@ -263,6 +264,10 @@ pub fn bone_draws(input: &str) -> Result<String, String> {
         .as_array()
         .filter(|frames| (1..=12).contains(&frames.len()))
         .ok_or("Invalid pose batch")?;
+    let particles = tracks
+        .iter()
+        .map(ParticleTrack::parse)
+        .collect::<Result<Vec<_>, _>>()?;
     let draws = frames
         .iter()
         .map(|frame| {
@@ -303,7 +308,8 @@ pub fn bone_draws(input: &str) -> Result<String, String> {
                 .into_iter()
                 .zip(&bones)
                 .zip(tracks)
-                .map(|((bone, input), track)| {
+                .zip(&particles)
+                .map(|(((bone, input), track), particles)| {
                     if bone.matrix.0.iter().any(|value| !value.is_finite()) {
                         return Err("Non-finite bone matrix".to_owned());
                     }
@@ -325,6 +331,11 @@ pub fn bone_draws(input: &str) -> Result<String, String> {
                     if sprite.iter().flatten().any(|value| !value.is_finite()) {
                         return Err("Non-finite sprite matrix".to_owned());
                     }
+                    let particles = particles
+                        .as_ref()
+                        .map(|track| track.sample(authored_frame, &bone, color))
+                        .transpose()?
+                        .unwrap_or_default();
                     Ok((
                         bone.matrix.0,
                         color,
@@ -332,6 +343,7 @@ pub fn bone_draws(input: &str) -> Result<String, String> {
                         bone.draw.z,
                         blend,
                         sprite,
+                        particles,
                     ))
                 })
                 .collect::<Result<Vec<_>, _>>()

@@ -583,8 +583,6 @@ def _load_limited_image(path: Path) -> Image.Image:
 
 
 PARTICLE_EMBEDDED_MAX_BYTES = 16 * 1024 * 1024
-PARTICLE_MAX_ACTIVE = 128  # Preview safety limit, independent of authored maxParticles
-PARTICLE_TIMEBASE_FPS = 60.0
 
 
 def decode_particle_embedded_image(compressed: bytes) -> Image.Image:
@@ -627,128 +625,6 @@ def load_particle_definition(plist_path: Path, decoded: DecodedPlist,
         image = decode_particle_embedded_image(sheet['textureImageData'])
         return ParticleDef(plist_path, sheet, image, "embedded")
     return ParticleDef(plist_path, sheet, _load_limited_image(texture_path), texture_path=texture_path)
-
-
-def _particle_number(settings: Mapping[str, Any], key: str, default: float = 0.0) -> float:
-    value = settings.get(key, default)
-    try:
-        number = float(value)
-        return number if math.isfinite(number) else default
-    except (TypeError, ValueError):
-        return default
-
-
-def _particle_random(index: int, salt: int) -> float:
-    """Stable pseudo-random value in [-1,1], regardless of hash randomization."""
-    value = ((index + 1) * 747796405 + (salt + 1) * 2891336453) & 0xffffffff
-    value = (value ^ (value >> 16)) * 2246822519 & 0xffffffff
-    value ^= value >> 13
-    return (value / 0xffffffff) * 2.0 - 1.0
-
-
-def _particle_emission_start(frames: tuple[Mapping[str, Any], ...],
-                             index: float, default_index: int) -> Optional[float]:
-    """Return the start of the current visible interval, or None if invisible."""
-    initial = int(frames[0].get('dI', default_index)) if frames else default_index
-    visible = initial >= 0
-    start = 0.0 if visible else None
-    previous = visible
-    for frame in frames:
-        fi = _numeric(frame, 'fi')
-        if fi > index:
-            break
-        visible = int(frame.get('dI', default_index)) >= 0
-        if visible and not previous:
-            start = fi
-        elif not visible:
-            start = None
-        previous = visible
-    return start if visible else None
-
-
-def particle_placements(bone: BoneDef, effect: ParticleDef,
-                        transform: tuple[float, ...], world_frame: float,
-                        visible_start: float, z: float) -> list['PlacedSprite']:
-    """Deterministic GRAVITY-mode particle preview, keyed by animation frame.
-
-    Uses source life/rate/velocity/size/rotation and the plist blend factors.
-    This is a simplified deterministic preview, not an exact particle engine.
-    """
-    settings = effect.settings
-    if _particle_number(settings, 'emitterType', -1.0) != 0.0:
-        return []
-    max_count = min(PARTICLE_MAX_ACTIVE, max(0, int(_particle_number(settings, 'maxParticles'))))
-    life_base = _particle_number(settings, 'particleLifespan', 1.0)
-    life_var = abs(_particle_number(settings, 'particleLifespanVariance'))
-    if not max_count or life_base <= 0:
-        return []
-    rate = max_count / life_base
-    elapsed = max(0.0, (world_frame - visible_start) / PARTICLE_TIMEBASE_FPS)
-    duration = _particle_number(settings, 'duration', -1)
-    last_birth = elapsed if duration < 0 else min(duration, elapsed)
-    if last_birth <= 0:
-        return []
-    first_idx = max(0, math.floor((elapsed - life_base - life_var) * rate) - 1)
-    last_idx = min(math.ceil(last_birth * rate), first_idx + PARTICLE_MAX_ACTIVE * 4)
-    particle_image = effect.image
-    texture = TextureDef(effect.plist_path.stem, particle_image.width,
-                         particle_image.height, .5, .5)
-    result = []
-    particle_blend = _blend_for_state({
-        'bd_src': int(_particle_number(settings, 'blendFuncSource', 770)),
-        'bd_dst': int(_particle_number(settings, 'blendFuncDestination', 771)),
-    })
-    for idx in range(first_idx, last_idx):
-        # Emission occurs at the midpoint of the particle's rate interval.
-        birth = (idx + 0.5) / rate
-        if birth > last_birth:
-            break
-        age = elapsed - birth
-        life = max(0.01, life_base + life_var * _particle_random(idx, 17))
-        if age < 0 or age >= life:
-            continue
-        angle = math.radians(_particle_number(settings, 'angle') +
-                             _particle_random(idx, 1) * _particle_number(settings, 'angleVariance'))
-        speed = (_particle_number(settings, 'speed') +
-                 _particle_random(idx, 2) * _particle_number(settings, 'speedVariance'))
-        ox = _particle_random(idx, 3) * _particle_number(settings, 'sourcePositionVariancex')
-        oy = _particle_random(idx, 4) * _particle_number(settings, 'sourcePositionVariancey')
-        px = ox + math.cos(angle) * speed * age + .5 * _particle_number(settings, 'gravityx') * age * age
-        py = oy + math.sin(angle) * speed * age + .5 * _particle_number(settings, 'gravityy') * age * age
-        start_size = max(0.1, _particle_number(settings, 'startParticleSize', particle_image.width) +
-                         _particle_random(idx, 5) * _particle_number(settings, 'startParticleSizeVariance'))
-        finish_size = _particle_number(settings, 'finishParticleSize', -1)
-        if finish_size < 0:
-            finish_size = start_size
-        else:
-            finish_size = max(0.1, finish_size + _particle_random(idx, 6) *
-                              _particle_number(settings, 'finishParticleSizeVariance'))
-        size = start_size + (finish_size - start_size) * min(1.0, age / life)
-        scale = size / max(particle_image.width, particle_image.height)
-        rotation_start = (_particle_number(settings, 'rotationStart') +
-                          _particle_random(idx, 7) * _particle_number(settings, 'rotationStartVariance'))
-        rotation_finish = (_particle_number(settings, 'rotationEnd') +
-                           _particle_random(idx, 8) * _particle_number(settings, 'rotationEndVariance'))
-        rotation = math.radians(rotation_start + (rotation_finish - rotation_start) * min(1.0, age / life))
-        co, si = math.cos(rotation) * scale, math.sin(rotation) * scale
-        local = (co, si, -si, co, px, py)
-        # Particle Designer color curve (linear; deterministic preview).
-        progress = min(1.0, age / life)
-        channels = []
-        for component in ('Red', 'Green', 'Blue', 'Alpha'):
-            name = component.lower()
-            start_color = _particle_number(settings, 'startColor' + component, 1.0)
-            end_color = _particle_number(settings, 'finishColor' + component, 1.0)
-            start_color += _particle_random(idx, 19 + len(channels)) * _particle_number(
-                settings, 'startColorVariance' + component)
-            end_color += _particle_random(idx, 23 + len(channels)) * _particle_number(
-                settings, 'finishColorVariance' + component)
-            channels.append(max(0, min(255, round(255 * (
-                start_color + (end_color - start_color) * progress)))))
-        result.append(PlacedSprite(bone.name, 'particle:' + effect.plist_path.name,
-                                   texture, particle_image, matrix_mul(transform, local), z,
-                                   particle_blend, tuple(channels)))
-    return result
 
 
 def _list_names(value: Any) -> tuple[str, ...]:
@@ -1229,8 +1105,27 @@ def armature_raster_tracks(model: ArmatureModel, bones: list[BoneDef], movement:
             'frame': _numeric(key, 'fi'),
             'tween': int(key.get('twE', 0)) if key.get('tweenFrame', True) else None,
         } for key in timeline]
+        particles = [model.particle_effects.get(display.name) if display.kind == 2 else None
+                     for display in bone.displays]
+        if any(effect is not None for effect in particles):
+            track['particles'] = {
+                'displays': [particle_raster_input(effect) if effect is not None else None
+                             for effect in particles],
+                'keys': [(_numeric(key, 'fi'), int(key.get('dI', bone.display_index)))
+                         for key in timeline],
+                'default': bone.display_index,
+            }
         tracks.append(track)
     return tracks
+
+
+def particle_raster_input(effect: ParticleDef) -> dict:
+    return {
+        'settings': {key: value for key, value in effect.settings.items()
+                     if key != 'textureImageData' and isinstance(value, (bool, int, float, str))
+                     and (not isinstance(value, float) or math.isfinite(value))},
+        'texture': effect.image.size,
+    }
 
 
 # OpenGL enum values written by Cocos Studio as frame_data.bd_src / bd_dst.
@@ -1264,11 +1159,6 @@ def _color_for_state(state: Optional[Mapping[str, Any]]) -> tuple[int, int, int,
     c = state['color']
     return tuple(max(0, min(255, int(round(float(c.get(key, 255))))))
                  for key in ('r', 'g', 'b', 'a'))
-
-
-def _color_multiply(a: tuple[int, int, int, int],
-                    b: tuple[int, int, int, int]) -> tuple[int, int, int, int]:
-    return tuple((x * y + 127) // 255 for x, y in zip(a, b))
 
 
 @dataclass(frozen=True)
@@ -1406,6 +1296,7 @@ def validate_skin_overrides(model: ArmatureModel, values: Mapping[str, str]) -> 
 ArmatureRasterDraw = tuple[
     tuple[float, ...], tuple[int, int, int, int], Optional[int], float, Optional[tuple[int, int]],
     Optional[tuple[float, ...]],
+    list[tuple[list[float], list[int], list[int]]],
 ]
 
 
@@ -1427,8 +1318,8 @@ def armature_bone_draws(model: ArmatureModel, movement: MovementDef,
     })
     return {frame: dict(zip(names, ((tuple(matrix), tuple(color), display, z,
                                     tuple(blend) if blend is not None else None,
-                                    tuple(sprite) if sprite is not None else None)
-                                   for matrix, color, display, z, blend, sprite in pose)))
+                                    tuple(sprite) if sprite is not None else None, particles)
+                                   for matrix, color, display, z, blend, sprite, particles in pose)))
             for frame, pose in zip(unique_frames, draws)}
 
 
@@ -1440,7 +1331,7 @@ def _compose_pose_uncached(model: ArmatureModel, movement: MovementDef, frame: f
     placed: list[PlacedSprite] = []
     for bone in model.bones:
         timeline = movement.timelines.get(bone.name, ())
-        transform, frame_color, display_index, depth_offset, blend, sprite_matrix = bone_draws[bone.name]
+        transform, frame_color, display_index, depth_offset, blend, sprite_matrix, particles = bone_draws[bone.name]
         if display_index is None:
             continue
         z = bone.z + depth_offset
@@ -1449,16 +1340,12 @@ def _compose_pose_uncached(model: ArmatureModel, movement: MovementDef, frame: f
         display = bone.displays[display_index]
         if display.kind == 2:
             effect = model.particle_effects.get(display.name)
-            if effect is not None:
-                start = _particle_emission_start(movement.timelines.get(bone.name, ()),
-                                                 frame, bone.display_index)
-                if start is not None:
-                    particles = particle_placements(bone, effect, transform, frame, start, z)
-                    for particle in particles:
-                        placed.append(PlacedSprite(
-                            particle.bone_name, particle.image_name, particle.texture,
-                            particle.image, particle.matrix, particle.z, particle.blend,
-                            _color_multiply(particle.tint, frame_color)))
+            if effect is not None and particles:
+                texture = TextureDef(effect.plist_path.stem, *effect.image.size, .5, .5)
+                placed.extend(PlacedSprite(bone.name, 'particle:' + effect.plist_path.name,
+                                           texture, effect.image, tuple(matrix), z,
+                                           tuple(blend), tuple(tint))
+                              for matrix, tint, blend in particles)
             continue
         if display.kind != 0:
             continue

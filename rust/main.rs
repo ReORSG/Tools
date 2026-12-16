@@ -2,6 +2,7 @@ use std::io::{self, Read, Write};
 use std::process::ExitCode;
 
 mod animation;
+mod animation_particles;
 mod atlas;
 mod audio;
 mod audio_policy;
