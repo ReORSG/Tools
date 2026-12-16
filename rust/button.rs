@@ -1,9 +1,18 @@
 use scene_logic::asset::{PathError, PathUse};
-use scene_logic::button::{ButtonGeometry, Edges, Part, TextureRole};
+use scene_logic::button::{ButtonGeometry, ButtonVisual, Edges, Part, TextureRole};
 use scene_logic::document::{VisualError, button_appearance, visual_sources};
 use scene_logic::edit::Kind;
 use scene_logic::uv::{TextureSize, UvRect};
 use serde_json::Value;
+
+pub fn state_key(input: &str) -> Result<String, String> {
+    let (active, scale): (bool, Option<f64>) = scene_logic::json::parse(input)?;
+    let key = match ButtonVisual::select(active, scale) {
+        ButtonVisual::PressedImage => "on push",
+        ButtonVisual::Idle | ButtonVisual::ScaledIdle(_) => "idle",
+    };
+    serde_json::to_string(key).map_err(|error| error.to_string())
+}
 
 pub fn appearance_issues(input: &str) -> Result<String, String> {
     collect_appearance_issues(input, |record| {

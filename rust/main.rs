@@ -121,6 +121,7 @@ fn run() -> io::Result<()> {
     }
     let output = match operation.as_deref() {
         Some("button-geometry") => button::geometry(&input),
+        Some("button-state-key") => button::state_key(&input),
         Some("button-appearance-issues") => button::appearance_issues(&input),
         Some("toggle-appearance-issues") => button::toggle_appearance_issues(&input),
         Some("window-geometry") => window::geometry(&input),

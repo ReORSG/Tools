@@ -75,7 +75,12 @@ def appearance_errors(record):
 
 
 def state_key(record, active):
-    return 'on push' if active and 'press_scale' not in record else 'idle'
+    return _shared_state_key(active, record.get('press_scale'))
+
+
+@lru_cache(maxsize=16)
+def _shared_state_key(active, scale):
+    return scene_logic.call('button-state-key', [active, scale])
 
 
 @lru_cache(maxsize=128)
