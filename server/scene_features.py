@@ -20,6 +20,7 @@ WIDGET_RECORD_GROUPS = ('image', 'button', 'toggle button', 'window', 'animation
 MAX_EVENTS = 500
 MAX_SHOW_DEPTH = 8
 MAX_SCROLL_GROUPS = 128
+SCROLL_CENTER_LIMIT = 1_000_000
 
 
 def _issue(items: list[dict], message: str) -> None:
@@ -170,14 +171,15 @@ def validate_interactions(document: dict) -> list[dict]:
         if set(record) != required:
             _issue(issues, f'{name}: グループ設定のキーが不足または過剰です。')
             continue
-        for key in ('px','py','width','height'):
+        for key in ('px','py'):
             v = record[key]
-            if type(v) not in (int,float) or not math.isfinite(v) or abs(v)>100000:
-                _issue(issues, f'{name}: {key}は有限数が必要です。')
+            if type(v) not in (int,float) or not -SCROLL_CENTER_LIMIT <= v <= SCROLL_CENTER_LIMIT:
+                _issue(issues, f'{name}: {key}は±{SCROLL_CENTER_LIMIT}の範囲で指定してください。')
         dimensions = [record['width'], record['height']]
-        if all(type(value) in (int, float) and math.isfinite(value) and abs(value) <= 100000
-               for value in dimensions):
+        if all(type(value) in (int, float) and math.isfinite(value) for value in dimensions):
             sizes.append((name, dimensions))
+        else:
+            _issue(issues, f'{name}: 幅・高さは有限数が必要です。')
         if type(record['scroll_x']) is not bool or type(record['scroll_y']) is not bool:
             _issue(issues, f'{name}: scroll_x/scroll_yは真偽値が必要です。')
         members = record['members']

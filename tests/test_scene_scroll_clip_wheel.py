@@ -99,6 +99,12 @@ def test_event_scroll_members_are_valid_for_open_validate_and_save(tmp_path):
         saved = bridge.request('/api/document/save', {'tool': 'scene', 'path': 'out/scene/sample.json', 'data': doc, 'overwrite': True, 'expected_sha256': opened['data']['sha256']})
         assert saved['ok'], saved
         assert json.loads(path.read_text(encoding='utf-8')) == doc
+        boundary = deepcopy(doc)
+        boundary_viewport = boundary['scroll_groups']['viewport']
+        boundary_viewport.update(px=1_000_000, py=-1_000_000)
+        assert validate_scene(boundary) == []
+        boundary_viewport['px'] += 1
+        assert any('pxは±1000000' in issue['message'] for issue in validate_scene(boundary))
         invalid = deepcopy(doc)
         invalid['scroll_groups']['viewport']['members'].append('ui.image.missing')
         assert any('対象アセットがありません: ui.image.missing' in issue['message'] for issue in validate_scene(invalid))

@@ -44,7 +44,7 @@ const SceneStudio=(()=>{
  const NUDGE_STEP=1, NUDGE_LARGE_STEP=10, POSITION_LIMIT=1000000;
  const ARROW_DIRECTIONS={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,1],ArrowDown:[0,-1]};
  let nudgeSession=null,selectionInitialized=false,renderedDoc=null,layerSelectionAnchor=null;
- const SCROLL_POSITION_LIMIT=100000, SCROLL_HANDLE_HEIGHT=22, SCROLL_HANDLE_MAX_WIDTH=220,
+ const SCROLL_HANDLE_HEIGHT=22, SCROLL_HANDLE_MAX_WIDTH=220,
        SCROLL_HANDLE_FONT=12, SCROLL_HANDLE_PADDING=6, SCROLL_BORDER_HIT=5, SCROLL_DRAG_THRESHOLD=3;
  let scrollDrag=null,scrollMoveEnabled=false;
  function endNudge(){nudgeSession=null;}
@@ -949,7 +949,7 @@ const SceneStudio=(()=>{
   if(d.data!==state.doc?.data||scrollGroups()[d.name]!==d.record){cancelScrollDrag();return;}
   d.moved ||= Math.hypot(e.clientX-d.clientX,e.clientY-d.clientY)>=SCROLL_DRAG_THRESHOLD;
   if(!d.moved)return;
-  const p=toCanvas(e),limit=n=>Math.max(-SCROLL_POSITION_LIMIT,Math.min(SCROLL_POSITION_LIMIT,n));
+  const p=toCanvas(e),limit=n=>Math.max(-POSITION_LIMIT,Math.min(POSITION_LIMIT,n));
   const position=(origin,delta)=>limit(Math.abs(delta)<1e-7?origin:snap?Math.round((origin+delta)/snapStep)*snapStep:origin+delta);
   d.px=position(d.record.px,p.wx-d.start.wx);d.py=position(d.record.py,p.wy-d.start.wy);
   if(el('cursor'))el('cursor').textContent=`スクロール枠 ${d.name}：X ${d.px.toFixed(1)} / Y ${d.py.toFixed(1)}`;
@@ -3580,8 +3580,9 @@ const SceneStudio=(()=>{
    const original=host.querySelector('#group-select').value,name=host.querySelector('#group-name').value.trim();
    if(!validateAssetName(name)||name!==original&&groups[name])throw Error('グループ名が重複しているか不正です。');
    const values={};for(const k of ['px','py','width','height']){
-    const n=Number(host.querySelector('#group-'+k).value);if(!Number.isFinite(n)||Math.abs(n)>SCROLL_POSITION_LIMIT)throw Error('座標・寸法には有限数が必要です。');values[k]=n;
+    const n=Number(host.querySelector('#group-'+k).value);if(!Number.isFinite(n))throw Error('座標・寸法には有限数が必要です。');values[k]=n;
    }
+   if(Math.abs(values.px)>POSITION_LIMIT||Math.abs(values.py)>POSITION_LIMIT)throw Error(`中心座標は±${POSITION_LIMIT}の範囲で指定してください。`);
    values.scroll_x=host.querySelector('#group-x').checked;values.scroll_y=host.querySelector('#group-y').checked;
    if(!scrollGeometry(values))throw Error('幅は1〜7680、高さは1〜4320で指定してください。');
    values.members=[...host.querySelectorAll('[data-member]:checked')].map(x=>x.dataset.member);
