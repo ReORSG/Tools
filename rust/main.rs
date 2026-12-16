@@ -155,6 +155,7 @@ fn run() -> io::Result<()> {
         Some("preview-scene-document") => migration::preview_document(&input, limit),
         Some("generated-scene-references") => migration::generated_references(&input),
         Some("generated-source-identity") => migration::generated_identity(&input),
+        Some("generated-rgba-headers") => migration::generated_rgba_headers(&input),
         Some("select-generated-source") => migration::select_generated_source(&input),
         Some("select-generated-sources") => migration::select_generated_sources(&input),
         Some("animation-raster-frames") => animation::raster_frames(&input),

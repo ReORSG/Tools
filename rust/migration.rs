@@ -1,6 +1,6 @@
 use scene_logic::document::{SceneDocument, attached_text, button_transitions};
 use scene_logic::migration::{
-    Candidate, Identity, MigrationError, Source, choose_source, generated_path,
+    Candidate, Identity, MigrationError, Source, choose_source, generated_path, legacy_rgba_header,
     rewrite_generated_sources, source_identity, upgrade_document_with_limit,
 };
 use scene_logic::uv::{TextureSize, UvRect};
@@ -42,6 +42,16 @@ pub fn generated_references(input: &str) -> Result<String, String> {
         })
         .collect();
     serde_json::to_string(&indices).map_err(|error| error.to_string())
+}
+
+pub fn generated_rgba_headers(input: &str) -> Result<String, String> {
+    let sizes = scene_logic::json::parse_value(input)?;
+    let sizes = sizes.as_array().ok_or("Invalid generated image sizes")?;
+    let headers: Result<Vec<_>, _> = sizes
+        .iter()
+        .map(|size| image_size(size).map(legacy_rgba_header))
+        .collect();
+    serde_json::to_string(&headers?).map_err(|error| error.to_string())
 }
 
 pub fn generated_identity(input: &str) -> Result<String, String> {

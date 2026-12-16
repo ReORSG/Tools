@@ -154,15 +154,15 @@ def _image_records(doc: dict):
                                       f'/assets/ui/{escaped(group)}/{escaped(name)}')
 
 
-def _pixel_keys(image: Image.Image, *, include_legacy: bool = False):
+def _pixel_keys(image: Image.Image, *, legacy_header: bytes | None = None):
     if image.width * image.height > MAX_PIXELS:
         raise ValueError('画像の画素数が上限を超えています。')
     rgba = image if image.mode == 'RGBA' else image.convert('RGBA')
     pixels = rgba.tobytes()
     key = (rgba.size, hashlib.sha256(pixels).hexdigest())
-    if not include_legacy:
+    if legacy_header is None:
         return key, None
-    legacy = hashlib.sha256(f'{rgba.width}x{rgba.height}:'.encode('ascii'))
+    legacy = hashlib.sha256(legacy_header)
     legacy.update(pixels)
     return key, (None, legacy.hexdigest()[:LEGACY_ID_LENGTH])
 
@@ -225,6 +225,7 @@ def _candidates(root: Path, wanted: set):
     by_key = {key: [] for key in wanted}
     sizes = {key[0] for key in wanted if key[0] is not None}
     legacy_ids = {key[1] for key in wanted if key[0] is None}
+    legacy_headers = {}
     warnings = []
     if not wanted:
         return by_key, warnings
@@ -250,6 +251,17 @@ def _candidates(root: Path, wanted: set):
             if not relevant:
                 continue
             atlas = _load_source_atlas(root, path, decoded=decoded, geometry=geometry)
+            if legacy_ids:
+                unknown_sizes = sorted({
+                    (frame.source_width, frame.source_height) for frame in atlas.frames
+                    if (frame.source_width, frame.source_height) not in legacy_headers
+                    and frame.source_width * frame.source_height <= MAX_PIXELS
+                })
+                if unknown_sizes:
+                    headers = scene_logic.call('generated-rgba-headers', unknown_sizes)
+                    legacy_headers.update(
+                        (size, header.encode('ascii')) for size, header in zip(unknown_sizes, headers, strict=True)
+                    )
             for frame in atlas.frames:
                 if not legacy_ids and (frame.source_width, frame.source_height) not in sizes:
                     continue
@@ -257,7 +269,8 @@ def _candidates(root: Path, wanted: set):
                     if frame.source_width * frame.source_height > MAX_PIXELS:
                         raise ValueError('画像の画素数が上限を超えています。')
                     image = bridge.viewer_core.extract_sprite(atlas.image, frame)
-                    key, legacy_key = _pixel_keys(image, include_legacy=bool(legacy_ids))
+                    header = legacy_headers[image.size] if legacy_ids else None
+                    key, legacy_key = _pixel_keys(image, legacy_header=header)
                 except (OSError, ValueError) as exc:
                     warnings.append(f'{relative} / {frame.name}: {exc}')
                     continue
