@@ -1,9 +1,10 @@
 use crate::preview_geometry::{
-    RASTER_TO_LOCAL, WORLD_TO_CANVAS, sprite_local_bounds, sprite_placement_matrix,
+    RASTER_TO_LOCAL, WORLD_TO_CANVAS, preview_viewport, sprite_local_bounds,
+    sprite_placement_matrix,
 };
 use crate::scroll_policy::command_changes;
 use scene_logic::drawing::{ContentBounds, Rect};
-use scene_logic::geometry::{Affine, SCENE_HEIGHT, SCENE_WIDTH, Viewport};
+use scene_logic::geometry::{Affine, SCENE_HEIGHT};
 use scene_logic::scroll::{ScrollPosition, ScrollViewport};
 use serde_json::{Value, json};
 use std::cell::Cell;
@@ -17,6 +18,7 @@ const WORLD_UNITS_PER_STEP: f64 = 56.0;
 #[derive(Clone, Copy)]
 struct ScrollGeometry {
     viewport: ScrollViewport,
+    clip: Option<Rect>,
     content: ContentBounds,
 }
 
@@ -78,7 +80,7 @@ pub extern "C" fn scroll_group_override(index: usize) -> i32 {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn scroll_pick(x: f64, y: f64) -> i32 {
-    let Some(view) = Viewport::show_all([SCENE_WIDTH, SCENE_HEIGHT], [0.0; 4]) else {
+    let Some(view) = preview_viewport() else {
         return -1;
     };
     super::preview_layout::with_input(|bytes| {
@@ -156,7 +158,7 @@ pub extern "C" fn scroll_apply_wheel(x: f64, y: f64) -> u32 {
     let Some(current) = preview_scroll_position(geometry.viewport, [x, y]) else {
         return 0;
     };
-    let Some(view) = Viewport::show_all([SCENE_WIDTH, SCENE_HEIGHT], [0.0; 4]) else {
+    let Some(view) = preview_viewport() else {
         return 0;
     };
     let delta = WHEEL.get();
@@ -191,6 +193,7 @@ pub extern "C" fn scroll_geometry(x: f64, y: f64, width: f64, height: f64, axes:
     let viewport = ScrollViewport::new([x, y], [width, height], [axes & 1 != 0, axes & 2 != 0]);
     SCROLL.set(viewport.map(|viewport| ScrollGeometry {
         viewport,
+        clip: preview_viewport().and_then(|view| view.surface_clip(Some(viewport.rect))),
         content: ContentBounds::default(),
     }));
     u32::from(viewport.is_some())
@@ -239,9 +242,7 @@ pub extern "C" fn scroll_frame(index: usize) -> f64 {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn scroll_clip(index: usize) -> f64 {
-    let clip = active_viewport().and_then(|group| {
-        Viewport::show_all([SCENE_WIDTH, SCENE_HEIGHT], [0.0; 4])?.surface_clip(Some(group.rect))
-    });
+    let clip = SCROLL.get().and_then(|geometry| geometry.clip);
     clip.map_or(0.0, |clip| {
         let [left, top] = clip.origin;
         let [width, height] = clip.size;

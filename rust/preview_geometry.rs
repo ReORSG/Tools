@@ -9,6 +9,10 @@ pub const WORLD_TO_CANVAS: Affine =
     Affine([1.0, 0.0, 0.0, -1.0, SCENE_WIDTH / 2.0, SCENE_HEIGHT / 2.0]);
 pub const RASTER_TO_LOCAL: Affine = Affine([1.0, 0.0, 0.0, -1.0, 0.0, 0.0]);
 
+pub(crate) fn preview_viewport() -> Option<Viewport> {
+    Viewport::show_all([SCENE_WIDTH, SCENE_HEIGHT], [0.0; 4])
+}
+
 pub(crate) fn sprite_placement_matrix() -> Affine {
     SPRITE_INPUT.get()
 }
@@ -188,7 +192,7 @@ type SpriteHit = ([f64; 5], [bool; 2], [f64; 4], Option<ScrollHit>);
 
 #[unsafe(no_mangle)]
 pub extern "C" fn preview_sprite_pick_path() -> i32 {
-    let Some(view) = Viewport::show_all([SCENE_WIDTH, SCENE_HEIGHT], [0.0; 4]) else {
+    let Some(view) = preview_viewport() else {
         return -1;
     };
     super::preview_layout::with_input(|bytes| {
