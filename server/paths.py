@@ -14,11 +14,11 @@ from .storage import StorageError, MAX_READ, list_files, safe_relative
 
 
 @lru_cache(maxsize=1024)
-def scene_asset_path(path: str) -> str:
+def scene_asset_path(path: str, *, runtime: bool = False) -> str:
     from . import scene_logic
 
     try:
-        return scene_logic.call('scene-asset-path', {'path': path})
+        return scene_logic.call('scene-asset-path', {'path': path, 'runtime': runtime})
     except ValueError as error:
         if str(error) == 'Generated':
             raise ValueError('生成素材は使用できません。Scene素材参照変換を実行してください。') from error

@@ -112,7 +112,7 @@ def _validate_structured_resource(root: Path, path: Path, checked: dict[Path, Re
         if missing:
             raise ValueError('ExportJson の参照先が見つかりません。 ' + ', '.join(missing))
         for material in dict.fromkeys(resolved):
-            relative = scene_asset_path('./' + material.relative_to(root.resolve()).as_posix())
+            relative = scene_asset_path('./' + material.relative_to(root.resolve()).as_posix(), runtime=True)
             dependency = safe_relative(root, relative, must_exist=True)
             if dependency.suffix.lower() == '.plist' or dependency.suffix.lower() in IMAGE_FORMATS:
                 error = _resource_check(root, dependency, checked).error
@@ -128,7 +128,7 @@ def _validate_structured_resource(root: Path, path: Path, checked: dict[Path, Re
         if kind == 'particle':
             texture = particle_texture_file(path, document, scene_assets=root / 'assets')
             if texture is not None:
-                relative = scene_asset_path('./' + texture.relative_to(root.resolve()).as_posix())
+                relative = scene_asset_path('./' + texture.relative_to(root.resolve()).as_posix(), runtime=True)
                 texture = safe_relative(root, relative, must_exist=True)
                 if texture.suffix.lower() not in IMAGE_FORMATS:
                     raise ValueError(f'パーティクルのテクスチャはPNGまたはJPGを指定してください。 {relative}')
@@ -146,7 +146,7 @@ def _validate_structured_resource(root: Path, path: Path, checked: dict[Path, Re
         if not isinstance(metadata, dict):
             raise ValueError('plist の metadata は辞書を指定してください。')
         texture = choose_atlas_texture(path, metadata, None, atlas.page_names, runtime=True)
-        relative = scene_asset_path('./' + texture.relative_to(root.resolve()).as_posix())
+        relative = scene_asset_path('./' + texture.relative_to(root.resolve()).as_posix(), runtime=True)
         texture = safe_relative(root, relative, must_exist=True)
         if texture.suffix.lower() not in IMAGE_FORMATS:
             raise ValueError(f'アトラスのテクスチャはPNGまたはJPGを指定してください。 {relative}')

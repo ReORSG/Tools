@@ -18,7 +18,12 @@ pub fn scene_asset_path(input: &str) -> Result<String, String> {
     let authored = request["path"].as_str().ok_or("Missing Scene asset path")?;
     let relative = authored.strip_prefix("./").unwrap_or(authored);
     let logical = format!("./{relative}");
-    let path = checked_asset_path(&logical).map_err(|error| format!("{error:?}"))?;
+    let usage = if request["runtime"].as_bool().unwrap_or_default() {
+        PathUse::Runtime
+    } else {
+        PathUse::Authoring
+    };
+    let path = AssetPath::new(&logical, usage).map_err(|error| format!("{error:?}"))?;
     serde_json::to_string(&format!("assets/{}", path.relative())).map_err(|error| error.to_string())
 }
 
