@@ -214,7 +214,7 @@ def test_disk_cache_reuses_frames_and_invalidates_on_png_change(tmp_path, monkey
     texture = tmp_path / 'assets/synthetic.png'
     stamp = texture.stat()
     os.utime(texture, ns=(stamp.st_atime_ns, stamp.st_mtime_ns + 2_000_000_000))
-    assert batch.animation_source_signature(tmp_path, file) != key[1]
+    assert batch.animation_source_signature(tmp_path, file) == key[1]
     assert batch._load_or_raster(tmp_path, entry, 0, 1, key) == first
     assert calls == 1
     Image.new('RGBA', (96, 64), (255, 0, 0, 255)).save(texture)

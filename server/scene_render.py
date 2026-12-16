@@ -196,7 +196,11 @@ def animation_source_signature(root: Path, file: Path) -> tuple[tuple[str, int, 
     from .scene_source_migration import is_generated_path
     if any(is_generated_path(str(dep)) for dep in dependencies):
         raise ValueError('ExportJsonが生成素材を参照しています。元素材を指定してください。')
-    return bridge.animation_dependency_signature((*dependencies, *folders))
+    observed = bridge.animation_dependency_signature((*dependencies, *folders))
+    # File content identifies rendered output. Directory timestamps and
+    # missing entries still matter because they can change path resolution.
+    return tuple((path, stamp if digest is None else 0, digest)
+                 for path, stamp, digest in observed)
 
 
 @lru_cache(maxsize=40)
