@@ -191,7 +191,7 @@ def animation_source_signature(root: Path, file: Path) -> tuple[tuple[str, int, 
         model = _ui_model(file)
         dependencies = _ui_dependencies(file, model)
     else:
-        model = bridge._cached_model(file, root / 'assets', '')
+        model = bridge._cached_model(file, root / 'assets', '', scene=True)
         dependencies = bridge.armature_files(file, model)
         folders = tuple(sorted(model.search_dirs))
     from .scene_source_migration import is_generated_path
@@ -212,7 +212,7 @@ def _animation_bounds_cached(path: str, motion: str, root: Path,
             raise ValueError('指定したUI Actionがありません。')
         bounds = (-model.width/2.0,-model.height/2.0,model.width/2.0,model.height/2.0)
     else:
-        model=bridge._cached_model(file,root/'assets','')
+        model=bridge._cached_model(file,root/'assets','', scene=True)
         movement=next((m for m in model.movements if m.name==motion),None)
         if movement is None:
             raise ValueError('指定したMotionが素材にありません。')
@@ -237,7 +237,7 @@ def scene_animation_info(root: Path, record: dict) -> dict:
         model = _ui_model(path)
         return {'movements': [{'name': m.name, 'duration': m.duration, 'fps': m.fps, 'loop': m.loop}
                               for m in model.movements], 'warnings': model.warnings}
-    model = bridge._cached_model(path, root / 'assets', '')
+    model = bridge._cached_model(path, root / 'assets', '', scene=True)
     return {'movements': [{'name': m.name, 'duration': m.duration, 'fps': 60, 'loop': m.loop}
                           for m in model.movements], 'warnings': model.warnings}
 
@@ -264,7 +264,7 @@ def prepare_animation_raster(root: Path, record: dict) -> dict:
             raster_width * raster_height > MAX_OUTPUT_PIXELS):
         raise ValueError('アニメーションの実寸描画が上限を超えています。画質を下げずに表示を中止しました。')
     is_ui = exportjson_family(file) == 'ui'
-    model = _ui_model(file) if is_ui else bridge._cached_model(file, root / 'assets', '')
+    model = _ui_model(file) if is_ui else bridge._cached_model(file, root / 'assets', '', scene=True)
     movement = next((m for m in model.movements if m.name == motion), None)
     if movement is None:
         raise ValueError('指定したUI Actionがありません。' if is_ui else '指定したMotionが素材にありません。')

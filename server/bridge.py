@@ -154,9 +154,9 @@ def armature_files(path, model):
                                *model.loaded_particle_plists, *sorted(model.observed_files))))
 
 
-def _cached_model(path: Path, root: Path, armature: str):
+def _cached_model(path: Path, root: Path, armature: str, *, scene: bool = False):
     """Bounded cache; invalidated if ExportJson or loaded plist/image changes."""
-    key = (str(path), str(root), armature)
+    key = (str(path), str(root), armature, scene)
     with _MODEL_LOCK:
         if key in _MODEL_CACHE:
             model, fingerprints, deps = _MODEL_CACHE[key]
@@ -172,7 +172,7 @@ def _cached_model(path: Path, root: Path, armature: str):
         source, = animation_dependency_signature((path,))
         model = viewer_core.parse_exportjson(path, armature_name=armature or None,
                                              expected_digest=source[2])
-        viewer_core.resolve_armature_images(model, allowed_root=root)
+        viewer_core.resolve_armature_images(model, allowed_root=root, scene_assets=root if scene else None)
         deps = (*armature_files(path, model), *sorted(model.search_dirs))
         fingerprints = animation_dependency_signature(deps)
         if not same_animation_revision((source,), fingerprints[:1]):

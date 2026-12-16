@@ -103,10 +103,10 @@ def test_particle_texture_creation_and_repair_invalidate_the_armature_signature(
     texture.parent.mkdir()
     (assets / 'emitter.plist').write_bytes(plistlib.dumps({
         'emitterType': 0, 'maxParticles': 1, 'particleLifespan': 1.0,
-        'textureFileName': texture.relative_to(assets).as_posix(),
+        'textureFileName': 'particles/SPRITE.PNG',
     }))
     missing = animation_source_signature(tmp_path, source)
-    assert (str(texture), -1, None) in missing
+    assert (str(texture.with_name('SPRITE.PNG')), -1, None) in missing
     texture.write_bytes(b"broken image")
     corrupt = animation_source_signature(tmp_path, source)
     assert corrupt != missing

@@ -618,13 +618,14 @@ def decode_particle_embedded_image(encoded: str | bytes) -> Image.Image:
 
 def load_particle_definition(plist_path: Path, decoded: DecodedPlist,
                              external_png: Optional[Path] = None, *,
-                             observed_files: Optional[set[Path]] = None) -> ParticleDef:
+                             observed_files: Optional[set[Path]] = None,
+                             scene_assets: Optional[Path] = None) -> ParticleDef:
     """Load particle parameters and an external or embedded texture image."""
     sheet = decoded.document
     if decoded.kind != 'particle' or not isinstance(sheet, dict):
         raise ValueError('パーティクル設定ファイルではありません')
     texture_path = particle_texture_file(plist_path, sheet, external_png,
-                                         observed_files=observed_files)
+                                         observed_files=observed_files, scene_assets=scene_assets)
     if texture_path is None:
         image = decode_particle_embedded_image(sheet['textureImageData'])
         return ParticleDef(plist_path, sheet, image, "embedded")
@@ -831,7 +832,8 @@ def resolve_armature_images(model: ArmatureModel,
                             explicit_plist: Optional[Path] = None,
                             explicit_image: Optional[Path] = None,
                             rotation: str = 'cw',
-                            allowed_root: Optional[Path] = None) -> None:
+                            allowed_root: Optional[Path] = None, *,
+                            scene_assets: Optional[Path] = None) -> None:
     """Automatically load ExportJson companion atlas + texture and sprite regions.
 
     An explicit path takes priority. The ExportJson's config_file_path and
@@ -957,7 +959,7 @@ def resolve_armature_images(model: ArmatureModel,
     for plist_path in particle_paths:
         try:
             effect = load_particle_definition(plist_path, sheets[plist_path], particle_image,
-                                              observed_files=model.observed_files)
+                                              observed_files=model.observed_files, scene_assets=scene_assets)
             for reference in particle_bindings.get(plist_path, ()):
                 model.particle_effects[reference] = effect
             loaded_particles.append(plist_path)
