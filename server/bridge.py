@@ -288,9 +288,9 @@ def validate_scene(document: dict) -> list[dict]:
     if type(document.get('version')) is not int or document['version'] != 2:
         report('error', 'Scene version 2が必要です。')
     scene = document.get('scene')
-    from .scene_documents import valid_scene_name
+    from .scene_documents import SCENE_NAME_FORMAT, valid_scene_name
     if not valid_scene_name(scene):
-        report('error', 'シーン名は半角小文字英字で始まる英小文字・数字・_（1～128文字、scene_indexは予約名）が必要です。')
+        report('error', f'シーン名は{SCENE_NAME_FORMAT}が必要です。')
     assets = document.get('assets')
     if not isinstance(assets, dict):
         report('error', 'assetsがありません。')

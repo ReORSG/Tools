@@ -1,5 +1,6 @@
 use scene_logic::fingerprint::Digest;
 use scene_logic::index::SceneId;
+use scene_logic::transition::SceneName;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub fn validate_ids(input: &str) -> Result<String, String> {
@@ -8,6 +9,9 @@ pub fn validate_ids(input: &str) -> Result<String, String> {
     let mut names = BTreeSet::new();
     let mut ids = Vec::with_capacity(entries.len());
     for (name, digest) in &entries {
+        if SceneName::new(name).is_none() {
+            return Err(format!("{name}: invalid Scene name"));
+        }
         if !names.insert(name) {
             return Err(format!("{name}: duplicate Scene name"));
         }

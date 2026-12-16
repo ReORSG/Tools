@@ -403,7 +403,7 @@ function renderExplorer(kind){explorerLimit=EXPLORER_BATCH_SIZE;state.files=[];i
  if(kind==='scene')$('[data-action=new-scene]').onclick=()=>attempt(async()=>{
   await replaceDocument('scene',async()=>(await api('/api/files?kind=scene')).files,files=>modal('新規シーン',field('new-scene-name','シーン名（同名のJSONファイルとして保存）',''),host=>{
    const name=$('#new-scene-name',host).value.trim();
-   if(!validSceneFilename(name)){notice('シーン名は半角英小文字で始まる英小文字・数字・_（1～128文字、scene_indexは予約名）で指定してください。',true);return false;}
+   if(!validSceneFilename(name)){notice(`シーン名は${SCENE_NAME_FORMAT}で指定してください。`,true);return false;}
    const path=sceneFilePath(name);
    if(files.some(f=>f.path.toLowerCase()===path.toLowerCase())){notice('同名のシーンファイルが存在します。',true);return false;}
    setDocument('scene',{data:{version:2,scene:name,assets:{background:{},bgm:{},se:{},ui:{image:{},button:{},'toggle button':{},window:{}},animation:{}},asset_order:[],critical:[],prefetch:[]},path,sha256:null,findings:[]});
@@ -529,7 +529,9 @@ async function openExplorerFile(kind,path){
  });
 }
 const SCENE_RESERVED=/^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
-function validSceneFilename(name){return typeof name==='string'&&/^[a-z][a-z0-9_]{0,127}$/.test(name)&&name!=='scene_index'&&!SCENE_RESERVED.test(name)}
+const SCENE_NAME_MAX_LENGTH=120;
+const SCENE_NAME_FORMAT=`半角英小文字で始まる英小文字・数字・_（1～${SCENE_NAME_MAX_LENGTH}文字、scene_indexは予約名）`;
+function validSceneFilename(name){return typeof name==='string'&&name.length<=SCENE_NAME_MAX_LENGTH&&/^[a-z][a-z0-9_]*$/.test(name)&&name!=='scene_index'&&!SCENE_RESERVED.test(name)}
 function sceneFilePath(name){return `out/scene/${name}.json`}
 function setDocument(tool,payload){state.doc={data:clone(payload.data),path:payload.path,hash:payload.sha256,original:clone(payload.data),findings:payload.findings||[],demo:!!payload.demo};state.docType=tool;state.dirty=false;state.pendingSceneDraft=null;state.history=[];state.future=[];state.questEnemyKey=null;state.questWave=Object.keys(payload.data).find(k=>/^wave\d+$/.test(k))||'wave1';state.sceneSelected='';if(tool==='scene'&&typeof SceneStudio!=='undefined')SceneStudio.reset()}
 function changeDoc(fn,{coalesceWith=null}={}){

@@ -104,6 +104,8 @@ def test_scene_filename_unique_from_scene_name_and_rename(tmp_path):
     assert json.loads((tmp_path/saved['path']).read_text(encoding='utf-8'))['scene']=='new_title'
     assert request(bridge,'/api/document/open',{'tool':'scene','path':saved['path']})['sha256']==saved['sha256']
     assert valid_scene_name('test_123')
+    assert valid_scene_name('a' * 120)
+    assert not valid_scene_name('a' * 121)
     assert scene_path('test_123')=='out/scene/test_123.json'
     assert read_preview_scene(tmp_path, 'new_title')['data']['scene'] == 'new_title'
     for name in ('../new_title', 'scene_index', 'NEW_TITLE', 'aux', 'new.title'):
