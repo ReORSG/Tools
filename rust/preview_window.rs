@@ -1,3 +1,4 @@
+use crate::window_raster::RasterPatch;
 use scene_logic::{
     uv::{TextureSize, UvRect},
     window::{Fill, OutputLimits, SliceMode, Window},
@@ -63,17 +64,17 @@ pub extern "C" fn window_patches(
             return 0;
         };
         for patch in geometry.patches {
-            let Some(source) = patch.uv.pixels(texture) else {
+            let Some(patch) = RasterPatch::from_plan(patch, texture) else {
                 patches.clear();
                 return 0;
             };
-            let [x, y] = source.origin();
-            let [sw, sh] = source.size();
+            let [x, y] = patch.crop.origin();
+            let [sw, sh] = patch.crop.size();
             let [dx, dy] = patch.origin;
             let [dw, dh] = patch.size;
             // Repeated axes retain the source size, while stretched axes use the destination size.
-            let tw = if patch.repetitions[0] == 1.0 { dw } else { sw };
-            let th = if patch.repetitions[1] == 1.0 { dh } else { sh };
+            let tw = if patch.repeat[0] { sw } else { dw };
+            let th = if patch.repeat[1] { sh } else { dh };
             patches.push([x, y, sw, sh, dx, dy, dw, dh, tw, th]);
         }
         OUTPUT.set(geometry.size);

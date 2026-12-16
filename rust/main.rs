@@ -24,6 +24,7 @@ mod transition_validation;
 mod uv;
 mod widget;
 mod window;
+mod window_raster;
 
 // Match the Scene files accepted by server/storage.py.
 const SCENE_FILE_LIMIT: usize = 32 * 1024 * 1024;

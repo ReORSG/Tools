@@ -33,6 +33,8 @@ mod preview_transition;
 mod preview_uv;
 mod preview_window;
 
+mod window_raster;
+
 #[cfg(target_arch = "wasm32")]
 mod preview_visibility;
 

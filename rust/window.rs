@@ -1,3 +1,4 @@
+use crate::window_raster::RasterPatch;
 use scene_logic::uv::{TextureSize, UvRect};
 use scene_logic::window::{Fill, OutputLimits, SliceMode, Window};
 
@@ -95,16 +96,14 @@ pub fn geometry(input: &str) -> Result<String, String> {
         .map_err(|error| format!("{error:?}"))?;
     let mut patches = Vec::with_capacity(plan.patches.len());
     for patch in plan.patches {
-        let crop = patch.uv.pixels(texture).ok_or("InvalidCrop")?;
-        let [x, y] = crop.origin();
-        let [w, h] = crop.size();
+        let patch = RasterPatch::from_plan(patch, texture).ok_or("InvalidCrop")?;
+        let [x, y] = patch.crop.origin();
+        let [w, h] = patch.crop.size();
+        // Pillow crops use half-open edges: far = origin + extent.
         let bounds = [x, y, x + w, y + h];
         patches.push(format!(
             "[{:?},{:?},{bounds:?},{},{}]",
-            patch.origin,
-            patch.size,
-            patch.repetitions[0] != 1.0,
-            patch.repetitions[1] != 1.0
+            patch.origin, patch.size, patch.repeat[0], patch.repeat[1]
         ));
     }
     Ok(format!("[{:?},[{}]]", plan.size, patches.join(",")))
