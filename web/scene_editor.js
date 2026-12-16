@@ -497,8 +497,11 @@ const SceneStudio=(()=>{
  // Window scale changes its raster dimensions, not the source frame thickness.
  const WINDOW_MAX_SIDE=8192,WINDOW_MAX_PIXELS=16777216;
  const windowRasters=new WeakMap();
- function roundEven(n){const lower=Math.floor(n);return n-lower===0.5?lower+(lower%2):Math.round(n);}
- function windowDimensions(record){return [roundEven(Number(record.size?.width)*Number(record.sx??1)),roundEven(Number(record.size?.height)*Number(record.sy??1))];}
+ function windowDimensions(record){
+  const core=clock();
+  return [core.window_scaled_dimension(Number(record.size?.width),Number(record.sx??1)),
+   core.window_scaled_dimension(Number(record.size?.height),Number(record.sy??1))];
+ }
  function windowSliceMode(record){return ['horizontal','vertical'].includes(record?.slice_mode)?record.slice_mode:'nine';}
  function windowSliceModeLabel(record){return ({nine:'9スライス',horizontal:'左右3スライス',vertical:'上下3スライス'})[windowSliceMode(record)];}
  function prepareWindow(record,source){
@@ -1931,7 +1934,8 @@ const SceneStudio=(()=>{
      if(image.width<3||image.height<3)throw Error('9スライスには幅・高さが各3px以上の画像が必要です。');
      if($('#new-file',host).value!==file)throw Error('素材が変更されました。再度実行してください。');
      const l=Math.max(1,Math.floor(image.width/5)),t=Math.max(1,Math.floor(image.height/5));
-     entry={...entry,file:reference,size:{width:Math.min(WINDOW_MAX_SIDE,roundEven(image.width*1.5)),height:Math.min(WINDOW_MAX_SIDE,roundEven(image.height*1.5))},slice:{left:l,right:l,top:t,bottom:t},fill:'repeat',alpha:'source'};
+     const core=clock();
+     entry={...entry,file:reference,size:{width:Math.min(WINDOW_MAX_SIDE,core.window_scaled_dimension(image.width,1.5)),height:Math.min(WINDOW_MAX_SIDE,core.window_scaled_dimension(image.height,1.5))},slice:{left:l,right:l,top:t,bottom:t},fill:'repeat',alpha:'source'};
      const error=windowGeometryError(entry,image);if(error)throw Error(error);
     }
     else Object.assign(entry,source||{file:reference});
@@ -2326,7 +2330,7 @@ const SceneStudio=(()=>{
   if(!current())return;
   const source={image,width:loaded.width,height:loaded.height};
   let draft=clone(original);
-  const border=(extent,base,scale)=>Math.max(1,Math.min(Math.floor(extent/5),Math.floor((Math.min(extent,base,roundEven(base*scale))-1)/2)));
+  const border=(extent,base,scale)=>Math.max(1,Math.min(Math.floor(extent/5),Math.floor((Math.min(extent,base,clock().window_scaled_dimension(base,scale))-1)/2)));
   const defaultLeft=border(source.width,Math.min(WINDOW_MAX_SIDE,source.width),draft.sx??1);
   const defaultTop=border(source.height,Math.min(WINDOW_MAX_SIDE,source.height),draft.sy??1);
   if(conversion){

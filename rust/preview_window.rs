@@ -11,6 +11,13 @@ thread_local! {
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn window_scaled_dimension(base: f64, scale: f64) -> f64 {
+    // The draft extent is base × scale, rounded to the nearest even pixel
+    // at ties, as in the validated SceneLogic window plan.
+    (base * scale).round_ties_even()
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn window_patches(
     width: u32,
     height: u32,
