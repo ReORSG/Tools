@@ -31,10 +31,14 @@ def test_particle_embedded_png_decodes_raw_and_wrapped_bytes():
     with Image.new('RGBA', (2, 1), (20, 40, 80, 128)) as original:
         original.save(buffer, format='PNG')
     png = buffer.getvalue()
-    for payload in (png, gzip.compress(png), base64.b64encode(png).decode('ascii')):
+    split = len(png) // 2
+    concatenated = gzip.compress(png[:split]) + gzip.compress(png[split:])
+    for payload in (png, gzip.compress(png), base64.b64encode(png).decode('ascii'), concatenated):
         with decode_particle_embedded_image(payload) as decoded:
             assert decoded.size == (2, 1)
             assert decoded.getpixel((1, 0)) == (20, 40, 80, 128)
+    with pytest.raises(ValueError, match='gzip'):
+        decode_particle_embedded_image(gzip.compress(png) + gzip.compress(b'broken')[:-4])
 
 
 def add_fixture(root: Path) -> dict:
