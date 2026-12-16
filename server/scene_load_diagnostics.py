@@ -11,7 +11,7 @@ from engines.motion.animation.viewer_core import _inflate_embedded_texture
 from engines.motion.exportjson import read_runtime_exportjson_references, resolve_dependencies
 from engines.motion.plist import choose_atlas_texture, inspect_scene_atlas, particle_texture_file
 
-from .paths import scene_asset_path, scene_image_paths
+from .paths import scene_asset_path, scene_material_paths
 from .scene_logic import call
 from .storage import safe_relative
 
@@ -42,14 +42,11 @@ def planned_resource_findings(root: Path, result: dict) -> list[dict[str, str]]:
             'message': f'ゲーム用の素材設定に問題があります。 {issue}',
         })
     resources = diagnostics['resources']
-    image_paths = list(dict.fromkeys(check['path'] for check in resources
-                                    if Path(check['path']).suffix.lower() in IMAGE_FORMATS))
-    resolved_images = {}
-    if image_paths:
-        try:
-            resolved_images = scene_image_paths(root, image_paths)
-        except (ValueError, OSError) as error:
-            resolved_images = dict.fromkeys(image_paths, {'error': str(error)})
+    paths = list(dict.fromkeys(check['path'] for check in resources))
+    try:
+        resolved_paths = scene_material_paths(root, paths)
+    except (ValueError, OSError) as error:
+        resolved_paths = dict.fromkeys(paths, {'error': str(error)})
     for check in resources:
         relative = f"assets/{check['path']}"
         purpose = '初期表示' if check['required'] else '先読み'
@@ -57,10 +54,10 @@ def planned_resource_findings(root: Path, result: dict) -> list[dict[str, str]]:
         references = ', '.join(f'{ref}（先読み）' if ref in prefetch else ref
                                for ref in check['references'])
         try:
-            resolved = resolved_images.get(check['path'])
-            if resolved is not None and 'error' in resolved:
+            resolved = resolved_paths[check['path']]
+            if 'error' in resolved:
                 raise ValueError(resolved['error'])
-            actual = f"assets/{resolved['path']}" if resolved is not None else relative
+            actual = f"assets/{resolved['path']}" if 'path' in resolved else relative
             path = safe_relative(root, actual, must_exist=True)
         except (ValueError, OSError) as error:
             findings.append({

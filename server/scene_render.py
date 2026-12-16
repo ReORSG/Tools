@@ -16,7 +16,7 @@ from typing import Any
 from PIL import Image
 from engines.motion.exportjson import exportjson_family, read_exportjson_document
 
-from .paths import checked_path, scene_asset_path, scene_image_paths
+from .paths import checked_path, scene_asset_path, scene_material_paths
 from . import bridge, scene_logic
 
 MAX_SOURCE_PIXELS = 40_000_000
@@ -32,12 +32,12 @@ def _asset_path(root: Path, raw: Any, *, suffixes: tuple[str, ...] | None = None
         raise ValueError('アセットの参照パスが不正です。')
     normalized = scene_asset_path(raw.replace('\\', '/'))
     extension = Path(normalized).suffix.lower()
-    if extension in ('.png', '.jpg'):
+    if extension in ('.png', '.jpg', '.plist', '.exportjson'):
         relative = normalized.removeprefix('assets/')
-        resolved = scene_image_paths(root, [relative])[relative]
+        resolved = scene_material_paths(root, [relative])[relative]
         if 'path' in resolved:
             normalized = f"assets/{resolved['path']}"
-        elif resolved['error'] == 'Ambiguous Scene image filename':
+        elif resolved.get('error') == 'Ambiguous Scene material filename':
             raise ValueError(resolved['error'])
     target = checked_path(root, 'image' if extension in ('.png','.jpg','.jpeg','.webp') else
                           'atlas' if extension == '.plist' else 'motion', normalized, must_exist=True)

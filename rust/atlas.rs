@@ -142,7 +142,7 @@ fn index_texture_directory(root: &Path, folder: &Path) -> Option<Filenames> {
     Some(filenames)
 }
 
-pub fn resolve_scene_image_paths(input: &str) -> Result<String, String> {
+pub fn resolve_scene_material_paths(input: &str) -> Result<String, String> {
     let request = scene_logic::json::parse_value(input)?;
     let root = Path::new(
         request["root"]
@@ -153,20 +153,25 @@ pub fn resolve_scene_image_paths(input: &str) -> Result<String, String> {
     .map_err(|error| error.to_string())?;
     let paths = request["paths"]
         .as_array()
-        .ok_or("Invalid Scene image paths")?;
+        .ok_or("Invalid Scene material paths")?;
     let mut directories = RuntimeTextureDirectories::default();
     let results = paths
         .iter()
         .map(|path| {
             let Some(relative) = path.as_str() else {
-                return serde_json::json!({"error": "Invalid Scene image path"});
+                return serde_json::json!({"error": "Invalid Scene material path"});
             };
             let candidate = format!("./assets/{relative}");
+            if !AssetPath::new(&candidate, PathUse::Authoring)
+                .is_ok_and(AssetPath::runtime_dictionary)
+            {
+                return serde_json::json!({"unsupported": true});
+            }
             let matches = directories.matches(&root, &candidate).unwrap_or_default();
             match matches.as_slice() {
-                [] => serde_json::json!({"error": "Scene image file missing"}),
+                [] => serde_json::json!({"error": "Scene material file missing"}),
                 [path] => serde_json::json!({"path": path.replace('\\', "/")}),
-                _ => serde_json::json!({"error": "Ambiguous Scene image filename"}),
+                _ => serde_json::json!({"error": "Ambiguous Scene material filename"}),
             }
         })
         .collect::<Vec<_>>();
