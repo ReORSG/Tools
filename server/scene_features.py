@@ -198,7 +198,7 @@ def validate_interactions(document: dict) -> list[dict]:
             for name, members in member_lists:
                 if len(members) != len(set(members)):
                     _issue(issues, f'{name}: membersが重複しています。')
-                for ref in members:
+                for ref in dict.fromkeys(members):
                     if ref not in scroll_refs:
                         _issue(issues, f'{name}: 対象アセットがありません: {ref}')
                     if ref in membership:

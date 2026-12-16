@@ -109,6 +109,12 @@ def test_event_scroll_members_are_valid_for_open_validate_and_save(tmp_path):
         invalid['scroll_groups']['viewport']['members'].append('ui.image.missing')
         assert any('対象アセットがありません: ui.image.missing' in issue['message'] for issue in validate_scene(invalid))
         invalid = deepcopy(doc)
+        members = invalid['scroll_groups']['viewport']['members']
+        members.append(members[0])
+        diagnostics = [issue['message'] for issue in validate_scene(invalid)]
+        assert any('membersが重複' in message for message in diagnostics)
+        assert not any('複数のグループ' in message for message in diagnostics)
+        invalid = deepcopy(doc)
         invalid['scroll_groups']['duplicate'] = deepcopy(viewport)
         assert any('複数のグループ' in issue['message'] for issue in validate_scene(invalid))
         invalid = deepcopy(doc)
