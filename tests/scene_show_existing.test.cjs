@@ -54,6 +54,25 @@ test('Scene image cache normalizes key order and distinguishes a changed UV',()=
  assert.equal(requests.length,2);
 });
 
+test('normal button raster lookup depends on validation of its other state',()=>{
+ const doc=root({});
+ const button=doc.assets.ui.button.action;
+ const requests=[];
+ const {editor}=setup(doc,{api:(route,request)=>{
+  assert.equal(route,'/api/scene/image');
+  requests.push(request);
+  return new Promise(()=>{});
+ }});
+ const entry={group:'button',item:button};
+ editor.imageFor(entry);
+ editor.imageFor(entry);
+ assert.equal(requests.length,1);
+ button.state['on push'].repeat=image('tile');
+ editor.imageFor(entry);
+ assert.equal(requests.length,2);
+ assert.equal(requests[1].state,'normal');
+});
+
 test('Scene image cache ignores both late responses and late image decodes after reset',async()=>{
  const doc=root({});
  const entry={group:'image',item:doc.assets.ui.image.a};

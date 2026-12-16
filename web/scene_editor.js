@@ -392,8 +392,18 @@ const SceneStudio=(()=>{
   return entries;
  }
  const rasterKeys=new Map();
- function signature(e,active=false){let r=e.item;let spec=e.group==='button'||e.group==='toggle button'?r.state?.[e.group==='button'?(active?'on push':'idle'):(active?'on':'off')]:r;
-  const raw=JSON.stringify({group:e.group,source:spec?.source,file:spec?.file,uv:spec?.uv,repeat:spec?.repeat,edge_layout:spec?.edge_layout,repeat_width:r.repeat_width,size:r.size,slice:r.slice,slice_mode:r.slice_mode,fill:r.fill,key:r.key,frame:e.group==='animation'?frameFor(e):0,state:active?'active':'normal'});
+ function signature(e,active=false){
+  const record=e.item;
+  const state=active?'active':'normal';
+  let parameters;
+  if(e.group==='button'){
+   // The raster endpoint validates both states before drawing the selected one.
+   parameters={states:record.state,repeat_width:record.repeat_width,press_scale:record.press_scale};
+  }else{
+   const selected=e.group==='toggle button'?record.state?.[active?'on':'off']:record;
+   parameters={source:selected?.source,file:selected?.file,uv:selected?.uv};
+  }
+  const raw=JSON.stringify({group:e.group,state,parameters});
   if(rasterKeys.has(raw))return rasterKeys.get(raw);
   const core=clock(),bytes=new TextEncoder().encode(raw),pointer=core.preview_layout_buffer(bytes.length);
   if(!pointer)return raw;
