@@ -77,6 +77,7 @@ def planned_resource_findings(root: Path, result: dict) -> list[dict[str, str]]:
 
 
 ResourceCheck = tuple[str | None, set[str], str | None]
+IMAGE_FORMATS = {'.png': 'PNG', '.jpg': 'JPEG'}
 
 
 def _resource_check(root: Path, path: Path, checked: dict[Path, ResourceCheck]) -> ResourceCheck:
@@ -103,7 +104,7 @@ def _validate_structured_resource(root: Path, path: Path, checked: dict[Path, Re
         for material in dict.fromkeys(resolved):
             relative = scene_asset_path('./' + material.relative_to(root.resolve()).as_posix())
             dependency = safe_relative(root, relative, must_exist=True)
-            if dependency.suffix.lower() == '.plist':
+            if dependency.suffix.lower() == '.plist' or dependency.suffix.lower() in IMAGE_FORMATS:
                 error, _, _ = _resource_check(root, dependency, checked)
                 if error is not None:
                     raise ValueError(f'{relative}: {error}')
@@ -118,7 +119,12 @@ def _validate_structured_resource(root: Path, path: Path, checked: dict[Path, Re
             texture = particle_texture_file(path, document, scene_assets=root / 'assets')
             if texture is not None:
                 relative = scene_asset_path('./' + texture.relative_to(root.resolve()).as_posix())
-                safe_relative(root, relative, must_exist=True)
+                texture = safe_relative(root, relative, must_exist=True)
+                if texture.suffix.lower() not in IMAGE_FORMATS:
+                    raise ValueError(f'パーティクルのテクスチャはPNGまたはJPGを指定してください。 {relative}')
+                error, _, _ = _resource_check(root, texture, checked)
+                if error is not None:
+                    raise ValueError(f'{relative}: {error}')
             return None
         if kind != 'atlas':
             raise ValueError('plist の構造をアトラスまたはパーティクルとして認識できません。')
@@ -133,16 +139,29 @@ def _validate_structured_resource(root: Path, path: Path, checked: dict[Path, Re
         texture = safe_relative(root, relative, must_exist=True)
         _check_atlas_extent(texture, atlas.extent)
         return 'external'
+    elif suffix in IMAGE_FORMATS:
+        _image_dimensions(path)
     return None
+
+
+def _image_dimensions(source: Path | BytesIO) -> tuple[int, int]:
+    try:
+        with Image.open(source) as image:
+            if isinstance(source, Path) and image.format != IMAGE_FORMATS.get(source.suffix.lower()):
+                raise ValueError(f'画像の形式と拡張子が一致しません。 {source.name}')
+            size = image.size
+            image.verify()
+    except Image.DecompressionBombError as error:
+        raise ValueError('画像サイズが上限を超えています。') from error
+    except (OSError, SyntaxError) as error:
+        label = source.name if isinstance(source, Path) else '埋め込み画像'
+        raise ValueError(f'画像ファイルの形式を検証できません。 {label}: {error}') from error
+    return size
 
 
 def _check_atlas_extent(source: Path | BytesIO, extent: list[int] | None) -> None:
     if extent is None:
         raise ValueError('アトラスのフレーム範囲を確認できません。')
-    try:
-        with Image.open(source) as image:
-            width, height = image.size
-    except Image.DecompressionBombError as error:
-        raise ValueError('アトラスの画像サイズが上限を超えています。') from error
+    width, height = _image_dimensions(source)
     if extent[0] > width or extent[1] > height:
         raise ValueError(f'アトラスのフレームが画像の範囲外です。 必要範囲 {extent[0]}×{extent[1]}、画像 {width}×{height}')

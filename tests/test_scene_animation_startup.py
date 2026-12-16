@@ -77,6 +77,14 @@ def test_scene_atlas_diagnostics_check_texture_extent(tmp_path, embedded):
             assert '必要範囲 4×4、画像 3×4' in findings[0]['message']
         else:
             assert findings == []
+    if not embedded:
+        # An existing file with the wrong encoding is still unavailable to the game.
+        with Image.new('RGB', (4, 4)) as image:
+            image.save(assets / 'hero.png', format='JPEG')
+        findings = resource_findings(tmp_path, scene)
+        assert len(findings) == 1
+        assert '初期表示' in findings[0]['message']
+        assert '画像の形式と拡張子が一致しません。 hero.png' in findings[0]['message']
 
 
 @pytest.mark.integration
