@@ -621,12 +621,11 @@ def load_particle_definition(plist_path: Path, decoded: DecodedPlist,
     sheet = decoded.document
     if decoded.kind != 'particle' or not isinstance(sheet, dict):
         raise ValueError('パーティクル設定ファイルではありません')
-    texture_path = particle_texture_file(plist_path, sheet, external_png)
+    texture_path = particle_texture_file(plist_path, sheet, external_png,
+                                         observed_files=observed_files)
     if texture_path is None:
         image = decode_particle_embedded_image(sheet['textureImageData'])
         return ParticleDef(plist_path, sheet, image, "embedded")
-    if observed_files is not None:
-        observed_files.add(texture_path)
     return ParticleDef(plist_path, sheet, _load_limited_image(texture_path), texture_path=texture_path)
 
 

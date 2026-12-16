@@ -59,11 +59,14 @@ def choose_atlas_texture(
 
 
 def particle_texture_file(plist_path: Path, settings: Mapping[str, Any],
-                          explicit: Path | None = None) -> Path | None:
+                          explicit: Path | None = None, *,
+                          observed_files: set[Path] | None = None) -> Path | None:
     embedded = settings.get('textureImageData')
     if isinstance(embedded, bytes) and embedded:
         return None
     if explicit is not None and explicit.is_file():
+        if observed_files is not None:
+            observed_files.add(explicit)
         return explicit
     name = settings.get('textureFileName')
     if isinstance(name, str) and name:
@@ -72,8 +75,13 @@ def particle_texture_file(plist_path: Path, settings: Mapping[str, Any],
         relative = scene_asset_path(f'./assets/{name}').removeprefix('assets/')
         root = plist_path.parent.resolve()
         candidate = (root / relative).resolve()
-        if root in candidate.parents and candidate.is_file():
-            return candidate
+        if root in candidate.parents:
+            # A missing texture can appear inside an existing nested directory
+            # without changing the plist directory's modification time.
+            if observed_files is not None:
+                observed_files.add(candidate)
+            if candidate.is_file():
+                return candidate
     raise FileNotFoundError('パーティクル画像がありません (textureFileName / textureImageData)')
 
 

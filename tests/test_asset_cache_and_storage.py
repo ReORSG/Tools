@@ -66,12 +66,14 @@ def test_particle_texture_creation_and_repair_invalidate_the_armature_signature(
             {'displayType': 2, 'plist': 'emitter.plist'},
         ]}]}],
     }), encoding='utf-8')
-    texture = assets / 'sprite.png'
+    texture = assets / 'particles' / 'sprite.png'
+    texture.parent.mkdir()
     (assets / 'emitter.plist').write_bytes(plistlib.dumps({
         'emitterType': 0, 'maxParticles': 1, 'particleLifespan': 1.0,
-        'textureFileName': texture.name,
+        'textureFileName': texture.relative_to(assets).as_posix(),
     }))
     missing = animation_source_signature(tmp_path, source)
+    assert (str(texture), -1, None) in missing
     texture.write_bytes(b"broken image")
     corrupt = animation_source_signature(tmp_path, source)
     assert corrupt != missing
