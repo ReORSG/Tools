@@ -83,9 +83,14 @@ pub fn edit_group(input: &str) -> Result<String, String> {
         (Some(previous), Value::Null, Value::Null) => document.remove_scroll_group(previous),
         _ => return Err("InvalidScrollGroup".into()),
     };
-    // Drafts still permit the editor's existing layout and membership repair flow.
     if matches!(&result, Err(DocumentEditError::Group(_))) {
-        return Ok("null".into());
+        // Preserve the draft repair path only when the original graph already fails validation.
+        let valid_baseline = document
+            .layout()
+            .is_ok_and(|layout| document.visibility_graph(&layout).is_ok());
+        if !valid_baseline {
+            return Ok("null".into());
+        }
     }
     asset_edit_response(raw, result)
 }
