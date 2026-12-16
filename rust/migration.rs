@@ -1,7 +1,7 @@
 use scene_logic::document::{SceneDocument, attached_text, button_transitions};
 use scene_logic::migration::{
-    Candidate, Identity, MigrationError, Source, choose_source, generated_path, legacy_rgba_header,
-    parse_legacy_identifier, rewrite_generated_sources, source_identity,
+    Candidate, Identity, MigrationError, Source, choose_source, generated_images, generated_path,
+    legacy_rgba_header, parse_legacy_identifier, rewrite_generated_sources, source_identity,
     upgrade_document_with_limit,
 };
 use scene_logic::uv::{TextureSize, UvRect};
@@ -43,6 +43,18 @@ pub fn generated_references(input: &str) -> Result<String, String> {
         })
         .collect();
     serde_json::to_string(&indices).map_err(|error| error.to_string())
+}
+
+pub fn generated_image_records(input: &str, limit: usize) -> Result<String, String> {
+    let (document, _) =
+        upgrade_document_with_limit(input, limit).map_err(|error| format!("{error:?}"))?;
+    let records = generated_images(&document)
+        .map_err(|error| format!("{}: {:?}", error.pointer, error.issue))?;
+    let entries: Vec<_> = records
+        .into_iter()
+        .map(|entry| (entry.pointer, entry.record))
+        .collect();
+    serde_json::to_string(&entries).map_err(|error| error.to_string())
 }
 
 pub fn generated_rgba_headers(input: &str) -> Result<String, String> {

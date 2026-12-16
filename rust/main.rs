@@ -91,6 +91,7 @@ fn run() -> io::Result<()> {
             "upgrade-scene"
                 | "preview-scene-document"
                 | "generated-scene-references"
+                | "generated-image-records"
                 | "scene-text-labels"
                 | "quest-scene-buttons"
         )
@@ -156,6 +157,7 @@ fn run() -> io::Result<()> {
         Some("generated-scene-references") => migration::generated_references(&input),
         Some("generated-source-identity") => migration::generated_identity(&input),
         Some("generated-rgba-headers") => migration::generated_rgba_headers(&input),
+        Some("generated-image-records") => migration::generated_image_records(&input, limit),
         Some("select-generated-source") => migration::select_generated_source(&input),
         Some("select-generated-sources") => migration::select_generated_sources(&input),
         Some("animation-raster-frames") => animation::raster_frames(&input),
