@@ -1,4 +1,15 @@
 use scene_logic::uv::{PixelRect, TextureSize, UvRect};
+use serde_json::Value;
+
+pub fn read_rect(value: &Value) -> Option<UvRect> {
+    let coords = value.as_array().filter(|coords| coords.len() == 4)?;
+    let mut edges = [0.0; 4];
+    for (edge, value) in edges.iter_mut().zip(coords) {
+        // Adapter decimals preserve the original f64 before pixel rounding.
+        *edge = value.as_f64().or_else(|| value.as_str()?.parse().ok())?;
+    }
+    UvRect::new(edges)
+}
 
 pub fn convert(input: &str) -> Result<String, String> {
     let request = scene_logic::json::parse_value(input)?;
@@ -22,15 +33,7 @@ pub fn convert(input: &str) -> Result<String, String> {
     if request["mode"] != "from_uv" {
         return Err("Unknown UV mode".into());
     }
-    let mut edges = [0.0; 4];
-    for (index, edge) in edges.iter_mut().enumerate() {
-        // Parse the adapter's round-trip decimal directly into f64 before rounding pixels.
-        *edge = request["values"][index]
-            .as_str()
-            .and_then(|value| value.parse().ok())
-            .ok_or("UvRect")?;
-    }
-    let uv = UvRect::new(edges).ok_or("UvRect")?;
+    let uv = read_rect(&request["values"]).ok_or("UvRect")?;
     let rect = uv.pixels(texture).ok_or("PixelRect")?;
     let [x, y] = rect.origin();
     let [width, height] = rect.size();

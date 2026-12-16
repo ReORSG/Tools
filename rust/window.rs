@@ -47,12 +47,7 @@ pub fn geometry(input: &str) -> Result<String, String> {
     let uv = if input["uv"].is_null() {
         UvRect::FULL
     } else {
-        let coords = input["uv"]
-            .as_array()
-            .filter(|coords| coords.len() == 4)
-            .ok_or("InvalidCrop")?;
-        let axis = |index: usize| coords[index].as_f64().ok_or("InvalidCrop");
-        UvRect::new([axis(0)?, axis(1)?, axis(2)?, axis(3)?]).ok_or("InvalidCrop")?
+        super::uv::read_rect(&input["uv"]).ok_or("InvalidCrop")?
     };
     let mode = match input["mode"].as_str() {
         Some("nine") => SliceMode::Nine,

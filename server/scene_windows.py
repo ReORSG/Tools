@@ -5,6 +5,7 @@ from functools import lru_cache
 from math import isfinite
 
 from . import scene_logic
+from .scene_uv_coordinates import roundtrip_edges
 
 
 @lru_cache(maxsize=128)
@@ -12,7 +13,8 @@ def _shared_plan(source, size, edges, scale, mode, fill, max_side, max_pixels, u
     try:
         return scene_logic.call('window-geometry', {
             'source': source, 'size': size, 'edges': edges, 'scale': scale,
-            'mode': mode, 'fill': fill, 'max_side': max_side, 'max_pixels': max_pixels, 'uv': uv,
+            'mode': mode, 'fill': fill, 'max_side': max_side, 'max_pixels': max_pixels,
+            'uv': roundtrip_edges(uv),
         })
     except ValueError as error:
         messages = {

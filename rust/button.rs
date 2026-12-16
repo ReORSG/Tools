@@ -52,13 +52,7 @@ pub fn geometry(input: &str) -> Result<String, String> {
         let uv = if uv.is_null() {
             UvRect::FULL
         } else {
-            let coords = uv.as_array().filter(|coords| coords.len() == 4)?;
-            UvRect::new([
-                coords[0].as_f64()?,
-                coords[1].as_f64()?,
-                coords[2].as_f64()?,
-                coords[3].as_f64()?,
-            ])?
+            super::uv::read_rect(uv)?
         };
         Some(Part {
             texture: TextureSize::new(dimension(dims[0].as_u64())?, dimension(dims[1].as_u64())?)?,
