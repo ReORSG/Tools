@@ -68,19 +68,14 @@ pub fn resolve_texture(input: &str) -> Result<String, String> {
         .map_err(|error| error.to_string())?;
     let candidates = external_textures(&request)?;
     match candidates.select(|candidate| {
-        if request["runtime"] == true
-            && !AssetPath::new(candidate, PathUse::Authoring)
-                .is_ok_and(AssetPath::runtime_dictionary)
-        {
-            return None;
+        if request["runtime"] == true {
+            return runtime_texture_matches(&root, candidate).unwrap_or_default();
         }
-        let candidate = candidate.strip_prefix("./assets/")?;
-        let path = root.join(candidate).canonicalize().ok()?;
-        let relative = path.strip_prefix(&root).ok()?;
-        if !path.is_file() {
-            return None;
-        }
-        relative.to_str().map(str::to_owned)
+        candidate
+            .strip_prefix("./assets/")
+            .and_then(|candidate| canonical_texture(&root, candidate))
+            .into_iter()
+            .collect()
     }) {
         Ok(path) => Ok(serde_json::json!({"path":path}).to_string()),
         Err(TextureError::Lookup(AtlasError::TextureMissing)) => Ok("{}".into()),
@@ -89,6 +84,39 @@ pub fn resolve_texture(input: &str) -> Result<String, String> {
         }
         Err(error) => Err(format!("{error:?}")),
     }
+}
+
+fn canonical_texture(root: &Path, candidate: &str) -> Option<String> {
+    let path = root.join(candidate).canonicalize().ok()?;
+    let relative = path.strip_prefix(root).ok()?;
+    path.is_file().then_some(relative.to_str()?.to_owned())
+}
+
+fn runtime_texture_matches(root: &Path, candidate: &str) -> Option<Vec<String>> {
+    let asset = AssetPath::new(candidate, PathUse::Runtime).ok()?;
+    if !asset.runtime_dictionary() {
+        return None;
+    }
+    let relative = Path::new(asset.relative());
+    let filename = relative.file_name()?.to_str()?;
+    let folder = relative.parent()?;
+    let directory = root.join(folder).canonicalize().ok()?;
+    if directory.strip_prefix(root).ok()? != folder {
+        return None;
+    }
+    Some(
+        directory
+            .read_dir()
+            .ok()?
+            .filter_map(Result::ok)
+            .filter_map(|entry| {
+                let name = entry.file_name();
+                let name = name.to_str()?;
+                (name.eq_ignore_ascii_case(filename) && entry.file_type().ok()?.is_file())
+                    .then(|| folder.join(name).to_str().map(str::to_owned))?
+            })
+            .collect(),
+    )
 }
 
 fn texture_tiers(request: &serde_json::Value) -> Result<Vec<Vec<String>>, String> {
