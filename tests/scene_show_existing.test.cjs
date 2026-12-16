@@ -14,7 +14,7 @@ const source=fs.readFileSync(path.join(__dirname,'../web/scene_editor.js'),'utf8
 const marker='return {render,reset,readEntries,';
 assert.ok(source.includes(marker));
 const instrumented=source.replace(marker,
- 'return {imageFor,beginSceneAnimation,stopSceneAnimation,sceneAnimationFrame,frameFor,editSceneAudioRegistration,audioPreviewData,playSceneSound,playSelectedPreviewBgm,pruneSceneAudio,copyAsset,pasteAsset,updateSelection,updateIsometric,previewSnapshot,switchPreviewToggle,applyInteraction,returnToEditedPreview,rewriteAssetReferences,rewriteTargetEvents,renameDocument,planDeletion,planDuplicate,planRootOrder,rewriteScrollEventReferences,normalized,render,reset,readEntries,clearPreviewPress,setPreviewPress:press=>{previewPress=press;},');
+ 'return {drawCanvas,previewHit,imageFor,beginSceneAnimation,stopSceneAnimation,sceneAnimationFrame,frameFor,editSceneAudioRegistration,audioPreviewData,playSceneSound,playSelectedPreviewBgm,pruneSceneAudio,copyAsset,pasteAsset,updateSelection,updateIsometric,previewSnapshot,switchPreviewToggle,applyInteraction,returnToEditedPreview,rewriteAssetReferences,rewriteTargetEvents,renameDocument,planDeletion,planDuplicate,planRootOrder,rewriteScrollEventReferences,normalized,render,reset,readEntries,clearPreviewPress,setPreviewPress:press=>{previewPress=press;},');
 const show=target=>({type:'show_existing',target});
 const hide=target=>({type:'hide',target});
 const image=name=>({file:'./assets/'+name+'.png',px:12,py:34,sx:1,sy:1,rotate:0});
@@ -36,6 +36,34 @@ const setup=(doc,globals={})=>{
  const click=name=>editor.switchPreviewToggle(editor.normalized().find(e=>e.group==='toggle button'&&e.name===name));
  return {editor,visible,click};
 };
+
+test('preview drawing and coalesced pointer input respect the same scroll clip',()=>{
+ const doc=root({},['a']);
+ doc.assets.ui.button={};
+ doc.assets.animation={};
+ doc.asset_order=[ref('a')];
+ doc.scroll_groups={clip:{px:12,py:34,width:32,height:32,scroll_x:true,scroll_y:true,members:doc.asset_order}};
+ const clips=[],transforms=[];
+ const context={
+  save(){},restore(){},clearRect(){},fillRect(){},strokeRect(){},setLineDash(){},
+  beginPath(){},clip(){},translate(){},
+  rect(...args){clips.push(args);},
+  transform(...args){transforms.push(args);},
+ };
+ const canvas={getContext:()=>context,getBoundingClientRect:()=>({left:17,top:43,width:640,height:360})};
+ const {editor}=setup(doc,{
+  document:{addEventListener(){},getElementById:id=>id==='scene-preview'?canvas:null},
+  api:()=>new Promise(()=>{}),
+ });
+ editor.drawCanvas('preview',false);
+ assert.deepEqual(clips,[[636,310,32,32]]);
+ assert.deepEqual(transforms,[[1,0,0,1,652,326]]);
+ const pointer=(x,y)=>({clientX:17+x/2,clientY:43+y/2,currentTarget:canvas});
+ assert.equal(editor.previewHit(pointer(668,326))?.ref,ref('a'));
+ assert.equal(editor.previewHit(pointer(669,326)),null);
+ const inside=pointer(652,326);
+ assert.equal(editor.previewHit({...inside,getCoalescedEvents:()=>[pointer(669,326)]},true),null);
+});
 
 test('Scene image cache normalizes key order and distinguishes a changed UV',()=>{
  const doc=root({});
