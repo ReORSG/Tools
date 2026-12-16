@@ -173,6 +173,7 @@ fn run() -> io::Result<()> {
         Some("animation-sprite-bounds") => animation::sprite_bounds(&input),
         Some("animation-widget-matrices") => widget::matrices(&input),
         Some("text-raster-bounds") => text::raster_bounds(&input),
+        Some("text-raster-budget") => text::raster_budget(&input),
         Some("validate-text-labels") => text::validate_labels(&input),
         Some("scene-text-labels") => text::document_labels(&input),
         Some("scroll-config-checks") => scroll_edit::config_checks(&input),

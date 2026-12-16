@@ -1,5 +1,7 @@
 use scene_logic::document::attached_text;
-use scene_logic::text::{Label, MAX_FONT_BYTES, MAX_SCENE_LABELS, Raster};
+use scene_logic::text::{
+    Label, MAX_FONT_BYTES, MAX_SCENE_LABELS, MAX_SCENE_RASTER_PIXELS, Raster, RasterBudget,
+};
 
 fn label_style(label: Label<'_>) -> serde_json::Value {
     serde_json::json!({
@@ -58,6 +60,47 @@ pub fn validate_labels(input: &str) -> Result<String, String> {
     serde_json::to_string(&results).map_err(|error| error.to_string())
 }
 
+fn measured_raster(value: &serde_json::Value) -> Option<Raster> {
+    let coords = value.as_array().filter(|coords| coords.len() == 4)?;
+    Raster::from_measured_bounds([
+        coords[0].as_f64()?,
+        coords[1].as_f64()?,
+        coords[2].as_f64()?,
+        coords[3].as_f64()?,
+    ])
+    .ok()
+}
+
+pub fn raster_budget(input: &str) -> Result<String, String> {
+    let request = scene_logic::json::parse_value(input)?;
+    let reserved = request["reserved"]
+        .as_u64()
+        .ok_or("Invalid raster budget")?;
+    let bounds = request["bounds"]
+        .as_array()
+        .filter(|bounds| bounds.len() <= MAX_SCENE_LABELS)
+        .ok_or("Invalid text bounds batch")?;
+    let mut budget = RasterBudget::from_reserved_pixels(reserved)
+        .map_err(|_| "Invalid reserved Scene raster pixels")?;
+    let mut invalid = Vec::new();
+    let mut overflow = None;
+    for (index, bounds) in bounds.iter().enumerate() {
+        let Some(raster) = measured_raster(bounds) else {
+            invalid.push(index);
+            continue;
+        };
+        if budget.reserve(raster).is_err() {
+            overflow = Some(index);
+            break;
+        }
+    }
+    Ok(serde_json::json!({
+        "reserved": budget.reserved_pixels(), "limit": MAX_SCENE_RASTER_PIXELS,
+        "invalid": invalid, "overflow": overflow,
+    })
+    .to_string())
+}
+
 pub fn raster_bounds(input: &str) -> Result<String, String> {
     let request = scene_logic::json::parse_value(input)?;
     let bounds = request
@@ -66,16 +109,7 @@ pub fn raster_bounds(input: &str) -> Result<String, String> {
         .ok_or("Invalid text bounds batch")?;
     let results = bounds
         .iter()
-        .map(|value| {
-            let coords = value.as_array().filter(|coords| coords.len() == 4)?;
-            let bounds = [
-                coords[0].as_f64()?,
-                coords[1].as_f64()?,
-                coords[2].as_f64()?,
-                coords[3].as_f64()?,
-            ];
-            Raster::from_measured_bounds(bounds).ok()
-        })
+        .map(measured_raster)
         .map(|raster| {
             raster.map_or_else(
                 || "null".to_owned(),

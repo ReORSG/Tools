@@ -14,6 +14,17 @@ const wasm=fs.readFileSync(artifacts.find(entry=>entry.executable).executable).t
 const source=fs.readFileSync(path.join(__dirname,'../web/scene_editor.js'),'utf8');
 const marker='return {render,reset,readEntries,';
 assert.ok(source.includes(marker));
+
+test('text raster budget resumes between measurement batches and accepts the exact limit',()=>{
+ const check=request=>JSON.parse(execFileSync('cargo',
+  ['run','--quiet','--offline','--locked','--','text-raster-budget'],
+  {cwd:root,input:JSON.stringify(request),encoding:'utf8'}));
+ const full=[0,0,4096,4096];
+ const start=check({reserved:0,bounds:[full,full,full]});
+ assert.equal(start.reserved,50331648);
+ assert.deepEqual(check({reserved:start.reserved,bounds:[[0,0,9000,1],full,[0,0,1,1]]}),
+  {reserved:67108864,limit:67108864,invalid:[0],overflow:2});
+});
 const instrumented=source.replace(marker,
  'return {textLabelError,textRasterKey,attachedTextCorners,attachedTextHit,drawAttachedTexts,drawImageEntry,entryCorners,localHit,drawBackdrop,planVisualConversion,applyScroll,clock,groupViewport,previewSnapshot,normalized,switchPreviewToggle,setRasterMocks:(image,text)=>{imageFor=image;textRasterFor=text;},render,reset,readEntries,');
 const label=(overrides={})=>({text:'開始',font:'./assets/font/ui.ttf',font_size:24,color:'#FF9933DD',offset_x:10,offset_y:20,...overrides});
