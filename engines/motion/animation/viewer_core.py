@@ -906,15 +906,16 @@ def resolve_armature_images(model: ArmatureModel,
             model.warnings.append('参照ファイル: 画像が見つかりません: ' + ', '.join(missing_images))
     # Metadata may have omitted one or both companion entries. Only try the
     # ExportJson's exact basename, never the first arbitrary image in a folder.
-    prefix = model.json_path.stem
-    if not plist_paths and not model.config_plists:
-        match, = resolve([f'{prefix}0.plist'])
-        if match is not None:
-            plist_paths.append(match)
-    if not image_paths and not model.config_images:
-        match, = resolve([f'{prefix}0.png'])
-        if match is not None:
-            image_paths.append(match)
+    missing = (not plist_paths and not model.config_plists, not image_paths and not model.config_images)
+    if any(missing):
+        from server.scene_logic import call
+        names = call('armature-companion-names', {'stem': model.json_path.stem})
+        targets = [(name, paths) for name, paths, absent in zip(names, (plist_paths, image_paths), missing, strict=True)
+                   if absent]
+        matches = resolve([name for name, _ in targets])
+        for (_, paths), match in zip(targets, matches, strict=True):
+            if match is not None:
+                paths.append(match)
     if explicit_plist is None:
         plist_paths.extend(path for path in model.atlas_scopes.values() if path is not None)
 

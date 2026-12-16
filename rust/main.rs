@@ -167,6 +167,7 @@ fn run() -> io::Result<()> {
         Some("animation-raster-frames") => animation::raster_frames(&input),
         Some("animation-movement-durations") => animation::movement_durations(&input),
         Some("ambiguous-animation-sprites") => animation::ambiguous_sprites(&input),
+        Some("armature-companion-names") => animation::armature_companion_names(&input),
         Some("classify-exportjson") => animation::classify_exportjson(&input),
         Some("read-exportjson") => {
             animation::read_exportjson(&input, animation::ExportJsonOutput::Document)

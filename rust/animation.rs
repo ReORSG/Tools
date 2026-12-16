@@ -143,6 +143,15 @@ pub fn dependencies(input: &str) -> Result<String, String> {
     Ok(serde_json::json!(results).to_string())
 }
 
+pub fn armature_companion_names(input: &str) -> Result<String, String> {
+    let request = scene_logic::json::parse_value(input)?;
+    let stem = request["stem"]
+        .as_str()
+        .ok_or("Invalid Armature export stem")?;
+    serde_json::to_string(&scene_logic::export::armature_companion_names(stem))
+        .map_err(|error| error.to_string())
+}
+
 pub fn ambiguous_sprites(input: &str) -> Result<String, String> {
     let request = scene_logic::json::parse_value(input)?;
     let pages = request.as_array().ok_or("Invalid sprite pages")?;
