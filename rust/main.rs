@@ -98,6 +98,7 @@ fn run() -> io::Result<()> {
                 | "generated-document-references"
                 | "scene-text-labels"
                 | "quest-scene-buttons"
+                | "draft-show-links"
         )
     ) {
         SCENE_FILE_LIMIT
@@ -198,6 +199,12 @@ fn run() -> io::Result<()> {
         Some("scene-text-labels") => text::document_labels(&input),
         Some("scroll-config-checks") => scroll_edit::config_checks(&input),
         Some("scroll-visual-index") => scroll_edit::visual_index(&input),
+        Some("draft-show-links") => scene_logic::json::parse_value_with_limit(&input, limit)
+            .and_then(|roots| {
+                let roots = roots.as_array().ok_or("Invalid Scene draft roots")?;
+                serde_json::to_string(&scene_logic::document::draft_show_links(roots))
+                    .map_err(|error| error.to_string())
+            }),
         Some("configure-toggle-group") => toggle_group::configure(&input),
         None | Some("upgrade-scene") => {
             scene_logic::migration::upgrade_document_with_limit(&input, limit)

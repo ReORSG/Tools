@@ -13,6 +13,7 @@ import pytest
 from PIL import Image, ImageDraw
 
 from server.bridge import validate_scene
+from server.scene_features import iter_scene_widgets
 from server.native_bridge import NativeBridge
 from server.native_html import build_html
 
@@ -83,6 +84,16 @@ def test_event_scroll_members_are_valid_for_open_validate_and_save(tmp_path):
             data.update(file='./assets/example.ExportJson', key='idle')
         controller['events'].append({'type': 'show', 'asset': {'group': group, 'name': name, 'layer': layer, 'data': data}})
     viewport = doc['scroll_groups']['viewport']
+    prefix = 'ui.toggle button.controller.events'
+    first_toggle = f'{prefix}[1].asset.data'
+    assert [(reference, depth) for reference, _, _, depth in iter_scene_widgets(doc) if depth] == [
+        (f'{prefix}[4].asset.data', 1),
+        (f'{prefix}[3].asset.data', 1),
+        (f'{prefix}[2].asset.data', 1),
+        (first_toggle, 1),
+        (f'{first_toggle}.events[0].asset.data', 2),
+        (f'{prefix}[0].asset.data', 1),
+    ]
     viewport['members'] += ['ui.toggle button.nested', 'ui.image.nested_image', 'ui.button.event_button', 'ui.window.event_window', 'animation.event_animation']
     path = tmp_path / 'out/scene/sample.json'
     original = json.dumps(doc).encode('utf-8')

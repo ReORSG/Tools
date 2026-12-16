@@ -116,28 +116,30 @@ def iter_scene_widgets(document):
     ui = assets.get('ui')
     if not isinstance(ui, dict):
         return
-    pending = []
+    widgets = []
     for group in WIDGET_RECORD_GROUPS:
         entries = assets.get('animation', {}) if group == 'animation' else ui.get(group, {})
         if isinstance(entries, dict):
             for name, record in entries.items():
                 if isinstance(record, dict):
                     ref = f'animation.{name}' if group == 'animation' else f'ui.{group}.{name}'
-                    pending.append((ref, group, record, 0))
+                    widgets.append((ref, group, record, 0))
+    events = [record.get('events') if group == 'toggle button' else None
+              for _, group, record, _ in widgets]
+    children = {}
+    if any(isinstance(value, list) and value for value in events):
+        for owner, index in scene_logic.call('draft-show-links', events):
+            ref, _, record, depth = widgets[owner]
+            spec = record['events'][index]['asset']
+            child = len(widgets)
+            widgets.append((f'{ref}.events[{index}].asset.data', spec['group'], spec['data'], depth + 1))
+            children.setdefault(owner, []).append(child)
+    # Keep the editor's diagnostic order while Rust resolves the child links.
+    pending = list(range(len(events)))
     while pending:
-        ref, group, record, depth = pending.pop()
-        yield ref, group, record, depth
-        if group != 'toggle button' or depth >= MAX_SHOW_DEPTH:
-            continue
-        events = record.get('events')
-        if not isinstance(events, list):
-            continue
-        for index, event in enumerate(events):
-            if not isinstance(event, dict) or event.get('type') != 'show':
-                continue
-            spec = event.get('asset')
-            if isinstance(spec, dict) and spec.get('group') in WIDGET_RECORD_GROUPS and isinstance(spec.get('data'), dict):
-                pending.append((f'{ref}.events[{index}].asset.data', spec['group'], spec['data'], depth+1))
+        slot = pending.pop()
+        yield widgets[slot]
+        pending.extend(children.get(slot, ()))
 
 
 def validate_interactions(document: dict) -> list[dict]:
