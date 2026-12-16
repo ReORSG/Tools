@@ -5,8 +5,7 @@ pub fn read_rect(value: &Value) -> Option<UvRect> {
     let coords = value.as_array().filter(|coords| coords.len() == 4)?;
     let mut edges = [0.0; 4];
     for (edge, value) in edges.iter_mut().zip(coords) {
-        // Adapter decimals preserve the original f64 before pixel rounding.
-        *edge = value.as_f64().or_else(|| value.as_str()?.parse().ok())?;
+        *edge = value.as_f64()?;
     }
     UvRect::new(edges)
 }

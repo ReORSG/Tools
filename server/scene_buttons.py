@@ -12,7 +12,6 @@ from functools import lru_cache
 from PIL import Image, ImageOps
 
 from . import scene_logic
-from .scene_uv_coordinates import roundtrip_edges
 
 MIN_PRESS_SCALE = 0.02
 DEFAULT_PRESS_SCALE = 0.9
@@ -90,7 +89,7 @@ def _shared_patches(edge_size, tile_size, width, mode, left, right, right_size, 
         return scene_logic.call('button-geometry', {
             'edge': edge_size, 'repeat': tile_size, 'width': width,
             'mode': mode, 'left': left, 'right': right, 'right_texture': right_size,
-            'uvs': [roundtrip_edges(uv) for uv in uvs],
+            'uvs': uvs,
         })
     except ValueError as error:
         labels = {
