@@ -32,7 +32,10 @@ def _shared_plan(source, size, edges, scale, mode, fill, max_side, max_pixels, u
         raise ValueError(message) from error
 
 
-def window_plan(source_size, record, *, max_side, max_pixels, uv=None):
+def window_plan(source_size, record, *, max_side, max_pixels):
+    from .scene_uv import normalized_uv
+
+    uv = normalized_uv(record['uv']) if 'source' not in record and record.get('uv') is not None else None
     size, borders = record.get('size'), record.get('slice')
     size_keys = ('width', 'height')
     border_keys = ('left', 'right', 'top', 'bottom')

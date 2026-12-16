@@ -14,7 +14,7 @@ from typing import Any
 
 from PIL import Image
 
-from .scene_render import _asset_path, MAX_SOURCE_PIXELS, MAX_OUTPUT_PIXELS, MAX_IMAGE_SIDE
+from .scene_render import _asset_path, MAX_SOURCE_PIXELS, MAX_OUTPUT_PIXELS, MAX_IMAGE_SIDE, window_source_size
 from .scene_uv_coordinates import convert
 from .scene_windows import window_plan
 
@@ -137,15 +137,9 @@ def _record_uv_errors(root, group, reference, item, issues):
             issues.append(f'{label}: {error}')
     if group == 'window':
         try:
-            source = _asset_path(root, item.get('file'),
-                                 suffixes=('.png', '.jpg', '.jpeg', '.webp'))
-            with Image.open(source) as image:
-                source_size = image.size
-                if item.get('uv') is not None and image.width * image.height > MAX_SOURCE_PIXELS:
-                    raise ValueError('元画像の画素数が上限を超えています。')
-            uv = normalized_uv(item['uv']) if item.get('uv') is not None else None
+            source_size = window_source_size(root, item, suffixes=('.png', '.jpg', '.jpeg', '.webp'))
             window_plan(source_size, item, max_side=MAX_IMAGE_SIDE,
-                        max_pixels=MAX_OUTPUT_PIXELS, uv=uv)
+                        max_pixels=MAX_OUTPUT_PIXELS)
         except (OSError, ValueError, TypeError, Image.DecompressionBombError) as error:
             issues.append(f'{reference}: {error}')
 

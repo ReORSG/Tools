@@ -55,12 +55,16 @@ def _load_source_atlas(root: Path, plist: Path, *, decoded=None, geometry=None):
     return atlas
 
 
-def window_source_size(root: Path, record: dict) -> tuple[int, int]:
-    source = _asset_path(root, record.get('file'), suffixes=('.png', '.jpg'))
+def _source_dimensions(image: Image.Image) -> tuple[int, int]:
+    if image.width * image.height > MAX_SOURCE_PIXELS:
+        raise ValueError('画像の画素数が上限を超えています。')
+    return image.size
+
+
+def window_source_size(root: Path, record: dict, *, suffixes=('.png', '.jpg')) -> tuple[int, int]:
+    source = _asset_path(root, record.get('file'), suffixes=suffixes)
     with Image.open(source) as image:
-        if image.width * image.height > MAX_SOURCE_PIXELS:
-            raise ValueError('画像の画素数が上限を超えています。')
-        return image.size
+        return _source_dimensions(image)
 
 
 def _source_image(root: Path, record: dict, *, crop: bool = True) -> Image.Image:
@@ -85,8 +89,7 @@ def _source_image(root: Path, record: dict, *, crop: bool = True) -> Image.Image
         return restore_sprite(atlas.image, frame)
     source = _asset_path(root, record.get('file'), suffixes=('.png','.jpg','.jpeg','.webp'))
     with Image.open(source) as decoded:
-        if decoded.width * decoded.height > MAX_SOURCE_PIXELS:
-            raise ValueError('画像の画素数が上限を超えています。')
+        _source_dimensions(decoded)
         result = decoded.convert('RGBA')
     uv = record.get('uv')
     if crop and uv is not None:
@@ -128,11 +131,9 @@ def _render_slice_region(tile: Image.Image, dest_size: tuple[int, int], fill: st
 
 
 def _nine_slice(source: Image.Image, record: dict) -> Image.Image:
-    from .scene_uv import normalized_uv
     from .scene_windows import window_plan
-    uv = normalized_uv(record['uv']) if 'source' not in record and record.get('uv') is not None else None
     dimensions, patches = window_plan(source.size, record, max_side=MAX_IMAGE_SIDE,
-                                      max_pixels=MAX_OUTPUT_PIXELS, uv=uv)
+                                      max_pixels=MAX_OUTPUT_PIXELS)
     result = Image.new('RGBA', tuple(dimensions), (0, 0, 0, 0))
     fill = record.get('fill', 'repeat')
     for origin, size, crop, tile_x, tile_y in patches:

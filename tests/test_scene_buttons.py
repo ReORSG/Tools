@@ -358,7 +358,9 @@ def test_embedded_image_save_validation_checks_source_without_uv():
 
 
 @pytest.mark.integration
-def test_embedded_window_save_validation_checks_cropped_source(tmp_path):
+def test_embedded_window_save_validation_checks_cropped_source(tmp_path, monkeypatch):
+    from server import scene_render
+
     assets = tmp_path / 'assets'
     assets.mkdir()
     with Image.new('RGBA', (12, 12)) as source:
@@ -375,6 +377,11 @@ def test_embedded_window_save_validation_checks_cropped_source(tmp_path):
     errors = document_uv_errors(tmp_path, doc)
     assert len(errors) == 1
     assert 'ui.toggle button.owner.events[0].asset.data' in errors[0]
+    del window['uv']
+    monkeypatch.setattr(scene_render, 'MAX_SOURCE_PIXELS', 100)
+    assert any('画素数が上限' in error for error in document_uv_errors(tmp_path, doc))
+    with pytest.raises(ValueError, match='画素数が上限'):
+        scene_image(tmp_path, 'window', window)
 
 
 @pytest.mark.integration
