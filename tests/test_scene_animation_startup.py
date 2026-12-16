@@ -51,7 +51,24 @@ def image_for_frame(sheet, frame):
         return raster.crop((x, y, x + page['tile_width'], y + page['tile_height']))
 
 
-class SceneMaterialLookupTests(unittest.TestCase):
+class SceneNativeBridgeTests(unittest.TestCase):
+    def test_scene_atlas_frame_validation_in_xml_and_binary_plists(self):
+        from engines.motion.plist import inspect_scene_atlas, load_atlas_document
+
+        for format in (plistlib.FMT_XML, plistlib.FMT_BINARY):
+            with self.subTest(format=format):
+                frames = {'hero': {'frame': '{1,2,3,4}'}}
+                data = io.BytesIO(plistlib.dumps({'frames': frames}, fmt=format))
+                atlas = inspect_scene_atlas(data)
+                self.assertEqual(atlas.frame_names, ['hero'])
+                self.assertEqual(atlas.extent, [4, 6])
+
+                frames['broken'] = {'frame': '{invalid}'}
+                encoded = plistlib.dumps({'frames': frames}, fmt=format)
+                self.assertEqual(load_atlas_document(io.BytesIO(encoded)).kind, 'atlas')
+                with self.assertRaisesRegex(ValueError, 'Invalid Scene atlas frame geometry'):
+                    load_atlas_document(io.BytesIO(encoded), runtime=True)
+
     def test_scene_image_filename_case_folds_but_directory_case_does_not(self):
         from server.paths import scene_preview_material_path
 
