@@ -1,7 +1,10 @@
 use scene_logic::{
-    asset::{AssetPath, PathError, PathUse},
+    asset::{AssetPath, ImageSource, PathError, PathUse},
     audio::{BgmSelection, BgmTarget, select_bgm},
-    document::{SceneDocument, VisualError, button_transitions, image_source},
+    document::{
+        ButtonState, RepeatEdges, SceneDocument, VisualError, VisualSources, button_appearance,
+        button_transitions, image_source, visual_sources,
+    },
     edit::{AssetRef, Kind},
     layout::SceneLayout,
     loading::{Priority, Stage},
@@ -122,6 +125,24 @@ pub fn diagnostics_for_layout(
                     check["prefetch_references"] = json!(prefetch);
                 }
             }
+            let mut sprites = BTreeMap::<_, BTreeSet<_>>::new();
+            for &reference in &references {
+                let asset = AssetRef::parse(reference)?;
+                for source in binding_images(asset.parts().0, layout.nodes[&asset].data) {
+                    if let ImageSource::PlistSprite {
+                        path: plist,
+                        sprite,
+                        ..
+                    } = source
+                        && plist.relative() == *path
+                    {
+                        sprites.entry(sprite).or_default().insert(reference);
+                    }
+                }
+            }
+            if !sprites.is_empty() {
+                check["sprites"] = json!(sprites);
+            }
             Some(check)
         })
         .collect();
@@ -134,4 +155,29 @@ pub fn diagnostics_for_layout(
         json!({"resources": checks, "transition_issue": transition_issue,
         "dependency_issues": dependency_issues}),
     )
+}
+
+fn binding_images(kind: Kind, data: &Value) -> Vec<ImageSource<'_>> {
+    let usage = PathUse::Runtime;
+    if kind == Kind::Button {
+        let Ok(button) = button_appearance(data, usage) else {
+            return Vec::new();
+        };
+        let mut images = Vec::new();
+        for state in [button.idle, button.pressed] {
+            images.push(state.primary());
+            if let ButtonState::Repeated(repeat) = state {
+                images.push(repeat.repeat);
+                if let RepeatEdges::Separate { right } = repeat.edges {
+                    images.push(right);
+                }
+            }
+        }
+        return images;
+    }
+    match visual_sources(kind, data, usage) {
+        Ok(Some(VisualSources::Image(image))) => vec![image],
+        Ok(Some(VisualSources::Toggle { off, on })) => vec![off, on],
+        _ => Vec::new(),
+    }
 }

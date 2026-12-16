@@ -23,11 +23,14 @@ class DecodedPlist(NamedTuple):
     kind: str
 
 
-def load_atlas_document(source: BinaryIO, *, validate_frames: bool = False) -> DecodedPlist:
+def load_atlas_document(source: BinaryIO, *, validate_frames: bool = False,
+                        frame_names: set[str] | None = None) -> DecodedPlist:
     if validate_frames:
         result = _read(source, binary='check-binary-scene-atlas', xml='check-xml-scene-atlas')
     else:
         result = _read(source, binary='read-binary-atlas', xml='read-xml-atlas')
+    if frame_names is not None:
+        frame_names.update(result.get('frame_names') or ())
     embedded = result['embedded']
     return DecodedPlist(_decode(result['document']),
                         None if embedded is None else bytes.fromhex(embedded), result['kind'])

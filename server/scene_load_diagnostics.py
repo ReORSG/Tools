@@ -50,27 +50,39 @@ def planned_resource_findings(root: Path, result: dict) -> list[dict[str, str]]:
                 'message': f'ゲームの{purpose}に使う素材を確認できませんでした。 {relative} ({references}) {error}',
             })
             continue
-        error = _resource_error(root, path, checked)
+        error, frames = _resource_check(root, path, checked)
         if error is not None:
             findings.append({
                 'severity': 'warning',
                 'message': f'ゲームの{purpose}に使う素材の形式または依存先に問題があります。 {relative} ({references}) {error}',
             })
+            continue
+        for sprite, bindings in check.get('sprites', {}).items():
+            if sprite not in frames:
+                findings.append({
+                    'severity': 'warning',
+                    'message': f'アトラスにスプライトがありません。 {relative} ({", ".join(bindings)}) {sprite}',
+                })
     return findings
 
 
-def _resource_error(root: Path, path: Path, checked: dict[Path, str | None]) -> str | None:
+ResourceCheck = tuple[str | None, set[str]]
+
+
+def _resource_check(root: Path, path: Path, checked: dict[Path, ResourceCheck]) -> ResourceCheck:
     if path not in checked:
+        frames: set[str] = set()
         try:
-            _validate_structured_resource(root, path, checked)
+            _validate_structured_resource(root, path, checked, frames)
         except (ValueError, OSError) as error:
-            checked[path] = str(error)
+            checked[path] = (str(error), frames)
         else:
-            checked[path] = None
+            checked[path] = (None, frames)
     return checked[path]
 
 
-def _validate_structured_resource(root: Path, path: Path, checked: dict[Path, str | None]) -> None:
+def _validate_structured_resource(root: Path, path: Path, checked: dict[Path, ResourceCheck],
+                                  frames: set[str]) -> None:
     suffix = path.suffix.lower()
     if suffix == '.exportjson':
         references = list(dict.fromkeys(read_runtime_exportjson_references(path)))
@@ -82,12 +94,12 @@ def _validate_structured_resource(root: Path, path: Path, checked: dict[Path, st
             relative = scene_asset_path('./' + material.relative_to(root.resolve()).as_posix())
             dependency = safe_relative(root, relative, must_exist=True)
             if dependency.suffix.lower() == '.plist':
-                error = _resource_error(root, dependency, checked)
+                error, _ = _resource_check(root, dependency, checked)
                 if error is not None:
                     raise ValueError(f'{relative}: {error}')
     elif suffix == '.plist':
         with path.open('rb') as source:
-            document, embedded, kind = load_atlas_document(source, validate_frames=True)
+            document, embedded, kind = load_atlas_document(source, validate_frames=True, frame_names=frames)
         if not isinstance(document, dict):
             raise ValueError('Scene の plist は辞書をルートに指定してください。')
         if kind == 'particle':

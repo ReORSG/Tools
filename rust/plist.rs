@@ -93,10 +93,16 @@ fn output(plist: &Plist, input_size: usize, mode: ReadMode) -> Result<Value, Str
     let is_atlas = matches!(plist, Plist::Object(fields) if matches!(
         fields.get("frames").map(AsRef::as_ref), Some(Plist::Object(_) | Plist::Array(_))
     ));
-    if is_atlas && matches!(mode, ReadMode::SceneAtlas) {
-        plist_frame_geometry(plist)
-            .map_err(|error| format!("Invalid Scene atlas frame geometry: {error:?}"))?;
-    }
+    let frame_names = if is_atlas && matches!(mode, ReadMode::SceneAtlas) {
+        Some(
+            plist_frame_geometry(plist)
+                .map_err(|error| format!("Invalid Scene atlas frame geometry: {error:?}"))?
+                .into_keys()
+                .collect::<Vec<_>>(),
+        )
+    } else {
+        None
+    };
     if is_atlas && let Plist::Object(fields) = plist {
         let field = embedded_field(fields);
         let bytes = match (mode, &field) {
@@ -109,7 +115,8 @@ fn output(plist: &Plist, input_size: usize, mode: ReadMode) -> Result<Value, Str
         };
         let Some(bytes) = bytes else {
             return Ok(
-                json!({"document":project(plist, &mut remaining, 0)?,"embedded":null,"kind":"atlas"}),
+                json!({"document":project(plist, &mut remaining, 0)?,"embedded":null,"kind":"atlas",
+                    "frame_names":frame_names}),
             );
         };
         let (key, _, from_metadata) = field.ok_or("Embedded atlas image missing")?;
@@ -125,7 +132,10 @@ fn output(plist: &Plist, input_size: usize, mode: ReadMode) -> Result<Value, Str
         }
         charge(&mut remaining, bytes.len())?;
         let document = project(&Plist::Object(document), &mut remaining, 0)?;
-        return Ok(json!({"document":document,"embedded":hex(bytes.as_ref()),"kind":"atlas"}));
+        return Ok(
+            json!({"document":document,"embedded":hex(bytes.as_ref()),"kind":"atlas",
+            "frame_names":frame_names}),
+        );
     }
     Ok(json!({"document":project(plist, &mut remaining, 0)?,"embedded":null,"kind":"unknown"}))
 }
