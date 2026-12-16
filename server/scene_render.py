@@ -16,7 +16,7 @@ from typing import Any
 from PIL import Image
 from engines.motion.exportjson import exportjson_family, read_exportjson_document
 
-from .paths import checked_path, scene_asset_path
+from .paths import checked_path, scene_asset_path, scene_image_paths
 from . import bridge, scene_logic
 
 MAX_SOURCE_PIXELS = 40_000_000
@@ -31,8 +31,16 @@ def _asset_path(root: Path, raw: Any, *, suffixes: tuple[str, ...] | None = None
     if not isinstance(raw, str) or not raw.strip() or len(raw) > 4096:
         raise ValueError('アセットの参照パスが不正です。')
     normalized = scene_asset_path(raw.replace('\\', '/'))
-    target = checked_path(root, 'image' if Path(normalized).suffix.lower() in ('.png','.jpg','.jpeg','.webp') else
-                          'atlas' if Path(normalized).suffix.lower() == '.plist' else 'motion', normalized, must_exist=True)
+    extension = Path(normalized).suffix.lower()
+    if extension in ('.png', '.jpg'):
+        relative = normalized.removeprefix('assets/')
+        resolved = scene_image_paths(root, [relative])[relative]
+        if 'path' in resolved:
+            normalized = f"assets/{resolved['path']}"
+        elif resolved['error'] == 'Ambiguous Scene image filename':
+            raise ValueError(resolved['error'])
+    target = checked_path(root, 'image' if extension in ('.png','.jpg','.jpeg','.webp') else
+                          'atlas' if extension == '.plist' else 'motion', normalized, must_exist=True)
     if suffixes and target.suffix.lower() not in suffixes:
         raise ValueError('この項目では指定された素材形式を使用できません。')
     return target

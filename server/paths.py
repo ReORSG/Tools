@@ -40,6 +40,15 @@ def scene_asset_path_errors(paths: Iterable[str]) -> dict[str, str]:
         errors.update((path, error) for path, error in zip(batch, results) if error is not None)
     return errors
 
+
+def scene_image_paths(root: Path, paths: list[str]) -> dict[str, dict]:
+    from . import scene_logic
+
+    results = scene_logic.call('resolve-scene-image-paths', {'root': str(root / 'assets'), 'paths': paths})
+    if len(results) != len(paths):
+        raise ValueError('画像パスの照合結果の件数が一致しません。')
+    return dict(zip(paths, results))
+
 FORMATION_CSV_PATH = 'out/data/formation/formation.csv'
 PREVIOUS_FORMATION_CSV_PATH = 'out/assets/data/formation/formation.csv'
 LEGACY_FORMATION_CSV_PATH = 'out/assets/formation/formation.csv'

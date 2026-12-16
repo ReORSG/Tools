@@ -11,7 +11,7 @@ from engines.motion.animation.viewer_core import _inflate_embedded_texture
 from engines.motion.exportjson import read_runtime_exportjson_references, resolve_dependencies
 from engines.motion.plist import choose_atlas_texture, inspect_scene_atlas, particle_texture_file
 
-from .paths import scene_asset_path
+from .paths import scene_asset_path, scene_image_paths
 from .scene_logic import call
 from .storage import safe_relative
 
@@ -47,8 +47,7 @@ def planned_resource_findings(root: Path, result: dict) -> list[dict[str, str]]:
     resolved_images = {}
     if image_paths:
         try:
-            results = call('resolve-scene-image-paths', {'root': str(root / 'assets'), 'paths': image_paths})
-            resolved_images = dict(zip(image_paths, results, strict=True))
+            resolved_images = scene_image_paths(root, image_paths)
         except (ValueError, OSError) as error:
             resolved_images = dict.fromkeys(image_paths, {'error': str(error)})
     for check in resources:

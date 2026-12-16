@@ -134,6 +134,8 @@ def test_atlas_sprite_reference_records_legacy_texture_mode(tmp_path):
                   'sprite': sprite, 'texture': 'external'}
         preview = scene_image(tmp_path, 'image', {'source': source})
         assert preview['width'] > 0 and preview['height'] > 0
+        direct = scene_image(tmp_path, 'image', {'file': './assets/SYNTHETIC.PNG'})
+        assert direct['width'] > 0 and direct['height'] > 0
         source['texture'] = 'embedded'
         with pytest.raises(ValueError, match='格納方式'):
             scene_image(tmp_path, 'image', {'source': source})
