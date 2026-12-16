@@ -58,6 +58,30 @@ pub fn matrices(input: &str) -> Result<String, String> {
                 .collect::<Result<Vec<_>, _>>()
         })
         .collect::<Result<Vec<_>, _>>()?;
+    let mut nodes = geometry
+        .iter()
+        .zip(&children)
+        .zip(&tracks)
+        .map(|((geometry, children), (base, _))| {
+            let size = pair(geometry["size"][0].as_f64(), geometry["size"][1].as_f64())
+                .ok_or("Invalid Widget size")?;
+            let anchor = pair(
+                geometry["anchor"][0].as_f64(),
+                geometry["anchor"][1].as_f64(),
+            )
+            .ok_or("Invalid Widget anchor")?;
+            Ok(Node {
+                state: *base,
+                track: Track::new(&[]).map_err(|_| "Invalid Widget track")?,
+                size,
+                anchor,
+                // The caller applies the actual raster scale after resolving the image.
+                sprite_size: size.iter().all(|side| *side > 0.0).then_some(size),
+                loading_percent: None,
+                children,
+            })
+        })
+        .collect::<Result<Vec<_>, &str>>()?;
     let output = frames
         .iter()
         .map(|frame| {
@@ -65,29 +89,9 @@ pub fn matrices(input: &str) -> Result<String, String> {
             if tracks.is_empty() {
                 return Ok("[]".to_owned());
             }
-            let nodes = geometry
-                .iter()
-                .zip(&children)
-                .zip(&tracks)
-                .map(|((geometry, children), (base, track))| {
-                    let size = pair(geometry["size"][0].as_f64(), geometry["size"][1].as_f64())
-                        .ok_or("Invalid Widget size")?;
-                    Ok(Node {
-                        state: raster_state(track.sample(*base, frame)),
-                        track: Track::new(&[]).map_err(|_| "Invalid Widget track")?,
-                        size,
-                        anchor: pair(
-                            geometry["anchor"][0].as_f64(),
-                            geometry["anchor"][1].as_f64(),
-                        )
-                        .ok_or("Invalid Widget anchor")?,
-                        // The caller applies the actual raster scale after resolving the image.
-                        sprite_size: size.iter().all(|side| *side > 0.0).then_some(size),
-                        loading_percent: None,
-                        children,
-                    })
-                })
-                .collect::<Result<Vec<_>, &str>>()?;
+            for (node, (base, track)) in nodes.iter_mut().zip(&tracks) {
+                node.state = raster_state(track.sample(*base, frame));
+            }
             let evaluated = pose(&nodes, 0, layout, 0.0, 1.0, 1, false)
                 .map_err(|error| format!("{error:?}"))?;
             let draws = evaluated
