@@ -1,5 +1,7 @@
 use super::animation_particles::ParticleTrack;
-use scene_logic::animation::{Bone, DrawProperties, Keyframe, Timeline, Transform, frame_at, pose};
+use scene_logic::animation::{
+    Bone, DrawProperties, Keyframe, Timeline, Transform, frame_at, pose_at,
+};
 use scene_logic::asset::{AssetPath, PathUse};
 use scene_logic::export::{
     Catalog, ExportDocument, ExportError, Kind, Sprite, SpriteIndex, armature_duration, classify,
@@ -292,6 +294,34 @@ pub fn bone_draws(input: &str) -> Result<String, String> {
         .iter()
         .map(ParticleTrack::parse)
         .collect::<Result<Vec<_>, _>>()?;
+    let keys = tracks
+        .iter()
+        .map(bone_keys)
+        .collect::<Result<Vec<_>, _>>()?;
+    let bones = parents
+        .iter()
+        .zip(tracks)
+        .zip(&keys)
+        .map(|((parent, track), keys)| {
+            let parent = if parent.is_null() {
+                None
+            } else {
+                Some(
+                    parent
+                        .as_u64()
+                        .and_then(|index| usize::try_from(index).ok())
+                        .ok_or("Invalid bone parent")?,
+                )
+            };
+            Ok(Bone {
+                parent,
+                rest: bone_transform(&track["rest"])?,
+                display: bone_display(track)?,
+                timeline: Timeline::from_legacy_export(keys)
+                    .map_err(|error| format!("{error:?}"))?,
+            })
+        })
+        .collect::<Result<Vec<_>, String>>()?;
     let draws = frames
         .iter()
         .map(|frame| {
@@ -299,35 +329,8 @@ pub fn bone_draws(input: &str) -> Result<String, String> {
                 .as_f64()
                 .filter(|frame| frame.is_finite())
                 .ok_or("Invalid bone frame")?;
-            let samples = tracks
-                .iter()
-                .map(|track| bone_sample(track, authored_frame))
-                .collect::<Result<Vec<_>, _>>()?;
-            let bones = parents
-                .iter()
-                .zip(tracks)
-                .zip(&samples)
-                .map(|((parent, track), sample)| {
-                    let parent = if parent.is_null() {
-                        None
-                    } else {
-                        Some(
-                            parent
-                                .as_u64()
-                                .and_then(|index| usize::try_from(index).ok())
-                                .ok_or("Invalid bone parent")?,
-                        )
-                    };
-                    Ok(Bone {
-                        parent,
-                        rest: bone_transform(&track["rest"])?,
-                        display: bone_display(track)?,
-                        timeline: Timeline::new(sample.as_slice())
-                            .map_err(|error| format!("{error:?}"))?,
-                    })
-                })
-                .collect::<Result<Vec<_>, String>>()?;
-            let evaluated = pose(&bones, 0).map_err(|error| format!("{error:?}"))?;
+            let evaluated =
+                pose_at(&bones, authored_frame).map_err(|error| format!("{error:?}"))?;
             evaluated
                 .into_iter()
                 .zip(&bones)
@@ -338,11 +341,15 @@ pub fn bone_draws(input: &str) -> Result<String, String> {
                         return Err("Non-finite bone matrix".to_owned());
                     }
                     // Quantize interpolated 8-bit channels using the Python ties-to-even rule.
-                    let color = input.timeline.sample(0).map_or([255; 4], |sample| {
-                        sample
-                            .color
-                            .map(|channel| channel.round_ties_even().clamp(0.0, 255.0) as u8)
-                    });
+                    let color =
+                        input
+                            .timeline
+                            .sample_at(authored_frame)
+                            .map_or([255; 4], |sample| {
+                                sample.color.map(|channel| {
+                                    channel.round_ties_even().clamp(0.0, 255.0) as u8
+                                })
+                            });
                     let blend = (bone.draw.blend != INVALID_BONE_BLEND).then_some(bone.draw.blend);
                     let skin = bone
                         .display
@@ -385,59 +392,25 @@ fn bone_transform(components: &serde_json::Value) -> Result<Transform, &'static 
     })
 }
 
-fn bone_sample(
-    track: &serde_json::Value,
-    authored_frame: f64,
-) -> Result<Option<Keyframe>, &'static str> {
-    let key = |entry: &serde_json::Value, frame, tween| {
-        Ok(Keyframe {
-            frame,
-            transform: bone_transform(&entry["transform"])?,
-            tween,
-            color: bone_color(entry)?,
-            display: Some(bone_display(entry)?),
-            draw: DrawProperties {
-                z: entry["z"].as_f64().ok_or("Invalid bone depth")?,
-                blend: bone_blend(entry)?,
-            },
+fn bone_keys(track: &serde_json::Value) -> Result<Vec<Keyframe>, &'static str> {
+    track["keys"]
+        .as_array()
+        .ok_or("Invalid bone keys")?
+        .iter()
+        .map(|entry| {
+            Ok(Keyframe {
+                frame: entry["frame"].as_f64().ok_or("Invalid bone key time")?,
+                transform: bone_transform(&entry["transform"])?,
+                tween: entry["tween"].as_f64(),
+                color: bone_color(entry)?,
+                display: Some(bone_display(entry)?),
+                draw: DrawProperties {
+                    z: entry["z"].as_f64().ok_or("Invalid bone depth")?,
+                    blend: bone_blend(entry)?,
+                },
+            })
         })
-    };
-    let keys = track["keys"].as_array().ok_or("Invalid bone keys")?;
-    // At duplicate times use the last current key and the first following key.
-    let next =
-        keys.partition_point(|key| key["frame"].as_f64().is_some_and(|at| at <= authored_frame));
-    let Some(current) = keys.get(next.saturating_sub(1)) else {
-        return Ok(None);
-    };
-    let tween = current["tween"].as_f64();
-    let current_key = key(current, 0.0, tween)?;
-    let (Some(_), Some(following)) = (tween, keys.get(next).filter(|_| next > 0)) else {
-        return Ok(Some(current_key));
-    };
-    let start = current["frame"].as_f64().ok_or("Invalid bone key time")?;
-    if authored_frame <= start {
-        return Ok(Some(current_key));
-    }
-    let end = following["frame"].as_f64().ok_or("Invalid bone key time")?;
-    // Sample at 1 with keys at 0 and (end - start) / (sample - start).
-    // This preserves progress without putting negative times in the pinned timeline.
-    let end_time = (end - start) / (authored_frame - start);
-    if end_time.is_nan() || end <= start {
-        return Err("Invalid bone timeline");
-    }
-    if end_time == f64::INFINITY {
-        return Ok(Some(current_key));
-    }
-    // Only the interpolated channels may reach the end before the authored key.
-    let mut following_key = key(following, end_time.max(1.0), None)?;
-    following_key.display = current_key.display;
-    following_key.draw = current_key.draw;
-    let segment = [current_key, following_key];
-    let timeline = Timeline::new(&segment).map_err(|_| "Invalid bone timeline")?;
-    Ok(timeline.sample(1).map(|sample| Keyframe {
-        frame: 0.0,
-        ..sample
-    }))
+        .collect()
 }
 
 fn bone_color(key: &serde_json::Value) -> Result<[f64; 4], &'static str> {
