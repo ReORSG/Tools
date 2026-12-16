@@ -178,7 +178,7 @@ def document_uv_errors(root: Path, document: dict) -> list[str]:
             _record_uv_errors(root, group, reference, item, issues)
     # Check both new state references and geometries, including event-added buttons.
     from .scene_buttons import iter_buttons, repeat_geometry, appearance_errors, STATE_KEYS
-    from .scene_render import _source_image
+    from .scene_render import _source_image, repeat_raster_inputs
     for label, record in iter_buttons(document):
         if not ('repeat_width' in record or 'press_scale' in record) or appearance_errors(record):
             continue
@@ -190,14 +190,14 @@ def document_uv_errors(root: Path, document: dict) -> list[str]:
             if not isinstance(part, dict):
                 continue
             try:
-                edge = _source_image(root, part)
                 if 'repeat_width' in record:
-                    tile = _source_image(root, part['repeat'])
-                    layout = part.get('edge_layout')
-                    right_size = _source_image(root, layout['right']).size if layout and layout['mode'] == 'separate' else None
-                    repeat_geometry(edge.size, tile.size, record['repeat_width'], layout, right_size)
-                elif edge.width * edge.height > MAX_OUTPUT_PIXELS:
-                    raise ValueError('画像の実寸描画が上限を超えています。')
+                    (edge, tile, right), uvs, layout = repeat_raster_inputs(root, part)
+                    repeat_geometry(edge.size, tile.size, record['repeat_width'], layout,
+                                    right.size if right is not None else None, uvs=uvs)
+                else:
+                    edge = _source_image(root, part)
+                    if edge.width * edge.height > MAX_OUTPUT_PIXELS:
+                        raise ValueError('画像の実寸描画が上限を超えています。')
             except (OSError, ValueError, TypeError, KeyError, Image.DecompressionBombError) as error:
                 issues.append(f'{label}.{key}: {error}')
     return issues

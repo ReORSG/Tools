@@ -115,8 +115,8 @@ def _repeat_patches(edge_size, tile_size, width, layout, right_size, uvs=(None, 
                            tuple(right_size) if right_size is not None else None, uvs)
 
 
-def repeat_geometry(edge_size, tile_size, width, layout=None, right_size=None):
-    return _repeat_patches(edge_size, tile_size, width, layout, right_size)[1][2]
+def repeat_geometry(edge_size, tile_size, width, layout=None, right_size=None, *, uvs=(None, None, None)):
+    return _repeat_patches(edge_size, tile_size, width, layout, right_size, uvs)[1][2]
 
 
 def compose_repeat(edge: Image.Image, tile: Image.Image, width: int, layout=None,

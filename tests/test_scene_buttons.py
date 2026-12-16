@@ -314,8 +314,8 @@ def test_cap_layout_rejects_invalid(tmp_path, invalid):
 def test_cap_layout_after_uv_and_roundtrip(tmp_path):
     doc,button=repeat_button(tmp_path)
     edge,tile=make_materials(tmp_path)
-    sheet=Image.new('RGBA',(10,12));sheet.paste(edge,(2,0));sheet.save(tmp_path/'assets/sheet.png')
-    button['state']['idle'].update(file='./assets/sheet.png',uv={'u0':.2,'v0':0,'u1':.8,'v1':1},edge_layout={'mode':'both','left':2,'right':3})
+    sheet=Image.new('RGBA',(10,24));sheet.paste(edge,(2,6));sheet.save(tmp_path/'assets/sheet.png')
+    button['state']['idle'].update(file='./assets/sheet.png',uv={'u0':.2,'v0':.25,'u1':.8,'v1':.75},edge_layout={'mode':'both','left':2,'right':3})
     button['state']['on push']['edge_layout']={'mode':'right'}
     assert not document_uv_errors(tmp_path,doc)
     assert unpack_image(scene_image(tmp_path,'button',button)).tobytes()==compose_repeat(edge,tile,23,button['state']['idle']['edge_layout']).tobytes()

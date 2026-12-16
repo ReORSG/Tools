@@ -311,6 +311,18 @@ def render_animation_raster(prepared: dict, frame: int) -> Image.Image:
             *args, opaque_background=False, bone_draws=prepared['bone_draws'][frame])
     return frame_image
 
+def repeat_raster_inputs(root: Path, state: dict):
+    from .scene_uv import normalized_uv
+
+    layout = state.get('edge_layout')
+    right = layout['right'] if layout and layout['mode'] == 'separate' else None
+    parts = (state, state['repeat'], right)
+    images = tuple(_source_image(root, part, crop=False) if part is not None else None for part in parts)
+    uvs = tuple(normalized_uv(part['uv']) if part is not None and 'source' not in part
+                and part.get('uv') is not None else None for part in parts)
+    return images, uvs, layout
+
+
 def scene_image(root: Path, group: str, record: object, state: str = 'normal', frame: int = 0, *, animation_max_side: int | None = None, require_native: bool = False) -> dict[str, object]:
     """Return preview image and authored dimensions for HTML Canvas.
 
@@ -335,15 +347,8 @@ def scene_image(root: Path, group: str, record: object, state: str = 'normal', f
         if not isinstance(selected,dict):
             raise ValueError('ボタンの画像状態が不正です。')
         if group == 'button' and 'repeat_width' in record:
-            from .scene_uv import normalized_uv
-            layout = selected.get('edge_layout')
-            right_source = layout['right'] if layout and layout['mode'] == 'separate' else None
-            sources = (selected, selected['repeat'], right_source)
-            images = [_source_image(root, source, crop=False) if source is not None else None
-                      for source in sources]
-            uvs = tuple(normalized_uv(source['uv']) if source is not None and 'source' not in source
-                        and source.get('uv') is not None else None for source in sources)
-            image=compose_repeat(images[0], images[1], record['repeat_width'], layout, images[2], uvs=uvs)
+            (edge, tile, right), uvs, layout = repeat_raster_inputs(root, selected)
+            image=compose_repeat(edge, tile, record['repeat_width'], layout, right, uvs=uvs)
         else:
             image=_source_image(root,selected)
     elif group=='animation':
