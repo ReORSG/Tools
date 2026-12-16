@@ -696,15 +696,17 @@ const SceneStudio=(()=>{
   if(!active&&data&&e.group==='button'&&Object.hasOwn(e.item,'repeat_width')&&buttonVisualActive(e,true))imageFor(e,true);
   const press=active&&e.group==='button'?buttonPressScale(e.item):1;
   const placement=spritePlacement(e);
+  const b=sourceBounds(e,data);
   const core=spriteCore(placement,press);
+  core.sprite_raster_destination(...b);
+  const destination=Array.from({length:4},(_,index)=>core.sprite_raster_value(index));
   const width=data?.width||96,height=data?.height||72;
   ctx.save();ctx.transform(...Array.from({length:6},(_,index)=>core.sprite_matrix(index)));
-  const b=sourceBounds(e,data);
   if(data&&data.status==='ready'){
-   if(data.crop)ctx.drawImage(data.image,...data.crop,b[0],-b[3],b[2]-b[0],b[3]-b[1]);
-   else ctx.drawImage(data.image,b[0],-b[3],b[2]-b[0],b[3]-b[1]);
+   if(data.crop)ctx.drawImage(data.image,...data.crop,...destination);
+   else ctx.drawImage(data.image,...destination);
   }
-  else {ctx.fillStyle='#7b8ca633';ctx.strokeStyle='#a3b9d0';ctx.setLineDash([8,6]);ctx.fillRect(b[0],-b[3],b[2]-b[0],b[3]-b[1]);ctx.strokeRect(b[0],-b[3],b[2]-b[0],b[3]-b[1]);ctx.setLineDash([]);}
+  else {ctx.fillStyle='#7b8ca633';ctx.strokeStyle='#a3b9d0';ctx.setLineDash([8,6]);ctx.fillRect(...destination);ctx.strokeRect(...destination);ctx.setLineDash([]);}
   ctx.restore();
   drawAttachedTexts(ctx,e,press);
   return {...placement,width,height,bounds:b,missing:!data};

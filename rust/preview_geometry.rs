@@ -13,9 +13,18 @@ pub(crate) fn sprite_placement_matrix() -> Affine {
     SPRITE_INPUT.get()
 }
 
+pub(crate) fn sprite_local_bounds([left, bottom, right, top]: [f64; 4]) -> Rect {
+    // Local size is the difference between far and near edges.
+    Rect {
+        origin: [left, bottom],
+        size: [right - left, top - bottom],
+    }
+}
+
 thread_local! {
     static SPRITE: Cell<Affine> = const { Cell::new(Affine::IDENTITY) };
     static SPRITE_INPUT: Cell<Affine> = const { Cell::new(Affine::IDENTITY) };
+    static SPRITE_DESTINATION: Cell<[f64; 4]> = const { Cell::new([0.0; 4]) };
     static COVER: Cell<[f64; 4]> = const { Cell::new([0.0; 4]) };
     static CAMERA: Cell<Affine> = const { Cell::new(Affine::IDENTITY) };
     static POINTER: Cell<[f64; 4]> = const { Cell::new([0.0; 4]) };
@@ -86,16 +95,27 @@ pub extern "C" fn sprite_matrix(index: usize) -> f64 {
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn sprite_raster_destination(left: f64, bottom: f64, right: f64, top: f64) {
+    let rect = sprite_local_bounds([left, bottom, right, top]);
+    let [width, height] = rect.size;
+    // Raster Y grows down from the local top edge.
+    let [x, y] = RASTER_TO_LOCAL.project([left, top]);
+    SPRITE_DESTINATION.set([x, y, width, height]);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sprite_raster_value(index: usize) -> f64 {
+    SPRITE_DESTINATION.get()[index]
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn sprite_project(x: f64, y: f64, axis: usize) -> f64 {
     WORLD_TO_CANVAS.compose(SPRITE.get()).project([x, y])[axis]
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sprite_hit(x: f64, y: f64, left: f64, bottom: f64, right: f64, top: f64) -> u32 {
-    let rect = Rect {
-        origin: [left, bottom],
-        size: [right - left, top - bottom],
-    };
+    let rect = sprite_local_bounds([left, bottom, right, top]);
     u32::from(
         WORLD_TO_CANVAS
             .compose(SPRITE_INPUT.get())
@@ -182,14 +202,11 @@ fn apply_scroll(placement: &mut Placement, group: ScrollViewport, [x, y]: [f64; 
     true
 }
 
-fn hit_placement(matrix: Affine, [left, bottom, right, top]: [f64; 4]) -> Placement {
+fn hit_placement(matrix: Affine, bounds: [f64; 4]) -> Placement {
     Placement {
         draw: matrix,
         input: matrix,
-        local_bounds: Rect {
-            origin: [left, bottom],
-            size: [right - left, top - bottom],
-        },
+        local_bounds: sprite_local_bounds(bounds),
         scroll_clip: None,
         visible: true,
         enabled: true,

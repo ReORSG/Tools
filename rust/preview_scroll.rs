@@ -1,4 +1,6 @@
-use crate::preview_geometry::{RASTER_TO_LOCAL, WORLD_TO_CANVAS, sprite_placement_matrix};
+use crate::preview_geometry::{
+    RASTER_TO_LOCAL, WORLD_TO_CANVAS, sprite_local_bounds, sprite_placement_matrix,
+};
 use crate::scroll_policy::command_changes;
 use scene_logic::drawing::{ContentBounds, Rect};
 use scene_logic::geometry::{Affine, SCENE_HEIGHT, SCENE_WIDTH, Viewport};
@@ -194,11 +196,7 @@ pub extern "C" fn scroll_content_sprite(left: f64, bottom: f64, right: f64, top:
     let Some(mut geometry) = SCROLL.get() else {
         return;
     };
-    // The local rectangle extent is the far edge minus the near edge.
-    let rect = Rect {
-        origin: [left, bottom],
-        size: [right - left, top - bottom],
-    };
+    let rect = sprite_local_bounds([left, bottom, right, top]);
     if geometry
         .content
         .include_transformed(rect, sprite_placement_matrix())
