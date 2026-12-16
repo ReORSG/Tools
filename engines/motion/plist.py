@@ -96,9 +96,10 @@ def particle_texture_file(plist_path: Path, settings: Mapping[str, Any],
         if scene_assets is not None:
             root = scene_assets.resolve()
             request['plist'] = './assets/' + plist_path.resolve().relative_to(root).as_posix()
+            request['root'] = str(root)
         relative = call('particle-texture-path', request)
-        candidate = (root / relative).resolve()
-        if directory in candidate.parents:
+        candidate = (root / relative).resolve() if relative is not None else None
+        if candidate is not None and directory in candidate.parents:
             # A missing texture can appear inside an existing nested directory
             # without changing the plist directory's modification time.
             if observed_files is not None:

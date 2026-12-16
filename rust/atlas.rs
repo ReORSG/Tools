@@ -92,7 +92,7 @@ fn canonical_texture(root: &Path, candidate: &str) -> Option<String> {
     path.is_file().then_some(relative.to_str()?.to_owned())
 }
 
-fn runtime_texture_matches(root: &Path, candidate: &str) -> Option<Vec<String>> {
+pub(crate) fn runtime_texture_matches(root: &Path, candidate: &str) -> Option<Vec<String>> {
     let asset = AssetPath::new(candidate, PathUse::Runtime).ok()?;
     if !asset.runtime_dictionary() {
         return None;

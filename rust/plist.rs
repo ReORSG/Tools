@@ -9,6 +9,7 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fmt::Write;
 use std::io::{self, Read};
+use std::path::Path;
 use std::rc::Rc;
 
 const MAX_PLIST_BYTES: usize = 20 * 1024 * 1024;
@@ -34,6 +35,17 @@ pub fn particle_texture_path(input: &str) -> Result<String, String> {
     let checked = AssetPath::new(&path, usage).map_err(|_| "Invalid particle asset path")?;
     if usage == PathUse::Runtime && !checked.is_one_of(&["png", "jpg"]) {
         return Err("Unsupported Scene particle texture format".into());
+    }
+    if let Some(root) = request.get("root") {
+        let root = Path::new(root.as_str().ok_or("Invalid particle asset directory")?)
+            .canonicalize()
+            .map_err(|error| error.to_string())?;
+        let matches = super::atlas::runtime_texture_matches(&root, &path).unwrap_or_default();
+        return match matches.as_slice() {
+            [] => Ok("null".into()),
+            [relative] => serde_json::to_string(relative).map_err(|error| error.to_string()),
+            _ => Err("Ambiguous Scene particle texture".into()),
+        };
     }
     serde_json::to_string(checked.relative()).map_err(|error| error.to_string())
 }
