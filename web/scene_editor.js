@@ -553,7 +553,7 @@ const SceneStudio=(()=>{
   return '倍率またはスライス画像の描画領域が不正です。';
  }
  function repeatPattern(ctx,tile,dx,dy,dw,dh){ctx.save();ctx.translate(dx,dy);ctx.fillStyle=ctx.createPattern(tile,'repeat');ctx.fillRect(0,0,dw,dh);ctx.restore();}
- function scaledTile(source,sx,sy,sw,sh,dw,dh){const tile=document.createElement('canvas');tile.width=Math.max(1,dw);tile.height=Math.max(1,dh);const tc=tile.getContext('2d');tc.imageSmoothingEnabled=false;tc.drawImage(source.image,sx,sy,sw,sh,0,0,tile.width,tile.height);return tile;}
+ function scaledTile(source,sx,sy,sw,sh,dw,dh){const tile=document.createElement('canvas');tile.width=Math.max(1,dw);tile.height=Math.max(1,dh);const tc=tile.getContext('2d');tc.imageSmoothingEnabled=true;tc.imageSmoothingQuality='low';tc.drawImage(source.image,sx,sy,sw,sh,0,0,tile.width,tile.height);return tile;}
  function windowRaster(record,source){
   const error=windowGeometryError(record,source);if(error)throw Error(error);
   const core=clock();
@@ -562,7 +562,7 @@ const SceneStudio=(()=>{
   const key=JSON.stringify([w,h,l,r,t,b,fill,mode]);
   const cached=windowRasters.get(record);if(cached?.key===key&&cached.source===source.image)return cached.canvas;
   const canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;
-  const ctx=canvas.getContext('2d');ctx.imageSmoothingEnabled=false;
+  const ctx=canvas.getContext('2d');ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='low';
   const count=core.window_patch_count();
   for(let patch=0;patch<count;patch++){
    const [x,y,sw,sh,dx,dy,dw,dh,tw,th]=Array.from({length:10},(_,field)=>core.window_patch_value(patch,field));
@@ -2407,7 +2407,7 @@ const SceneStudio=(()=>{
    if(error){result.width=1;result.height=1;node('result-size').textContent='入力値を確認してください。';return;}
    const raster=windowRaster(draft,source),factor=Math.min(1,520/raster.width,320/raster.height);
    result.width=Math.max(1,Math.round(raster.width*factor));result.height=Math.max(1,Math.round(raster.height*factor));
-   const target=result.getContext('2d');target.imageSmoothingEnabled=false;target.clearRect(0,0,result.width,result.height);target.drawImage(raster,0,0,result.width,result.height);
+   const target=result.getContext('2d');target.imageSmoothingEnabled=true;target.imageSmoothingQuality='low';target.clearRect(0,0,result.width,result.height);target.drawImage(raster,0,0,result.width,result.height);
    node('result-size').textContent=`実際の表示サイズ ${raster.width} × ${raster.height} px（倍率適用後）`;
   }
   function schedule(){if(!scheduled){scheduled=true;requestAnimationFrame(draw);}}

@@ -24,7 +24,7 @@ MAX_OUTPUT_PIXELS = 16_777_216
 MAX_SCENE_WIDGET_JSON_BYTES = 12_000_000
 MAX_IMAGE_SIDE = 8192
 RESAMPLE = getattr(Image, 'Resampling', Image).BICUBIC
-NEAREST = getattr(Image, 'Resampling', Image).NEAREST
+BILINEAR = getattr(Image, 'Resampling', Image).BILINEAR
 
 
 def _asset_path(root: Path, raw: Any, *, suffixes: tuple[str, ...] | None = None) -> Path:
@@ -121,12 +121,12 @@ def _render_slice_region(tile: Image.Image, dest_size: tuple[int, int], fill: st
                          tile_x: bool, tile_y: bool) -> Image.Image:
     width, height = dest_size
     if fill == 'stretch':
-        return tile.resize((width, height), NEAREST)
+        return tile.resize((width, height), BILINEAR)
     work = tile
     if not tile_x and work.width != width:
-        work = work.resize((width, work.height), NEAREST)
+        work = work.resize((width, work.height), BILINEAR)
     if not tile_y and work.height != height:
-        work = work.resize((work.width, height), NEAREST)
+        work = work.resize((work.width, height), BILINEAR)
     return _tile_native(work, width, height)
 
 
