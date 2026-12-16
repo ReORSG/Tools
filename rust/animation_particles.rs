@@ -56,7 +56,14 @@ impl ParticleTrack {
         let timeline =
             Timeline::from_legacy_export(&self.keys).map_err(|error| format!("{error:?}"))?;
         let particles = emitter
-            .sample_visible(&timeline, self.default, frame, *texture, bone.matrix)
+            .sample_visible(
+                &timeline,
+                self.default,
+                self.displays.len(),
+                frame,
+                *texture,
+                bone.matrix,
+            )
             .map_err(|error| format!("Cannot sample particle emitter: {error:?}"))?;
         Ok(particles
             .into_iter()
