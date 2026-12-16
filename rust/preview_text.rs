@@ -86,15 +86,16 @@ pub extern "C" fn text_matrix(index: usize) -> f64 {
 #[unsafe(no_mangle)]
 pub extern "C" fn text_corner(index: usize, axis: usize) -> f64 {
     let geometry = LABEL.get().expect("missing label geometry");
+    let corners = geometry.bounds.corners();
+    geometry.matrix.project(corners[[0, 1, 3, 2][index]])[axis]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn text_destination(index: usize) -> f64 {
+    let geometry = LABEL.get().expect("missing label geometry");
     let [x, y] = geometry.bounds.origin;
     let [width, height] = geometry.bounds.size;
-    let corners = [
-        [x, y],
-        [x + width, y],
-        [x + width, y + height],
-        [x, y + height],
-    ];
-    geometry.matrix.project(corners[index])[axis]
+    [x, y, width, height][index]
 }
 
 #[unsafe(no_mangle)]

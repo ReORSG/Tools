@@ -720,7 +720,7 @@ const SceneStudio=(()=>{
    const core=textGeometry(e,label,raster,press);
    if(!core)continue;
    ctx.save();ctx.transform(...Array.from({length:6},(_,index)=>core.text_matrix(index)));
-   ctx.drawImage(raster.image,-raster.width/2,-raster.height/2,raster.width,raster.height);ctx.restore();
+   ctx.drawImage(raster.image,...Array.from({length:4},(_,index)=>core.text_destination(index)));ctx.restore();
   }
  }
  function attachedTextCorners(e){
