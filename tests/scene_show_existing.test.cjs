@@ -226,6 +226,28 @@ test('clearing a preview press releases browser capture once',()=>{
  editor.clearPreviewPress();
  assert.deepEqual(released,[7]);
 });
+test('preview button requests audio only for its exact registered effect',async()=>{
+ const doc=root({});
+ doc.assets.se={click:{file:'./assets/click.wav'}};
+ const requests=[],notices=[];
+ const {editor}=setup(doc,{
+  notice(message){notices.push(message);},
+  api(query){requests.push(query);return new Promise(()=>{});},
+ });
+ const button=editor.readEntries().find(entry=>entry.name==='action');
+ editor.applyInteraction(button);
+ assert.deepEqual(requests,[]);
+ button.item.se='Click';
+ editor.applyInteraction(button);
+ assert.deepEqual(requests,[]);
+ assert.match(notices.at(-1),/Click/);
+ button.item.se='click';
+ editor.applyInteraction(button);
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(requests.length,1);
+ assert.match(requests[0],/click\.wav/);
+});
+
 test('audio preview revalidates cached bytes and shares pending requests',async()=>{
  const requests=[];
  const old={sha256:'a'.repeat(64),uri:'data:audio/wav;base64,AA=='};
