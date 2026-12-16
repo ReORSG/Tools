@@ -19,10 +19,19 @@ fn preview_json(bytes: &[u8]) -> Option<Value> {
     scene_logic::json::parse_value(std::str::from_utf8(bytes).ok()?).ok()
 }
 
+fn preview_scene_name(bytes: &[u8]) -> Option<SceneName<'_>> {
+    SceneName::new(std::str::from_utf8(bytes).ok()?)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn preview_scene_name_valid() -> bool {
+    super::preview_layout::with_input(|bytes| preview_scene_name(bytes).is_some())
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn preview_route_begin() -> u64 {
     super::preview_layout::with_input(|bytes| {
-        let Some(scene) = std::str::from_utf8(bytes).ok().and_then(SceneName::new) else {
+        let Some(scene) = preview_scene_name(bytes) else {
             return 0;
         };
         NAVIGATION.with_borrow_mut(|controller| {
@@ -48,7 +57,7 @@ pub extern "C" fn preview_route_pending(request: u64) -> bool {
 #[unsafe(no_mangle)]
 pub extern "C" fn preview_route_commit(request: u64) -> bool {
     super::preview_layout::with_input(|bytes| {
-        let Some(scene) = std::str::from_utf8(bytes).ok().and_then(SceneName::new) else {
+        let Some(scene) = preview_scene_name(bytes) else {
             return false;
         };
         NAVIGATION.with_borrow_mut(|controller| {
