@@ -323,7 +323,11 @@ const SceneStudio=(()=>{
   const {player,name,source,effect}=request;
   playingAudio.set(player,{type,name,source,sha256,effect});
   request.effect=0;
-  const release=()=>{if(!untrackScenePlayer(player))return;if(type==='bgm'){activeBgmName='';updateAudioControls();}};
+  const release=()=>{
+   if(!untrackScenePlayer(player))return;
+   releasePlayer(player);
+   if(type==='bgm'){activeBgmName='';updateAudioControls();}
+  };
   player.addEventListener('ended',release,{once:true});player.addEventListener('error',release,{once:true});
  }
  function playSelectedPreviewBgm(name=previewBgmName){

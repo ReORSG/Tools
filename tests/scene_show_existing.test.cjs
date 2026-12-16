@@ -319,6 +319,36 @@ test('editing an effect source while playback starts discards the old player',as
  assert.equal(player.src,'');
 });
 
+test('preview keeps music outside the effect limit and releases terminal players',async()=>{
+ const doc=root({});
+ doc.assets.bgm={theme:{file:'./assets/theme.wav'}};
+ doc.assets.se={click:{file:'./assets/click.wav'}};
+ const players=[];
+ class Audio extends EventTarget {
+  constructor(uri){super();this.src=uri;this.readyState=3;this.paused=true;players.push(this);}
+  play(){this.paused=false;}
+  pause(){this.paused=true;}
+ }
+ const {editor}=setup(doc,{Audio,setTimeout,clearTimeout,notice(){},
+  document:{addEventListener(){},getElementById(){return null;}},
+  state:{route:'scene',doc:{data:doc}},
+  api:async()=>({uri:'data:audio/wav;base64,AA==',sha256:'a'.repeat(64)}),
+ });
+ await editor.playSceneSound('theme','bgm');
+ await Promise.all(Array.from({length:6},()=>editor.playSceneSound('click')));
+ const [music,effect]=players;
+ assert.equal(players.length,6);
+ assert.equal(music.paused,false);
+ effect.dispatchEvent(new Event('error'));
+ assert.equal(effect.src,'');
+ await editor.playSceneSound('click');
+ assert.equal(players.length,7);
+ effect.dispatchEvent(new Event('ended'));
+ await editor.playSceneSound('click');
+ assert.equal(players.length,7);
+ assert.equal(music.paused,false);
+});
+
 test('preview navigation with no selected BGM keeps music and stops effects',async()=>{
  const doc=root({});
  doc.assets.bgm={theme:{file:'./assets/theme.wav'}};
