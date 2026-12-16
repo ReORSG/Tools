@@ -46,8 +46,10 @@ def image_for_frame(sheet, frame):
 
 @pytest.mark.integration
 @pytest.mark.parametrize('embedded', [False, True])
-def test_scene_atlas_diagnostics_check_texture_extent(tmp_path, embedded):
-    from server.scene_load_diagnostics import resource_findings
+def test_scene_atlas_diagnostics_check_texture_extent(tmp_path, embedded, monkeypatch):
+    from server import scene_load_diagnostics
+
+    resource_findings = scene_load_diagnostics.resource_findings
 
     assets = tmp_path / 'assets'
     assets.mkdir()
@@ -85,6 +87,20 @@ def test_scene_atlas_diagnostics_check_texture_extent(tmp_path, embedded):
         assert len(findings) == 1
         assert '初期表示' in findings[0]['message']
         assert '画像の形式と拡張子が一致しません。 hero.png' in findings[0]['message']
+        with Image.new('RGBA', (4, 4)) as image:
+            image.save(assets / 'hero.png')
+        scene['assets']['ui']['image']['direct'] = {'file': './assets/hero.png'}
+        scene['asset_order'].append('ui.image.direct')
+        verified = []
+        read_dimensions = scene_load_diagnostics._image_dimensions
+
+        def capture_dimensions(source):
+            verified.append(source)
+            return read_dimensions(source)
+
+        monkeypatch.setattr(scene_load_diagnostics, '_image_dimensions', capture_dimensions)
+        assert resource_findings(tmp_path, scene) == []
+        assert verified == [assets / 'hero.png']
 
 
 @pytest.mark.integration

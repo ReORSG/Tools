@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from io import BytesIO
 from pathlib import Path
+from typing import NamedTuple
 
 from PIL import Image
 
@@ -54,29 +55,35 @@ def planned_resource_findings(root: Path, result: dict) -> list[dict[str, str]]:
                 'message': f'ゲームの{purpose}に使う素材を確認できませんでした。 {relative} ({references}) {error}',
             })
             continue
-        error, frames, storage = _resource_check(root, path, checked)
-        if error is not None:
+        resource = _resource_check(root, path, checked)
+        if resource.error is not None:
             findings.append({
                 'severity': 'warning',
-                'message': f'ゲームの{purpose}に使う素材の形式または依存先に問題があります。 {relative} ({references}) {error}',
+                'message': f'ゲームの{purpose}に使う素材の形式または依存先に問題があります。 {relative} ({references}) {resource.error}',
             })
             continue
         for sprite, bindings in check.get('sprites', {}).items():
-            if sprite not in frames:
+            if sprite not in resource.frames:
                 findings.append({
                     'severity': 'warning',
                     'message': f'アトラスにスプライトがありません。 {relative} ({", ".join(bindings)}) {sprite}',
                 })
         for mode, bindings in check.get('texture_storage', {}).items():
-            if storage is not None and mode != storage:
+            if resource.storage is not None and mode != resource.storage:
                 findings.append({
                     'severity': 'warning',
-                    'message': f'アトラスのテクスチャ格納形式が指定と一致しません。 {relative} ({", ".join(bindings)}) {mode} / {storage}',
+                    'message': f'アトラスのテクスチャ格納形式が指定と一致しません。 {relative} ({", ".join(bindings)}) {mode} / {resource.storage}',
                 })
     return findings
 
 
-ResourceCheck = tuple[str | None, set[str], str | None]
+class ResourceCheck(NamedTuple):
+    error: str | None
+    frames: set[str]
+    storage: str | None = None
+    image_size: tuple[int, int] | None = None
+
+
 IMAGE_FORMATS = {'.png': 'PNG', '.jpg': 'JPEG'}
 
 
@@ -84,11 +91,14 @@ def _resource_check(root: Path, path: Path, checked: dict[Path, ResourceCheck]) 
     if path not in checked:
         frames: set[str] = set()
         try:
-            storage = _validate_structured_resource(root, path, checked, frames)
+            if path.suffix.lower() in IMAGE_FORMATS:
+                result = ResourceCheck(None, frames, image_size=_image_dimensions(path))
+            else:
+                storage = _validate_structured_resource(root, path, checked, frames)
+                result = ResourceCheck(None, frames, storage)
         except (ValueError, OSError) as error:
-            checked[path] = (str(error), frames, None)
-        else:
-            checked[path] = (None, frames, storage)
+            result = ResourceCheck(str(error), frames)
+        checked[path] = result
     return checked[path]
 
 
@@ -105,7 +115,7 @@ def _validate_structured_resource(root: Path, path: Path, checked: dict[Path, Re
             relative = scene_asset_path('./' + material.relative_to(root.resolve()).as_posix())
             dependency = safe_relative(root, relative, must_exist=True)
             if dependency.suffix.lower() == '.plist' or dependency.suffix.lower() in IMAGE_FORMATS:
-                error, _, _ = _resource_check(root, dependency, checked)
+                error = _resource_check(root, dependency, checked).error
                 if error is not None:
                     raise ValueError(f'{relative}: {error}')
     elif suffix == '.plist':
@@ -122,14 +132,15 @@ def _validate_structured_resource(root: Path, path: Path, checked: dict[Path, Re
                 texture = safe_relative(root, relative, must_exist=True)
                 if texture.suffix.lower() not in IMAGE_FORMATS:
                     raise ValueError(f'パーティクルのテクスチャはPNGまたはJPGを指定してください。 {relative}')
-                error, _, _ = _resource_check(root, texture, checked)
+                error = _resource_check(root, texture, checked).error
                 if error is not None:
                     raise ValueError(f'{relative}: {error}')
             return None
         if kind != 'atlas':
             raise ValueError('plist の構造をアトラスまたはパーティクルとして認識できません。')
         if embedded is not None:
-            _check_atlas_extent(BytesIO(_inflate_embedded_texture(embedded)), atlas.extent)
+            _check_atlas_extent(_image_dimensions(BytesIO(_inflate_embedded_texture(embedded))),
+                                atlas.extent)
             return 'embedded'
         metadata = document.get('metadata', {})
         if not isinstance(metadata, dict):
@@ -137,10 +148,13 @@ def _validate_structured_resource(root: Path, path: Path, checked: dict[Path, Re
         texture = choose_atlas_texture(path, metadata, None, atlas.page_names, runtime=True)
         relative = scene_asset_path('./' + texture.relative_to(root.resolve()).as_posix())
         texture = safe_relative(root, relative, must_exist=True)
-        _check_atlas_extent(texture, atlas.extent)
+        if texture.suffix.lower() not in IMAGE_FORMATS:
+            raise ValueError(f'アトラスのテクスチャはPNGまたはJPGを指定してください。 {relative}')
+        resource = _resource_check(root, texture, checked)
+        if resource.error is not None:
+            raise ValueError(f'{relative}: {resource.error}')
+        _check_atlas_extent(resource.image_size, atlas.extent)
         return 'external'
-    elif suffix in IMAGE_FORMATS:
-        _image_dimensions(path)
     return None
 
 
@@ -159,9 +173,11 @@ def _image_dimensions(source: Path | BytesIO) -> tuple[int, int]:
     return size
 
 
-def _check_atlas_extent(source: Path | BytesIO, extent: list[int] | None) -> None:
+def _check_atlas_extent(size: tuple[int, int] | None, extent: list[int] | None) -> None:
     if extent is None:
         raise ValueError('アトラスのフレーム範囲を確認できません。')
-    width, height = _image_dimensions(source)
+    if size is None:
+        raise ValueError('アトラスの画像寸法を確認できません。')
+    width, height = size
     if extent[0] > width or extent[1] > height:
         raise ValueError(f'アトラスのフレームが画像の範囲外です。 必要範囲 {extent[0]}×{extent[1]}、画像 {width}×{height}')
