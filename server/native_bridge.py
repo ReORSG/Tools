@@ -19,7 +19,8 @@ from . import bridge, asset_dictionary, quest_index
 from engines.quest.quest_core import QuestError
 from .drafts import save_draft, load_draft, delete_draft
 from .formation_csv import normalize_studio_csv
-from .paths import FORMATION_CSV_PATH, prepare_directories, checked_path, files_for, scene_material_folder
+from .paths import (FORMATION_CSV_PATH, prepare_directories, checked_path, files_for,
+                    scene_material_folder, scene_preview_material_path)
 from .storage import StorageError, MAX_READ, atomic_write, read_bytes, safe_relative, sha256
 
 READ_OPERATIONS = frozenset({
@@ -597,6 +598,8 @@ class NativeBridge:
 
         if operation == '/api/audio/preview':
             path = _q(query, 'path')
+            if _q(query, 'scene') == '1' and Path(path).suffix.lower() == '.hca':
+                path = scene_preview_material_path(root, path)
             source = self._checked('audio', path, must_exist=True)
             from .audio_preview import audio_preview
             return audio_preview(root, path, source, allow_hca=_q(query, 'allow_hca') == '1',
@@ -649,6 +652,8 @@ class NativeBridge:
             _require(isinstance(file, str) and file.startswith('./assets/'),
                      'シーンBGMの素材パスが不正です。')
             path = file[2:]
+            if Path(path).suffix.lower() == '.hca':
+                path = scene_preview_material_path(root, path)
             playing = obj.get('playing')
             result = audio_preview(root, path, self._checked('audio', path, must_exist=True),
                                    allow_hca=obj.get('allow_hca') is True,

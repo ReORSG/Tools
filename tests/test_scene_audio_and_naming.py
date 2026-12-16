@@ -50,6 +50,13 @@ def test_scene_bgm_selection_keeps_multiple_registrations_unselected(tmp_path):
         assert selected['retain_bgm'] is True
         assert 'uri' not in selected
         assert not bridge.request(endpoint,{'bgm':registry,'name':'unknown'})['ok']
+        (tmp_path / 'assets' / 'effect.hca').touch()
+        for reply in (
+            bridge.request('/api/audio/preview?scene=1&path=assets/EFFECT.HCA'),
+            bridge.request(endpoint, {'bgm': {'first': {'file': './assets/EFFECT.HCA'}}}),
+        ):
+            assert not reply['ok']
+            assert '外部デコーダー' in reply['detail']
     finally:
         bridge._close()
 

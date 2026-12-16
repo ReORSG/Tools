@@ -51,6 +51,18 @@ def scene_material_paths(root: Path, paths: list[str]) -> dict[str, dict]:
         raise ValueError('素材パスの照合結果の件数が一致しません。')
     return dict(zip(paths, results))
 
+
+def scene_preview_material_path(root: Path, path: str) -> str:
+    if not path.startswith('assets/'):
+        return path
+    relative = path.removeprefix('assets/')
+    result = scene_material_paths(root, [relative])[relative]
+    if 'path' in result:
+        return f"assets/{result['path']}"
+    if result.get('error') == 'Ambiguous Scene material filename':
+        raise ValueError(result['error'])
+    return path
+
 FORMATION_CSV_PATH = 'out/data/formation/formation.csv'
 PREVIOUS_FORMATION_CSV_PATH = 'out/assets/data/formation/formation.csv'
 LEGACY_FORMATION_CSV_PATH = 'out/assets/formation/formation.csv'

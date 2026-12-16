@@ -179,7 +179,7 @@ const SceneStudio=(()=>{
   const cached=audioCache.get(key);
   if(cached?.pending)return cached.pending;
   const known=cached?.value;
-  const query='/api/audio/preview?path='+encodeURIComponent(source)+(allowHcaDecoder?'&allow_hca=1':'')+
+  const query='/api/audio/preview?scene=1&path='+encodeURIComponent(source)+(allowHcaDecoder?'&allow_hca=1':'')+
    (known?'&known_sha256='+encodeURIComponent(known.sha256):'');
   const entry={value:known,pending:null};
   entry.pending=api(query,undefined,{quiet:true}).then(result=>{
