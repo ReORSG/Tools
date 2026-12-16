@@ -115,7 +115,7 @@ def _validate_structured_resource(root: Path, path: Path, checked: dict[Path, Re
         if not isinstance(document, dict):
             raise ValueError('Scene の plist は辞書をルートに指定してください。')
         if kind == 'particle':
-            texture = particle_texture_file(path, document)
+            texture = particle_texture_file(path, document, scene_assets=root / 'assets')
             if texture is not None:
                 relative = scene_asset_path('./' + texture.relative_to(root.resolve()).as_posix())
                 safe_relative(root, relative, must_exist=True)

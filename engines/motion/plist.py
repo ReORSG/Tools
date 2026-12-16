@@ -77,7 +77,8 @@ def choose_atlas_texture(
 
 def particle_texture_file(plist_path: Path, settings: Mapping[str, Any],
                           explicit: Path | None = None, *,
-                          observed_files: set[Path] | None = None) -> Path | None:
+                          observed_files: set[Path] | None = None,
+                          scene_assets: Path | None = None) -> Path | None:
     embedded = settings.get('textureImageData')
     if isinstance(embedded, bytes) and embedded:
         return None
@@ -89,10 +90,15 @@ def particle_texture_file(plist_path: Path, settings: Mapping[str, Any],
     if isinstance(name, str) and name:
         from server.scene_logic import call
 
-        relative = call('particle-texture-path', {'name': name})
-        root = plist_path.parent.resolve()
+        directory = plist_path.parent.resolve()
+        root = directory
+        request = {'name': name}
+        if scene_assets is not None:
+            root = scene_assets.resolve()
+            request['plist'] = './assets/' + plist_path.resolve().relative_to(root).as_posix()
+        relative = call('particle-texture-path', request)
         candidate = (root / relative).resolve()
-        if root in candidate.parents:
+        if directory in candidate.parents:
             # A missing texture can appear inside an existing nested directory
             # without changing the plist directory's modification time.
             if observed_files is not None:

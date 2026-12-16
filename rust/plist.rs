@@ -19,15 +19,23 @@ pub fn particle_texture_path(input: &str) -> Result<String, String> {
     let name = request["name"]
         .as_str()
         .ok_or("Missing particle textureFileName")?;
-    // Tools anchors this relative result at the selected plist's physical directory.
-    let base = AssetPath::new("./assets/emitter.plist", PathUse::Authoring).unwrap();
-    let path = particle_external_texture_path(base, name, PathUse::Authoring)
+    // Standalone inspection anchors at the plist directory. Scene diagnostics
+    // supply the actual logical plist path so runtime root rules also apply.
+    let (file, usage) = match request.get("plist") {
+        Some(file) => (
+            file.as_str().ok_or("Invalid particle plist path")?,
+            PathUse::Runtime,
+        ),
+        None => ("./assets/emitter.plist", PathUse::Authoring),
+    };
+    let base = AssetPath::new(file, usage).map_err(|_| "Invalid particle plist path")?;
+    let path = particle_external_texture_path(base, name, usage)
         .map_err(|_| "Invalid particle textureFileName")?;
-    serde_json::to_string(
-        path.strip_prefix("./assets/")
-            .ok_or("Invalid particle asset path")?,
-    )
-    .map_err(|error| error.to_string())
+    let checked = AssetPath::new(&path, usage).map_err(|_| "Invalid particle asset path")?;
+    if usage == PathUse::Runtime && !checked.is_one_of(&["png", "jpg"]) {
+        return Err("Unsupported Scene particle texture format".into());
+    }
+    serde_json::to_string(checked.relative()).map_err(|error| error.to_string())
 }
 
 pub enum ReadMode {
