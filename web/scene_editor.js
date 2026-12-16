@@ -634,7 +634,7 @@ const SceneStudio=(()=>{
    left-tolerance,bottom-tolerance,right+tolerance,top+tolerance));
  }
  function value(e,k,defaultValue=0){const v=Number(e.item[k]??defaultValue);return Number.isFinite(v)?v:defaultValue}
- function canvasContext(canvas){if(!canvas)return null;const ctx=canvas.getContext('2d');ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';ctx.clearRect(0,0,W,H);ctx.fillStyle='#1a202c';ctx.fillRect(0,0,W,H);return ctx}
+ function canvasContext(canvas){if(!canvas)return null;const ctx=canvas.getContext('2d');ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='low';ctx.clearRect(0,0,W,H);ctx.fillStyle='#1a202c';ctx.fillRect(0,0,W,H);return ctx}
  function drawBackdrop(ctx,d){const bg=d.assets?.background?.main;if(!bg)return;
    const cached=imageFor({group:'background',item:bg});
    if(!cached||cached.status!=='ready')return;
