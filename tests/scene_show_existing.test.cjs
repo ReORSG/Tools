@@ -55,6 +55,18 @@ test('slice preview enables linear smoothing on the output and repeated tile',()
  }
 });
 
+test('slice preview rejects explicitly invalid modes and fills',()=>{
+ const {editor}=setup(root({}));
+ const record={size:{width:11,height:8},slice:{left:1,right:1,top:1,bottom:1}};
+ const source={image:{},width:5,height:5};
+ for(const slice_mode of [null,'diagonal']) {
+  assert.throws(()=>editor.windowRaster({...record,slice_mode},source),/分割方式/);
+ }
+ for(const fill of [null,'mirror']) {
+  assert.throws(()=>editor.windowRaster({...record,fill},source),/描画方式/);
+ }
+});
+
 test('preview drawing and coalesced pointer input respect the same scroll clip',()=>{
  const doc=root({},['a']);
  doc.assets.ui.button={};

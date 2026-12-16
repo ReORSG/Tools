@@ -511,28 +511,31 @@ const SceneStudio=(()=>{
  }
  // Window scale changes its raster dimensions, not the source frame thickness.
  const WINDOW_MAX_SIDE=8192,WINDOW_MAX_PIXELS=16777216;
+ const WINDOW_MODES=['nine','horizontal','vertical'];
  const windowRasters=new WeakMap();
  function windowDimensions(record){
   const core=clock();
   return [core.window_scaled_dimension(Number(record.size?.width),Number(record.sx??1)),
    core.window_scaled_dimension(Number(record.size?.height),Number(record.sy??1))];
  }
- function windowSliceMode(record){return ['horizontal','vertical'].includes(record?.slice_mode)?record.slice_mode:'nine';}
+ function windowSliceMode(record){return record?.slice_mode===undefined?'nine':record.slice_mode;}
  function windowSliceModeLabel(record){return ({nine:'9スライス',horizontal:'左右3スライス',vertical:'上下3スライス'})[windowSliceMode(record)];}
  function prepareWindow(record,source){
   const {size,slice}=record;
   return clock().window_patches(size.width,size.height,record.sx??1,record.sy??1,
-    slice.left,slice.right,slice.top,slice.bottom,['nine','horizontal','vertical'].indexOf(windowSliceMode(record)),
+    slice.left,slice.right,slice.top,slice.bottom,WINDOW_MODES.indexOf(windowSliceMode(record)),
     Number((record.fill??'repeat')==='repeat'),source?.width??0,source?.height??0,WINDOW_MAX_SIDE,WINDOW_MAX_PIXELS);
  }
  function windowGeometryError(record,source=null){
   const size=record.size||{},slice=record.slice||{},values=[size.width,size.height,slice.left,slice.right,slice.top,slice.bottom];
   if(values.some(v=>!Number.isInteger(v)||v<0||v>WINDOW_MAX_SIDE))return '幅・高さ・分割幅は0〜8192の整数で指定してください。';
   if(size.width<1||size.height<1)return '幅・高さは1〜8192の整数で指定してください。';
-  if(!['repeat','stretch'].includes(record.fill??'repeat'))return '描画方式が不正です。';
+  const mode=windowSliceMode(record);
+  if(!WINDOW_MODES.includes(mode))return '分割方式が不正です。';
+  if(record.fill!==undefined&&!['repeat','stretch'].includes(record.fill))return '描画方式が不正です。';
   if(prepareWindow(record,source))return '';
   // Explain rejected editor fields after Rust has checked the geometry.
-  const [w,h]=windowDimensions(record),mode=windowSliceMode(record),horizontal=slice.left+slice.right,vertical=slice.top+slice.bottom;
+  const [w,h]=windowDimensions(record),horizontal=slice.left+slice.right,vertical=slice.top+slice.bottom;
   if(w<1||h<1)return '倍率適用後のサイズが1px未満です。';
   if(mode==='nine'){
    if(Math.min(slice.left,slice.right,slice.top,slice.bottom)<1)return '9スライスの各分割幅は1px以上で指定してください。';
