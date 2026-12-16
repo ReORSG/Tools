@@ -183,11 +183,20 @@ pub fn resolve_scene_material_paths(input: &str) -> Result<String, String> {
 }
 
 fn texture_tiers(request: &serde_json::Value) -> Result<Vec<Vec<String>>, String> {
-    external_textures(request)?
-        .tiers()
-        .iter()
+    let candidates = external_textures(request)?;
+    let tiers = if request["runtime"] == true {
+        candidates.runtime_tiers()
+    } else {
+        candidates
+            .tiers()
+            .iter()
+            .map(|tier| tier.iter().map(String::as_str).collect())
+            .collect()
+    };
+    tiers
+        .into_iter()
         .map(|tier| {
-            tier.iter()
+            tier.into_iter()
                 .map(|file| {
                     file.strip_prefix("./assets/")
                         .map(str::to_owned)
