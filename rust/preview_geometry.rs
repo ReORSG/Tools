@@ -81,6 +81,22 @@ pub extern "C" fn editor_pointer(x: f64, y: f64) {
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn editor_client_pointer(
+    x: f64,
+    y: f64,
+    left: f64,
+    top: f64,
+    width: f64,
+    height: f64,
+) {
+    // Backing coordinate = (client coordinate - canvas origin) * backing extent / CSS extent.
+    editor_pointer(
+        (x - left) * SCENE_WIDTH / width,
+        (y - top) * SCENE_HEIGHT / height,
+    );
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn editor_pointer_value(index: usize) -> f64 {
     POINTER.get()[index]
 }

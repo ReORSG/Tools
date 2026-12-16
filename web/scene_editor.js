@@ -1184,8 +1184,7 @@ const SceneStudio=(()=>{
  }
  function toCanvas(e,editor=true,canvas=e.currentTarget){
   const r=canvas.getBoundingClientRect(),core=setupEditorCamera(editor);
-  // Convert CSS pixels to backing Canvas pixels before applying the Scene inverse transform.
-  core.editor_pointer((e.clientX-r.left)*W/r.width,(e.clientY-r.top)*H/r.height);
+  core.editor_client_pointer(e.clientX,e.clientY,r.left,r.top,r.width,r.height);
   const [x,y,wx,wy]=Array.from({length:4},(_,index)=>core.editor_pointer_value(index));
   return {x,y,wx,wy};
  }
