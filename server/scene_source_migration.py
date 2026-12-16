@@ -89,80 +89,89 @@ def is_generated_path(value: object) -> bool:
 
 def generated_references(value: Any, label: str = '$'):
     """Find material references including nested show events and extension fields."""
-    references = list(_material_references(value, label))
-    for index in _generated_indices([path for _, path in references]):
-        yield references[index]
+    references = scene_logic.call('generated-document-references', compact_json_bytes(value))
+    orders = {}
+    diagnostics = []
+    for pointer, path in references:
+        position = value
+        location = label
+        order = []
+        for part in _pointer_parts(pointer):
+            if isinstance(position, list):
+                index = int(part)
+                location += f'[{index}]'
+                position = position[index]
+            else:
+                if id(position) not in orders:
+                    orders[id(position)] = {name: index for index, name in enumerate(position)}
+                index = orders[id(position)][part]
+                location += f'[{json.dumps(part, ensure_ascii=False)}]'
+                position = position[part]
+            order.append(index)
+        diagnostics.append((order, location, path))
+    for _, location, path in sorted(diagnostics):
+        yield location, path
 
 
 def _generated_indices(paths: list[str | None]) -> list[int]:
     return scene_logic.call('generated-scene-references', paths) if paths else []
 
 
-def _material_references(value: Any, label: str):
-    if isinstance(value, dict):
-        for key, child in value.items():
-            location = f'{label}[{json.dumps(key, ensure_ascii=False)}]'
-            if key in ('file', 'plist') and isinstance(child, str):
-                yield location, child
-            yield from _material_references(child, location)
-    elif isinstance(value, list):
-        for index, child in enumerate(value):
-            yield from _material_references(child, f'{label}[{index}]')
+def _pointer_parts(pointer: str) -> list[str]:
+    return [part.replace('~1', '/').replace('~0', '~') for part in pointer.split('/')[1:]]
 
 
-def _image_records(doc: dict):
-    """Only schema positions that accept plist source; windows remain file-only."""
-    def escaped(value):
-        return value.replace('~', '~0').replace('/', '~1')
-
-    def widget(group, item, label, pointer):
-        if not isinstance(item, dict):
-            return
-        if group == 'image':
-            yield label, pointer, item
-        elif group in ('button', 'toggle button'):
-            states = item.get('state')
-            if isinstance(states, dict):
-                for key, record in states.items():
-                    if isinstance(record, dict):
-                        state_pointer = f'{pointer}/state/{escaped(key)}'
-                        yield f'{label}.state.{key}', state_pointer, record
-                        if group == 'button' and isinstance(record.get('repeat'), dict):
-                            yield f'{label}.state.{key}.repeat', f'{state_pointer}/repeat', record['repeat']
-                        layout = record.get('edge_layout')
-                        if group == 'button' and isinstance(layout, dict) and layout.get('mode') == 'separate' and isinstance(layout.get('right'), dict):
-                            yield (f'{label}.state.{key}.edge_layout.right',
-                                   f'{state_pointer}/edge_layout/right', layout['right'])
-        events = item.get('events')
-        if isinstance(events, list):
-            for i, event in enumerate(events):
-                if isinstance(event, dict) and event.get('type') == 'show':
-                    spec = event.get('asset')
-                    if isinstance(spec, dict):
-                        yield from widget(spec.get('group'), spec.get('data'),
-                                          f'{label}.events[{i}].asset.data',
-                                          f'{pointer}/events/{i}/asset/data')
-    assets = doc.get('assets', {})
-    if not isinstance(assets, dict):
-        return
-    ui = assets.get('ui', {})
-    if isinstance(ui, dict):
-        for group, items in ui.items():
-            if isinstance(items, dict):
-                for name, item in items.items():
-                    yield from widget(group, item, f'ui.{group}.{name}',
-                                      f'/assets/ui/{escaped(group)}/{escaped(name)}')
+def _image_record_label(parts: list[str]) -> str:
+    label = '.'.join(parts[:3])
+    offset = 3
+    while parts[offset:offset + 1] == ['events']:
+        label += f'.events[{parts[offset + 1]}].asset.data'
+        offset += 4
+    return '.'.join([label, *parts[offset:]])
 
 
-def _pixel_keys(image: Image.Image, *, include_legacy: bool = False):
+def _ordered_image_records(document: dict, records: list):
+    # Reports use the author's registry and state order. The bridge's JSON
+    # maps are sorted, but still determine which pointers can be rewritten.
+    orders = {}
+
+    def rank(path, obj, key):
+        if path not in orders:
+            orders[path] = {name: index for index, name in enumerate(obj)}
+        return orders[path][key]
+
+    def order(parts):
+        _, group, name, *tail = parts
+        ui = document['assets']['ui']
+        asset = ui[group][name]
+        indices = [rank((), ui, group), rank((group,), ui[group], name)]
+        offset = 0
+        while tail[offset:offset + 1] == ['events']:
+            event_index = int(tail[offset + 1])
+            indices.extend((1, event_index))
+            asset = asset['events'][event_index]['asset']['data']
+            offset += 4
+        if tail[offset:offset + 1] == ['state']:
+            state_name = tail[offset + 1]
+            indices.extend((0, rank(tuple(parts[:offset + 4]), asset['state'], state_name)))
+            suffix = tail[offset + 2:]
+            if suffix:
+                indices.append(0 if suffix[0] == 'repeat' else 1)
+        return indices
+
+    entries = [(_pointer_parts(pointer)[1:], pointer, record) for pointer, record in records]
+    return sorted(entries, key=lambda entry: order(entry[0]))
+
+
+def _pixel_keys(image: Image.Image, *, legacy_header: bytes | None = None):
     if image.width * image.height > MAX_PIXELS:
         raise ValueError('画像の画素数が上限を超えています。')
     rgba = image if image.mode == 'RGBA' else image.convert('RGBA')
     pixels = rgba.tobytes()
     key = (rgba.size, hashlib.sha256(pixels).hexdigest())
-    if not include_legacy:
+    if legacy_header is None:
         return key, None
-    legacy = hashlib.sha256(f'{rgba.width}x{rgba.height}:'.encode('ascii'))
+    legacy = hashlib.sha256(legacy_header)
     legacy.update(pixels)
     return key, (None, legacy.hexdigest()[:LEGACY_ID_LENGTH])
 
@@ -171,7 +180,7 @@ def _old_image(root: Path, reference: str, record: dict):
     # The two historically used directory names are accepted only for migration.
     normalized = reference.replace('\\', '/').removeprefix('./')
     path = safe_relative(root, normalized)
-    if not path.is_file() and is_generated_path(normalized.split('/', 1)[0]):
+    if not path.is_file() and _generated_indices([normalized.split('/', 1)[0]]):
         # Legacy scene-relative imports are accepted only when a single in-root
         # location can be established. No basename or unrestricted search.
         alternatives = [safe_relative(root, prefix + '/' + normalized)
@@ -225,6 +234,7 @@ def _candidates(root: Path, wanted: set):
     by_key = {key: [] for key in wanted}
     sizes = {key[0] for key in wanted if key[0] is not None}
     legacy_ids = {key[1] for key in wanted if key[0] is None}
+    legacy_headers = {}
     warnings = []
     if not wanted:
         return by_key, warnings
@@ -250,6 +260,17 @@ def _candidates(root: Path, wanted: set):
             if not relevant:
                 continue
             atlas = _load_source_atlas(root, path, decoded=decoded, geometry=geometry)
+            if legacy_ids:
+                unknown_sizes = sorted({
+                    (frame.source_width, frame.source_height) for frame in atlas.frames
+                    if (frame.source_width, frame.source_height) not in legacy_headers
+                    and frame.source_width * frame.source_height <= MAX_PIXELS
+                })
+                if unknown_sizes:
+                    headers = scene_logic.call('generated-rgba-headers', unknown_sizes)
+                    legacy_headers.update(
+                        (size, header.encode('ascii')) for size, header in zip(unknown_sizes, headers, strict=True)
+                    )
             for frame in atlas.frames:
                 if not legacy_ids and (frame.source_width, frame.source_height) not in sizes:
                     continue
@@ -257,7 +278,8 @@ def _candidates(root: Path, wanted: set):
                     if frame.source_width * frame.source_height > MAX_PIXELS:
                         raise ValueError('画像の画素数が上限を超えています。')
                     image = bridge.viewer_core.extract_sprite(atlas.image, frame)
-                    key, legacy_key = _pixel_keys(image, include_legacy=bool(legacy_ids))
+                    header = legacy_headers[image.size] if legacy_ids else None
+                    key, legacy_key = _pixel_keys(image, legacy_header=header)
                 except (OSError, ValueError) as exc:
                     warnings.append(f'{relative} / {frame.name}: {exc}')
                     continue
@@ -306,10 +328,9 @@ def build_plan(root: Path, choices: dict | None = None) -> tuple[dict, list]:
             upgraded, _ = upgrade_scene(copy.deepcopy(doc))
             refs = []
             errors = []
-            records = list(_image_records(upgraded))
-            paths = [record.get('file') for _, _, record in records]
-            for index in _generated_indices([path if isinstance(path, str) else None for path in paths]):
-                label, pointer, record = records[index]
+            records = scene_logic.call('generated-image-records', upgraded)
+            for parts, pointer, record in _ordered_image_records(upgraded, records):
+                label = _image_record_label(parts)
                 reference = record['file']
                 entry = {'label': label, 'file': reference, 'candidates': []}
                 try:

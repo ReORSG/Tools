@@ -31,12 +31,7 @@ pub extern "C" fn preview_text_raster_key() -> usize {
         };
         RASTER_KEY.with_borrow_mut(|key| {
             key.clear();
-            let fields = (
-                label.text(),
-                label.font().path(),
-                label.font_size(),
-                label.rgba(),
-            );
+            let fields = super::text_label::raster_key_fields(label);
             serde_json::to_writer(&mut *key, &fields).map_or(0, |()| key.len())
         })
     })

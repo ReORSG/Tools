@@ -1,4 +1,4 @@
-use scene_logic::button::pressed_transform;
+use scene_logic::button::{ButtonVisual, pressed_transform};
 use scene_logic::drawing::{Placement, Rect};
 use scene_logic::geometry::{Affine, SCENE_HEIGHT, SCENE_WIDTH, Viewport};
 use scene_logic::scroll::ScrollViewport;
@@ -65,6 +65,12 @@ pub extern "C" fn sprite_geometry(
 #[unsafe(no_mangle)]
 pub extern "C" fn button_press_scale(scale: f64) -> f64 {
     pressed_transform(Affine::IDENTITY, scale).map_or(f64::NAN, |matrix| matrix.0[0])
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn button_uses_pressed_image(has_scale: u32, scale: f64) -> u32 {
+    let visual = ButtonVisual::select(true, (has_scale != 0).then_some(scale));
+    u32::from(matches!(visual, ButtonVisual::PressedImage))
 }
 
 #[unsafe(no_mangle)]

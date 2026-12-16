@@ -14,8 +14,48 @@ const wasm=fs.readFileSync(artifacts.find(entry=>entry.executable).executable).t
 const source=fs.readFileSync(path.join(__dirname,'../web/scene_editor.js'),'utf8');
 const marker='return {render,reset,readEntries,';
 assert.ok(source.includes(marker));
+
+test('toggle appearance validation rejects extra image states',()=>{
+ const reference='ui.toggle button.menu';
+ const image={file:'./assets/menu.png',uv:{u0:0,v0:0,u1:1,v1:1}};
+ const records=[[reference,{state:{off:image,on:image}}],
+  [reference,{state:{off:image,on:image,extra:image}}]];
+ const results=JSON.parse(execFileSync('cargo',
+  ['run','--quiet','--offline','--locked','--','toggle-appearance-issues'],
+  {cwd:root,input:JSON.stringify(records),encoding:'utf8'}));
+ assert.deepEqual(results,[[reference,'Field("state")']]);
+});
+
+test('Scene load diagnostics keep valid required resources beside invalid registrations',()=>{
+ const panel='ui.image.panel';
+ const document={version:2,scene:'home',asset_order:[panel],critical:[panel,'background.main'],prefetch:[],
+  assets:{bgm:{bad:{file:'./assets/bad.wav'},valid:{file:'./assets/valid.hca'}},
+   se:{tap:{file:'./assets/tap.hca'}},background:{main:{file:'./assets/back.png',button:{se:'tap'}}},animation:{},
+   ui:{image:{panel:{file:'./assets/panel.png'}},button:{},window:{},'toggle button':{}}}};
+ const diagnostics=JSON.parse(execFileSync('cargo',
+  ['run','--quiet','--offline','--locked','--','scene-load-checks'],
+  {cwd:root,input:JSON.stringify(document),encoding:'utf8'}));
+ assert.deepEqual(diagnostics.resources,[
+  {path:'back.png',required:true,references:['background.main']},
+  {path:'panel.png',required:true,references:[panel]},
+  {path:'tap.hca',required:true,references:['background.main']},
+ ]);
+ assert.equal(diagnostics.dependency_issues.length,1);
+ assert.match(diagnostics.dependency_issues[0],/Audio.*bgm.bad/);
+});
+
+test('text raster budget resumes between measurement batches and accepts the exact limit',()=>{
+ const check=request=>JSON.parse(execFileSync('cargo',
+  ['run','--quiet','--offline','--locked','--','text-raster-budget'],
+  {cwd:root,input:JSON.stringify(request),encoding:'utf8'}));
+ const full=[0,0,4096,4096];
+ const start=check({reserved:0,bounds:[full,full,full]});
+ assert.equal(start.reserved,50331648);
+ assert.deepEqual(check({reserved:start.reserved,bounds:[[0,0,9000,1],full,[0,0,1,1]]}),
+  {reserved:67108864,limit:67108864,invalid:[0],overflow:2});
+});
 const instrumented=source.replace(marker,
- 'return {textLabelError,textRasterKey,attachedTextCorners,attachedTextHit,drawAttachedTexts,drawImageEntry,entryCorners,localHit,drawBackdrop,planVisualConversion,applyScroll,clock,groupViewport,previewSnapshot,normalized,switchPreviewToggle,setRasterMocks:(image,text)=>{imageFor=image;textRasterFor=text;},render,reset,readEntries,');
+ 'return {textLabelError,textRasterKey,buttonVisualActive,attachedTextCorners,attachedTextHit,drawAttachedTexts,drawImageEntry,entryCorners,localHit,drawBackdrop,planVisualConversion,applyScroll,clock,groupViewport,previewSnapshot,normalized,switchPreviewToggle,setRasterMocks:(image,text)=>{imageFor=image;textRasterFor=text;},render,reset,readEntries,');
 const label=(overrides={})=>({text:'開始',font:'./assets/font/ui.ttf',font_size:24,color:'#FF9933DD',offset_x:10,offset_y:20,...overrides});
 const data=(overrides={})=>({px:100,py:-50,sx:2,sy:3,rotate:Math.PI/2,flip_x:true,texts:[label()],file:'./assets/ui.png',...overrides});
 const raster={status:'ready',width:40,height:10,image:'text-raster'};
@@ -53,6 +93,8 @@ test('normal button press scales parent and attached text together; slices retai
  const ctx=Object.fromEntries(['save','restore','translate','rotate','scale','transform','drawImage'].map(name=>[name,(...args)=>calls.push([name,...args])]));
  const entry={group:'button',item:data({sx:1.5,sy:2,rotate:0,flip_x:false,press_scale:.8,
   state:{idle:{file:'./assets/ui.png'},'on push':{file:'./assets/ui.png'}}})};
+ assert.equal(editor.buttonVisualActive(entry,true),false);
+ assert.equal(editor.buttonVisualActive({group:'button',item:data()},true),true);
  editor.drawImageEntry(ctx,entry,true);
  const matrices=calls.filter(c=>c[0]==='transform');
  matrices[0].slice(1).forEach((value,index)=>close(value,[1.2,0,0,1.6,740,410][index]));
@@ -88,6 +130,10 @@ test('label appearance cache ignores offset; text validation handles RGBA, font 
  assert.equal(editor.textRasterKey(label()),editor.textRasterKey(label({color:'#ff9933dd'})));
  assert.equal(editor.textRasterKey(label({color:'#ffffff'})),null);
  assert.notEqual(editor.textRasterKey(label()),editor.textRasterKey(label({font_size:25})));
+ const appearances=[label(),label({offset_x:200,color:'#ff9933dd'}),label({font_size:25})];
+ const styles=JSON.parse(execFileSync('cargo',['run','--quiet','--offline','--locked','--','validate-text-labels'],
+  {cwd:root,input:JSON.stringify(appearances),encoding:'utf8'}));
+ assert.deepEqual(styles.map(style=>JSON.stringify(style.raster_key)),appearances.map(editor.textRasterKey));
  assert.equal(editor.textLabelError(label({text:'日本語\n😀'})),'');
  for(const bad of [{text:''},{text:'   '},{text:'x\t'},{text:'\uD800'},{color:'#112233'},{font:'./assets/../out/font.ttf'},
   {font:'C:/test.ttf'},{font_size:0},{offset_y:Infinity},{offset_x:null}])assert.ok(editor.textLabelError(label(bad)));

@@ -2,14 +2,8 @@ use scene_logic::edit::{AssetRef, Kind};
 use scene_logic::input::{Context, Hit, HitSelection, Input, Target};
 use std::cell::RefCell;
 
-#[derive(Default)]
-struct PreviewInput {
-    input: Input<()>,
-    key: String,
-}
-
 thread_local! {
-    static INPUT: RefCell<PreviewInput> = RefCell::new(PreviewInput::default());
+    static INPUT: RefCell<Input<String>> = RefCell::new(Input::default());
 }
 
 fn context(revision: u32) -> Context {
@@ -32,7 +26,7 @@ pub extern "C" fn preview_input_press(
             return 0;
         };
         INPUT.with_borrow_mut(|state| {
-            if !state.input.available(busy != 0, button)
+            if !state.available(busy != 0, button)
                 || (kind == 3) != key.is_empty()
                 || key.is_empty() != reference.is_empty()
             {
@@ -41,9 +35,9 @@ pub extern "C" fn preview_input_press(
             let reference_kind = AssetRef::parse(reference).map(|asset| asset.parts().0);
             let target = match (kind, reference_kind) {
                 (1, Some(Kind::Button | Kind::Animation | Kind::Background)) => {
-                    Some(Target::Button(()))
+                    Some(Target::Button(key.to_owned()))
                 }
-                (2, Some(Kind::Toggle)) => Some(Target::Toggle(())),
+                (2, Some(Kind::Toggle)) => Some(Target::Toggle(key.to_owned())),
                 (3, None) => None,
                 _ => return 0,
             };
@@ -52,36 +46,38 @@ pub extern "C" fn preview_input_press(
                 enabled: true,
             });
             let accepted = state
-                .input
                 .press(
                     context(revision),
                     pointer,
                     hit.as_slice(),
-                    (kind == 3).then_some(()),
+                    (kind == 3).then(String::new),
                     HitSelection::Frontmost,
                 )
                 .is_some();
-            if accepted {
-                state.key.clear();
-                state.key.push_str(key);
-            }
             u32::from(accepted)
         })
     })
+}
+
+fn hit_target(state: &Input<String>, pointer: i32, key: &str) -> Option<Target<String>> {
+    match state.owner_ref(pointer)?.target {
+        Target::Button(_) if !key.is_empty() => Some(Target::Button(key.to_owned())),
+        Target::Toggle(_) if !key.is_empty() => Some(Target::Toggle(key.to_owned())),
+        Target::Background(_) if key.is_empty() => Some(Target::Background(String::new())),
+        _ => None,
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn preview_input_move(pointer: i32, revision: u32) -> u32 {
     with_key(|key| {
         INPUT.with_borrow_mut(|state| {
-            let cancelled = state
-                .input
-                .move_pointer(pointer, context(revision), state.key == key)
-                .is_some();
-            if cancelled {
-                state.key.clear();
-            }
-            u32::from(cancelled)
+            let hit = hit_target(state, pointer, key);
+            u32::from(
+                state
+                    .move_over(pointer, context(revision), hit.as_ref())
+                    .is_some(),
+            )
         })
     })
 }
@@ -90,13 +86,8 @@ pub extern "C" fn preview_input_move(pointer: i32, revision: u32) -> u32 {
 pub extern "C" fn preview_input_release(pointer: i32, revision: u32, busy: u32) -> u32 {
     with_key(|key| {
         INPUT.with_borrow_mut(|state| {
-            let release =
-                state
-                    .input
-                    .release(pointer, context(revision), busy != 0, state.key == key);
-            if release.is_some() {
-                state.key.clear();
-            }
+            let hit = hit_target(state, pointer, key);
+            let release = state.release_over(pointer, context(revision), busy != 0, hit.as_ref());
             u32::from(release.is_some_and(|release| release.activate))
         })
     })
@@ -105,8 +96,7 @@ pub extern "C" fn preview_input_release(pointer: i32, revision: u32, busy: u32) 
 #[unsafe(no_mangle)]
 pub extern "C" fn preview_input_cancel() {
     INPUT.with_borrow_mut(|state| {
-        state.input.cancel();
-        state.key.clear();
+        state.cancel();
     });
 }
 

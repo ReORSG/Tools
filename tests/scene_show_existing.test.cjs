@@ -572,6 +572,31 @@ test('asset rename applies shared reference slots without changing the edited so
  assert.equal(next.assets.ui['toggle button'].owner.events[0].target,ref('renamed'));
  assert.equal(next.assets.ui['toggle button'].owner.events[1].asset.data.events[0].target,ref('renamed'));
 });
+test('Widget timing uses its authored seconds per frame and includes the last frame',()=>{
+ const samples=[[0.125,7],[1/240,0],[60,2],[0,0],[61,5]];
+ const result=JSON.parse(execFileSync('cargo',
+  ['run','--quiet','--offline','--locked','--','animation-widget-timings'],
+  {cwd:path.join(__dirname,'..'),input:JSON.stringify(samples),encoding:'utf8'}));
+ assert.deepEqual(result,[[8,8],[1,240],[3,1/60],null,null]);
+});
+
+test('preview movement durations use the shared end-exclusive fallback',()=>{
+ const samples=[[0,5.75],[-2,8.25],[0,0],[3,9],[3.5,9]];
+ const result=JSON.parse(execFileSync('cargo',
+  ['run','--quiet','--offline','--locked','--','animation-movement-durations'],
+  {cwd:path.join(__dirname,'..'),input:JSON.stringify(samples),encoding:'utf8'}));
+ assert.deepEqual(result,[6,9,1,3,null]);
+});
+
+test('effect references distinguish missing values from malformed and unknown names',()=>{
+ const references=[['omitted',{}],['valid',{se:'tap'}],['empty',{se:''}],
+  ['unknown',{se:'Tap'}],['null',{se:null}]];
+ const result=JSON.parse(execFileSync('cargo',
+  ['run','--quiet','--offline','--locked','--','effect-reference-issues'],
+  {cwd:path.join(__dirname,'..'),input:JSON.stringify([['tap'],references]),encoding:'utf8'}));
+ assert.deepEqual(result,['empty','unknown','null']);
+});
+
 test('audio registration edits use the typed scene bridge for background references',async()=>{
  const doc=root({});
  doc.version=2;

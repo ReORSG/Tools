@@ -22,7 +22,6 @@ from .storage import read_bytes
 NON_TEXT_REGISTRIES = ('background', 'bgm', 'se')
 MAX_OWNER_TEXTS = 32
 MAX_SCENE_TEXTS = 4096
-MAX_SCENE_TEXT_PIXELS = 67_108_864
 TEXT_VALIDATION_ERRORS = {
     1: 'テキストの設定項目が不足または過剰です。',
     2: '文字列は空白のみを除く2048文字・32行以下にしてください。',
@@ -126,9 +125,12 @@ def _measure_text(label: dict, font, spacing: int):
     return bounds
 
 
+RASTER_BOUNDS_ERROR = 'テキストの描画範囲が上限（8192px・16,777,216画素）を超えています。'
+
+
 def _checked_raster(raster):
     if raster is None:
-        raise ValueError('テキストの描画範囲が上限（8192px・16,777,216画素）を超えています。')
+        raise ValueError(RASTER_BOUNDS_ERROR)
     return raster
 
 
@@ -139,7 +141,7 @@ def document_text_resource_errors(root: Path, document) -> list[str]:
         return []
     issues = []
     seen = set()
-    total_pixels = 0
+    reserved_pixels = 0
     # Bound the number of simultaneously retained font byte buffers.
     @lru_cache(maxsize=4)
     def get_font(relative, face, size, max_bytes):
@@ -147,7 +149,8 @@ def document_text_resource_errors(root: Path, document) -> list[str]:
 
     def measurements():
         for reference, label, style in valid:
-            key = (label['text'], label['font'], label['font_size'], tuple(style['rgba']))
+            text, font_path, font_size, rgba = style['raster_key']
+            key = (text, font_path, font_size, tuple(rgba))
             if key in seen:
                 continue
             try:
@@ -163,20 +166,22 @@ def document_text_resource_errors(root: Path, document) -> list[str]:
     pending = measurements()
     while batch := list(islice(pending, MAX_OWNER_TEXTS)):
         bounds = [entry[1] for entry in batch if entry[1] is not None]
-        rasters = iter(scene_logic.call('text-raster-bounds', bounds)) if bounds else iter(())
+        budget = scene_logic.call('text-raster-budget', {
+            'reserved': reserved_pixels, 'bounds': bounds,
+        }) if bounds else None
+        if budget is not None:
+            reserved_pixels = budget['reserved']
+        indices = iter(range(len(bounds)))
         for reference, _, error in batch:
             if error is not None:
                 issues.append(f'{reference}: {error}')
                 continue
-            try:
-                (width, height), _ = _checked_raster(next(rasters))
-            except ValueError as error:
-                issues.append(f'{reference}: {error}')
-                continue
-            total_pixels += width * height
-            if total_pixels > MAX_SCENE_TEXT_PIXELS:
-                issues.append(f'{reference}: シーンのテキスト描画合計が{MAX_SCENE_TEXT_PIXELS}画素を超えています。')
+            index = next(indices)
+            if index == budget['overflow']:
+                issues.append(f"{reference}: シーンのテキスト描画合計が{budget['limit']}画素を超えています。")
                 return issues
+            if index in budget['invalid']:
+                issues.append(f'{reference}: {RASTER_BOUNDS_ERROR}')
     return issues
 
 

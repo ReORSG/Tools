@@ -1,12 +1,22 @@
+use super::animation_particles::ParticleTrack;
 use scene_logic::animation::{Bone, DrawProperties, Keyframe, Timeline, Transform, frame_at, pose};
 use scene_logic::asset::{AssetPath, PathUse};
 use scene_logic::export::{
-    Catalog, ExportDocument, ExportError, Kind, Sprite, SpriteIndex, classify,
+    Catalog, ExportDocument, ExportError, Kind, Sprite, SpriteIndex, armature_duration, classify,
 };
 use std::collections::BTreeSet;
 
 pub const EXPORT_JSON_LIMIT: usize = 20_000_000;
 pub const MOTION_EXPORT_LIMIT: usize = 24 * 1024 * 1024;
+
+pub fn movement_durations(input: &str) -> Result<String, String> {
+    let movements: Vec<[f64; 2]> = scene_logic::json::parse(input)?;
+    let durations: Vec<_> = movements
+        .into_iter()
+        .map(|[duration, latest]| armature_duration(duration, latest))
+        .collect();
+    serde_json::to_string(&durations).map_err(|error| error.to_string())
+}
 
 pub fn sprite_bounds(input: &str) -> Result<String, String> {
     use scene_logic::animation::{SpriteGeometry, sprite_bounds};
@@ -66,34 +76,7 @@ fn parsed_exportjson(input: &str, limit: usize) -> Result<ExportDocument, String
 
 pub fn exportjson_references(input: &str) -> Result<String, String> {
     let document = parsed_exportjson(input, EXPORT_JSON_LIMIT)?;
-    let mut references = declared_references(&document)?;
-    if document.kind() == Kind::Armature {
-        let mut seen: BTreeSet<_> = references.iter().cloned().collect();
-        for reference in particle_references(document.raw()) {
-            if seen.insert(reference.to_owned()) {
-                references.push(reference.to_owned());
-            }
-        }
-    }
-    serde_json::to_string(&references).map_err(|error| error.to_string())
-}
-
-fn particle_references(document: &serde_json::Value) -> impl Iterator<Item = &str> {
-    document["armature_data"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .flat_map(|armature| armature["bone_data"].as_array().into_iter().flatten())
-        .flat_map(|bone| bone["display_data"].as_array().into_iter().flatten())
-        .filter(|display| display["displayType"].as_f64() == Some(2.0))
-        .filter_map(|display| {
-            if display["plist"].is_null() {
-                display["name"].as_str()
-            } else {
-                display["plist"].as_str()
-            }
-        })
-        .filter(|reference| !reference.is_empty())
+    serde_json::to_string(&declared_references(&document)?).map_err(|error| error.to_string())
 }
 
 pub fn motion_exportjson(input: &str) -> Result<String, String> {
@@ -111,13 +94,19 @@ fn declared_references(document: &ExportDocument) -> Result<Vec<String>, String>
     let dependencies = document
         .dependencies(base, &catalog)
         .map_err(|error| format!("Invalid ExportJson dependency: {error:?}"))?;
-    Ok(dependencies
+    let mut references = dependencies
         .atlases
         .into_iter()
         .chain(dependencies.images)
         .filter(|dependency| !dependency.inferred)
         .map(|dependency| dependency.reference)
-        .collect())
+        .collect::<Vec<_>>();
+    let mut seen: BTreeSet<_> = references.iter().cloned().collect();
+    references.extend(dependencies.particles.into_iter().filter_map(|dependency| {
+        seen.insert(dependency.reference.clone())
+            .then_some(dependency.reference)
+    }));
+    Ok(references)
 }
 
 fn dependency_path(value: &serde_json::Value) -> Result<AssetPath<'_>, &'static str> {
@@ -152,6 +141,15 @@ pub fn dependencies(input: &str) -> Result<String, String> {
         })
         .collect();
     Ok(serde_json::json!(results).to_string())
+}
+
+pub fn armature_companion_names(input: &str) -> Result<String, String> {
+    let request = scene_logic::json::parse_value(input)?;
+    let stem = request["stem"]
+        .as_str()
+        .ok_or("Invalid Armature export stem")?;
+    serde_json::to_string(&scene_logic::export::armature_companion_names(stem))
+        .map_err(|error| error.to_string())
 }
 
 pub fn ambiguous_sprites(input: &str) -> Result<String, String> {
@@ -263,6 +261,10 @@ pub fn bone_draws(input: &str) -> Result<String, String> {
         .as_array()
         .filter(|frames| (1..=12).contains(&frames.len()))
         .ok_or("Invalid pose batch")?;
+    let particles = tracks
+        .iter()
+        .map(ParticleTrack::parse)
+        .collect::<Result<Vec<_>, _>>()?;
     let draws = frames
         .iter()
         .map(|frame| {
@@ -303,7 +305,8 @@ pub fn bone_draws(input: &str) -> Result<String, String> {
                 .into_iter()
                 .zip(&bones)
                 .zip(tracks)
-                .map(|((bone, input), track)| {
+                .zip(&particles)
+                .map(|(((bone, input), track), particles)| {
                     if bone.matrix.0.iter().any(|value| !value.is_finite()) {
                         return Err("Non-finite bone matrix".to_owned());
                     }
@@ -325,6 +328,11 @@ pub fn bone_draws(input: &str) -> Result<String, String> {
                     if sprite.iter().flatten().any(|value| !value.is_finite()) {
                         return Err("Non-finite sprite matrix".to_owned());
                     }
+                    let particles = particles
+                        .as_ref()
+                        .map(|track| track.sample(authored_frame, &bone, color))
+                        .transpose()?
+                        .unwrap_or_default();
                     Ok((
                         bone.matrix.0,
                         color,
@@ -332,6 +340,7 @@ pub fn bone_draws(input: &str) -> Result<String, String> {
                         bone.draw.z,
                         blend,
                         sprite,
+                        particles,
                     ))
                 })
                 .collect::<Result<Vec<_>, _>>()

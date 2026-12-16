@@ -1,11 +1,10 @@
 use scene_logic::{
     asset::{AssetPath, PathError, PathUse},
-    audio::BgmSelection,
-    document::{
-        AudioBindings, AudioSelection, SceneDocument, VisualError, button_transitions, image_source,
-    },
+    audio::{BgmSelection, BgmTarget, select_bgm},
+    document::{SceneDocument, VisualError, button_transitions, image_source},
+    edit::{AssetRef, Kind},
     layout::SceneLayout,
-    loading::{Priority, Stage, Usage},
+    loading::{Priority, Stage},
     migration::CURRENT_SCENE_VERSION,
     transition::{Controller, Identity, SceneName},
 };
@@ -73,10 +72,15 @@ pub fn diagnostics_for_layout(
         .map_err(|error| format!("{error:?}"))?;
     let empty = BTreeSet::new();
     let visible = graph.visibility(&graph.initial_on(), &BTreeMap::new());
-    let audio = AudioBindings::from_layout(layout).map_err(|error| format!("{error:?}"))?;
-    let bgm = match audio.select_bgm(BgmSelection::Automatic) {
-        Ok(AudioSelection::Play(track)) => Some(track.reference),
-        Ok(AudioSelection::Keep | AudioSelection::Silence) => None,
+    let bgm_references = layout
+        .nodes
+        .keys()
+        .filter(|reference| reference.parts().0 == Kind::Bgm)
+        .map(AssetRef::as_str)
+        .collect();
+    let bgm = match select_bgm(&bgm_references, BgmSelection::Automatic) {
+        Ok(BgmTarget::Play(reference)) => Some(reference),
+        Ok(BgmTarget::Keep | BgmTarget::Silence) => None,
         Err(error) => return Err(format!("{error:?}")),
     };
     let ticket = Controller::default()
@@ -88,28 +92,36 @@ pub fn diagnostics_for_layout(
             },
         )
         .map_err(|error| format!("{error:?}"))?;
-    let mut resources: BTreeMap<&str, BTreeSet<Usage<'_>>> = BTreeMap::new();
-    for stage in [Stage::Entry, Stage::Visible] {
-        let plan = document
-            .load_plan(layout, &ticket, stage, &visible.nodes, &empty, bgm)
-            .map_err(|error| format!("{error:?}"))?;
-        for (&path, resource) in plan.resources() {
-            resources.entry(path).or_default().extend(
-                resource
-                    .uses
-                    .iter()
-                    .copied()
-                    .filter(|usage| usage.priority != Priority::OnDemand),
-            );
-        }
-    }
-    let checks: Vec<_> = resources
-        .into_iter()
-        .filter_map(|(path, uses)| {
-            let priority = uses.iter().map(|usage| usage.priority).max()?;
-            let references: BTreeSet<_> = uses.iter().map(|usage| usage.reference).collect();
-            Some(json!({"path": path, "required": priority == Priority::Required, "references": references}))
+    let plan = document
+        .diagnostic_load_plan(layout, &ticket, Stage::Initial, &visible.nodes, &empty, bgm)
+        .map_err(|error| format!("{error:?}"))?;
+    let checks: Vec<_> = plan
+        .resources()
+        .iter()
+        .filter_map(|(path, resource)| {
+            let references: BTreeSet<_> = resource
+                .uses
+                .iter()
+                .filter(|usage| usage.priority != Priority::OnDemand)
+                .map(|usage| usage.reference)
+                .collect();
+            if references.is_empty() {
+                return None;
+            }
+            let required = resource
+                .uses
+                .iter()
+                .any(|usage| usage.priority == Priority::Required);
+            Some(json!({"path": path, "required": required, "references": references}))
         })
         .collect();
-    Ok(json!({"resources": checks, "transition_issue": transition_issue}))
+    let dependency_issues: Vec<_> = plan
+        .issues
+        .iter()
+        .map(|issue| format!("{issue:?}"))
+        .collect();
+    Ok(
+        json!({"resources": checks, "transition_issue": transition_issue,
+        "dependency_issues": dependency_issues}),
+    )
 }

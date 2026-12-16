@@ -593,8 +593,6 @@ def _load_limited_image(path: Path) -> Image.Image:
         return img.convert('RGBA')
 
 
-PARTICLE_MAX_ACTIVE = 128  # Preview safety limit, independent of authored maxParticles
-PARTICLE_TIMEBASE_FPS = 60.0
 
 
 def decode_particle_embedded_image(encoded: str | bytes) -> Image.Image:
@@ -631,128 +629,6 @@ def load_particle_definition(plist_path: Path, decoded: DecodedPlist,
         image = decode_particle_embedded_image(sheet['textureImageData'])
         return ParticleDef(plist_path, sheet, image, "embedded")
     return ParticleDef(plist_path, sheet, _load_limited_image(texture_path), texture_path=texture_path)
-
-
-def _particle_number(settings: Mapping[str, Any], key: str, default: float = 0.0) -> float:
-    value = settings.get(key, default)
-    try:
-        number = float(value)
-        return number if math.isfinite(number) else default
-    except (TypeError, ValueError):
-        return default
-
-
-def _particle_random(index: int, salt: int) -> float:
-    """Stable pseudo-random value in [-1,1], regardless of hash randomization."""
-    value = ((index + 1) * 747796405 + (salt + 1) * 2891336453) & 0xffffffff
-    value = (value ^ (value >> 16)) * 2246822519 & 0xffffffff
-    value ^= value >> 13
-    return (value / 0xffffffff) * 2.0 - 1.0
-
-
-def _particle_emission_start(frames: tuple[Mapping[str, Any], ...],
-                             index: float, default_index: int) -> Optional[float]:
-    """Return the start of the current visible interval, or None if invisible."""
-    initial = int(frames[0].get('dI', default_index)) if frames else default_index
-    visible = initial >= 0
-    start = 0.0 if visible else None
-    previous = visible
-    for frame in frames:
-        fi = _numeric(frame, 'fi')
-        if fi > index:
-            break
-        visible = int(frame.get('dI', default_index)) >= 0
-        if visible and not previous:
-            start = fi
-        elif not visible:
-            start = None
-        previous = visible
-    return start if visible else None
-
-
-def particle_placements(bone: BoneDef, effect: ParticleDef,
-                        transform: tuple[float, ...], world_frame: float,
-                        visible_start: float, z: float) -> list['PlacedSprite']:
-    """Deterministic GRAVITY-mode particle preview, keyed by animation frame.
-
-    Uses source life/rate/velocity/size/rotation and the plist blend factors.
-    This is a simplified deterministic preview, not an exact particle engine.
-    """
-    settings = effect.settings
-    if _particle_number(settings, 'emitterType', -1.0) != 0.0:
-        return []
-    max_count = min(PARTICLE_MAX_ACTIVE, max(0, int(_particle_number(settings, 'maxParticles'))))
-    life_base = _particle_number(settings, 'particleLifespan', 1.0)
-    life_var = abs(_particle_number(settings, 'particleLifespanVariance'))
-    if not max_count or life_base <= 0:
-        return []
-    rate = max_count / life_base
-    elapsed = max(0.0, (world_frame - visible_start) / PARTICLE_TIMEBASE_FPS)
-    duration = _particle_number(settings, 'duration', -1)
-    last_birth = elapsed if duration < 0 else min(duration, elapsed)
-    if last_birth <= 0:
-        return []
-    first_idx = max(0, math.floor((elapsed - life_base - life_var) * rate) - 1)
-    last_idx = min(math.ceil(last_birth * rate), first_idx + PARTICLE_MAX_ACTIVE * 4)
-    particle_image = effect.image
-    texture = TextureDef(effect.plist_path.stem, particle_image.width,
-                         particle_image.height, .5, .5)
-    result = []
-    particle_blend = _blend_for_state({
-        'bd_src': int(_particle_number(settings, 'blendFuncSource', 770)),
-        'bd_dst': int(_particle_number(settings, 'blendFuncDestination', 771)),
-    })
-    for idx in range(first_idx, last_idx):
-        # Emission occurs at the midpoint of the particle's rate interval.
-        birth = (idx + 0.5) / rate
-        if birth > last_birth:
-            break
-        age = elapsed - birth
-        life = max(0.01, life_base + life_var * _particle_random(idx, 17))
-        if age < 0 or age >= life:
-            continue
-        angle = math.radians(_particle_number(settings, 'angle') +
-                             _particle_random(idx, 1) * _particle_number(settings, 'angleVariance'))
-        speed = (_particle_number(settings, 'speed') +
-                 _particle_random(idx, 2) * _particle_number(settings, 'speedVariance'))
-        ox = _particle_random(idx, 3) * _particle_number(settings, 'sourcePositionVariancex')
-        oy = _particle_random(idx, 4) * _particle_number(settings, 'sourcePositionVariancey')
-        px = ox + math.cos(angle) * speed * age + .5 * _particle_number(settings, 'gravityx') * age * age
-        py = oy + math.sin(angle) * speed * age + .5 * _particle_number(settings, 'gravityy') * age * age
-        start_size = max(0.1, _particle_number(settings, 'startParticleSize', particle_image.width) +
-                         _particle_random(idx, 5) * _particle_number(settings, 'startParticleSizeVariance'))
-        finish_size = _particle_number(settings, 'finishParticleSize', -1)
-        if finish_size < 0:
-            finish_size = start_size
-        else:
-            finish_size = max(0.1, finish_size + _particle_random(idx, 6) *
-                              _particle_number(settings, 'finishParticleSizeVariance'))
-        size = start_size + (finish_size - start_size) * min(1.0, age / life)
-        scale = size / max(particle_image.width, particle_image.height)
-        rotation_start = (_particle_number(settings, 'rotationStart') +
-                          _particle_random(idx, 7) * _particle_number(settings, 'rotationStartVariance'))
-        rotation_finish = (_particle_number(settings, 'rotationEnd') +
-                           _particle_random(idx, 8) * _particle_number(settings, 'rotationEndVariance'))
-        rotation = math.radians(rotation_start + (rotation_finish - rotation_start) * min(1.0, age / life))
-        co, si = math.cos(rotation) * scale, math.sin(rotation) * scale
-        local = (co, si, -si, co, px, py)
-        # Particle Designer color curve (linear; deterministic preview).
-        progress = min(1.0, age / life)
-        channels = []
-        for component in ('Red', 'Green', 'Blue', 'Alpha'):
-            name = component.lower()
-            start_color = _particle_number(settings, 'startColor' + component, 1.0)
-            end_color = _particle_number(settings, 'finishColor' + component, 1.0)
-            start_color += _particle_random(idx, 19 + len(channels)) * _particle_number(
-                settings, 'startColorVariance' + component)
-            end_color += _particle_random(idx, 23 + len(channels)) * _particle_number(
-                settings, 'finishColorVariance' + component)
-            channels.append(max(0, min(255, round(255 * (
-                start_color + (end_color - start_color) * progress)))))
-        result.append(PlacedSprite(bone.name, 'particle:' + effect.plist_path.name,
-                                   texture, particle_image, matrix_mul(transform, local), z,
-                                   particle_blend, tuple(channels)))
-    return result
 
 
 def _list_names(value: Any) -> tuple[str, ...]:
@@ -900,10 +776,23 @@ def _parse_armature(path: Path, root: dict[str, Any], armature_name: Optional[st
             continue
         textures[name] = TextureDef(name, w, h, _numeric(item, 'pX', 0.5),
                                     _numeric(item, 'pY', 0.5), _plist_reference(item.get('plistFile')))
-    movements = []
+    movements = _armature_movements(root, arm.get('name'), warnings)
+    if not movements:
+        movements.append(MovementDef('静止姿勢', 1, False, {}))
+    return ArmatureModel(path, str(arm.get('name', path.stem)), tuple(bones), textures,
+                         tuple(movements), {}, warnings,
+                         _list_names(root.get('config_file_path')),
+                         _list_names(root.get('config_png_path')))
+
+
+def _armature_movements(root, armature_name, warnings):
+    from server import scene_logic
+
+    candidates = []
+    requests = []
     raw_anims = _export_array(root.get('animation_data'), 'animation_data')
     for anim in raw_anims:
-        if not isinstance(anim, dict) or anim.get('name') != arm.get('name'):
+        if not isinstance(anim, dict) or anim.get('name') != armature_name:
             continue
         for mov in _export_array(anim.get('mov_data'), 'mov_data'):
             if not isinstance(mov, dict):
@@ -917,26 +806,25 @@ def _parse_armature(path: Path, root: dict[str, Any], armature_name: Optional[st
                           if isinstance(f, dict)]
                 frames.sort(key=lambda f: _numeric(f, 'fi'))
                 timelines[timeline['name']] = tuple(frames)
-            if duration <= 0:
-                # Some exports contain zero/negative-duration movements. They
-                # remain valid named actions (notably static/transition poses).
-                # Do not silently discard them: use the last authored keyframe
-                # when one exists, otherwise make a one-frame static action.
-                latest = max((_numeric(frame, 'fi')
-                              for frames in timelines.values() for frame in frames),
-                             default=0.0)
-                duration = max(1, int(math.floor(latest)) + 1)
             if duration > MOVEMENT_FRAME_LIMIT:
                 warnings.append(f'動作の時間長が上限を超えています: {mov.get("name", "?")}')
                 continue
-            movements.append(MovementDef(str(mov.get('name', 'unnamed')), duration,
-                                         bool(mov.get('lp', False)), timelines))
-    if not movements:
-        movements.append(MovementDef('静止姿勢', 1, False, {}))
-    return ArmatureModel(path, str(arm.get('name', path.stem)), tuple(bones), textures,
-                         tuple(movements), {}, warnings,
-                         _list_names(root.get('config_file_path')),
-                         _list_names(root.get('config_png_path')))
+            latest = max((_numeric(frame, 'fi') for frames in timelines.values() for frame in frames),
+                         default=0.0) if duration <= 0 else 0.0
+            requests.append([max(0, duration), latest])
+            candidates.append((str(mov.get('name', 'unnamed')), bool(mov.get('lp', False)), timelines))
+    if not requests:
+        return []
+    durations = scene_logic.call('animation-movement-durations', requests)
+    if len(durations) != len(candidates):
+        raise ValueError('SceneLogic returned an incomplete movement duration batch')
+    movements = []
+    for (name, loop, timelines), duration in zip(candidates, durations):
+        if duration is None or duration > MOVEMENT_FRAME_LIMIT:
+            warnings.append(f'動作の時間長が上限を超えています: {name}')
+            continue
+        movements.append(MovementDef(name, int(duration), loop, timelines))
+    return movements
 
 
 def resolve_armature_images(model: ArmatureModel,
@@ -1018,15 +906,16 @@ def resolve_armature_images(model: ArmatureModel,
             model.warnings.append('参照ファイル: 画像が見つかりません: ' + ', '.join(missing_images))
     # Metadata may have omitted one or both companion entries. Only try the
     # ExportJson's exact basename, never the first arbitrary image in a folder.
-    prefix = model.json_path.stem
-    if not plist_paths and not model.config_plists:
-        match, = resolve([f'{prefix}0.plist'])
-        if match is not None:
-            plist_paths.append(match)
-    if not image_paths and not model.config_images:
-        match, = resolve([f'{prefix}0.png'])
-        if match is not None:
-            image_paths.append(match)
+    missing = (not plist_paths and not model.config_plists, not image_paths and not model.config_images)
+    if any(missing):
+        from server.scene_logic import call
+        names = call('armature-companion-names', {'stem': model.json_path.stem})
+        targets = [(name, paths) for name, paths, absent in zip(names, (plist_paths, image_paths), missing, strict=True)
+                   if absent]
+        matches = resolve([name for name, _ in targets])
+        for (_, paths), match in zip(targets, matches, strict=True):
+            if match is not None:
+                paths.append(match)
     if explicit_plist is None:
         plist_paths.extend(path for path in model.atlas_scopes.values() if path is not None)
 
@@ -1233,8 +1122,27 @@ def armature_raster_tracks(model: ArmatureModel, bones: list[BoneDef], movement:
             'frame': _numeric(key, 'fi'),
             'tween': int(key.get('twE', 0)) if key.get('tweenFrame', True) else None,
         } for key in timeline]
+        particles = [model.particle_effects.get(display.name) if display.kind == 2 else None
+                     for display in bone.displays]
+        if any(effect is not None for effect in particles):
+            track['particles'] = {
+                'displays': [particle_raster_input(effect) if effect is not None else None
+                             for effect in particles],
+                'keys': [(_numeric(key, 'fi'), int(key.get('dI', bone.display_index)))
+                         for key in timeline],
+                'default': bone.display_index,
+            }
         tracks.append(track)
     return tracks
+
+
+def particle_raster_input(effect: ParticleDef) -> dict:
+    return {
+        'settings': {key: value for key, value in effect.settings.items()
+                     if key != 'textureImageData' and isinstance(value, (bool, int, float, str))
+                     and (not isinstance(value, float) or math.isfinite(value))},
+        'texture': effect.image.size,
+    }
 
 
 # OpenGL enum values written by Cocos Studio as frame_data.bd_src / bd_dst.
@@ -1268,11 +1176,6 @@ def _color_for_state(state: Optional[Mapping[str, Any]]) -> tuple[int, int, int,
     c = state['color']
     return tuple(max(0, min(255, int(round(float(c.get(key, 255))))))
                  for key in ('r', 'g', 'b', 'a'))
-
-
-def _color_multiply(a: tuple[int, int, int, int],
-                    b: tuple[int, int, int, int]) -> tuple[int, int, int, int]:
-    return tuple((x * y + 127) // 255 for x, y in zip(a, b))
 
 
 @dataclass(frozen=True)
@@ -1410,6 +1313,7 @@ def validate_skin_overrides(model: ArmatureModel, values: Mapping[str, str]) -> 
 ArmatureRasterDraw = tuple[
     tuple[float, ...], tuple[int, int, int, int], Optional[int], float, Optional[tuple[int, int]],
     Optional[tuple[float, ...]],
+    list[tuple[list[float], list[int], list[int]]],
 ]
 
 
@@ -1431,8 +1335,8 @@ def armature_bone_draws(model: ArmatureModel, movement: MovementDef,
     })
     return {frame: dict(zip(names, ((tuple(matrix), tuple(color), display, z,
                                     tuple(blend) if blend is not None else None,
-                                    tuple(sprite) if sprite is not None else None)
-                                   for matrix, color, display, z, blend, sprite in pose)))
+                                    tuple(sprite) if sprite is not None else None, particles)
+                                   for matrix, color, display, z, blend, sprite, particles in pose)))
             for frame, pose in zip(unique_frames, draws)}
 
 
@@ -1444,7 +1348,7 @@ def _compose_pose_uncached(model: ArmatureModel, movement: MovementDef, frame: f
     placed: list[PlacedSprite] = []
     for bone in model.bones:
         timeline = movement.timelines.get(bone.name, ())
-        transform, frame_color, display_index, depth_offset, blend, sprite_matrix = bone_draws[bone.name]
+        transform, frame_color, display_index, depth_offset, blend, sprite_matrix, particles = bone_draws[bone.name]
         if display_index is None:
             continue
         z = bone.z + depth_offset
@@ -1453,16 +1357,12 @@ def _compose_pose_uncached(model: ArmatureModel, movement: MovementDef, frame: f
         display = bone.displays[display_index]
         if display.kind == 2:
             effect = model.particle_effects.get(display.name)
-            if effect is not None:
-                start = _particle_emission_start(movement.timelines.get(bone.name, ()),
-                                                 frame, bone.display_index)
-                if start is not None:
-                    particles = particle_placements(bone, effect, transform, frame, start, z)
-                    for particle in particles:
-                        placed.append(PlacedSprite(
-                            particle.bone_name, particle.image_name, particle.texture,
-                            particle.image, particle.matrix, particle.z, particle.blend,
-                            _color_multiply(particle.tint, frame_color)))
+            if effect is not None and particles:
+                texture = TextureDef(effect.plist_path.stem, *effect.image.size, .5, .5)
+                placed.extend(PlacedSprite(bone.name, 'particle:' + effect.plist_path.name,
+                                           texture, effect.image, tuple(matrix), z,
+                                           tuple(blend), tuple(tint))
+                              for matrix, tint, blend in particles)
             continue
         if display.kind != 0:
             continue
@@ -2119,7 +2019,8 @@ def parse_ui_export(path: Path, root: dict[str, Any]) -> UIAnimationModel:
     actions = animation.get('actionlist', []) if isinstance(animation, dict) else []
     if not isinstance(actions, list) or len(actions) > 256:
         raise ValueError('animation.actionlist の形式または件数が不正です。')
-    movements: list[UIAction] = []
+    timings = []
+    candidates = []
     names: set[str] = set()
     for index, action in enumerate(actions):
         if not isinstance(action, dict):
@@ -2131,13 +2032,12 @@ def parse_ui_export(path: Path, root: dict[str, Any]) -> UIAnimationModel:
             name = f'{base_name}_{counter}'
             counter += 1
         names.add(name)
-        unit_time = _ui_checked_float(action.get('unittime', 1 / UI_DEFAULT_FPS), 'unittime',
-                                  min_value=1 / 240, max_value=60)
+        unit_time = _as_real(action.get('unittime', 1 / UI_DEFAULT_FPS), 'unittime')
         nodes = action.get('actionnodelist', [])
         if not isinstance(nodes, list) or len(nodes) > UI_MAX_WIDGETS * 10:
             raise ValueError('actionnodelist が不正です。')
         tracks: dict[str, tuple[dict[str, Any], ...]] = {}
-        duration = 1
+        last_frame = 0
         for node in nodes:
             if not isinstance(node, dict):
                 continue
@@ -2150,7 +2050,7 @@ def parse_ui_export(path: Path, root: dict[str, Any]) -> UIAnimationModel:
                     continue
                 position = int(_ui_checked_float(frame.get('frameid', 0), 'frameid', min_value=0, max_value=MOVEMENT_FRAME_LIMIT))
                 frames.append({**frame, 'frameid': position})
-                duration = max(duration, position + 1)
+                last_frame = max(last_frame, position)
             frames.sort(key=lambda f: f['frameid'])
             identifiers = []
             if node.get('name') is not None:
@@ -2160,8 +2060,19 @@ def parse_ui_export(path: Path, root: dict[str, Any]) -> UIAnimationModel:
             for identifier in identifiers:
                 if identifier:
                     tracks[identifier] = tuple(frames)
-        movements.append(UIAction(name, duration, bool(action.get('loop', False)),
-                                  1.0 / unit_time, tracks))
+        timings.append((unit_time, last_frame))
+        candidates.append((name, bool(action.get('loop', False)), tracks))
+    movements = []
+    if timings:
+        from server import scene_logic
+        results = scene_logic.call('animation-widget-timings', timings)
+        if len(results) != len(candidates):
+            raise ValueError('SceneLogic returned an incomplete Widget timing batch')
+        for (name, loop, tracks), timing in zip(candidates, results):
+            if timing is None:
+                raise ValueError(f'{name}: unittime の数値が有効範囲外です')
+            duration, fps = timing
+            movements.append(UIAction(name, duration, loop, fps, tracks))
     if not movements:
         movements.append(UIAction('default', 1, False, UI_DEFAULT_FPS, {}))
     model = UIAnimationModel(path, width, height, tree, tuple(movements), {})

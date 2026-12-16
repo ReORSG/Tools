@@ -16,6 +16,7 @@ import pytest
 from PIL import Image
 
 from server import bridge
+from server import scene_logic
 from server.native_bridge import NativeBridge
 from server.scene_animation_batch import animation_sheet
 from server.scene_render import animation_source_signature, scene_image
@@ -23,6 +24,19 @@ from engines.motion.animation.viewer_core import decode_particle_embedded_image
 
 
 SOURCE = Path(__file__).parent / 'fixtures' / 'motion'
+
+
+@pytest.mark.integration
+def test_motion_exportjson_lists_particle_display_dependencies():
+    source = {'config_file_path': ['shared.plist'], 'armature_data': [
+        {'bone_data': [{'display_data': [
+            {'displayType': 2, 'plist': 'shared.plist'},
+            {'displayType': 2, 'plist': 'emitters/particle.plist', 'name': 'unused.plist'},
+        ]}]},
+    ]}
+    assert scene_logic.call('read-motion-exportjson', source)['references'] == [
+        'shared.plist', 'emitters/particle.plist',
+    ]
 
 
 @pytest.mark.unit

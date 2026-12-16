@@ -1,7 +1,7 @@
 use scene_logic::bindings::{BindingError, Control, Controls, InteractiveKind};
-use scene_logic::document::{Assets, SceneDocument, Ui};
+use scene_logic::document::wire_control_index;
 use scene_logic::migration::{DocumentUpgradeError, upgrade_document_with_limit};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 pub fn quest_scene_buttons(input: &str, limit: usize) -> Result<String, String> {
     // The shared v2 pass-through parser checks duplicate keys at the Tools file limit.
@@ -29,29 +29,7 @@ pub fn quest_scene_buttons(input: &str, limit: usize) -> Result<String, String> 
         .transpose()
         .map_err(|error| error.to_string())?
         .unwrap_or_default();
-    let scene = SceneDocument {
-        version: 2,
-        scene: "quest_select".to_owned(),
-        assets: Assets {
-            bgm: BTreeMap::new(),
-            se: BTreeMap::new(),
-            background: BTreeMap::new(),
-            animation: BTreeMap::new(),
-            ui: Ui {
-                image: BTreeMap::new(),
-                button,
-                toggle,
-                window: BTreeMap::new(),
-            },
-        },
-        asset_order: Vec::new(),
-        critical: Vec::new(),
-        prefetch: Vec::new(),
-        scroll_groups: BTreeMap::new(),
-    };
-    let controls = scene
-        .control_index()
-        .map_err(|error| format!("{error:?}"))?;
+    let controls = wire_control_index(&button, &toggle).map_err(|error| format!("{error:?}"))?;
     let names = controls.button_names();
     serde_json::to_string(&[names.unique, names.ambiguous]).map_err(|error| error.to_string())
 }
@@ -89,19 +67,15 @@ pub fn validate_routes(input: &str) -> Result<String, String> {
     }
     let mut issues = Vec::new();
     for (index, (name, target)) in rows.iter().enumerate() {
-        let target = *target;
-        let exists = known.contains(&target);
-        match controls.external_mapping([(name.as_str(), target)], |target| known.contains(target))
-        {
+        match controls.external_button(name) {
             Ok(_) => {}
             Err(BindingError::MissingControl(_) | BindingError::AmbiguousControl(_)) => {
-                issues.push((index, "button"));
-                if !exists {
-                    issues.push((index, "quest"));
-                }
+                issues.push((index, "button"))
             }
-            Err(BindingError::UnknownExternalTarget(_)) => issues.push((index, "quest")),
             Err(error) => return Err(format!("{error:?}")),
+        }
+        if !known.contains(target) {
+            issues.push((index, "quest"));
         }
         if issues.len() >= 20 {
             break;

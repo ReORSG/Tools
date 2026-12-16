@@ -2,6 +2,7 @@ use std::io::{self, Read, Write};
 use std::process::ExitCode;
 
 mod animation;
+mod animation_particles;
 mod atlas;
 mod audio;
 mod audio_policy;
@@ -90,6 +91,8 @@ fn run() -> io::Result<()> {
             "upgrade-scene"
                 | "preview-scene-document"
                 | "generated-scene-references"
+                | "generated-image-records"
+                | "generated-document-references"
                 | "scene-text-labels"
                 | "quest-scene-buttons"
         )
@@ -115,6 +118,7 @@ fn run() -> io::Result<()> {
     let output = match operation.as_deref() {
         Some("button-geometry") => button::geometry(&input),
         Some("button-appearance-issues") => button::appearance_issues(&input),
+        Some("toggle-appearance-issues") => button::toggle_appearance_issues(&input),
         Some("window-geometry") => window::geometry(&input),
         Some("window-conversion-defaults") => window::conversion_defaults(&input),
         Some("uv-convert") => uv::convert(&input),
@@ -146,16 +150,24 @@ fn run() -> io::Result<()> {
         Some("scene-image-source-errors") => load_plan::scene_image_source_errors(&input),
         Some("retain-bgm") => audio::retain_bgm(&input),
         Some("select-bgm") => audio::select_registration(&input),
+        Some("effect-reference-issues") => audio::effect_reference_issues(&input),
         Some("pose-cache-preimage") => fingerprint::pose_preimage(&input),
         Some("compare-animation-revisions") => fingerprint::animation_revision(&input),
         Some("rewrite-generated-sources") => migration::rewrite_sources(&input, SCENE_FILE_LIMIT),
         Some("preview-scene-document") => migration::preview_document(&input, limit),
         Some("generated-scene-references") => migration::generated_references(&input),
         Some("generated-source-identity") => migration::generated_identity(&input),
+        Some("generated-rgba-headers") => migration::generated_rgba_headers(&input),
+        Some("generated-image-records") => migration::generated_image_records(&input, limit),
+        Some("generated-document-references") => {
+            migration::generated_document_references(&input, limit)
+        }
         Some("select-generated-source") => migration::select_generated_source(&input),
         Some("select-generated-sources") => migration::select_generated_sources(&input),
         Some("animation-raster-frames") => animation::raster_frames(&input),
+        Some("animation-movement-durations") => animation::movement_durations(&input),
         Some("ambiguous-animation-sprites") => animation::ambiguous_sprites(&input),
+        Some("armature-companion-names") => animation::armature_companion_names(&input),
         Some("classify-exportjson") => animation::classify_exportjson(&input),
         Some("read-exportjson") => {
             animation::read_exportjson(&input, animation::ExportJsonOutput::Document)
@@ -170,9 +182,12 @@ fn run() -> io::Result<()> {
         Some("read-motion-exportjson") => animation::motion_exportjson(&input),
         Some("resolve-animation-dependencies") => animation::dependencies(&input),
         Some("animation-bone-draws") => animation::bone_draws(&input),
+        Some("particle-texture-path") => plist::particle_texture_path(&input),
         Some("animation-sprite-bounds") => animation::sprite_bounds(&input),
         Some("animation-widget-matrices") => widget::matrices(&input),
+        Some("animation-widget-timings") => widget::timings(&input),
         Some("text-raster-bounds") => text::raster_bounds(&input),
+        Some("text-raster-budget") => text::raster_budget(&input),
         Some("validate-text-labels") => text::validate_labels(&input),
         Some("scene-text-labels") => text::document_labels(&input),
         Some("scroll-config-checks") => scroll_edit::config_checks(&input),
