@@ -277,7 +277,7 @@ fn resolve(preview: &Preview) -> Result<(Vec<bool>, Vec<bool>), ()> {
         &strict_events,
         &BTreeSet::new(),
     ) {
-        return Ok(resolve_graph(preview, &strict, &identities, &groups));
+        return Ok(resolve_graph(preview, strict, &identities, &groups));
     }
 
     // Drafts may temporarily target an embedded asset or themselves.
@@ -294,7 +294,7 @@ fn resolve(preview: &Preview) -> Result<(Vec<bool>, Vec<bool>), ()> {
         .flat_map(|(_, entry)| entry.hides.iter().copied())
         .collect();
     if let Ok(graph) = preview_graph(preview, &identities, &groups, &runtime_events, &hidden) {
-        return Ok(resolve_graph(preview, &graph, &identities, &groups));
+        return Ok(resolve_graph(preview, graph, &identities, &groups));
     }
     // Keep drafts containing a toggle that opens its own viewport editable.
     let visible_graph = preview_graph(preview, &identities, &groups, &events, &hidden)?;
@@ -307,23 +307,22 @@ fn resolve(preview: &Preview) -> Result<(Vec<bool>, Vec<bool>), ()> {
     ))
 }
 
-fn resolve_graph(
+fn resolve_graph<'a>(
     preview: &Preview,
-    graph: &Graph<'_>,
+    mut graph: Graph<'a>,
     identities: &[String],
-    groups: &[String],
+    groups: &'a [String],
 ) -> (Vec<bool>, Vec<bool>) {
+    graph.close_button_opened_groups(preview.groups.iter().zip(groups).filter_map(
+        |(group, name)| {
+            (group.button_gate && group.toggle_owners.is_empty()).then_some(name.as_str())
+        },
+    ));
     let overrides = preview
         .groups
         .iter()
         .zip(groups)
-        .filter_map(|(group, name)| {
-            let button_only = group.button_gate && group.toggle_owners.is_empty();
-            group
-                .latched
-                .or(button_only.then_some(false))
-                .map(|open| (name.as_str(), open))
-        })
+        .filter_map(|(group, name)| group.latched.map(|open| (name.as_str(), open)))
         .chain([(BLOCKED_GROUP, false)])
         .collect();
     let visible = graph.visibility(&graph.initial_on(), &overrides);
