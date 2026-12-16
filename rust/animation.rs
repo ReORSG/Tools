@@ -79,6 +79,19 @@ pub fn exportjson_references(input: &str) -> Result<String, String> {
     serde_json::to_string(&declared_references(&document)?).map_err(|error| error.to_string())
 }
 
+pub fn runtime_exportjson_references(input: &str) -> Result<String, String> {
+    let (name, body) = input
+        .split_once('\n')
+        .ok_or("Missing ExportJson filename")?;
+    let filename: String = scene_logic::json::parse(name)?;
+    let path = format!("./assets/{filename}");
+    let base =
+        AssetPath::new(&path, PathUse::Runtime).map_err(|_| "Invalid ExportJson filename")?;
+    let document = parsed_exportjson(body, EXPORT_JSON_LIMIT)?;
+    serde_json::to_string(&export_references(&document, base, true)?)
+        .map_err(|error| error.to_string())
+}
+
 pub fn motion_exportjson(input: &str) -> Result<String, String> {
     let document = parsed_exportjson(input, MOTION_EXPORT_LIMIT)?;
     if document.kind() != Kind::Armature {
@@ -90,6 +103,14 @@ pub fn motion_exportjson(input: &str) -> Result<String, String> {
 fn declared_references(document: &ExportDocument) -> Result<Vec<String>, String> {
     // The host resolves the paths separately against its actual material root.
     let base = AssetPath::new("./assets/source.ExportJson", PathUse::Authoring).unwrap();
+    export_references(document, base, false)
+}
+
+fn export_references(
+    document: &ExportDocument,
+    base: AssetPath<'_>,
+    include_inferred_atlas: bool,
+) -> Result<Vec<String>, String> {
     let catalog = Catalog::new(base, []).map_err(|error| format!("{error:?}"))?;
     let dependencies = document
         .dependencies(base, &catalog)
@@ -97,8 +118,14 @@ fn declared_references(document: &ExportDocument) -> Result<Vec<String>, String>
     let mut references = dependencies
         .atlases
         .into_iter()
-        .chain(dependencies.images)
-        .filter(|dependency| !dependency.inferred)
+        .filter(|dependency| include_inferred_atlas || !dependency.inferred)
+        // Client opens the atlas texture through the plist when no image is declared.
+        .chain(
+            dependencies
+                .images
+                .into_iter()
+                .filter(|dependency| !dependency.inferred),
+        )
         .map(|dependency| dependency.reference)
         .collect::<Vec<_>>();
     let mut seen: BTreeSet<_> = references.iter().cloned().collect();

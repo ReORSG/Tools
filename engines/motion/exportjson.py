@@ -155,6 +155,14 @@ def read_exportjson_references(path: Path) -> list[str]:
     return call('read-exportjson-references', _read_exportjson(path, None))
 
 
+def read_runtime_exportjson_references(path: Path) -> list[str]:
+    from engines.json_encoding import compact_json_bytes
+    from server.scene_logic import call
+
+    payload = b'\n'.join((compact_json_bytes(path.name), _read_exportjson(path, None)))
+    return call('read-runtime-exportjson-references', payload)
+
+
 def read_motion_exportjson(path: Path, limit: int):
     from server.scene_logic import call
     return call('read-motion-exportjson', _read_exportjson(path, None, limit=limit))

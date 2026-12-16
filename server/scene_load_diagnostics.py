@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from engines.motion.exportjson import read_exportjson_references, resolve_dependencies
+from engines.motion.exportjson import read_runtime_exportjson_references, resolve_dependencies
 from engines.motion.plist import choose_atlas_texture, frame_entries, load_atlas_document, particle_texture_file
 
 from .paths import scene_asset_path
@@ -71,7 +71,7 @@ def _resource_error(root: Path, path: Path, checked: dict[Path, str | None]) -> 
 def _validate_structured_resource(root: Path, path: Path, checked: dict[Path, str | None]) -> None:
     suffix = path.suffix.lower()
     if suffix == '.exportjson':
-        references = list(dict.fromkeys(read_exportjson_references(path)))
+        references = list(dict.fromkeys(read_runtime_exportjson_references(path)))
         resolved = resolve_dependencies(path.parent, references, root / 'assets')
         missing = [reference for reference, material in zip(references, resolved) if material is None]
         if missing:
