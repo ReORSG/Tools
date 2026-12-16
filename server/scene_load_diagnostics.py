@@ -126,6 +126,10 @@ def _validate_structured_resource(root: Path, path: Path, checked: dict[Path, Re
         if not isinstance(document, dict):
             raise ValueError('Scene の plist は辞書をルートに指定してください。')
         if kind == 'particle':
+            embedded_image = document.get('textureImageData')
+            if isinstance(embedded_image, bytes) and embedded_image:
+                _embedded_image_dimensions(embedded_image)
+                return None
             texture = particle_texture_file(path, document, scene_assets=root / 'assets')
             if texture is not None:
                 relative = scene_asset_path('./' + texture.relative_to(root.resolve()).as_posix(), runtime=True)
@@ -139,8 +143,7 @@ def _validate_structured_resource(root: Path, path: Path, checked: dict[Path, Re
         if kind != 'atlas':
             raise ValueError('plist の構造をアトラスまたはパーティクルとして認識できません。')
         if embedded is not None:
-            _check_atlas_extent(_image_dimensions(BytesIO(_inflate_embedded_texture(embedded))),
-                                atlas.extent)
+            _check_atlas_extent(_embedded_image_dimensions(embedded), atlas.extent)
             return 'embedded'
         metadata = document.get('metadata', {})
         if not isinstance(metadata, dict):
@@ -156,6 +159,10 @@ def _validate_structured_resource(root: Path, path: Path, checked: dict[Path, Re
         _check_atlas_extent(resource.image_size, atlas.extent)
         return 'external'
     return None
+
+
+def _embedded_image_dimensions(encoded: bytes) -> tuple[int, int]:
+    return _image_dimensions(BytesIO(_inflate_embedded_texture(encoded)))
 
 
 def _image_dimensions(source: Path | BytesIO) -> tuple[int, int]:

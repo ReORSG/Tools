@@ -104,6 +104,24 @@ def test_scene_atlas_diagnostics_check_texture_extent(tmp_path, embedded, monkey
 
 
 @pytest.mark.integration
+def test_scene_particle_diagnostics_verify_embedded_image(tmp_path):
+    from server.scene_load_diagnostics import _resource_check
+
+    plist = tmp_path / 'emitter.plist'
+    settings = {'emitterType': 0, 'maxParticles': 1, 'particleLifespan': 1.0}
+    settings['textureImageData'] = b'broken image'
+    plist.write_bytes(plistlib.dumps(settings))
+    assert '画像ファイルの形式を検証できません。' in _resource_check(tmp_path, plist, {}).error
+
+    data = io.BytesIO()
+    with Image.new('RGBA', (4, 4)) as image:
+        image.save(data, format='PNG')
+    settings['textureImageData'] = data.getvalue()
+    plist.write_bytes(plistlib.dumps(settings))
+    assert _resource_check(tmp_path, plist, {}).error is None
+
+
+@pytest.mark.integration
 def test_lossless_sheet_matches_individual_renderer(tmp_path):
     from engines.motion.animation import viewer_core
 
