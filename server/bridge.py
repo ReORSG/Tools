@@ -117,7 +117,10 @@ def animation_dependency_signature(paths: tuple[Path, ...]) -> tuple[tuple[str, 
         try:
             stat = path.stat()
             digest = None if path.is_dir() else hash_file(path)
-            entries.append((str(path), stat.st_mtime_ns, digest))
+            # Only directory observations need metadata to detect a change
+            # in dependency resolution. Files are identified by content.
+            stamp = stat.st_mtime_ns if digest is None else 0
+            entries.append((str(path), stamp, digest))
         except FileNotFoundError:
             entries.append((str(path), -1, None))
     return tuple(entries)

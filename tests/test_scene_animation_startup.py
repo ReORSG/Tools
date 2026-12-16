@@ -249,6 +249,9 @@ def test_raster_discards_changed_dependencies_even_with_the_same_metadata(tmp_pa
 
 @pytest.mark.integration
 def test_widget_loose_image_is_in_the_signature_before_rendering(tmp_path):
+    import os
+    from server.scene_render import _ui_model
+
     assets = tmp_path / 'assets'
     assets.mkdir()
     source = assets / 'widget.ExportJson'
@@ -265,6 +268,10 @@ def test_widget_loose_image_is_in_the_signature_before_rendering(tmp_path):
     entry = {'file': './assets/widget.ExportJson', 'key': 'show'}
     before = batch.animation_source_signature(tmp_path, source)
     assert str(sprite) in {path for path, _, _ in before}
+    model = _ui_model(source)
+    stamp = source.stat()
+    os.utime(source, ns=(stamp.st_atime_ns, stamp.st_mtime_ns + 2_000_000_000))
+    assert _ui_model(source) is model
     prepared = prepare_animation_raster(tmp_path, entry)
     assert not prepared['model'].loaded_images
     assert animation_raster_frames(prepared, 0, 1) == [0]
