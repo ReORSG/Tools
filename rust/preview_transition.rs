@@ -15,6 +15,10 @@ const PREVIEW_IDENTITY: Identity<'static> = Identity {
     dictionary_generation: 0,
 };
 
+fn preview_json(bytes: &[u8]) -> Option<Value> {
+    scene_logic::json::parse_value(std::str::from_utf8(bytes).ok()?).ok()
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn preview_route_begin() -> u64 {
     super::preview_layout::with_input(|bytes| {
@@ -75,7 +79,8 @@ pub extern "C" fn preview_route_cancel() {
 pub extern "C" fn preview_transition_resolve() -> i32 {
     DESTINATION.with_borrow_mut(String::clear);
     super::preview_layout::with_input(|bytes| {
-        let Ok((value, condition)) = serde_json::from_slice::<(Value, Option<String>)>(bytes)
+        let Some((value, condition)) = preview_json(bytes)
+            .and_then(|value| serde_json::from_value::<(Value, Option<String>)>(value).ok())
         else {
             return -1;
         };
@@ -105,7 +110,9 @@ pub extern "C" fn preview_transition_destination() -> *const u8 {
 #[unsafe(no_mangle)]
 pub extern "C" fn preview_conditions_validate() -> i32 {
     super::preview_layout::with_input(|bytes| {
-        let Ok(conditions) = serde_json::from_slice::<Vec<String>>(bytes) else {
+        let Some(conditions) =
+            preview_json(bytes).and_then(|value| serde_json::from_value::<Vec<String>>(value).ok())
+        else {
             return i32::MIN;
         };
         let mut seen = BTreeSet::new();
@@ -124,7 +131,7 @@ pub extern "C" fn preview_conditions_validate() -> i32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn preview_transition_validate() -> u32 {
     super::preview_layout::with_input(|bytes| {
-        let Ok(value) = serde_json::from_slice::<Value>(bytes) else {
+        let Some(value) = preview_json(bytes) else {
             return 1;
         };
         TransitionBinding::parse(&value)
