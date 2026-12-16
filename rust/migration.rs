@@ -1,7 +1,8 @@
 use scene_logic::document::{SceneDocument, attached_text, button_transitions};
 use scene_logic::migration::{
     Candidate, Identity, MigrationError, Source, choose_source, generated_path, legacy_rgba_header,
-    rewrite_generated_sources, source_identity, upgrade_document_with_limit,
+    parse_legacy_identifier, rewrite_generated_sources, source_identity,
+    upgrade_document_with_limit,
 };
 use scene_logic::uv::{TextureSize, UvRect};
 use serde_json::Value;
@@ -146,15 +147,10 @@ fn select_source(request: &Value) -> Result<Value, String> {
     let entries = request["candidates"]
         .as_array()
         .ok_or("Invalid migration candidates")?;
-    let mut candidates = Vec::with_capacity(entries.len());
-    for entry in entries {
-        let candidate = candidate(entry)?;
-        // A candidate without a legacy digest cannot match an authored
-        // all-zero identifier. The struct's fallback bytes are for RGBA lookup.
-        if !matches!(identity, Identity::LegacyFilename(_)) || !entry["legacy"].is_null() {
-            candidates.push(candidate);
-        }
-    }
+    let candidates = entries
+        .iter()
+        .map(candidate)
+        .collect::<Result<Vec<_>, _>>()?;
     let explicit = if request["choice"].is_null() {
         None
     } else {
@@ -184,17 +180,9 @@ fn digest(value: &Value) -> Result<[u8; 32], &'static str> {
     super::fingerprint::digest(value.as_str().ok_or("Invalid generated image digest")?)
 }
 
-fn legacy_id<T: From<[u8; 16]>>(value: &Value) -> Result<T, &'static str> {
-    let text = value
-        .as_str()
-        .filter(|text| text.len() == 32 && text.bytes().all(|b| b.is_ascii_hexdigit()))
-        .ok_or("Invalid legacy image identifier")?;
-    let mut bytes = [0; 16];
-    for (index, byte) in bytes.iter_mut().enumerate() {
-        *byte = u8::from_str_radix(&text[2 * index..2 * index + 2], 16)
-            .map_err(|_| "Invalid legacy image identifier")?;
-    }
-    Ok(bytes.into())
+fn legacy_id(value: &Value) -> Result<[u8; 16], &'static str> {
+    let text = value.as_str().ok_or("Invalid legacy image identifier")?;
+    parse_legacy_identifier(text).map_err(|_| "Invalid legacy image identifier")
 }
 
 fn source(value: &Value) -> Result<Source<'_>, &'static str> {
@@ -218,12 +206,9 @@ fn candidate(value: &Value) -> Result<Candidate<'_>, &'static str> {
         source: source(&value["source"])?,
         restored_size: image_size(&value["size"])?,
         rgba_sha256: digest(&value["sha256"])?,
-        // The pinned crate uses an array, and newer revisions store an optional digest.
-        legacy_identifier: if value["legacy"].is_null() {
-            Default::default()
-        } else {
-            legacy_id(&value["legacy"])?
-        },
+        legacy_identifier: (!value["legacy"].is_null())
+            .then(|| legacy_id(&value["legacy"]))
+            .transpose()?,
     })
 }
 

@@ -171,7 +171,7 @@ def _old_image(root: Path, reference: str, record: dict):
     # The two historically used directory names are accepted only for migration.
     normalized = reference.replace('\\', '/').removeprefix('./')
     path = safe_relative(root, normalized)
-    if not path.is_file() and is_generated_path(normalized.split('/', 1)[0]):
+    if not path.is_file() and _generated_indices([normalized.split('/', 1)[0]]):
         # Legacy scene-relative imports are accepted only when a single in-root
         # location can be established. No basename or unrestricted search.
         alternatives = [safe_relative(root, prefix + '/' + normalized)
