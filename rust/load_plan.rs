@@ -99,9 +99,9 @@ pub fn diagnostics_for_layout(
         .diagnostic_load_plan(layout, &ticket, Stage::Initial, &visible.nodes, &empty, bgm)
         .map_err(|error| format!("{error:?}"))?;
     let mut images_by_reference = BTreeMap::new();
-    let mut checks: Vec<_> = plan
-        .resources()
-        .iter()
+    let checks: Vec<_> = plan
+        .scheduled_resources()
+        .into_iter()
         .filter_map(|(path, resource)| {
             let references: BTreeSet<_> = resource
                 .uses
@@ -139,7 +139,7 @@ pub fn diagnostics_for_layout(
                         sprite,
                         texture,
                     } = source
-                        && plist.relative() == *path
+                        && plist.relative() == path
                     {
                         sprites.entry(sprite).or_default().insert(reference);
                         if let Some(mode) = texture {
@@ -161,7 +161,6 @@ pub fn diagnostics_for_layout(
             Some(check)
         })
         .collect();
-    checks.sort_by_key(|check| check["required"] != true);
     let dependency_issues: Vec<_> = plan
         .issues
         .iter()
