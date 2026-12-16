@@ -425,7 +425,7 @@ def validate_scene(document: dict) -> list[dict]:
         elif len(records) != len(set(records)) or any(x not in refs for x in records):
             report('error', f'{label}に重複・存在しない参照があります。')
     from .scene_buttons import appearance_errors, iter_buttons, STATE_KEYS
-    extended_buttons = []
+    button_appearances = []
     for label, record in iter_buttons(document):
         issues_before = len(issues)
         for message in appearance_errors(record):
@@ -441,17 +441,21 @@ def validate_scene(document: dict) -> list[dict]:
                 layout = part.get('edge_layout')
                 if isinstance(layout, dict) and layout.get('mode') == 'separate' and isinstance(layout.get('right'), dict):
                     image_ref(layout['right'], f'{label}.{key}.edge_layout.right')
-        if len(issues) == issues_before and ('repeat_width' in record or 'press_scale' in record):
+        if len(issues) == issues_before:
+            appearance = {key: record[key] for key in ('state', 'repeat_width', 'press_scale')
+                          if key in record}
             try:
-                compact_json_bytes(record)
+                compact_json_bytes(appearance)
             except (ValueError, RecursionError):
                 report('error', f'{label}: 状態別画像をJSONで表現できません。')
             else:
-                extended_buttons.append((label, record))
-    if extended_buttons:
+                button_appearances.append((label, appearance))
+    if button_appearances:
         from . import scene_logic
-        for label, reason in scene_logic.call('button-appearance-issues', extended_buttons):
-            report('error', f'{label}: ボタンの画像設定が不正です。({reason})')
+        for start in range(0, len(button_appearances), 256):
+            batch = button_appearances[start:start + 256]
+            for label, reason in scene_logic.call('button-appearance-issues', batch):
+                report('error', f'{label}: ボタンの画像設定が不正です。({reason})')
     if image_checks:
         from . import scene_logic
         for start in range(0, len(image_checks), 256):
