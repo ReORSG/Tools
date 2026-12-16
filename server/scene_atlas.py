@@ -41,19 +41,20 @@ def restore_sprite(image, frame, packed_rotation='cw'):
         raise ValueError("packed_rotation は 'cw' または 'ccw' を指定してください")
     rotation = packed_rotation if frame.rotated else 'none'
     cached = getattr(frame, 'restoration', None)
-    # A full-frame crop is identical for either packed rotation direction.
-    if cached is not None and cached[0] == image.size:
+    # The precomputed batch uses clockwise packing for rotated frames.
+    if cached is not None and cached[0] == image.size and rotation != 'ccw':
         plan = cached[1]
     else:
         plan = restoration_plan(
             image.size, (frame.source_width, frame.source_height), (frame.x, frame.y),
             (frame.packed_width, frame.packed_height), (frame.trim_x, frame.trim_y), rotation,
         )
-    output, crop, origin = plan
+    output, crop, origin, quarter_turns = plan
     pixels = image.crop(tuple(crop))
-    if frame.rotated:
+    if quarter_turns:
         transpose = getattr(Image, 'Transpose', Image)
-        pixels = pixels.transpose(transpose.ROTATE_90 if packed_rotation == 'cw' else transpose.ROTATE_270)
+        operation = {1: transpose.ROTATE_90, -1: transpose.ROTATE_270}[quarter_turns]
+        pixels = pixels.transpose(operation)
     result = Image.new('RGBA', tuple(output), (0, 0, 0, 0))
     result.paste(pixels, tuple(origin))
     return result

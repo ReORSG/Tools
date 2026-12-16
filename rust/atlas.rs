@@ -178,7 +178,7 @@ pub fn restore_batch(input: &str) -> Result<String, String> {
     serde_json::to_string(&plans).map_err(|error| error.to_string())
 }
 
-type Restoration = ([u32; 2], [u32; 4], [u32; 2]);
+type Restoration = ([u32; 2], [u32; 4], [u32; 2], i8);
 
 fn restore_plan(frame: &serde_json::Value) -> Result<Restoration, String> {
     let pair = |key: &str| {
@@ -217,5 +217,10 @@ fn restore_plan(frame: &serde_json::Value) -> Result<Restoration, String> {
     let [x, y] = copy.packed.origin();
     let [width, height] = copy.packed.size();
     let crop = [x, y, x + width, y + height];
-    Ok((plan.output, crop, copy.origin))
+    Ok((
+        plan.output,
+        crop,
+        copy.origin,
+        copy.rotation.upright_quarter_turns(),
+    ))
 }
