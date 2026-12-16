@@ -1,6 +1,7 @@
 use scene_logic::asset::{AssetPath, PathUse, TextureStorage};
 use scene_logic::atlas::{
-    AtlasTexture, ParticleTextureError, particle_texture, plist_frame_geometry, plist_texture,
+    AtlasTexture, ParticleTextureError, particle_external_texture_path, particle_texture,
+    plist_frame_geometry, plist_texture,
 };
 use scene_logic::plist::{Value as Plist, binary, xml_tree};
 use serde_json::{Value, json};
@@ -11,6 +12,22 @@ use std::rc::Rc;
 
 const MAX_PLIST_BYTES: usize = 20 * 1024 * 1024;
 const EMBEDDED_KEYS: &[&str] = &["textureImageData", "textureData", "imageData"];
+
+pub fn particle_texture_path(input: &str) -> Result<String, String> {
+    let request = scene_logic::json::parse_value(input)?;
+    let name = request["name"]
+        .as_str()
+        .ok_or("Missing particle textureFileName")?;
+    // Tools anchors this relative result at the selected plist's physical directory.
+    let base = AssetPath::new("./assets/emitter.plist", PathUse::Authoring).unwrap();
+    let path = particle_external_texture_path(base, name, PathUse::Authoring)
+        .map_err(|_| "Invalid particle textureFileName")?;
+    serde_json::to_string(
+        path.strip_prefix("./assets/")
+            .ok_or("Invalid particle asset path")?,
+    )
+    .map_err(|error| error.to_string())
+}
 
 pub enum ReadMode {
     Document,

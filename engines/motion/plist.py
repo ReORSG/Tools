@@ -70,9 +70,9 @@ def particle_texture_file(plist_path: Path, settings: Mapping[str, Any],
         return explicit
     name = settings.get('textureFileName')
     if isinstance(name, str) and name:
-        from server.paths import scene_asset_path
+        from server.scene_logic import call
 
-        relative = scene_asset_path(f'./assets/{name}').removeprefix('assets/')
+        relative = call('particle-texture-path', {'name': name})
         root = plist_path.parent.resolve()
         candidate = (root / relative).resolve()
         if root in candidate.parents:
