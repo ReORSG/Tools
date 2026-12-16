@@ -572,6 +572,14 @@ test('asset rename applies shared reference slots without changing the edited so
  assert.equal(next.assets.ui['toggle button'].owner.events[0].target,ref('renamed'));
  assert.equal(next.assets.ui['toggle button'].owner.events[1].asset.data.events[0].target,ref('renamed'));
 });
+test('preview movement durations use the shared end-exclusive fallback',()=>{
+ const samples=[[0,5.75],[-2,8.25],[0,0],[3,9],[3.5,9]];
+ const result=JSON.parse(execFileSync('cargo',
+  ['run','--quiet','--offline','--locked','--','animation-movement-durations'],
+  {cwd:path.join(__dirname,'..'),input:JSON.stringify(samples),encoding:'utf8'}));
+ assert.deepEqual(result,[6,9,1,3,null]);
+});
+
 test('effect references distinguish missing values from malformed and unknown names',()=>{
  const references=[['omitted',{}],['valid',{se:'tap'}],['empty',{se:''}],
   ['unknown',{se:'Tap'}],['null',{se:null}]];

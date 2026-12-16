@@ -776,10 +776,23 @@ def _parse_armature(path: Path, root: dict[str, Any], armature_name: Optional[st
             continue
         textures[name] = TextureDef(name, w, h, _numeric(item, 'pX', 0.5),
                                     _numeric(item, 'pY', 0.5), _plist_reference(item.get('plistFile')))
-    movements = []
+    movements = _armature_movements(root, arm.get('name'), warnings)
+    if not movements:
+        movements.append(MovementDef('静止姿勢', 1, False, {}))
+    return ArmatureModel(path, str(arm.get('name', path.stem)), tuple(bones), textures,
+                         tuple(movements), {}, warnings,
+                         _list_names(root.get('config_file_path')),
+                         _list_names(root.get('config_png_path')))
+
+
+def _armature_movements(root, armature_name, warnings):
+    from server import scene_logic
+
+    candidates = []
+    requests = []
     raw_anims = _export_array(root.get('animation_data'), 'animation_data')
     for anim in raw_anims:
-        if not isinstance(anim, dict) or anim.get('name') != arm.get('name'):
+        if not isinstance(anim, dict) or anim.get('name') != armature_name:
             continue
         for mov in _export_array(anim.get('mov_data'), 'mov_data'):
             if not isinstance(mov, dict):
@@ -793,26 +806,25 @@ def _parse_armature(path: Path, root: dict[str, Any], armature_name: Optional[st
                           if isinstance(f, dict)]
                 frames.sort(key=lambda f: _numeric(f, 'fi'))
                 timelines[timeline['name']] = tuple(frames)
-            if duration <= 0:
-                # Some exports contain zero/negative-duration movements. They
-                # remain valid named actions (notably static/transition poses).
-                # Do not silently discard them: use the last authored keyframe
-                # when one exists, otherwise make a one-frame static action.
-                latest = max((_numeric(frame, 'fi')
-                              for frames in timelines.values() for frame in frames),
-                             default=0.0)
-                duration = max(1, int(math.floor(latest)) + 1)
             if duration > MOVEMENT_FRAME_LIMIT:
                 warnings.append(f'動作の時間長が上限を超えています: {mov.get("name", "?")}')
                 continue
-            movements.append(MovementDef(str(mov.get('name', 'unnamed')), duration,
-                                         bool(mov.get('lp', False)), timelines))
-    if not movements:
-        movements.append(MovementDef('静止姿勢', 1, False, {}))
-    return ArmatureModel(path, str(arm.get('name', path.stem)), tuple(bones), textures,
-                         tuple(movements), {}, warnings,
-                         _list_names(root.get('config_file_path')),
-                         _list_names(root.get('config_png_path')))
+            latest = max((_numeric(frame, 'fi') for frames in timelines.values() for frame in frames),
+                         default=0.0) if duration <= 0 else 0.0
+            requests.append([max(0, duration), latest])
+            candidates.append((str(mov.get('name', 'unnamed')), bool(mov.get('lp', False)), timelines))
+    if not requests:
+        return []
+    durations = scene_logic.call('animation-movement-durations', requests)
+    if len(durations) != len(candidates):
+        raise ValueError('SceneLogic returned an incomplete movement duration batch')
+    movements = []
+    for (name, loop, timelines), duration in zip(candidates, durations):
+        if duration is None or duration > MOVEMENT_FRAME_LIMIT:
+            warnings.append(f'動作の時間長が上限を超えています: {name}')
+            continue
+        movements.append(MovementDef(name, int(duration), loop, timelines))
+    return movements
 
 
 def resolve_armature_images(model: ArmatureModel,

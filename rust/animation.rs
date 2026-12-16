@@ -2,12 +2,21 @@ use super::animation_particles::ParticleTrack;
 use scene_logic::animation::{Bone, DrawProperties, Keyframe, Timeline, Transform, frame_at, pose};
 use scene_logic::asset::{AssetPath, PathUse};
 use scene_logic::export::{
-    Catalog, ExportDocument, ExportError, Kind, Sprite, SpriteIndex, classify,
+    Catalog, ExportDocument, ExportError, Kind, Sprite, SpriteIndex, armature_duration, classify,
 };
 use std::collections::BTreeSet;
 
 pub const EXPORT_JSON_LIMIT: usize = 20_000_000;
 pub const MOTION_EXPORT_LIMIT: usize = 24 * 1024 * 1024;
+
+pub fn movement_durations(input: &str) -> Result<String, String> {
+    let movements: Vec<[f64; 2]> = scene_logic::json::parse(input)?;
+    let durations: Vec<_> = movements
+        .into_iter()
+        .map(|[duration, latest]| armature_duration(duration, latest))
+        .collect();
+    serde_json::to_string(&durations).map_err(|error| error.to_string())
+}
 
 pub fn sprite_bounds(input: &str) -> Result<String, String> {
     use scene_logic::animation::{SpriteGeometry, sprite_bounds};

@@ -158,6 +158,7 @@ fn run() -> io::Result<()> {
         Some("select-generated-source") => migration::select_generated_source(&input),
         Some("select-generated-sources") => migration::select_generated_sources(&input),
         Some("animation-raster-frames") => animation::raster_frames(&input),
+        Some("animation-movement-durations") => animation::movement_durations(&input),
         Some("ambiguous-animation-sprites") => animation::ambiguous_sprites(&input),
         Some("classify-exportjson") => animation::classify_exportjson(&input),
         Some("read-exportjson") => {
