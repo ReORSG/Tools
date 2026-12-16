@@ -587,7 +587,7 @@ PARTICLE_MAX_ACTIVE = 128  # Preview safety limit, independent of authored maxPa
 PARTICLE_TIMEBASE_FPS = 60.0
 
 
-def decode_particle_embedded_image(compressed: bytes) -> Image.Image:
+def decode_particle_embedded_image(encoded: str | bytes) -> Image.Image:
     """Decode embedded PNG/TIFF bytes, including gzip-wrapped images."""
     if not isinstance(encoded, (str, bytes)) or len(encoded) > PARTICLE_EMBEDDED_MAX_BYTES * 2:
         raise ValueError('パーティクル画像のデータサイズが不正です')

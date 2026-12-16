@@ -4,6 +4,8 @@ from __future__ import annotations
 from browser_support import chromium_path
 
 import base64
+import gzip
+import io
 import json
 import plistlib
 import shutil
@@ -17,9 +19,22 @@ from server import bridge
 from server.native_bridge import NativeBridge
 from server.scene_animation_batch import animation_sheet
 from server.scene_render import animation_source_signature, scene_image
+from engines.motion.animation.viewer_core import decode_particle_embedded_image
 
 
 SOURCE = Path(__file__).parent / 'fixtures' / 'motion'
+
+
+@pytest.mark.unit
+def test_particle_embedded_png_decodes_raw_and_wrapped_bytes():
+    buffer = io.BytesIO()
+    with Image.new('RGBA', (2, 1), (20, 40, 80, 128)) as original:
+        original.save(buffer, format='PNG')
+    png = buffer.getvalue()
+    for payload in (png, gzip.compress(png), base64.b64encode(png).decode('ascii')):
+        with decode_particle_embedded_image(payload) as decoded:
+            assert decoded.size == (2, 1)
+            assert decoded.getpixel((1, 0)) == (20, 40, 80, 128)
 
 
 def add_fixture(root: Path) -> dict:
