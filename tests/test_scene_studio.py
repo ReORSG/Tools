@@ -878,6 +878,43 @@ def test_scene_window_resize_keeps_native_frame_and_editable_guides(tmp_path):
             browser.close();bridge._close()
 
 
+@pytest.mark.browser
+@pytest.mark.skipif(not chromium_path(), reason='Chromium is unavailable')
+def test_scene_window_stretch_samples_between_source_pixels(tmp_path):
+    from support import open_browser
+
+    doc = fixture(tmp_path)
+    doc['assets']['background'] = {}
+    record = doc['assets']['ui']['window']['frame']
+    doc['assets']['ui'] = {'window': {'frame': record}}
+    doc['asset_order'] = ['ui.window.frame']
+    doc['critical'] = []
+    record.update(px=0, py=0, sx=1, sy=1, fill='stretch', slice_mode='horizontal',
+                  size={'width': 12, 'height': 8},
+                  slice={'left': 1, 'right': 1, 'top': 0, 'bottom': 0})
+    source = Image.new('RGBA', (4, 1))
+    source.putdata([(255, 0, 0, 255), (0, 255, 0, 255),
+                    (255, 255, 0, 255), (0, 0, 255, 255)])
+    source.save(tmp_path/'assets/window.png')
+    (tmp_path/'out/scene/sample.json').write_text(json.dumps(doc), encoding='utf-8')
+    native, playwright, browser, page, errors, _ = open_browser(tmp_path)
+    pixel = '''([x, y]) => Array.from(document.querySelector('#scene-preview')
+        .getContext('2d').getImageData(x, y, 1, 1).data)'''
+    try:
+        page.locator('[data-route=scene]').click()
+        page.locator('[data-file="out/scene/sample.json"]').click()
+        page.wait_for_function(f'() => ({pixel})([634, 360])[0] === 255')
+        assert page.evaluate(pixel, [645, 360]) == [0, 0, 255, 255]
+        red, green, blue, alpha = page.evaluate(pixel, [639, 360])
+        assert 0 < red < 255
+        assert (green, blue, alpha) == (255, 0, 255)
+        assert not errors, errors
+    finally:
+        browser.close()
+        playwright.stop()
+        native._close()
+
+
 @pytest.mark.integration
 def test_scene_window_three_slice_modes_repeat_and_stretch(tmp_path):
     fixture(tmp_path)
