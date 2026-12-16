@@ -59,7 +59,7 @@ def scene_preview_material_path(root: Path, path: str) -> str:
     result = scene_material_paths(root, [relative])[relative]
     if 'path' in result:
         return f"assets/{result['path']}"
-    if result.get('error') == 'Ambiguous Scene material filename':
+    if 'error' in result and result.get('authoring_only') is not True:
         raise ValueError(result['error'])
     return path
 

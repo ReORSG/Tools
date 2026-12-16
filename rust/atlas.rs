@@ -162,10 +162,14 @@ pub fn resolve_scene_material_paths(input: &str) -> Result<String, String> {
                 return serde_json::json!({"error": "Invalid Scene material path"});
             };
             let candidate = format!("./assets/{relative}");
-            if !AssetPath::new(&candidate, PathUse::Authoring)
-                .is_ok_and(AssetPath::runtime_dictionary)
-            {
+            let Ok(authored) = AssetPath::new(&candidate, PathUse::Authoring) else {
+                return serde_json::json!({"error": "Invalid Scene material path"});
+            };
+            if !authored.runtime_dictionary() {
                 return serde_json::json!({"unsupported": true});
+            }
+            if AssetPath::new(&candidate, PathUse::Runtime).is_err() {
+                return serde_json::json!({"error": "Reserved Scene material path", "authoring_only": true});
             }
             let matches = directories.matches(&root, &candidate).unwrap_or_default();
             match matches.as_slice() {
