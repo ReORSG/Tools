@@ -307,6 +307,7 @@ def validate_scene(document: dict) -> list[dict]:
     kinds = {'image', 'button', 'toggle button', 'window', 'animation'}
     path_checks = []
     image_checks = []
+    toggle_checks = []
 
     def original_path(path, name):
         if not isinstance(path, str) or not path.startswith('./assets/') or len(path) > 4096:
@@ -348,6 +349,14 @@ def validate_scene(document: dict) -> list[dict]:
             else:
                 for key in required:
                     image_ref(states[key], f'{ref}.{key}')
+                if group == 'toggle button':
+                    appearance = {'state': states}
+                    try:
+                        compact_json_bytes(appearance)
+                    except (ValueError, RecursionError):
+                        report('error', f'{ref}: 状態別画像をJSONで表現できません。')
+                    else:
+                        toggle_checks.append((ref, appearance))
         elif group == 'animation':
             path = record.get('file')
             if original_path(path, ref):
@@ -456,6 +465,11 @@ def validate_scene(document: dict) -> list[dict]:
             batch = button_appearances[start:start + 256]
             for label, reason in scene_logic.call('button-appearance-issues', batch):
                 report('error', f'{label}: ボタンの画像設定が不正です。({reason})')
+    if toggle_checks:
+        from . import scene_logic
+        for start in range(0, len(toggle_checks), 256):
+            for ref, reason in scene_logic.call('toggle-appearance-issues', toggle_checks[start:start + 256]):
+                report('error', f'{ref}: トグルの画像設定が不正です。({reason})')
     if image_checks:
         from . import scene_logic
         for start in range(0, len(image_checks), 256):

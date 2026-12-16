@@ -15,6 +15,17 @@ const source=fs.readFileSync(path.join(__dirname,'../web/scene_editor.js'),'utf8
 const marker='return {render,reset,readEntries,';
 assert.ok(source.includes(marker));
 
+test('toggle appearance validation rejects extra image states',()=>{
+ const reference='ui.toggle button.menu';
+ const image={file:'./assets/menu.png',uv:{u0:0,v0:0,u1:1,v1:1}};
+ const records=[[reference,{state:{off:image,on:image}}],
+  [reference,{state:{off:image,on:image,extra:image}}]];
+ const results=JSON.parse(execFileSync('cargo',
+  ['run','--quiet','--offline','--locked','--','toggle-appearance-issues'],
+  {cwd:root,input:JSON.stringify(records),encoding:'utf8'}));
+ assert.deepEqual(results,[[reference,'Field("state")']]);
+});
+
 test('Scene load diagnostics keep valid required resources beside invalid registrations',()=>{
  const panel='ui.image.panel';
  const document={version:2,scene:'home',asset_order:[panel],critical:[panel],prefetch:[],
