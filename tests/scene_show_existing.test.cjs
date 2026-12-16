@@ -400,15 +400,23 @@ test('button preview resolves conditions and loads only the preview Scene',async
  let finishFirst;
  const destination=root({},['destination']);
  destination.scene='another_scene';
+ destination.assets.background={main:image('backdrop')};
+ const drawnImages=[];
+ const context={save(){},restore(){},clearRect(){},fillRect(){},strokeRect(){},setLineDash(){},transform(){}};
+ const canvas={getContext:()=>context};
  const state={route:'scene', doc:{data:doc}, dirty:true, history:[{data:root({})}], future:[]};
  const {editor}=setup(doc,{notice:message=>notices.push(message),
   state,async api(path,data){
+   if(path==='/api/scene/image'){
+    drawnImages.push(data.group);
+    return new Promise(()=>{});
+   }
    requests.push([path,data.name]);
    if(data.name==='first_scene')return new Promise(resolve=>{finishFirst=resolve;});
    if(data.name==='missing_scene')throw Error('destination unavailable');
-   return {data:destination,layers:[...destination.asset_order].reverse(),findings:[{severity:'warning',message:'ゲーム用の素材が不足しています。'}]};
+   return {data:destination,layers:['background.main',...destination.asset_order.slice().reverse()],findings:[{severity:'warning',message:'ゲーム用の素材が不足しています。'}]};
   },
-  document:{addEventListener(){},getElementById:id=>id==='scene-preview-condition'?field:null}});
+  document:{addEventListener(){},getElementById:id=>id==='scene-preview-condition'?field:id==='scene-preview'?canvas:null}});
  const click=navigate=>editor.applyInteraction(editor.readEntries().find(entry=>entry.name==='action'),navigate);
  button.transition={mode:'normal',scene:'another_scene'};
  click();
@@ -435,6 +443,9 @@ test('button preview resolves conditions and loads only the preview Scene',async
  assert.ok(Array.from(editor.previewSnapshot().entries,entry=>entry.ref).includes(ref('destination')));
  assert.deepEqual(Array.from(editor.previewSnapshot().ordered,entry=>entry.ref),[...destination.asset_order].reverse());
  assert.ok(!editor.readEntries().some(entry=>entry.ref===ref('destination')));
+ editor.drawCanvas('preview',false);
+ assert.equal(drawnImages[0],'background');
+ assert.ok(drawnImages.includes('image'));
  assert.deepEqual(state,before);
  editor.returnToEditedPreview();
  assert.ok(editor.previewOrder().includes(ref('shared')));
