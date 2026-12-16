@@ -1,9 +1,8 @@
 use scene_logic::{
     asset::{AssetPath, PathError, PathUse},
-    audio::BgmSelection,
-    document::{
-        AudioBindings, AudioSelection, SceneDocument, VisualError, button_transitions, image_source,
-    },
+    audio::{BgmSelection, BgmTarget, select_bgm},
+    document::{SceneDocument, VisualError, button_transitions, image_source},
+    edit::{AssetRef, Kind},
     layout::SceneLayout,
     loading::{Priority, Stage},
     migration::CURRENT_SCENE_VERSION,
@@ -73,10 +72,15 @@ pub fn diagnostics_for_layout(
         .map_err(|error| format!("{error:?}"))?;
     let empty = BTreeSet::new();
     let visible = graph.visibility(&graph.initial_on(), &BTreeMap::new());
-    let audio = AudioBindings::from_layout(layout).map_err(|error| format!("{error:?}"))?;
-    let bgm = match audio.select_bgm(BgmSelection::Automatic) {
-        Ok(AudioSelection::Play(track)) => Some(track.reference),
-        Ok(AudioSelection::Keep | AudioSelection::Silence) => None,
+    let bgm_references = layout
+        .nodes
+        .keys()
+        .filter(|reference| reference.parts().0 == Kind::Bgm)
+        .map(AssetRef::as_str)
+        .collect();
+    let bgm = match select_bgm(&bgm_references, BgmSelection::Automatic) {
+        Ok(BgmTarget::Play(reference)) => Some(reference),
+        Ok(BgmTarget::Keep | BgmTarget::Silence) => None,
         Err(error) => return Err(format!("{error:?}")),
     };
     let ticket = Controller::default()
@@ -89,7 +93,7 @@ pub fn diagnostics_for_layout(
         )
         .map_err(|error| format!("{error:?}"))?;
     let plan = document
-        .load_plan(layout, &ticket, Stage::Initial, &visible.nodes, &empty, bgm)
+        .diagnostic_load_plan(layout, &ticket, Stage::Initial, &visible.nodes, &empty, bgm)
         .map_err(|error| format!("{error:?}"))?;
     let checks: Vec<_> = plan
         .resources()
@@ -111,5 +115,13 @@ pub fn diagnostics_for_layout(
             Some(json!({"path": path, "required": required, "references": references}))
         })
         .collect();
-    Ok(json!({"resources": checks, "transition_issue": transition_issue}))
+    let dependency_issues: Vec<_> = plan
+        .issues
+        .iter()
+        .map(|issue| format!("{issue:?}"))
+        .collect();
+    Ok(
+        json!({"resources": checks, "transition_issue": transition_issue,
+        "dependency_issues": dependency_issues}),
+    )
 }

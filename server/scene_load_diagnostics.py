@@ -31,6 +31,11 @@ def planned_resource_findings(root: Path, result: dict) -> list[dict[str, str]]:
             'severity': 'warning',
             'message': f"ゲーム用の遷移設定を検証できませんでした。{issue['reference']}: {issue['reason']}",
         })
+    for issue in diagnostics['dependency_issues']:
+        findings.append({
+            'severity': 'warning',
+            'message': f'ゲーム用の素材設定に問題があります。 {issue}',
+        })
     for check in diagnostics['resources']:
         relative = f"assets/{check['path']}"
         purpose = '初期表示' if check['required'] else '先読み'

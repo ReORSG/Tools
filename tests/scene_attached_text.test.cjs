@@ -15,6 +15,19 @@ const source=fs.readFileSync(path.join(__dirname,'../web/scene_editor.js'),'utf8
 const marker='return {render,reset,readEntries,';
 assert.ok(source.includes(marker));
 
+test('Scene load diagnostics keep valid required resources beside invalid registrations',()=>{
+ const panel='ui.image.panel';
+ const document={version:2,scene:'home',asset_order:[panel],critical:[panel],prefetch:[],
+  assets:{bgm:{bad:{file:'./assets/bad.wav'},valid:{file:'./assets/valid.hca'}},se:{},background:{},animation:{},
+   ui:{image:{panel:{file:'./assets/panel.png'}},button:{},window:{},'toggle button':{}}}};
+ const diagnostics=JSON.parse(execFileSync('cargo',
+  ['run','--quiet','--offline','--locked','--','scene-load-checks'],
+  {cwd:root,input:JSON.stringify(document),encoding:'utf8'}));
+ assert.deepEqual(diagnostics.resources,[{path:'panel.png',required:true,references:[panel]}]);
+ assert.equal(diagnostics.dependency_issues.length,1);
+ assert.match(diagnostics.dependency_issues[0],/Audio.*bgm.bad/);
+});
+
 test('text raster budget resumes between measurement batches and accepts the exact limit',()=>{
  const check=request=>JSON.parse(execFileSync('cargo',
   ['run','--quiet','--offline','--locked','--','text-raster-budget'],
