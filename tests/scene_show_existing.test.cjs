@@ -608,7 +608,9 @@ test('duplicate assigns new embedded names and rewrites only internal targets',a
  assert.equal(JSON.stringify(doc),before);
 });
 test('paste uses the copied snapshot and commits once',async()=>{
- const doc={...root({},['a','b']),version:2,scene:'home'};
+ const doc={...root({owner:toggle(true,[show(ref('a')),hide(ref('source_only'))])},
+  ['a','b','source_only']),version:2,scene:'home'};
+ Object.assign(doc.assets.ui['toggle button'].owner,{px:0,py:0,sx:1,sy:1,rotate:0});
  const group={px:0,py:0,width:100,height:100,scroll_x:false,scroll_y:true};
  doc.scroll_groups={zebra:{...group,members:[ref('a')]},alpha:{...group,members:[ref('b')]}};
  const history=[];
@@ -622,14 +624,18 @@ test('paste uses the copied snapshot and commits once',async()=>{
    }));
   },
  });
- editor.updateSelection(['image/a','image/b'],'image/a');
+ editor.updateSelection(['image/a','image/b','toggle button/owner'],'image/a');
  assert.equal(editor.copyAsset(),true);
  doc.assets.ui.image.a.px=400;
+ delete doc.assets.ui.image.source_only;
+ doc.asset_order=doc.asset_order.filter(reference=>reference!==ref('source_only'));
  assert.equal(await editor.pasteAsset(),true);
  assert.equal(history.length,1);
- assert.deepEqual(Array.from(doc.asset_order).slice(-2),[ref('a_2'),ref('b_2')]);
+ assert.deepEqual(Array.from(doc.asset_order).slice(-3),[ref('a_2'),ref('b_2'),ref('owner_2','toggle button')]);
  assert.deepEqual([doc.assets.ui.image.a_2.px,doc.assets.ui.image.a_2.py],[44,2]);
  assert.equal(doc.assets.ui.image.a.px,400);
+ assert.deepEqual(Array.from(doc.assets.ui['toggle button'].owner_2.events,
+  ({type,target})=>({type,target})),[show(ref('a_2'))]);
  assert.deepEqual(Object.keys(doc.scroll_groups),['zebra','alpha']);
  assert.equal(JSON.stringify(doc.scroll_groups.zebra.members),JSON.stringify([ref('a'),ref('a_2')]));
  assert.equal(JSON.stringify(doc.scroll_groups.alpha.members),JSON.stringify([ref('b'),ref('b_2')]));

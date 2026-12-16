@@ -1625,7 +1625,6 @@ const SceneStudio=(()=>{
   mutate(d=>{
    for(const target of targets){
     const record=groupData(plan,target.group)[target.name];
-    rewriteTargetEvents([record],ref=>taken.has(ref)?ref:null);
     groupData(d,target.group)[target.name]=record;
    }
    d.asset_order=plan.asset_order;
