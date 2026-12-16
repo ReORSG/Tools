@@ -1,5 +1,5 @@
 use scene_logic::{
-    asset::{AssetPath, ImageSource, PathError, PathUse},
+    asset::{AssetPath, ImageSource, PathError, PathUse, TextureStorage},
     audio::{BgmSelection, BgmTarget, select_bgm},
     document::{
         ButtonState, RepeatEdges, SceneDocument, VisualError, VisualSources, button_appearance,
@@ -126,22 +126,33 @@ pub fn diagnostics_for_layout(
                 }
             }
             let mut sprites = BTreeMap::<_, BTreeSet<_>>::new();
+            let mut storage_modes = BTreeMap::<_, BTreeSet<_>>::new();
             for &reference in &references {
                 let asset = AssetRef::parse(reference)?;
                 for source in binding_images(asset.parts().0, layout.nodes[&asset].data) {
                     if let ImageSource::PlistSprite {
                         path: plist,
                         sprite,
-                        ..
+                        texture,
                     } = source
                         && plist.relative() == *path
                     {
                         sprites.entry(sprite).or_default().insert(reference);
+                        if let Some(mode) = texture {
+                            let name = match mode {
+                                TextureStorage::Embedded => "embedded",
+                                TextureStorage::External => "external",
+                            };
+                            storage_modes.entry(name).or_default().insert(reference);
+                        }
                     }
                 }
             }
             if !sprites.is_empty() {
                 check["sprites"] = json!(sprites);
+            }
+            if !storage_modes.is_empty() {
+                check["texture_storage"] = json!(storage_modes);
             }
             Some(check)
         })

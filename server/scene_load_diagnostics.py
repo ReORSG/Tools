@@ -50,7 +50,7 @@ def planned_resource_findings(root: Path, result: dict) -> list[dict[str, str]]:
                 'message': f'ゲームの{purpose}に使う素材を確認できませんでした。 {relative} ({references}) {error}',
             })
             continue
-        error, frames = _resource_check(root, path, checked)
+        error, frames, storage = _resource_check(root, path, checked)
         if error is not None:
             findings.append({
                 'severity': 'warning',
@@ -63,26 +63,32 @@ def planned_resource_findings(root: Path, result: dict) -> list[dict[str, str]]:
                     'severity': 'warning',
                     'message': f'アトラスにスプライトがありません。 {relative} ({", ".join(bindings)}) {sprite}',
                 })
+        for mode, bindings in check.get('texture_storage', {}).items():
+            if storage is not None and mode != storage:
+                findings.append({
+                    'severity': 'warning',
+                    'message': f'アトラスのテクスチャ格納形式が指定と一致しません。 {relative} ({", ".join(bindings)}) {mode} / {storage}',
+                })
     return findings
 
 
-ResourceCheck = tuple[str | None, set[str]]
+ResourceCheck = tuple[str | None, set[str], str | None]
 
 
 def _resource_check(root: Path, path: Path, checked: dict[Path, ResourceCheck]) -> ResourceCheck:
     if path not in checked:
         frames: set[str] = set()
         try:
-            _validate_structured_resource(root, path, checked, frames)
+            storage = _validate_structured_resource(root, path, checked, frames)
         except (ValueError, OSError) as error:
-            checked[path] = (str(error), frames)
+            checked[path] = (str(error), frames, None)
         else:
-            checked[path] = (None, frames)
+            checked[path] = (None, frames, storage)
     return checked[path]
 
 
 def _validate_structured_resource(root: Path, path: Path, checked: dict[Path, ResourceCheck],
-                                  frames: set[str]) -> None:
+                                  frames: set[str]) -> str | None:
     suffix = path.suffix.lower()
     if suffix == '.exportjson':
         references = list(dict.fromkeys(read_runtime_exportjson_references(path)))
@@ -94,7 +100,7 @@ def _validate_structured_resource(root: Path, path: Path, checked: dict[Path, Re
             relative = scene_asset_path('./' + material.relative_to(root.resolve()).as_posix())
             dependency = safe_relative(root, relative, must_exist=True)
             if dependency.suffix.lower() == '.plist':
-                error, _ = _resource_check(root, dependency, checked)
+                error, _, _ = _resource_check(root, dependency, checked)
                 if error is not None:
                     raise ValueError(f'{relative}: {error}')
     elif suffix == '.plist':
@@ -107,14 +113,17 @@ def _validate_structured_resource(root: Path, path: Path, checked: dict[Path, Re
             if texture is not None:
                 relative = scene_asset_path('./' + texture.relative_to(root.resolve()).as_posix())
                 safe_relative(root, relative, must_exist=True)
-            return
+            return None
         if kind != 'atlas':
             raise ValueError('plist の構造をアトラスまたはパーティクルとして認識できません。')
         _, _, pages = frame_entries(document['frames'])
-        if embedded is None:
-            metadata = document.get('metadata', {})
-            if not isinstance(metadata, dict):
-                raise ValueError('plist の metadata は辞書を指定してください。')
-            texture = choose_atlas_texture(path, metadata, None, pages)
-            relative = scene_asset_path('./' + texture.relative_to(root.resolve()).as_posix())
-            safe_relative(root, relative, must_exist=True)
+        if embedded is not None:
+            return 'embedded'
+        metadata = document.get('metadata', {})
+        if not isinstance(metadata, dict):
+            raise ValueError('plist の metadata は辞書を指定してください。')
+        texture = choose_atlas_texture(path, metadata, None, pages)
+        relative = scene_asset_path('./' + texture.relative_to(root.resolve()).as_posix())
+        safe_relative(root, relative, must_exist=True)
+        return 'external'
+    return None
