@@ -133,6 +133,37 @@ test('Scene image cache ignores both late responses and late image decodes after
  assert.equal(editor.imageFor(entry).image,decoders[1][1]);
 });
 
+test('reset discards stale animation metadata before scheduling a sheet',async()=>{
+ const doc=root({});
+ const info=[],sheets=[];
+ const {editor}=setup(doc,{
+  state:{route:'scene',doc:{data:doc}},
+  document:{addEventListener(){},getElementById(){return null;}},
+  api:(route,request)=>{
+   if(route==='/api/scene/animation-info')return new Promise(resolve=>info.push(resolve));
+   assert.equal(route,'/api/scene/animation-sheet');
+   sheets.push(request);
+   return new Promise(()=>{});
+  },
+ });
+ const entry=editor.readEntries().find(asset=>asset.ref==='animation.effect');
+ assert.equal(editor.sceneAnimationFrame(entry),null);
+ editor.reset();
+ assert.equal(editor.sceneAnimationFrame(entry),null);
+ assert.equal(info.length,2);
+ const metadata={movements:[{name:'idle',fps:60,duration:30,loop:true}]};
+ const tick=()=>new Promise(resolve=>setImmediate(resolve));
+ info[0](metadata);
+ await tick();
+ assert.equal(editor.sceneAnimationFrame(entry),null);
+ assert.equal(sheets.length,0);
+ info[1](metadata);
+ await tick();
+ assert.equal(editor.sceneAnimationFrame(entry),null);
+ assert.equal(sheets.length,1);
+ assert.equal(sheets[0].start,0);
+});
+
 test('embedded preview animation advances and each placement starts at its first ready frame',async()=>{
  const embedded={type:'show',asset:{group:'animation',name:'embedded',layer:0,
   data:{file:'./assets/embedded.ExportJson',key:'idle'}}};

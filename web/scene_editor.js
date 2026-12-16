@@ -119,11 +119,16 @@ const SceneStudio=(()=>{
   const key=JSON.stringify([entry.item.file,entry.item.key]);
   const info=animationInfo.get(key);
   if(!info){
-   animationInfo.set(key,{pending:true});
+   const request={pending:true};
+   animationInfo.set(key,request);
    api('/api/scene/animation-info',{entry:entry.item}).then(result=>{
+    if(animationInfo.get(key)!==request)return;
     const m=(result.movements||[]).find(m=>m.name===entry.item.key);
     animationInfo.set(key,m||{duration:1,fps:60,loop:false});drawSoon(true);
-   }).catch(error=>{animationInfo.set(key,{duration:1,fps:60,loop:false,error:error.message});});
+   }).catch(error=>{
+    if(animationInfo.get(key)===request)
+     animationInfo.set(key,{duration:1,fps:60,loop:false,error:error.message});
+   });
    return 0;
   }
   if(info.pending||pausedAnimations.has(entry.key))return 0;
