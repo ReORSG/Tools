@@ -149,31 +149,6 @@ pub extern "C" fn sprite_hit(x: f64, y: f64, left: f64, bottom: f64, right: f64,
     )
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn preview_sprite_hit(
-    x: f64,
-    y: f64,
-    left: f64,
-    bottom: f64,
-    right: f64,
-    top: f64,
-    scroll: u32,
-    offset_x: f64,
-    offset_y: f64,
-) -> u32 {
-    let Some(view) = Viewport::show_all([SCENE_WIDTH, SCENE_HEIGHT], [0.0; 4]) else {
-        return 0;
-    };
-    let mut placement = hit_placement(SPRITE_INPUT.get(), [left, bottom, right, top]);
-    if scroll != 0
-        && !crate::preview_scroll::active_viewport()
-            .is_some_and(|group| apply_scroll(&mut placement, group, [offset_x, offset_y]))
-    {
-        return 0;
-    }
-    u32::from(placement.hit(view, [x, y]))
-}
-
 type ScrollHit = ([f64; 2], [f64; 2], [bool; 2], [f64; 2]);
 type SpriteHit = ([f64; 5], [bool; 2], [f64; 4], Option<ScrollHit>);
 
