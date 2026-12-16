@@ -41,14 +41,28 @@ def planned_resource_findings(root: Path, result: dict) -> list[dict[str, str]]:
             'severity': 'warning',
             'message': f'ゲーム用の素材設定に問題があります。 {issue}',
         })
-    for check in diagnostics['resources']:
+    resources = diagnostics['resources']
+    image_paths = list(dict.fromkeys(check['path'] for check in resources
+                                    if Path(check['path']).suffix.lower() in IMAGE_FORMATS))
+    resolved_images = {}
+    if image_paths:
+        try:
+            results = call('resolve-scene-image-paths', {'root': str(root / 'assets'), 'paths': image_paths})
+            resolved_images = dict(zip(image_paths, results, strict=True))
+        except (ValueError, OSError) as error:
+            resolved_images = dict.fromkeys(image_paths, {'error': str(error)})
+    for check in resources:
         relative = f"assets/{check['path']}"
         purpose = '初期表示' if check['required'] else '先読み'
         prefetch = set(check.get('prefetch_references', ()))
         references = ', '.join(f'{ref}（先読み）' if ref in prefetch else ref
                                for ref in check['references'])
         try:
-            path = safe_relative(root, relative, must_exist=True)
+            resolved = resolved_images.get(check['path'])
+            if resolved is not None and 'error' in resolved:
+                raise ValueError(resolved['error'])
+            actual = f"assets/{resolved['path']}" if resolved is not None else relative
+            path = safe_relative(root, actual, must_exist=True)
         except (ValueError, OSError) as error:
             findings.append({
                 'severity': 'warning',

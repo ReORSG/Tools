@@ -150,6 +150,7 @@ fn run() -> io::Result<()> {
         Some("atlas-frame-geometry") => atlas::frame_geometry_batch(&input),
         Some("atlas-texture-candidates") => atlas::texture_candidates(&input),
         Some("resolve-atlas-texture") => atlas::resolve_texture(&input),
+        Some("resolve-scene-image-paths") => atlas::resolve_scene_image_paths(&input),
         Some("scene-asset-path") => load_plan::scene_asset_path(&input),
         Some("scene-asset-path-errors") => load_plan::scene_asset_path_errors(&input),
         Some("scene-image-source-errors") => load_plan::scene_image_source_errors(&input),

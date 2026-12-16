@@ -6,7 +6,7 @@ use scene_logic::atlas::{
 use scene_logic::plist::Value as Plist;
 use scene_logic::uv::{PixelRect, TextureSize, UvRect};
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 pub fn frame_geometry_batch(input: &str) -> Result<String, String> {
@@ -67,9 +67,10 @@ pub fn resolve_texture(input: &str) -> Result<String, String> {
         .canonicalize()
         .map_err(|error| error.to_string())?;
     let candidates = external_textures(&request)?;
+    let mut directories = RuntimeTextureDirectories::default();
     match candidates.select(|candidate| {
         if request["runtime"] == true {
-            return runtime_texture_matches(&root, candidate).unwrap_or_default();
+            return directories.matches(&root, candidate).unwrap_or_default();
         }
         candidate
             .strip_prefix("./assets/")
@@ -93,30 +94,83 @@ fn canonical_texture(root: &Path, candidate: &str) -> Option<String> {
 }
 
 pub(crate) fn runtime_texture_matches(root: &Path, candidate: &str) -> Option<Vec<String>> {
-    let asset = AssetPath::new(candidate, PathUse::Runtime).ok()?;
-    if !asset.runtime_dictionary() {
-        return None;
+    RuntimeTextureDirectories::default().matches(root, candidate)
+}
+
+type Filenames = BTreeMap<String, Vec<String>>;
+
+#[derive(Default)]
+struct RuntimeTextureDirectories(BTreeMap<PathBuf, Option<Filenames>>);
+
+impl RuntimeTextureDirectories {
+    fn matches(&mut self, root: &Path, candidate: &str) -> Option<Vec<String>> {
+        let asset = AssetPath::new(candidate, PathUse::Runtime).ok()?;
+        if !asset.runtime_dictionary() {
+            return None;
+        }
+        let relative = Path::new(asset.relative());
+        let filename = relative.file_name()?.to_str()?.to_ascii_lowercase();
+        let folder = relative.parent()?;
+        let filenames = self
+            .0
+            .entry(folder.to_owned())
+            .or_insert_with(|| index_texture_directory(root, folder));
+        filenames.as_ref()?.get(&filename).cloned()
     }
-    let relative = Path::new(asset.relative());
-    let filename = relative.file_name()?.to_str()?;
-    let folder = relative.parent()?;
+}
+
+fn index_texture_directory(root: &Path, folder: &Path) -> Option<Filenames> {
     let directory = root.join(folder).canonicalize().ok()?;
     if directory.strip_prefix(root).ok()? != folder {
         return None;
     }
-    Some(
-        directory
-            .read_dir()
-            .ok()?
-            .filter_map(Result::ok)
-            .filter_map(|entry| {
-                let name = entry.file_name();
-                let name = name.to_str()?;
-                (name.eq_ignore_ascii_case(filename) && entry.file_type().ok()?.is_file())
-                    .then(|| folder.join(name).to_str().map(str::to_owned))?
-            })
-            .collect(),
+    let mut filenames = Filenames::new();
+    for entry in directory.read_dir().ok()?.filter_map(Result::ok) {
+        if !entry.file_type().is_ok_and(|kind| kind.is_file()) {
+            continue;
+        }
+        let name = entry.file_name();
+        if let Some(name) = name.to_str()
+            && let Some(relative) = folder.join(name).to_str()
+        {
+            filenames
+                .entry(name.to_ascii_lowercase())
+                .or_default()
+                .push(relative.to_owned());
+        }
+    }
+    Some(filenames)
+}
+
+pub fn resolve_scene_image_paths(input: &str) -> Result<String, String> {
+    let request = scene_logic::json::parse_value(input)?;
+    let root = Path::new(
+        request["root"]
+            .as_str()
+            .ok_or("Invalid Scene assets directory")?,
     )
+    .canonicalize()
+    .map_err(|error| error.to_string())?;
+    let paths = request["paths"]
+        .as_array()
+        .ok_or("Invalid Scene image paths")?;
+    let mut directories = RuntimeTextureDirectories::default();
+    let results = paths
+        .iter()
+        .map(|path| {
+            let Some(relative) = path.as_str() else {
+                return serde_json::json!({"error": "Invalid Scene image path"});
+            };
+            let candidate = format!("./assets/{relative}");
+            let matches = directories.matches(&root, &candidate).unwrap_or_default();
+            match matches.as_slice() {
+                [] => serde_json::json!({"error": "Scene image file missing"}),
+                [path] => serde_json::json!({"path": path.replace('\\', "/")}),
+                _ => serde_json::json!({"error": "Ambiguous Scene image filename"}),
+            }
+        })
+        .collect::<Vec<_>>();
+    Ok(serde_json::json!(results).to_string())
 }
 
 fn texture_tiers(request: &serde_json::Value) -> Result<Vec<Vec<String>>, String> {
