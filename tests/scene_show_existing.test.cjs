@@ -608,13 +608,15 @@ test('typed edits retain the source registry order used for later edits',async()
   assert.equal(path,'/api/scene/rename-asset');
   const result=structuredClone(request.document);
   result.assets.ui.image={a:result.assets.ui.image.a,c:result.assets.ui.image.c,renamed:result.assets.ui.image.b};
+  result.asset_order=result.asset_order.map(reference=>reference===request.source?ref(request.name):reference);
   result.assets.ui['toggle button']={alpha:doc.assets.ui['toggle button'].alpha,zebra:doc.assets.ui['toggle button'].zebra};
   result.assets.bgm={alpha:{},zebra:{}};
   result.scroll_groups={alpha:{},zebra:{}};
   return result;
  }});
  const next=await editor.renameDocument(doc,editor.readEntries(doc)[0],'renamed');
- assert.deepEqual(Object.keys(next.assets.ui.image),['a','c','renamed']);
+ assert.deepEqual(Object.keys(next.assets.ui.image),['renamed','a','c']);
+ assert.equal(next.asset_order[0],ref('renamed'));
  assert.deepEqual(Object.keys(next.assets.ui['toggle button']),['zebra','alpha']);
  assert.deepEqual(Object.keys(next.assets.bgm),['zebra','alpha']);
  assert.deepEqual(Object.keys(next.scroll_groups),['zebra','alpha']);
