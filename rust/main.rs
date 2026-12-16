@@ -19,6 +19,7 @@ mod scroll_policy;
 mod text;
 mod text_label;
 mod toggle_group;
+mod transition_validation;
 mod uv;
 mod widget;
 mod window;
@@ -122,6 +123,7 @@ fn run() -> io::Result<()> {
         Some("validate-quest-routes") => controls::validate_routes(&input),
         Some("scene-load-checks") => load_plan::diagnostics(&input),
         Some("validate-scene-ids") => scene_index::validate_ids(&input),
+        Some("validate-transition-bindings") => transition_validation::validate(&input),
         Some("isometric-project") => isometric::project(&input),
         Some("rename-references") => edit::rename_references(&input),
         Some("rename-scene-asset") => edit::rename_scene_asset(&input),
