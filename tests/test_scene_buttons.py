@@ -174,6 +174,8 @@ def test_browser_edit_repeat_and_press_scale(tmp_path):
     button = doc['assets']['ui']['button']['start']
     button.update(px=0, py=0, sx=2, sy=2, rotate=0, transition={'mode':'normal','scene':'game'})
     doc['assets']['background'] = {}
+    doc['scroll_groups'] = {'button_viewport': {'px':0, 'py':0, 'width':250, 'height':100,
+        'scroll_x':False, 'scroll_y':True, 'members':['ui.button.start']}}
     (tmp_path/'out/scene/sample.json').write_text(json.dumps(doc), encoding='utf-8')
     native = NativeBridge(tmp_path)
     try:
@@ -242,6 +244,13 @@ def test_browser_edit_repeat_and_press_scale(tmp_path):
                 page.wait_for_function("()=>document.querySelector('#scene-preview').getContext('2d').getImageData(736,360,1,1).data[0]===220")
                 page.mouse.move(x,y); page.mouse.up()
                 assert page.evaluate(pixel,[736,360])[0]==220
+                assert page.evaluate("notificationHistory.filter(x=>x.message.startsWith('シーン遷移：')).length")==transition_count
+                # A wheel gesture consumes the press even when the group is already at its scroll limit.
+                page.mouse.down()
+                page.wait_for_function("()=>document.querySelector('#scene-preview').getContext('2d').getImageData(736,360,1,1).data[0]===26")
+                page.mouse.wheel(0,120)
+                page.wait_for_function("()=>document.querySelector('#scene-preview').getContext('2d').getImageData(736,360,1,1).data[0]===220")
+                page.mouse.up()
                 assert page.evaluate("notificationHistory.filter(x=>x.message.startsWith('シーン遷移：')).length")==transition_count
                 page.locator('[data-action=doc-save]').click()
                 expect(page.locator('[data-action=doc-save]')).to_be_disabled()
