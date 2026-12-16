@@ -6,6 +6,7 @@ use scene_logic::text::{
 fn label_style(label: Label<'_>) -> serde_json::Value {
     serde_json::json!({
         "code": 0, "spacing": label.line_spacing(), "rgba": label.rgba(),
+        "raster_key": super::text_label::raster_key_fields(label),
         "font_path": format!("assets/{}", label.font().relative()),
         "font_face": label.font().face(),
         "font_max_bytes": MAX_FONT_BYTES,

@@ -3,6 +3,11 @@ use serde_json::Value;
 
 const FIELDS: [&str; 6] = ["text", "offset_x", "offset_y", "font", "font_size", "color"];
 
+pub fn raster_key_fields(label: Label<'_>) -> (&str, &str, u16, [u8; 4]) {
+    let key = label.raster_key();
+    (key.text, key.font.path(), key.font_size, key.rgba)
+}
+
 pub fn has_label_fields(value: &Value) -> bool {
     value.as_object().is_some_and(|fields| {
         fields.len() == FIELDS.len() && FIELDS.iter().all(|field| fields.contains_key(*field))

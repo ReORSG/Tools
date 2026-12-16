@@ -149,7 +149,8 @@ def document_text_resource_errors(root: Path, document) -> list[str]:
 
     def measurements():
         for reference, label, style in valid:
-            key = (label['text'], label['font'], label['font_size'], tuple(style['rgba']))
+            text, font_path, font_size, rgba = style['raster_key']
+            key = (text, font_path, font_size, tuple(rgba))
             if key in seen:
                 continue
             try:

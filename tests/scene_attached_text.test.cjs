@@ -99,6 +99,10 @@ test('label appearance cache ignores offset; text validation handles RGBA, font 
  assert.equal(editor.textRasterKey(label()),editor.textRasterKey(label({color:'#ff9933dd'})));
  assert.equal(editor.textRasterKey(label({color:'#ffffff'})),null);
  assert.notEqual(editor.textRasterKey(label()),editor.textRasterKey(label({font_size:25})));
+ const appearances=[label(),label({offset_x:200,color:'#ff9933dd'}),label({font_size:25})];
+ const styles=JSON.parse(execFileSync('cargo',['run','--quiet','--offline','--locked','--','validate-text-labels'],
+  {cwd:root,input:JSON.stringify(appearances),encoding:'utf8'}));
+ assert.deepEqual(styles.map(style=>JSON.stringify(style.raster_key)),appearances.map(editor.textRasterKey));
  assert.equal(editor.textLabelError(label({text:'日本語\n😀'})),'');
  for(const bad of [{text:''},{text:'   '},{text:'x\t'},{text:'\uD800'},{color:'#112233'},{font:'./assets/../out/font.ttf'},
   {font:'C:/test.ttf'},{font_size:0},{offset_y:Infinity},{offset_x:null}])assert.ok(editor.textLabelError(label(bad)));
