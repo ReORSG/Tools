@@ -143,32 +143,9 @@ def compose_repeat(edge: Image.Image, tile: Image.Image, width: int, layout=None
 
 
 def iter_buttons(document):
-    """Yield normal buttons, including nested toggle show assets (eight levels)."""
-    assets = document.get('assets', {}) if isinstance(document, dict) else {}
-    ui = assets.get('ui', {}) if isinstance(assets, dict) else {}
-    if not isinstance(ui, dict):
-        return
+    """Yield normal buttons in authored order, including embedded ones."""
+    from .scene_features import iter_scene_widgets
 
-    def walk(group, record, label, depth):
-        if not isinstance(record, dict):
-            return
+    for label, group, record, _ in iter_scene_widgets(document, reverse_siblings=False):
         if group == 'button':
             yield label, record
-        if group != 'toggle button' or depth >= 8:
-            return
-        events = record.get('events', [])
-        if not isinstance(events, list):
-            return
-        for index, event in enumerate(events):
-            if not isinstance(event, dict) or event.get('type') != 'show':
-                continue
-            asset = event.get('asset')
-            if isinstance(asset, dict):
-                yield from walk(asset.get('group'), asset.get('data'),
-                                f'{label}.events[{index}].asset.data', depth + 1)
-
-    for group in ('button', 'toggle button'):
-        entries = ui.get(group, {})
-        if isinstance(entries, dict):
-            for name, record in entries.items():
-                yield from walk(group, record, f'ui.{group}.{name}', 0)

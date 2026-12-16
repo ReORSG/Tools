@@ -106,7 +106,7 @@ def _validate_transition_bindings(bindings: list[tuple[str, Any]], issues: list[
                 _issue(issues, f"{label}: 遷移先にWindowsの予約名は使用できません。({destination['scene']})")
 
 
-def iter_scene_widgets(document):
+def iter_scene_widgets(document, *, reverse_siblings=True):
     """Yield authored widgets and show children with their diagnostic paths."""
     if not isinstance(document, dict):
         return
@@ -134,12 +134,15 @@ def iter_scene_widgets(document):
             child = len(widgets)
             widgets.append((f'{ref}.events[{index}].asset.data', spec['group'], spec['data'], depth + 1))
             children.setdefault(owner, []).append(child)
-    # Keep the editor's diagnostic order while Rust resolves the child links.
-    pending = list(range(len(events)))
+    def stack_order(slots):
+        return slots if reverse_siblings else reversed(slots)
+
+    # Keep each caller's diagnostic order while Rust resolves the child links.
+    pending = list(stack_order(range(len(events))))
     while pending:
         slot = pending.pop()
         yield widgets[slot]
-        pending.extend(children.get(slot, ()))
+        pending.extend(stack_order(children.get(slot, ())))
 
 
 def validate_interactions(document: dict) -> list[dict]:

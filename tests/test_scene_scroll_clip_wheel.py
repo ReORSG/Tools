@@ -16,6 +16,7 @@ from server.bridge import validate_scene
 from server.scene_features import iter_scene_widgets
 from server.native_bridge import NativeBridge
 from server.native_html import build_html
+from server.scene_buttons import iter_buttons
 
 CHROMIUM = chromium_path()
 
@@ -94,6 +95,7 @@ def test_event_scroll_members_are_valid_for_open_validate_and_save(tmp_path):
         (f'{first_toggle}.events[0].asset.data', 2),
         (f'{prefix}[0].asset.data', 1),
     ]
+    assert [reference for reference, _ in iter_buttons(doc)] == [f'{prefix}[2].asset.data']
     viewport['members'] += ['ui.toggle button.nested', 'ui.image.nested_image', 'ui.button.event_button', 'ui.window.event_window', 'animation.event_animation']
     path = tmp_path / 'out/scene/sample.json'
     original = json.dumps(doc).encode('utf-8')
