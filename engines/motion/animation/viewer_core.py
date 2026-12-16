@@ -585,7 +585,7 @@ def _load_limited_image(path: Path) -> Image.Image:
 PARTICLE_EMBEDDED_MAX_BYTES = 16 * 1024 * 1024
 
 
-def decode_particle_embedded_image(compressed: bytes) -> Image.Image:
+def decode_particle_embedded_image(encoded: str | bytes) -> Image.Image:
     """Decode embedded PNG/TIFF bytes, including gzip-wrapped images."""
     if not isinstance(encoded, (str, bytes)) or len(encoded) > PARTICLE_EMBEDDED_MAX_BYTES * 2:
         raise ValueError('パーティクル画像のデータサイズが不正です')
