@@ -15,7 +15,9 @@ from pathlib import Path
 from . import scene_logic
 from .storage import StorageError, atomic_write, safe_relative, sha256
 
-SCENE_KEY = re.compile(r"[a-z][a-z0-9_]{0,127}\Z")
+SCENE_NAME_MAX_LENGTH = 120
+SCENE_KEY = re.compile(rf"[a-z][a-z0-9_]{{0,{SCENE_NAME_MAX_LENGTH - 1}}}\Z")
+SCENE_NAME_FORMAT = f'半角小文字英字で始まる英小文字・数字・_（1～{SCENE_NAME_MAX_LENGTH}文字、scene_indexは予約名）'
 WINDOWS_RESERVED = re.compile(r"^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)", re.I)
 SCENE_FOLDER = 'out/scene'
 
@@ -28,7 +30,7 @@ def valid_scene_name(name: object) -> bool:
 
 def scene_path(name: object) -> str:
     if not valid_scene_name(name):
-        raise StorageError('シーン名は半角小文字英字で始まる英小文字・数字・_（1～128文字、scene_indexは予約名）にしてください。')
+        raise StorageError(f'シーン名は{SCENE_NAME_FORMAT}にしてください。')
     return f'{SCENE_FOLDER}/{name}.json'
 
 

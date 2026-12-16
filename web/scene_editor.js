@@ -3347,7 +3347,7 @@ const SceneStudio=(()=>{
   if(mode==='none')return null;
   if(mode==='normal'){
    const scene=host.querySelector('#scene-action-target').value.trim();
-   if(!validateSceneName(scene))throw Error('遷移先シーン名は半角小文字英字で始まる英小文字・数字・_（1〜128文字）で指定してください。');
+   if(!validateSceneName(scene))throw Error(`遷移先シーン名は${SCENE_NAME_FORMAT}で指定してください。`);
    return {mode,scene};
   }
   if(mode!=='conditional')throw Error('遷移方式を確認してください。');
@@ -3796,7 +3796,7 @@ const SceneStudio=(()=>{
     '最後の検証結果と現在の画像・テキストキャッシュのエラーを表示します。最新の検証は「検証」から実行できます。';
    modal('シーンの診断',`<p class="muted">${esc(intro)}</p>${findingsHTML(findings)}${errors.length?`<div class="panel"><h3>画像・テキストエラー（${errors.length}件）</h3><div class="validation-findings">${errors.map(([key,item])=>`<p>${esc(item.reason)}<br><code>${esc(key)}</code></p>`).join('')}</div></div>`:''}${!findings.length&&!errors.length?'<p>記録された診断はありません。</p>':''}`,null,'閉じる');
   };
-  $('#scene-name').onchange=e=>{const value=e.target.value.trim();if(!validSceneFilename(value)){notice('シーン名は半角英小文字で始まる英小文字・数字・_（1～128文字、scene_indexは予約名）で指定してください。',true);e.target.value=state.doc.data.scene;return}mutate(d=>d.scene=value,{full:false})};
+  $('#scene-name').onchange=e=>{const value=e.target.value.trim();if(!validSceneFilename(value)){notice(`シーン名は${SCENE_NAME_FORMAT}で指定してください。`,true);e.target.value=state.doc.data.scene;return}mutate(d=>d.scene=value,{full:false})};
   el('scroll-move').checked=scrollMoveEnabled;el('scroll-move').onchange=e=>{scrollMoveEnabled=e.target.checked;cancelScrollDrag();el('edit').style.cursor='crosshair';drawSoon();};
   el('sync-preview').checked=editorPreviewSync;el('sync-preview').onchange=e=>{editorPreviewSync=e.target.checked;drawSoon()};
   el('preview-apply').onclick=()=>{const shown=previewSnapshot().visibleKeys;visible=new Set(normalized().filter(e=>!shown.has(e.key)).map(e=>e.key));editorPreviewSync=false;el('sync-preview').checked=false;drawLayers();drawSoon();notice('プレビューの表示状態を編集画面に反映しました（JSONは変更されません）。')};
