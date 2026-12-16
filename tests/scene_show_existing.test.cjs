@@ -14,7 +14,7 @@ const source=fs.readFileSync(path.join(__dirname,'../web/scene_editor.js'),'utf8
 const marker='return {render,reset,readEntries,';
 assert.ok(source.includes(marker));
 const instrumented=source.replace(marker,
- 'return {windowRaster,drawCanvas,previewHit,imageFor,beginSceneAnimation,stopSceneAnimation,sceneAnimationFrame,frameFor,editSceneAudioRegistration,audioPreviewData,playSceneSound,playSelectedPreviewBgm,pruneSceneAudio,copyAsset,pasteAsset,updateSelection,updateIsometric,previewSnapshot,switchPreviewToggle,applyInteraction,returnToEditedPreview,rewriteAssetReferences,rewriteTargetEvents,renameDocument,planDeletion,planDuplicate,planRootOrder,rewriteScrollEventReferences,normalized,render,reset,readEntries,clearPreviewPress,setPreviewPress:press=>{previewPress=press;},');
+ 'return {windowRaster,drawCanvas,previewHit,groupOffsets,imageFor,beginSceneAnimation,stopSceneAnimation,sceneAnimationFrame,frameFor,editSceneAudioRegistration,audioPreviewData,playSceneSound,playSelectedPreviewBgm,pruneSceneAudio,copyAsset,pasteAsset,updateSelection,updateIsometric,previewSnapshot,switchPreviewToggle,applyInteraction,returnToEditedPreview,rewriteAssetReferences,rewriteTargetEvents,renameDocument,planDeletion,planDuplicate,planRootOrder,rewriteScrollEventReferences,normalized,render,reset,readEntries,clearPreviewPress,setPreviewPress:press=>{previewPress=press;},');
 const show=target=>({type:'show_existing',target});
 const hide=target=>({type:'hide',target});
 const image=name=>({file:'./assets/'+name+'.png',px:12,py:34,sx:1,sy:1,rotate:0});
@@ -93,6 +93,15 @@ test('preview drawing and coalesced pointer input respect the same scroll clip',
  assert.equal(editor.previewHit(pointer(669,326)),null);
  const inside=pointer(652,326);
  assert.equal(editor.previewHit({...inside,getCoalescedEvents:()=>[pointer(669,326)]},true),null);
+ doc.scroll_groups.clip.scroll_y=false;
+ editor.groupOffsets.set('clip',{x:50,y:75});
+ clips.length=0;
+ transforms.length=0;
+ editor.drawCanvas('preview',false);
+ assert.deepEqual(clips,[[636,310,32,32]]);
+ assert.deepEqual(transforms,[[1,0,0,1,702,326]]);
+ assert.equal(editor.previewHit(inside),null);
+ assert.equal(editor.previewHit(pointer(655,326))?.ref,ref('a'));
  doc.scroll_groups.clip.px=-800;
  clips.length=0;
  transforms.length=0;

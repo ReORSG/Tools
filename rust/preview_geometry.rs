@@ -152,6 +152,21 @@ pub extern "C" fn sprite_draw_ready() -> u32 {
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn sprite_apply_scroll(x: f64, y: f64) -> u32 {
+    let Some(group) = super::preview_scroll::active_viewport() else {
+        return 0;
+    };
+    let mut placement = hit_placement(SPRITE_INPUT.get(), [0.0; 4]);
+    placement.draw = SPRITE.get();
+    if !apply_scroll(&mut placement, group, [x, y]) {
+        return 0;
+    }
+    let canvas = preview_viewport().and_then(|view| placement.draw_on_surface(view));
+    SPRITE_CANVAS.set(canvas.map(|(matrix, _)| matrix.compose(RASTER_TO_LOCAL)));
+    u32::from(canvas.is_some())
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn sprite_raster_destination(left: f64, bottom: f64, right: f64, top: f64) {
     let rect = sprite_local_bounds([left, bottom, right, top]);
     let [width, height] = rect.size;
@@ -246,6 +261,7 @@ fn apply_scroll(placement: &mut Placement, group: ScrollViewport, offset: [f64; 
         return false;
     };
     placement.input = position.move_content(placement.input);
+    placement.draw = position.move_content(placement.draw);
     placement.scroll_clip = Some(group.rect);
     true
 }

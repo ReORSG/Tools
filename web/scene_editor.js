@@ -757,7 +757,7 @@ const SceneStudio=(()=>{
   return attachedTexts(e).some(label=>{const raster=textRasterFor(label);return raster?.status==='ready'&&
    Boolean(textGeometry(e,label,raster)?.text_hit(p.x,p.y));});
  }
- function drawImageEntry(ctx,e,active){
+ function drawImageEntry(ctx,e,active,scroll=null){
   const data=imageFor(e,active);
   // Warm the alternate composed raster before the first press. Scale mode
   // reuses the same normal raster and needs no extra bridge request.
@@ -767,7 +767,8 @@ const SceneStudio=(()=>{
   const b=sourceBounds(e,data);
   const core=spriteCore(placement,press);
   const geometry={...placement,width:data?.width||96,height:data?.height||72,bounds:b,missing:!data};
-  if(!core.sprite_draw_ready())return geometry;
+  const ready=scroll?core.sprite_apply_scroll(scroll.x,scroll.y):core.sprite_draw_ready();
+  if(!ready)return geometry;
   core.sprite_raster_destination(...b);
   const destination=Array.from({length:4},(_,index)=>core.sprite_raster_value(index));
   ctx.save();ctx.transform(...Array.from({length:6},(_,index)=>core.sprite_matrix(index)));
@@ -777,7 +778,12 @@ const SceneStudio=(()=>{
   }
   else {ctx.fillStyle='#7b8ca633';ctx.strokeStyle='#a3b9d0';ctx.setLineDash([8,6]);ctx.fillRect(...destination);ctx.strokeRect(...destination);ctx.setLineDash([]);}
   ctx.restore();
+  if(scroll){
+   ctx.save();
+   ctx.translate(core.scroll_render_offset(scroll.x,scroll.y,0),core.scroll_render_offset(scroll.x,scroll.y,1));
+  }
   drawAttachedTexts(ctx,e,press);
+  if(scroll)ctx.restore();
   return geometry;
  }
  function corners(g){
@@ -875,8 +881,6 @@ const SceneStudio=(()=>{
   ctx.beginPath();
   ctx.rect(core.scroll_clip(0),core.scroll_clip(1),core.scroll_clip(2),core.scroll_clip(3));
   ctx.clip();
-  const offset=groupOffsets.get(name)||{x:0,y:0};
-  ctx.translate(core.scroll_render_offset(offset.x,offset.y,0),core.scroll_render_offset(offset.x,offset.y,1));
   return true;
  }
  // A scroll group is a viewport, not a transform parent. Keep its position
@@ -1163,7 +1167,8 @@ const SceneStudio=(()=>{
    const active=!editor&&(e.group==='button'?pressedButtons.has(e.key):e.group==='toggle button'?(toggleStates.has(e.key)?toggleStates.get(e.key):e.item.default==='on'):false);
    ctx.save();
    if(assigned&&!groupViewport(ctx,...assigned)){ctx.restore();continue;}
-   const g=drawImageEntry(ctx,e,active);ctx.restore();
+   const scroll=assigned?(groupOffsets.get(assigned[0])||{x:0,y:0}):null;
+   const g=drawImageEntry(ctx,e,active,scroll);ctx.restore();
    if(editor){
     if(e.key===selected&&selectedKeys.size===1)selectionGeometry=g;
     else {ctx.strokeStyle=selectedKeys.has(e.key)?'#ffbd63':'#568aa4';ctx.lineWidth=selectedKeys.has(e.key)?3:1;polygon(ctx,corners(g));ctx.stroke();}
