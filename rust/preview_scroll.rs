@@ -4,7 +4,7 @@ use crate::preview_geometry::{
 use crate::scroll_policy::command_changes;
 use scene_logic::drawing::{ContentBounds, Rect};
 use scene_logic::geometry::{Affine, SCENE_HEIGHT, SCENE_WIDTH, Viewport};
-use scene_logic::scroll::ScrollViewport;
+use scene_logic::scroll::{ScrollPosition, ScrollViewport};
 use serde_json::{Value, json};
 use std::cell::Cell;
 use std::cell::RefCell;
@@ -22,6 +22,18 @@ struct ScrollGeometry {
 
 pub(crate) fn active_viewport() -> Option<ScrollViewport> {
     SCROLL.get().map(|geometry| geometry.viewport)
+}
+
+fn reverse_scroll_x([x, y]: [f64; 2]) -> [f64; 2] {
+    // Editor translation = [-shared X offset, shared Y offset].
+    [-x, y]
+}
+
+pub(crate) fn preview_scroll_position(
+    viewport: ScrollViewport,
+    translation: [f64; 2],
+) -> Option<ScrollPosition> {
+    viewport.position(reverse_scroll_x(translation))
 }
 
 thread_local! {
@@ -141,25 +153,27 @@ pub extern "C" fn scroll_apply_wheel(x: f64, y: f64) -> u32 {
     let Some(geometry) = SCROLL.get() else {
         return 0;
     };
-    let Some(current) = geometry.viewport.position([-x, y]) else {
+    let Some(current) = preview_scroll_position(geometry.viewport, [x, y]) else {
         return 0;
     };
     let Some(view) = Viewport::show_all([SCENE_WIDTH, SCENE_HEIGHT], [0.0; 4]) else {
         return 0;
     };
-    let [dx, dy] = WHEEL.get();
-    if dx == 0.0 && dy == 0.0 {
+    let delta = WHEEL.get();
+    if delta == [0.0; 2] {
         return 0;
     }
-    // The editor stores world translation; the shared API takes an offset with inverted X.
-    let Some(next) = geometry.viewport.wheel(current, view, [-dx, dy]) else {
+    let Some(next) = geometry
+        .viewport
+        .wheel(current, view, reverse_scroll_x(delta))
+    else {
         return 0;
     };
-    let [next_x, next_y] = geometry
+    let next = geometry
         .viewport
         .clamp(next, geometry.content.rect().ok().flatten())
         .offset();
-    let next = [-next_x, next_y];
+    let next = reverse_scroll_x(next);
     if (next[0] - x).abs() + (next[1] - y).abs() < 1e-7 {
         return 0;
     }
@@ -237,7 +251,8 @@ pub extern "C" fn scroll_clip(index: usize) -> f64 {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn scroll_render_offset(x: f64, y: f64, axis: usize) -> f64 {
-    let Some(position) = active_viewport().and_then(|view| view.position([-x, y])) else {
+    let Some(position) = active_viewport().and_then(|view| preview_scroll_position(view, [x, y]))
+    else {
         return 0.0;
     };
     let [_, _, _, _, x, y] = position.move_content(Affine::IDENTITY).0;

@@ -226,9 +226,8 @@ fn sprite_placement(
     Some(placement)
 }
 
-fn apply_scroll(placement: &mut Placement, group: ScrollViewport, [x, y]: [f64; 2]) -> bool {
-    // Editor X translation has the opposite sign from the scroll offset.
-    let Some(position) = group.position([-x, y]) else {
+fn apply_scroll(placement: &mut Placement, group: ScrollViewport, offset: [f64; 2]) -> bool {
+    let Some(position) = super::preview_scroll::preview_scroll_position(group, offset) else {
         return false;
     };
     placement.input = position.move_content(placement.input);
