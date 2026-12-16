@@ -19,26 +19,22 @@ pub extern "C" fn preview_input_press(
     button: i16,
     busy: u32,
     revision: u32,
-    kind: u32,
+    allow_background: u32,
 ) -> u32 {
     super::preview_layout::with_input(|bytes| {
         let Ok([key, reference]) = serde_json::from_slice::<[&str; 2]>(bytes) else {
             return 0;
         };
         INPUT.with_borrow_mut(|state| {
-            if !state.available(busy != 0, button)
-                || (kind == 3) != key.is_empty()
-                || key.is_empty() != reference.is_empty()
-            {
+            if !state.available(busy != 0, button) || key.is_empty() != reference.is_empty() {
                 return 0;
             }
-            let reference_kind = AssetRef::parse(reference).map(|asset| asset.parts().0);
-            let target = match (kind, reference_kind) {
-                (1, Some(Kind::Button | Kind::Animation | Kind::Background)) => {
+            let target = match AssetRef::parse(reference).map(|asset| asset.parts().0) {
+                Some(Kind::Button | Kind::Animation | Kind::Background) => {
                     Some(Target::Button(key.to_owned()))
                 }
-                (2, Some(Kind::Toggle)) => Some(Target::Toggle(key.to_owned())),
-                (3, None) => None,
+                Some(Kind::Toggle) => Some(Target::Toggle(key.to_owned())),
+                None if key.is_empty() => None,
                 _ => return 0,
             };
             let hit = target.map(|target| Hit {
@@ -50,7 +46,7 @@ pub extern "C" fn preview_input_press(
                     context(revision),
                     pointer,
                     hit.as_slice(),
-                    (kind == 3).then(String::new),
+                    (allow_background != 0).then(String::new),
                     HitSelection::Frontmost,
                 )
                 .is_some();

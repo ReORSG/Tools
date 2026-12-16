@@ -3905,12 +3905,10 @@ const SceneStudio=(()=>{
    el('preview').focus({preventScroll:true});
    if(!el('preview-interact').checked)return;
    const hit=previewHit(e);
-   const kind=hit?.group==='toggle button'?2:
-    ['button','animation','background'].includes(hit?.group)?1:
-    !hit&&previewData().assets?.background?.main?.button?3:0;
+   const allowBackground=Boolean(previewData().assets?.background?.main?.button);
    const core=clock();
    writePreviewLayoutInput(core,JSON.stringify([hit?.key??'',hit?.ref??'']));
-   if(!core.preview_input_press(e.pointerId,e.button,0,version,kind))return;
+   if(!core.preview_input_press(e.pointerId,e.button,0,version,Number(allowBackground)))return;
    previewPress={id:e.pointerId,group:hit?.group};
    if(hit?.group==='button')pressedButtons.add(hit.key);
    try{el('preview').setPointerCapture(e.pointerId);}
