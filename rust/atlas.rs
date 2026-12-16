@@ -108,44 +108,21 @@ fn texture_tiers(request: &serde_json::Value) -> Result<Vec<Vec<String>>, String
             .collect(),
     );
     let document = Plist::Object(BTreeMap::from([("metadata".to_owned(), Rc::new(metadata))]));
-    let mut tiers = external_tiers(&document, path, None)?;
-    let pages = request["pages"]
-        .as_array()
-        .ok_or("Invalid atlas page names")?;
-    let empty = Plist::Object(BTreeMap::new());
-    let page_candidates = pages
-        .iter()
-        .map(|page| {
-            let name = page.as_str().ok_or("Invalid atlas page name")?;
-            external_tiers(&empty, path, Some(name))?
-                .into_iter()
-                .next()
-                .and_then(|tier| tier.into_iter().next())
-                .ok_or_else(|| "Invalid atlas page name".to_owned())
-        })
-        .collect::<Result<Vec<_>, String>>()?;
-    if !page_candidates.is_empty() {
-        tiers.push(page_candidates);
-    }
-    Ok(tiers)
-}
-
-fn external_tiers(
-    document: &Plist,
-    path: AssetPath<'_>,
-    explicit: Option<&str>,
-) -> Result<Vec<Vec<String>>, String> {
-    let AtlasTexture::External(candidates) = plist_texture(
-        document,
-        path,
-        Some(TextureStorage::External),
-        explicit,
-        None,
-    )
-    .map_err(|error| format!("Invalid external atlas texture: {error:?}"))?
+    let AtlasTexture::External(candidates) =
+        plist_texture(&document, path, Some(TextureStorage::External), None, None)
+            .map_err(|error| format!("Invalid external atlas texture: {error:?}"))?
     else {
         return Err("Invalid external atlas texture".into());
     };
+    let pages = request["pages"]
+        .as_array()
+        .ok_or("Invalid atlas page names")?
+        .iter()
+        .map(|page| page.as_str().ok_or("Invalid atlas page name"))
+        .collect::<Result<Vec<_>, _>>()?;
+    let candidates = candidates
+        .with_page_names(path, pages)
+        .map_err(|error| format!("Invalid external atlas texture: {error:?}"))?;
     candidates
         .tiers()
         .iter()
