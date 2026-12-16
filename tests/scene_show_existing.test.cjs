@@ -390,33 +390,44 @@ test('button preview resolves conditions and loads only the preview Scene',async
  click();
  assert.equal(notices.at(-1),'ゲーム用の遷移先シーン名が不正です。');
 });
-test('a pending preview route cannot publish after the source draft changes',async()=>{
+test('only the newest preview route from the current source can publish',async()=>{
  const doc=root({});
  const state={route:'scene',doc:{data:doc}};
  const destination={...root({},['destination']),scene:'destination'};
- let finish;
+ const pending=new Map();
  const {editor}=setup(doc,{state,notice(){},
   document:{addEventListener(){},getElementById(){return null;}},
-  api:()=>new Promise(resolve=>{finish=resolve;}),
+  api:(_,request)=>new Promise(resolve=>pending.set(request.name,resolve)),
  });
- const open=()=>editor.applyInteraction({group:'background',
-  item:{transition:{mode:'normal',scene:'destination'}}},true);
+ const open=(scene='destination')=>editor.applyInteraction({group:'background',
+  item:{transition:{mode:'normal',scene}}},true);
  const response={data:destination,layers:destination.asset_order};
  const changed=open();
  state.doc.data.assets.ui.button.action.px=42;
  state.doc.editRevision=1;
- finish(response);
+ pending.get('destination')(response);
  await changed;
  assert.ok(!editor.previewOrder().includes(ref('destination')));
  const undone=open();
  state.doc.data=structuredClone(doc);
- finish(response);
+ pending.get('destination')(response);
  await undone;
  assert.ok(!editor.previewOrder().includes(ref('destination')));
  const current=open();
- finish(response);
+ pending.get('destination')(response);
  await current;
  assert.ok(editor.previewOrder().includes(ref('destination')));
+ const older=open('older');
+ const newer=open('newer');
+ const stale={...root({},['older']),scene:'older'};
+ pending.get('older')({data:stale,layers:stale.asset_order});
+ await older;
+ assert.ok(editor.previewOrder().includes(ref('destination')));
+ const next={...root({},['newer']),scene:'newer'};
+ pending.get('newer')({data:next,layers:next.asset_order});
+ await newer;
+ assert.ok(editor.previewOrder().includes(ref('newer')));
+ assert.ok(!editor.previewOrder().includes(ref('older')));
 });
 test('a pending preview route redraws scroll commands even if the destination cannot open',async()=>{
  const doc=root({owner:toggle(true,[{type:'show_scroll_group',group:'panel'}])});
