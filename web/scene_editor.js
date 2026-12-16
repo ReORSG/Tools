@@ -3878,8 +3878,11 @@ const SceneStudio=(()=>{
    e.preventDefault();
    const g=previewScrollGroups()[group];
    const core=clock(),axes=Number(Boolean(g.scroll_x))+2*Number(Boolean(g.scroll_y));
-   if(core.scroll_wheel(e.deltaX,e.deltaY,e.deltaMode,Number(e.shiftKey),axes))
-    applyScroll(group);
+   if(!core.scroll_wheel(e.deltaX,e.deltaY,e.deltaMode,Number(e.shiftKey),axes))return;
+   if(previewPress?.group==='button'){
+    clearPreviewPress();drawSoon();
+   }
+   applyScroll(group);
   },{passive:false});
   el('search').oninput=e=>{searchText=e.target.value;layerSelectionAnchor=null;drawLayers()};
   el('select-listed').onclick=selectListed;el('clear-selection').onclick=clearSelection;el('rename-selected').onclick=()=>renameAsset();el('copy-names').onclick=()=>copySelectionText('name');el('bulk-delete').onclick=deleteAsset;
