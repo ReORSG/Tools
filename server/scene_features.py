@@ -9,10 +9,10 @@ import math
 import re
 from typing import Any
 
-from .scene_documents import valid_scene_name
+from . import scene_logic
+from .scene_documents import WINDOWS_RESERVED
 
 SCENE_NAME = re.compile(r"^[\w.-]{1,128}$", re.UNICODE)
-CONDITION_NAME = re.compile(r"^[A-Za-z_]{1,128}$")
 SHOW_EXISTING_EVENT = 'show_existing'
 SCROLL_EVENTS = frozenset({'show_scroll_group', 'hide_scroll_group', 'toggle_scroll_group'})
 VALID_WIDGETS = ('image', 'button', 'toggle button', 'window')
@@ -20,7 +20,6 @@ WIDGET_RECORD_GROUPS = ('image', 'button', 'toggle button', 'window', 'animation
 MAX_EVENTS = 500
 MAX_SHOW_DEPTH = 8
 MAX_SCROLL_GROUPS = 128
-MAX_SCENE_ROUTES = 64
 
 
 def _issue(items: list[dict], message: str) -> None:
@@ -82,33 +81,28 @@ def _scroll_reference_index(roots: dict[str, dict], issues: list[dict]) -> dict[
 
 
 def validate_transition(value: Any, label: str, issues: list[dict]) -> None:
-    if value is None:
+    _validate_transition_bindings([(label, value)], issues)
+
+
+def _validate_transition_bindings(bindings: list[tuple[str, Any]], issues: list[dict]) -> None:
+    if not bindings:
         return
-    if not isinstance(value, dict):
-        _issue(issues, f'{label}: 遷移設定はオブジェクトにしてください。')
+    try:
+        results = scene_logic.call('validate-transition-bindings', [value for _, value in bindings])
+    except ValueError as error:
+        _issue(issues, f'シーン遷移を検証できませんでした。{error}')
         return
-    if value.get('mode') == 'normal':
-        if set(value) != {'mode', 'scene'} or not valid_scene_name(value.get('scene')):
-            _issue(issues, f'{label}: 通常遷移のシーン名が不正です。')
-    elif value.get('mode') == 'conditional':
-        routes = value.get('routes')
-        if set(value) != {'mode', 'routes'} or not isinstance(routes, list) or not 1 <= len(routes) <= MAX_SCENE_ROUTES:
-            _issue(issues, f'{label}: 条件付き遷移は1〜{MAX_SCENE_ROUTES}件必要です。')
-            return
-        seen = set()
-        for i, route in enumerate(routes):
-            if not isinstance(route, dict) or set(route) != {'scene', 'condition'}:
-                _issue(issues, f'{label}.routes[{i}]: sceneとconditionが必要です。')
-                continue
-            name, scene = route.get('condition'), route.get('scene')
-            if not isinstance(name, str) or not CONDITION_NAME.fullmatch(name) or name in seen:
-                _issue(issues, f'{label}.routes[{i}]: 条件名が無効または重複しています。')
-            else:
-                seen.add(name)
-            if not valid_scene_name(scene):
-                _issue(issues, f'{label}.routes[{i}]: シーン名が不正です。')
-    else:
-        _issue(issues, f'{label}: 遷移モードはnormal/conditionalのいずれかにしてください。')
+    if len(results) != len(bindings):
+        _issue(issues, 'シーン遷移の検証結果の件数が一致しません。')
+        return
+    for (label, value), issue in zip(bindings, results):
+        if issue is not None:
+            _issue(issues, f'{label}: シーン遷移の設定が不正です。({issue})')
+            continue
+        destinations = [value] if value['mode'] == 'normal' else value['routes']
+        for destination in destinations:
+            if WINDOWS_RESERVED.match(destination['scene']):
+                _issue(issues, f"{label}: 遷移先にWindowsの予約名は使用できません。({destination['scene']})")
 
 
 def iter_scene_widgets(document):
@@ -150,7 +144,6 @@ def validate_interactions(document: dict) -> list[dict]:
     if not isinstance(document, dict):
         return [{'severity': 'error', 'message': 'SceneはJSONオブジェクトが必要です。'}]
     refs = _reference_index(document)
-    from . import scene_logic
     try:
         visual_index = scene_logic.call('scroll-visual-index', document)
     except ValueError:
@@ -267,6 +260,7 @@ def validate_interactions(document: dict) -> list[dict]:
                         child = f'animation.{name}' if group == 'animation' else f'ui.{group}.{name}'
                         pending.append((data, child, group, depth + 1))
 
+    bindings = []
     background = assets.get('background', {}) if isinstance(assets, dict) else {}
     if isinstance(background, dict):
         bg = background.get('main', {})
@@ -277,7 +271,8 @@ def validate_interactions(document: dict) -> list[dict]:
                     _issue(issues, '背景ボタンの設定形式が不正です。')
                 else:
                     check_se(button, '背景ボタン')
-                    validate_transition(button.get('transition'), '背景ボタン', issues)
+                    if 'transition' in button:
+                        bindings.append(('背景ボタン', button['transition']))
     toggle_groups: dict[str, list[tuple[str, dict]]] = {}
     for ref, item in refs.items():
         kind = ref.split('.',2)[1] if ref.startswith('ui.') else 'animation'
@@ -298,8 +293,8 @@ def validate_interactions(document: dict) -> list[dict]:
             continue
         check_se(item, ref)
         check_event_audio(item.get('events'), ref)
-        if kind == 'button':
-            validate_transition(item.get('transition'), ref, issues)
+        if kind == 'button' and 'transition' in item:
+            bindings.append((ref, item['transition']))
         events = item.get('events', [])
         if not isinstance(events, list) or len(events) > MAX_EVENTS:
             _issue(issues, f'{ref}: イベントは500件以下の配列にしてください。')
@@ -333,6 +328,7 @@ def validate_interactions(document: dict) -> list[dict]:
                     _issue(issues, f'{label}: 追加表示アセットの形式が不正です。')
             else:
                 _issue(issues, f'{label}: 未対応のイベント種別です。')
+    _validate_transition_bindings(bindings, issues)
     for group_name, members in toggle_groups.items():
         if len(members) < 2:
             _issue(issues, f'グループ {group_name}: 排他スイッチは2個以上必要です。')

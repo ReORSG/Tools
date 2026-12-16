@@ -16,6 +16,8 @@ from support import fixture
     ({'mode':'normal','scene':'home'}, True),
     ({'mode':'normal','scene':'home.json'}, False),
     ({'mode':'normal','scene':'scene_index'}, False),
+    ({'mode':'normal','scene':'con'}, False),
+    (None, False),
     ({'mode':'conditional','routes':[{'condition':'is_ready','scene':'home'}]}, True),
     ({'mode':'conditional','routes':[{'condition':'ready2','scene':'home'}]}, False),
     ({'mode':'conditional','routes':[{'condition':'ready','scene':'home'}]*2}, False),
