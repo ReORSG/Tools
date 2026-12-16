@@ -3833,7 +3833,7 @@ const SceneStudio=(()=>{
     ['button','animation','background'].includes(hit?.group)?1:
     !hit&&previewData().assets?.background?.main?.button?3:0;
    const core=clock();
-   writePreviewLayoutInput(core,hit?.key??'');
+   writePreviewLayoutInput(core,JSON.stringify([hit?.key??'',hit?.ref??'']));
    if(!core.preview_input_press(e.pointerId,e.button,0,version,kind))return;
    previewPress={id:e.pointerId,group:hit?.group};
    if(hit?.group==='button')pressedButtons.add(hit.key);
