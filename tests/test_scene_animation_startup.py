@@ -44,6 +44,21 @@ def image_for_frame(sheet, frame):
         return raster.crop((x, y, x + page['tile_width'], y + page['tile_height']))
 
 
+@pytest.fixture
+def scene_sampling_filters(monkeypatch):
+    from engines.motion.animation import viewer_core
+
+    draw = viewer_core._draw_affine_sprite
+    filters = []
+
+    def capture(*args, **kwargs):
+        filters.append(kwargs.get('resample'))
+        return draw(*args, **kwargs)
+
+    monkeypatch.setattr(viewer_core, '_draw_affine_sprite', capture)
+    return filters
+
+
 @pytest.mark.integration
 @pytest.mark.parametrize('embedded', [False, True])
 def test_scene_atlas_diagnostics_check_texture_extent(tmp_path, embedded, monkeypatch):
@@ -136,7 +151,7 @@ def test_scene_particle_diagnostics_verify_embedded_image(tmp_path):
 
 
 @pytest.mark.integration
-def test_lossless_sheet_matches_individual_renderer(tmp_path):
+def test_lossless_sheet_matches_individual_renderer(tmp_path, scene_sampling_filters):
     from engines.motion.animation import viewer_core
 
     entry = motion_asset(tmp_path)
@@ -170,10 +185,11 @@ def test_lossless_sheet_matches_individual_renderer(tmp_path):
             assert reference.size == actual.size
             assert reference.tobytes() == actual.tobytes(), f'Frame {index} changed pixels'
     assert sheet['bounds'] == frame['bounds']
+    assert set(scene_sampling_filters) == {Image.Resampling.BILINEAR}
 
 
 @pytest.mark.integration
-def test_widget_raster_uses_inherited_pose_and_stepped_visibility(tmp_path):
+def test_widget_raster_uses_inherited_pose_and_stepped_visibility(tmp_path, scene_sampling_filters):
     from engines.motion.animation import viewer_core
 
     child = {'classname': 'ImageView', 'options': {
@@ -199,6 +215,7 @@ def test_widget_raster_uses_inherited_pose_and_stepped_visibility(tmp_path):
             assert first.getchannel('A').getbbox()
         with render_animation_raster(prepared, 1) as second:
             assert second.getchannel('A').getbbox() is None
+    assert scene_sampling_filters == [Image.Resampling.BILINEAR]
 
 
 @pytest.mark.integration
