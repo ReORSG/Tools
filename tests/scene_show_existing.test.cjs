@@ -401,15 +401,17 @@ test('button preview resolves conditions and loads only the preview Scene',async
  const destination=root({},['destination']);
  destination.scene='another_scene';
  destination.assets.background={main:image('backdrop')};
- const drawnImages=[];
- const context={save(){},restore(){},clearRect(){},fillRect(){},strokeRect(){},setLineDash(){},transform(){}};
+ const requestedImages=[],drawnImages=[];
+ const context={save(){},restore(){},clearRect(){},fillRect(){},strokeRect(){},setLineDash(){},transform(){},
+  drawImage(image){drawnImages.push(image.src);}};
  const canvas={getContext:()=>context};
  const state={route:'scene', doc:{data:doc}, dirty:true, history:[{data:root({})}], future:[]};
  const {editor}=setup(doc,{notice:message=>notices.push(message),
+  Image:class {set src(value){this.source=value;this.onload();}get src(){return this.source;}},
   state,async api(path,data){
    if(path==='/api/scene/image'){
-    drawnImages.push(data.group);
-    return new Promise(()=>{});
+    requestedImages.push(data.group);
+    return {image:data.group,width:64,height:64};
    }
    requests.push([path,data.name]);
    if(data.name==='first_scene')return new Promise(resolve=>{finishFirst=resolve;});
@@ -443,6 +445,10 @@ test('button preview resolves conditions and loads only the preview Scene',async
  assert.ok(Array.from(editor.previewSnapshot().entries,entry=>entry.ref).includes(ref('destination')));
  assert.deepEqual(Array.from(editor.previewSnapshot().ordered,entry=>entry.ref),[...destination.asset_order].reverse());
  assert.ok(!editor.readEntries().some(entry=>entry.ref===ref('destination')));
+ editor.drawCanvas('preview',false);
+ assert.equal(requestedImages[0],'background');
+ assert.ok(requestedImages.includes('image'));
+ await new Promise(resolve=>setImmediate(resolve));
  editor.drawCanvas('preview',false);
  assert.equal(drawnImages[0],'background');
  assert.ok(drawnImages.includes('image'));
