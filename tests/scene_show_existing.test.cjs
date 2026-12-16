@@ -773,29 +773,30 @@ test('effect references distinguish missing values from malformed and unknown na
 });
 
 test('audio registration edits use the typed scene bridge for background references',async()=>{
- const doc=root({});
- doc.version=2;
+ const child={group:'button',name:'child',layer:1,critical:false,prefetch:false,data:{se:'tap'}};
+ const doc={...root({owner:toggle(true,[{type:'show',asset:child}])}),version:2,scene:'home'};
  Object.assign(doc.assets,{bgm:{},se:{tap:{file:'./assets/tap.wav'}},background:{main:{button:{se:'tap'}}}});
- const {editor}=setup(doc,{clone:structuredClone,api:async(path,request)=>{
-  const result=structuredClone(request.document);
-  if(path==='/api/scene/rename-asset'){
+ const {editor}=setup(doc,{clone:structuredClone,api:async(operation,request)=>{
+  let command;
+  if(operation==='/api/scene/rename-asset'){
    assert.equal(request.source,'se.tap');
-   result.assets.se[request.name]=result.assets.se.tap;
-   delete result.assets.se.tap;
-   result.assets.background.main.button.se=request.name;
+   command='rename-scene-asset';
   }else{
-   assert.equal(path,'/api/scene/delete-assets');
+   assert.equal(operation,'/api/scene/delete-assets');
    assert.deepEqual(Array.from(request.selected),['se.confirm']);
-   result.assets.background.main.button={};
-   delete result.assets.se.confirm;
+   command='delete-scene-assets';
   }
-  return result;
+  return JSON.parse(execFileSync('cargo',['run','--quiet','--offline','--locked','--',command],{
+   cwd:path.join(__dirname,'..'),input:JSON.stringify(request),encoding:'utf8',
+  }));
  }});
  const renamed=await editor.editSceneAudioRegistration(doc,'se','tap','confirm');
  assert.equal(renamed.assets.background.main.button.se,'confirm');
+ assert.equal(renamed.assets.ui['toggle button'].owner.events[0].asset.data.se,'confirm');
  assert.equal(doc.assets.background.main.button.se,'tap');
  const deleted=await editor.editSceneAudioRegistration(renamed,'se','confirm',null);
  assert.equal(deleted.assets.background.main.button.se,undefined);
+ assert.equal(deleted.assets.ui['toggle button'].owner.events[0].asset.data.se,undefined);
  assert.deepEqual(Object.keys(deleted.assets.se),[]);
 });
 test('typed edits retain the source registry order used for later edits',async()=>{

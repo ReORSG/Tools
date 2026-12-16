@@ -245,13 +245,7 @@ pub fn rename_scene_asset(input: &str) -> Result<String, String> {
     let Some(document) = editable_scene(raw) else {
         return Ok("null".into());
     };
-    let next = document.rename_asset(&source, name).map(|mut next| {
-        let (kind, old_name) = source.parts();
-        if kind == Kind::Se {
-            update_background_sounds(&mut next, Some(name), |sound| sound == old_name);
-        }
-        next
-    });
+    let next = document.rename_asset(&source, name);
     asset_edit_response(raw, next)
 }
 
@@ -274,45 +268,8 @@ pub fn delete_scene_assets(input: &str) -> Result<String, String> {
         .collect::<Result<BTreeSet<_>, _>>()?;
     let initial_choices = serde_json::from_value(request["initial_choices"].clone())
         .map_err(|_| "InvalidInitialChoices")?;
-    let next = document
-        .delete_assets(&selected, &initial_choices)
-        .map(|mut next| {
-            update_background_sounds(&mut next, None, |sound| {
-                AssetRef::new(Kind::Se, sound)
-                    .is_some_and(|reference| selected.contains(&reference))
-            });
-            next
-        });
+    let next = document.delete_assets(&selected, &initial_choices);
     asset_edit_response(raw, next)
-}
-
-// The currently pinned SceneLogic updates root and embedded control sounds.
-// Its successor also covers the nested background button field.
-fn update_background_sounds(
-    document: &mut SceneDocument,
-    replacement: Option<&str>,
-    selected: impl Fn(&str) -> bool,
-) {
-    for background in document.assets.background.values_mut() {
-        let Some(button) = background
-            .get_mut("button")
-            .and_then(serde_json::Value::as_object_mut)
-        else {
-            continue;
-        };
-        if !button
-            .get("se")
-            .and_then(serde_json::Value::as_str)
-            .is_some_and(&selected)
-        {
-            continue;
-        }
-        if let Some(name) = replacement {
-            button.insert("se".into(), name.into());
-        } else {
-            button.remove("se");
-        }
-    }
 }
 
 pub(crate) fn editable_scene(raw: &serde_json::Value) -> Option<SceneDocument> {
