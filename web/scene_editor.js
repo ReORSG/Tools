@@ -73,7 +73,10 @@ const SceneStudio=(()=>{
   const validated=clock().button_press_scale(scale);
   return Number.isNaN(validated)?1:validated;
  }
- function buttonVisualActive(entry,active){return active&&!(entry.group==='button'&&Object.hasOwn(entry.item,'press_scale'));}
+ function buttonVisualActive(entry,active){
+  return active&&(entry.group!=='button'||clock().button_uses_pressed_image(
+   Number(Object.hasOwn(entry.item,'press_scale')),entry.item.press_scale)!==0);
+ }
  const isPlist=path=>/\.plist$/i.test(path);
  const id=key=>'scene-'+key;
  const el=key=>document.getElementById(id(key));
@@ -383,7 +386,7 @@ const SceneStudio=(()=>{
   state.sceneSelected=selected;
   return entries;
  }
- function signature(e,active=false){active=buttonVisualActive(e,active);let r=e.item;let spec=e.group==='button'||e.group==='toggle button'?r.state?.[e.group==='button'?(active?'on push':'idle'):(active?'on':'off')]:r;
+ function signature(e,active=false){let r=e.item;let spec=e.group==='button'||e.group==='toggle button'?r.state?.[e.group==='button'?(active?'on push':'idle'):(active?'on':'off')]:r;
   return JSON.stringify({group:e.group,source:spec?.source,file:spec?.file,uv:spec?.uv,repeat:spec?.repeat,edge_layout:spec?.edge_layout,repeat_width:r.repeat_width,key:spec?.key,size:r.size,slice:r.slice,slice_mode:r.slice_mode,fill:r.fill,key:r.key,frame:e.group==='animation'?frameFor(e):0,state:active?'active':'normal'});
  }
  function sceneAnimationStatus(){
@@ -690,7 +693,7 @@ const SceneStudio=(()=>{
   const data=imageFor(e,active);
   // Warm the alternate composed raster before the first press. Scale mode
   // reuses the same normal raster and needs no extra bridge request.
-  if(!active&&data&&e.group==='button'&&Object.hasOwn(e.item,'repeat_width')&&!Object.hasOwn(e.item,'press_scale'))imageFor(e,true);
+  if(!active&&data&&e.group==='button'&&Object.hasOwn(e.item,'repeat_width')&&buttonVisualActive(e,true))imageFor(e,true);
   const press=active&&e.group==='button'?buttonPressScale(e.item):1;
   const placement=spritePlacement(e);
   const core=spriteCore(placement,press);

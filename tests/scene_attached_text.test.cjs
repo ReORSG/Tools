@@ -39,7 +39,7 @@ test('text raster budget resumes between measurement batches and accepts the exa
   {reserved:67108864,limit:67108864,invalid:[0],overflow:2});
 });
 const instrumented=source.replace(marker,
- 'return {textLabelError,textRasterKey,attachedTextCorners,attachedTextHit,drawAttachedTexts,drawImageEntry,entryCorners,localHit,drawBackdrop,planVisualConversion,applyScroll,clock,groupViewport,previewSnapshot,normalized,switchPreviewToggle,setRasterMocks:(image,text)=>{imageFor=image;textRasterFor=text;},render,reset,readEntries,');
+ 'return {textLabelError,textRasterKey,buttonVisualActive,attachedTextCorners,attachedTextHit,drawAttachedTexts,drawImageEntry,entryCorners,localHit,drawBackdrop,planVisualConversion,applyScroll,clock,groupViewport,previewSnapshot,normalized,switchPreviewToggle,setRasterMocks:(image,text)=>{imageFor=image;textRasterFor=text;},render,reset,readEntries,');
 const label=(overrides={})=>({text:'開始',font:'./assets/font/ui.ttf',font_size:24,color:'#FF9933DD',offset_x:10,offset_y:20,...overrides});
 const data=(overrides={})=>({px:100,py:-50,sx:2,sy:3,rotate:Math.PI/2,flip_x:true,texts:[label()],file:'./assets/ui.png',...overrides});
 const raster={status:'ready',width:40,height:10,image:'text-raster'};
@@ -77,6 +77,8 @@ test('normal button press scales parent and attached text together; slices retai
  const ctx=Object.fromEntries(['save','restore','translate','rotate','scale','transform','drawImage'].map(name=>[name,(...args)=>calls.push([name,...args])]));
  const entry={group:'button',item:data({sx:1.5,sy:2,rotate:0,flip_x:false,press_scale:.8,
   state:{idle:{file:'./assets/ui.png'},'on push':{file:'./assets/ui.png'}}})};
+ assert.equal(editor.buttonVisualActive(entry,true),false);
+ assert.equal(editor.buttonVisualActive({group:'button',item:data()},true),true);
  editor.drawImageEntry(ctx,entry,true);
  const matrices=calls.filter(c=>c[0]==='transform');
  matrices[0].slice(1).forEach((value,index)=>close(value,[1.2,0,0,1.6,740,410][index]));
