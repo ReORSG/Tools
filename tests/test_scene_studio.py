@@ -32,6 +32,10 @@ def test_v1_scene_migration_uses_registry_order_and_preserves_data():
     assert updated['metadata'] == legacy['metadata']
     assert legacy['version'] == 1 and 'asset_order' not in legacy
     assert upgrade_scene(updated) == (updated, False)
+    source = json.dumps(legacy, ensure_ascii=False).encode('utf-8-sig')
+    reopened = json.loads(json.dumps(legacy, sort_keys=True))
+    assert list(reopened['assets']['ui']['image']) == ['alpha', 'zebra']
+    assert upgrade_scene(reopened, original_json=source) == (updated, True)
 
     with pytest.raises(ValueError, match='image'):
         upgrade_scene({'version': 1, 'assets': {'ui': {'image': [], 'button': {}}}})

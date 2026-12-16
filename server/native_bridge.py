@@ -374,7 +374,7 @@ class NativeBridge:
                             for issue in bridge.quest_core.validate_quest(bridge.quest_from_bytes(source))]
             else:
                 from .scene_migration import upgrade_scene
-                parsed, migrated = upgrade_scene(parsed)
+                parsed, migrated = upgrade_scene(parsed, original_json=source)
                 findings = bridge.validate_scene(parsed)
                 from .scene_uv import document_uv_errors
                 findings += [{'severity': 'error', 'message': msg} for msg in document_uv_errors(root, parsed)]

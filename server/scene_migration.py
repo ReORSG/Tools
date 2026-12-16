@@ -24,7 +24,7 @@ def read_preview_scene(root: Path, name: object) -> dict:
     return preview
 
 
-def upgrade_scene(document: dict) -> tuple[dict, bool]:
+def upgrade_scene(document: dict, *, original_json: bytes | None = None) -> tuple[dict, bool]:
     if not isinstance(document, dict):
         raise ValueError('Sceneはオブジェクトで指定してください。')
     if type(document.get('version')) is not int or document['version'] not in (1, 2):
@@ -32,4 +32,5 @@ def upgrade_scene(document: dict) -> tuple[dict, bool]:
     if document['version'] == 2:
         return document, False
 
-    return scene_logic.call('upgrade-scene', document), True
+    source = document if original_json is None else original_json.removeprefix(b'\xef\xbb\xbf')
+    return scene_logic.call('upgrade-scene', source), True
