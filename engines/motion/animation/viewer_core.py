@@ -686,13 +686,13 @@ def _armature_image(model: ArmatureModel, name: str, scope: Optional[str]) -> Op
 
 
 def _loose_armature_paths(model: ArmatureModel, base: Path, allowed_root: Optional[Path],
-                         packed_names: set[str]) -> dict[str, Path]:
+                         packed_names: set[str], *, runtime: bool = False) -> dict[str, Path]:
     names = [name for name in _armature_sprite_names(model) if name not in packed_names]
-    extensions = ('.png', '.webp', '.jpg')
+    extensions = ('.png', '.jpg') if runtime else ('.png', '.webp', '.jpg')
     references = [name + ext for name in names for ext in extensions]
     ambiguous = set()
     resolved = dict(zip(references, resolve_dependencies(
-        base, references, allowed_root, ambiguous=ambiguous, search_dirs=model.search_dirs)))
+        base, references, allowed_root, ambiguous=ambiguous, search_dirs=model.search_dirs, runtime=runtime)))
     paths = {}
     for name in names:
         for extension in extensions:
@@ -862,7 +862,7 @@ def resolve_armature_images(model: ArmatureModel,
 
     def resolve(references):
         return resolve_dependencies(base, references, allowed_root, model.warnings,
-                                    search_dirs=model.search_dirs)
+                                    search_dirs=model.search_dirs, runtime=scene_assets is not None)
 
     def validated_override(path: Path) -> Path:
         resolved = path.expanduser().resolve()
@@ -1026,7 +1026,8 @@ def resolve_armature_images(model: ArmatureModel,
                 if message not in model.warnings:
                     model.warnings.append(message)
 
-    loose_paths = _loose_armature_paths(model, base, allowed_root, set(model.sprites) | ambiguous)
+    loose_paths = _loose_armature_paths(model, base, allowed_root, set(model.sprites) | ambiguous,
+                                       runtime=scene_assets is not None)
     if inspected_plists:
         orphan_names = [name for name in _armature_sprite_names(model)
                         if name in model.textures and name not in packed_sprite_names
