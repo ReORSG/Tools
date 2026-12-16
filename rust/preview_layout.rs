@@ -4,7 +4,6 @@ use scene_logic::{
 };
 use serde_json::Value;
 use std::cell::RefCell;
-use std::collections::BTreeMap;
 
 struct Entry {
     owner: Option<usize>,
@@ -40,22 +39,7 @@ pub extern "C" fn preview_roots_read() -> i32 {
         else {
             return -1;
         };
-        let positions: BTreeMap<_, _> = order
-            .iter()
-            .enumerate()
-            .filter_map(|(index, name)| Some((name.as_str()?, index)))
-            .collect();
-        ROOT_ORDER.with_borrow_mut(|sorted| {
-            sorted.clear();
-            sorted.extend(0..references.len());
-            // Stable sorting keeps registry order for roots not placed in the draft.
-            sorted.sort_by_key(|&index| {
-                positions
-                    .get(references[index].as_str())
-                    .copied()
-                    .unwrap_or(usize::MAX)
-            });
-        });
+        ROOT_ORDER.replace(scene_logic::document::draft_root_order(&references, &order));
         i32::try_from(references.len()).unwrap_or(-1)
     })
 }

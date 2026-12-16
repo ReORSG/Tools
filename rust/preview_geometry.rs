@@ -43,20 +43,19 @@ thread_local! {
     static COVER: Cell<[f64; 4]> = const { Cell::new([0.0; 4]) };
     static CAMERA: Cell<Affine> = const { Cell::new(Affine::IDENTITY) };
     static POINTER: Cell<[f64; 4]> = const { Cell::new([0.0; 4]) };
-    static RASTER_KEY: RefCell<String> = const { RefCell::new(String::new()) };
+    static RASTER_KEY: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn preview_raster_key() -> usize {
     super::preview_layout::with_input(|bytes| {
-        let Some(mut value) = std::str::from_utf8(bytes)
+        let Some(value) = std::str::from_utf8(bytes)
             .ok()
             .and_then(|text| scene_logic::json::parse_value(text).ok())
         else {
             return 0;
         };
-        value.sort_all_objects();
-        let Ok(key) = serde_json::to_string(&value) else {
+        let Ok(key) = scene_logic::json::canonical_bytes(value) else {
             return 0;
         };
         let length = key.len();
@@ -172,9 +171,10 @@ pub extern "C" fn sprite_apply_scroll(x: f64, y: f64) -> u32 {
     };
     let mut placement = hit_placement(SPRITE_INPUT.get(), [0.0; 4]);
     placement.draw = SPRITE.get();
-    if !apply_scroll(&mut placement, group, [x, y]) {
+    let Some(placement) = group.place(placement, super::preview_scroll::reverse_scroll_x([x, y]))
+    else {
         return 0;
-    }
+    };
     let canvas = canvas_raster_plan(placement);
     SPRITE_CANVAS.set(canvas);
     u32::from(canvas.is_some())
@@ -260,24 +260,12 @@ fn sprite_placement(
     ([px, py, sx, sy, angle], flip, bounds, scroll): SpriteHit,
 ) -> Option<Placement> {
     let matrix = Affine::placement([px, py], [sx, sy], angle, flip);
-    let mut placement = hit_placement(matrix, bounds);
+    let placement = hit_placement(matrix, bounds);
     if let Some((center, size, axes, offset)) = scroll {
         let group = ScrollViewport::new(center, size, axes)?;
-        if !apply_scroll(&mut placement, group, offset) {
-            return None;
-        }
+        return group.place(placement, super::preview_scroll::reverse_scroll_x(offset));
     }
     Some(placement)
-}
-
-fn apply_scroll(placement: &mut Placement, group: ScrollViewport, offset: [f64; 2]) -> bool {
-    let Some(position) = super::preview_scroll::preview_scroll_position(group, offset) else {
-        return false;
-    };
-    placement.input = position.move_content(placement.input);
-    placement.draw = position.move_content(placement.draw);
-    placement.scroll_clip = Some(group.rect);
-    true
 }
 
 fn hit_placement(matrix: Affine, bounds: [f64; 4]) -> Placement {

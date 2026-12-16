@@ -25,7 +25,7 @@ pub(crate) fn active_viewport() -> Option<ScrollViewport> {
     SCROLL.get().map(|geometry| geometry.viewport)
 }
 
-fn reverse_scroll_x([x, y]: [f64; 2]) -> [f64; 2] {
+pub(crate) fn reverse_scroll_x([x, y]: [f64; 2]) -> [f64; 2] {
     // Editor translation = [-shared X offset, shared Y offset].
     [-x, y]
 }
