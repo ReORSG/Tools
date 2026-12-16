@@ -245,38 +245,19 @@ pub extern "C" fn scroll_render_offset(x: f64, y: f64, axis: usize) -> f64 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn scroll_contains(x: f64, y: f64) -> u32 {
-    u32::from(SCROLL.get().is_some_and(|geometry| {
-        WORLD_TO_CANVAS
-            .unproject([x, y])
-            .is_some_and(|point| geometry.viewport.rect.contains(point))
-    }))
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn scroll_clamp(x: f64, y: f64, axis: usize) -> f64 {
+pub extern "C" fn scroll_limit(axis: usize, upper: u32) -> f64 {
     let Some(geometry) = SCROLL.get() else {
         return 0.0;
     };
-    // The editor stores world translation. SceneLogic scroll X uses the opposite sign.
-    let Some(position) = geometry.viewport.position([-x, y]) else {
-        return 0.0;
-    };
-    let [x, y] = geometry
+    let [horizontal, vertical] = geometry
         .viewport
-        .clamp(position, geometry.content.rect().ok().flatten())
-        .offset();
-    let offset = [-x, y][axis];
-    if offset == 0.0 { 0.0 } else { offset }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn scroll_limit(axis: usize, upper: u32) -> f64 {
-    // Clamping a finite extreme returns the corresponding endpoint of the range.
-    let extreme = if upper == 0 { -f64::MAX } else { f64::MAX };
-    match axis {
-        0 => scroll_clamp(extreme, 0.0, 0),
-        1 => scroll_clamp(0.0, extreme, 1),
+        .offset_limits(geometry.content.rect().ok().flatten());
+    let edge = usize::from(upper != 0);
+    // Editor translation X is the negative logical offset, so its endpoints are reversed.
+    let limit = match axis {
+        0 => -horizontal[1 - edge],
+        1 => vertical[edge],
         _ => 0.0,
-    }
+    };
+    if limit == 0.0 { 0.0 } else { limit }
 }
