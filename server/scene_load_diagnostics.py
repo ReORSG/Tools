@@ -123,7 +123,7 @@ def _validate_structured_resource(root: Path, path: Path, checked: dict[Path, Re
         metadata = document.get('metadata', {})
         if not isinstance(metadata, dict):
             raise ValueError('plist の metadata は辞書を指定してください。')
-        texture = choose_atlas_texture(path, metadata, None, pages)
+        texture = choose_atlas_texture(path, metadata, None, pages, runtime=True)
         relative = scene_asset_path('./' + texture.relative_to(root.resolve()).as_posix())
         safe_relative(root, relative, must_exist=True)
         return 'external'

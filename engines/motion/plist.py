@@ -40,7 +40,8 @@ def _atlas_document(result) -> DecodedPlist:
 
 
 def choose_atlas_texture(
-    plist_path: Path, metadata: Mapping[str, object], explicit: Path | None, pages: Sequence[str]
+    plist_path: Path, metadata: Mapping[str, object], explicit: Path | None, pages: Sequence[str],
+    *, runtime: bool = False,
 ) -> Path:
     if explicit is not None:
         chosen = explicit.expanduser().resolve()
@@ -53,9 +54,11 @@ def choose_atlas_texture(
     result = call('resolve-atlas-texture', {
         'root': str(root),
         'filename': plist_path.name,
-        'metadata': {key: metadata[key] for key in ('realTextureFileName', 'textureFileName')
-                     if isinstance(metadata.get(key), str)},
+        'metadata': {key: metadata[key] if isinstance(metadata[key], str) else None
+                     for key in ('realTextureFileName', 'textureFileName')
+                     if key in metadata and (runtime or isinstance(metadata[key], str))},
         'pages': list(pages),
+        'runtime': runtime,
     })
     if result.get('ambiguous'):
         raise ValueError('候補のテクスチャ画像が複数あります。使用する画像を指定してください。')

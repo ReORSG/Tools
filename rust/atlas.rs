@@ -68,6 +68,12 @@ pub fn resolve_texture(input: &str) -> Result<String, String> {
         .map_err(|error| error.to_string())?;
     let candidates = external_textures(&request)?;
     match candidates.select(|candidate| {
+        if request["runtime"] == true
+            && !AssetPath::new(candidate, PathUse::Authoring)
+                .is_ok_and(AssetPath::runtime_dictionary)
+        {
+            return None;
+        }
         let candidate = candidate.strip_prefix("./assets/")?;
         let path = root.join(candidate).canonicalize().ok()?;
         let relative = path.strip_prefix(&root).ok()?;
@@ -112,10 +118,15 @@ fn external_textures(request: &serde_json::Value) -> Result<ExternalTextures, St
         ["realTextureFileName", "textureFileName"]
             .into_iter()
             .filter_map(|key| {
-                request["metadata"][key]
-                    .as_str()
-                    .filter(|filename| !filename.is_empty())
-                    .map(|name| (key.to_owned(), Rc::new(Plist::String(name.to_owned()))))
+                let value = request["metadata"].get(key)?;
+                let field = match value.as_str() {
+                    Some(name) if !name.is_empty() || request["runtime"] == true => {
+                        Plist::String(name.to_owned())
+                    }
+                    None if request["runtime"] == true => Plist::Null,
+                    _ => return None,
+                };
+                Some((key.to_owned(), Rc::new(field)))
             })
             .collect(),
     );
