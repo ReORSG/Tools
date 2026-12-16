@@ -2,8 +2,8 @@ use scene_logic::{
     asset::{AssetPath, ImageSource, PathError, PathUse, TextureStorage},
     audio::{BgmSelection, BgmTarget, select_bgm},
     document::{
-        ButtonState, RepeatEdges, SceneDocument, VisualError, VisualSources, button_appearance,
-        button_transitions, image_source, visual_sources,
+        SceneDocument, VisualError, VisualSources, button_appearance, button_transitions,
+        image_source, visual_sources,
     },
     edit::{AssetRef, Kind},
     layout::SceneLayout,
@@ -174,17 +174,10 @@ fn binding_images(kind: Kind, data: &Value) -> Vec<ImageSource<'_>> {
         let Ok(button) = button_appearance(data, usage) else {
             return Vec::new();
         };
-        let mut images = Vec::new();
-        for state in [button.idle, button.pressed] {
-            images.push(state.primary());
-            if let ButtonState::Repeated(repeat) = state {
-                images.push(repeat.repeat);
-                if let RepeatEdges::Separate { right } = repeat.edges {
-                    images.push(right);
-                }
-            }
-        }
-        return images;
+        return [button.idle, button.pressed]
+            .into_iter()
+            .flat_map(|state| state.image_parts().into_iter().flatten())
+            .collect();
     }
     match visual_sources(kind, data, usage) {
         Ok(Some(VisualSources::Image(image))) => vec![image],
