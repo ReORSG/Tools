@@ -7,7 +7,6 @@ import math
 import wave
 from pathlib import Path
 
-import pytest
 from PIL import Image
 from server.native_bridge import NativeBridge
 from server.native_html import build_html
@@ -78,7 +77,8 @@ def create_scene(tmp_path):
 
 
 def open_browser(tmp_path):
-    playwright=pytest.importorskip('playwright.sync_api')
+    import pytest
+    pytest.importorskip('playwright.sync_api')
     from playwright.sync_api import sync_playwright
     native=NativeBridge(tmp_path)
     playwright_inst=sync_playwright().start()

@@ -18,6 +18,9 @@ def pytest_configure(config):
 
 def pytest_collection_modifyitems(items):
     for item in items:
+        if item.path.name == 'test_scene_animation_startup.py':
+            marker = pytest.mark.browser if item.name.startswith('test_browser_') else pytest.mark.integration
+            item.add_marker(marker)
         categories = CATEGORIES.intersection(mark.name for mark in item.iter_markers())
         if len(categories) != 1:
             raise pytest.UsageError(f'{item.nodeid}: expected exactly one primary test category, got {sorted(categories)}')

@@ -61,6 +61,14 @@ Chromiumは `TEST_CHROMIUM_PATH` で明示した実行ファイル、PATH上の 
 | `compatibility` | 旧データ・原本規則・出力往復などの横断検証 | `python -m pytest -q -m compatibility` |
 | `node` | Node.jsを使う横断検証 | `python -m pytest -q -m node` |
 
+Scene の素材照合とアニメーション起動の回帰テストは、標準の `unittest` でも単独実行できます。
+
+```sh
+python -B -m unittest discover -s tests -p test_scene_animation_startup.py -v
+```
+
+描画テストには Pillow、ブラウザーの起動順テストには Playwright と Chromium が必要です。
+
 各テストには主分類を必ず1つ付け、`compatibility` と `node` は必要に応じて追加します。既存のテストパス・Fixtureへの参照を維持するため、機能別ファイルを移動せずマーカーで分類します。共通のScene素材・ブラウザ起動補助は `tests/support.py`、Chromium探索は `tests/browser_support.py` に置きます。テスト対象モジュール間の相互インポートは避けます。
 
 日常の修正では、ブラウザを除くテストや変更機能のファイルを指定できます。
