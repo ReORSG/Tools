@@ -78,6 +78,7 @@ test('preview drawing and coalesced pointer input respect the same scroll clip',
  doc.scroll_groups={clip:{px:12,py:34,width:32,height:32,scroll_x:true,scroll_y:true,members:doc.asset_order}};
  const clips=[],transforms=[];
  const context={
+  imageSmoothingEnabled:false,imageSmoothingQuality:'high',
   save(){},restore(){},clearRect(){},fillRect(){},strokeRect(){},setLineDash(){},
   beginPath(){},clip(){},translate(){},
   rect(...args){clips.push(args);},
@@ -89,6 +90,8 @@ test('preview drawing and coalesced pointer input respect the same scroll clip',
   api:()=>new Promise(()=>{}),
  });
  editor.drawCanvas('preview',false);
+ assert.equal(context.imageSmoothingEnabled,true);
+ assert.equal(context.imageSmoothingQuality,'low');
  assert.deepEqual(clips,[[636,310,32,32]]);
  assert.deepEqual(transforms,[[1,0,0,1,652,326]]);
  const pointer=(x,y)=>({clientX:17+x/2,clientY:43+y/2,currentTarget:canvas});
