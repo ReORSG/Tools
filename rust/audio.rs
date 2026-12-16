@@ -1,4 +1,4 @@
-use super::audio_policy::selection_index;
+use super::audio_policy::{bgm_content_id, selection_index};
 use scene_logic::audio::{Audio, BgmIntent, Track, Volume};
 
 pub fn select_registration(input: &str) -> Result<String, String> {
@@ -23,12 +23,14 @@ pub fn retain_bgm(input: &str) -> Result<String, String> {
     let digest = |key: &str| {
         request[key]
             .as_str()
-            .filter(|value| value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit()))
+            .and_then(bgm_content_id)
             .ok_or("Invalid BGM content hash")
     };
     let mut audio = Audio::default();
-    keep(&mut audio, digest("playing")?)?;
-    Ok(keep(&mut audio, digest("candidate")?)?.to_string())
+    let playing = digest("playing")?;
+    let candidate = digest("candidate")?;
+    keep(&mut audio, &playing)?;
+    Ok(keep(&mut audio, &candidate)?.to_string())
 }
 
 fn keep<'a>(audio: &mut Audio<'a>, content_id: &'a str) -> Result<bool, String> {

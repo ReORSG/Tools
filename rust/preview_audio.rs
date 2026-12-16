@@ -36,16 +36,16 @@ pub extern "C" fn prepare_preview_bgm(reset_playing: u32) -> u32 {
         let Ok(hash) = std::str::from_utf8(bytes) else {
             return 0;
         };
-        if hash.len() != 64 || !hash.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        let Some(content_id) = super::audio_policy::bgm_content_id(hash) else {
             return 0;
-        }
+        };
         MUSIC.with_borrow_mut(|(audio, pending)| {
             if reset_playing != 0 {
                 *pending = None;
                 audio.silence();
             }
             let track = OwnedTrack {
-                content_id: hash.to_owned(),
+                content_id,
                 looped: true,
                 volume: Volume::percent(100).expect("valid volume"),
             };

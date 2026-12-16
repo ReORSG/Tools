@@ -1,5 +1,10 @@
 use scene_logic::audio::{AudioError, BgmSelection, BgmTarget, select_bgm};
 
+pub fn bgm_content_id(hash: &str) -> Option<String> {
+    (hash.len() == 64 && hash.bytes().all(|byte| byte.is_ascii_hexdigit()))
+        .then(|| hash.to_ascii_lowercase())
+}
+
 pub fn selection_index(
     entries: &[&str],
     requested: Option<&str>,
