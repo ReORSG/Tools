@@ -45,6 +45,12 @@ pub fn generated_references(input: &str) -> Result<String, String> {
     serde_json::to_string(&indices).map_err(|error| error.to_string())
 }
 
+pub fn generated_document_references(input: &str, limit: usize) -> Result<String, String> {
+    let document = scene_logic::json::parse_value_with_limit(input, limit)?;
+    let references: Vec<_> = scene_logic::migration::generated_references(&document).collect();
+    serde_json::to_string(&references).map_err(|error| error.to_string())
+}
+
 pub fn generated_image_records(input: &str, limit: usize) -> Result<String, String> {
     let (document, _) =
         upgrade_document_with_limit(input, limit).map_err(|error| format!("{error:?}"))?;

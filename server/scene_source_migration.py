@@ -89,29 +89,36 @@ def is_generated_path(value: object) -> bool:
 
 def generated_references(value: Any, label: str = '$'):
     """Find material references including nested show events and extension fields."""
-    references = list(_material_references(value, label))
-    for index in _generated_indices([path for _, path in references]):
-        yield references[index]
+    references = scene_logic.call('generated-document-references', compact_json_bytes(value))
+    orders = {}
+    diagnostics = []
+    for pointer, path in references:
+        position = value
+        location = label
+        order = []
+        for part in _pointer_parts(pointer):
+            if isinstance(position, list):
+                index = int(part)
+                location += f'[{index}]'
+                position = position[index]
+            else:
+                if id(position) not in orders:
+                    orders[id(position)] = {name: index for index, name in enumerate(position)}
+                index = orders[id(position)][part]
+                location += f'[{json.dumps(part, ensure_ascii=False)}]'
+                position = position[part]
+            order.append(index)
+        diagnostics.append((order, location, path))
+    for _, location, path in sorted(diagnostics):
+        yield location, path
 
 
 def _generated_indices(paths: list[str | None]) -> list[int]:
     return scene_logic.call('generated-scene-references', paths) if paths else []
 
 
-def _material_references(value: Any, label: str):
-    if isinstance(value, dict):
-        for key, child in value.items():
-            location = f'{label}[{json.dumps(key, ensure_ascii=False)}]'
-            if key in ('file', 'plist') and isinstance(child, str):
-                yield location, child
-            yield from _material_references(child, location)
-    elif isinstance(value, list):
-        for index, child in enumerate(value):
-            yield from _material_references(child, f'{label}[{index}]')
-
-
-def _image_record_parts(pointer: str) -> list[str]:
-    return [part.replace('~1', '/').replace('~0', '~') for part in pointer.split('/')[2:]]
+def _pointer_parts(pointer: str) -> list[str]:
+    return [part.replace('~1', '/').replace('~0', '~') for part in pointer.split('/')[1:]]
 
 
 def _image_record_label(parts: list[str]) -> str:
@@ -152,7 +159,7 @@ def _ordered_image_records(document: dict, records: list):
                 indices.append(0 if suffix[0] == 'repeat' else 1)
         return indices
 
-    entries = [(_image_record_parts(pointer), pointer, record) for pointer, record in records]
+    entries = [(_pointer_parts(pointer)[1:], pointer, record) for pointer, record in records]
     return sorted(entries, key=lambda entry: order(entry[0]))
 
 

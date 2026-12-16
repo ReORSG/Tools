@@ -92,6 +92,7 @@ fn run() -> io::Result<()> {
                 | "preview-scene-document"
                 | "generated-scene-references"
                 | "generated-image-records"
+                | "generated-document-references"
                 | "scene-text-labels"
                 | "quest-scene-buttons"
         )
@@ -158,6 +159,9 @@ fn run() -> io::Result<()> {
         Some("generated-source-identity") => migration::generated_identity(&input),
         Some("generated-rgba-headers") => migration::generated_rgba_headers(&input),
         Some("generated-image-records") => migration::generated_image_records(&input, limit),
+        Some("generated-document-references") => {
+            migration::generated_document_references(&input, limit)
+        }
         Some("select-generated-source") => migration::select_generated_source(&input),
         Some("select-generated-sources") => migration::select_generated_sources(&input),
         Some("animation-raster-frames") => animation::raster_frames(&input),
