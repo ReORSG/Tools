@@ -21,16 +21,19 @@ def resource_findings(root: Path, document: dict) -> list[dict[str, str]]:
         result = {'Ok': call('scene-load-checks', document)}
     except ValueError as error:
         result = {'Err': str(error)}
-    return planned_resource_findings(root, result)
+    findings, _ = planned_resource_findings(root, document, result)
+    return findings
 
 
-def planned_resource_findings(root: Path, result: dict) -> list[dict[str, str]]:
+def planned_resource_findings(root: Path, document: dict, result: dict) -> tuple[list[dict[str, str]], dict | None]:
     if (failure := result.get('Err')) is not None:
-        return [{'severity': 'warning', 'message': f'ゲーム用の素材ロード計画を作成できませんでした。 {failure}'}]
+        return [{'severity': 'warning', 'message': f'ゲーム用の素材ロード計画を作成できませんでした。 {failure}'}], None
     diagnostics = result['Ok']
 
     findings = []
     checked = {}
+    inspected = {}
+    assets = root.resolve() / 'assets'
     if issue := diagnostics['transition_issue']:
         findings.append({
             'severity': 'warning',
@@ -60,12 +63,15 @@ def planned_resource_findings(root: Path, result: dict) -> list[dict[str, str]]:
             actual = f"assets/{resolved['path']}" if 'path' in resolved else relative
             path = safe_relative(root, actual, must_exist=True)
         except (ValueError, OSError) as error:
+            inspected[check['path']] = {'ready': False, 'dependencies': []}
             findings.append({
                 'severity': 'warning',
                 'message': f'ゲームの{purpose}に使う素材を確認できませんでした。 {relative} ({references}) {error}',
             })
             continue
         resource = _resource_check(root, path, checked)
+        outcome = _inspection_outcome(assets, resource)
+        inspected[check['path']] = outcome
         if resource.error is not None:
             findings.append({
                 'severity': 'warning',
@@ -74,17 +80,31 @@ def planned_resource_findings(root: Path, result: dict) -> list[dict[str, str]]:
             continue
         for sprite, bindings in check.get('sprites', {}).items():
             if sprite not in resource.frames:
+                outcome.setdefault('failed_bindings', []).extend(bindings)
                 findings.append({
                     'severity': 'warning',
                     'message': f'アトラスにスプライトがありません。 {relative} ({", ".join(bindings)}) {sprite}',
                 })
         for mode, bindings in check.get('texture_storage', {}).items():
             if resource.storage is not None and mode != resource.storage:
+                outcome.setdefault('failed_bindings', []).extend(bindings)
                 findings.append({
                     'severity': 'warning',
                     'message': f'アトラスのテクスチャ格納形式が指定と一致しません。 {relative} ({", ".join(bindings)}) {mode} / {resource.storage}',
                 })
-    return findings
+    for path, resource in checked.items():
+        inspected.setdefault(path.relative_to(assets).as_posix(), _inspection_outcome(assets, resource))
+    try:
+        readiness = call('scene-load-results', {'document': document, 'files': inspected})
+    except ValueError as error:
+        findings.append({'severity': 'warning', 'message': f'ゲーム用の素材ロード結果を検証できませんでした。 {error}'})
+        readiness = None
+    return findings, readiness
+
+
+def _inspection_outcome(assets: Path, resource: ResourceCheck) -> dict:
+    return {'ready': resource.error is None,
+            'dependencies': [path.relative_to(assets).as_posix() for path in resource.dependencies]}
 
 
 class ResourceCheck(NamedTuple):
@@ -92,6 +112,7 @@ class ResourceCheck(NamedTuple):
     frames: set[str]
     storage: str | None = None
     image_size: tuple[int, int] | None = None
+    dependencies: tuple[Path, ...] = ()
 
 
 IMAGE_FORMATS = {'.png': 'PNG', '.jpg': 'JPEG'}
@@ -100,20 +121,21 @@ IMAGE_FORMATS = {'.png': 'PNG', '.jpg': 'JPEG'}
 def _resource_check(root: Path, path: Path, checked: dict[Path, ResourceCheck]) -> ResourceCheck:
     if path not in checked:
         frames: set[str] = set()
+        dependencies: list[Path] = []
         try:
             if path.suffix.lower() in IMAGE_FORMATS:
                 result = ResourceCheck(None, frames, image_size=_image_dimensions(path))
             else:
-                storage = _validate_structured_resource(root, path, checked, frames)
-                result = ResourceCheck(None, frames, storage)
+                storage = _validate_structured_resource(root, path, checked, frames, dependencies)
+                result = ResourceCheck(None, frames, storage, dependencies=tuple(dependencies))
         except (ValueError, OSError) as error:
-            result = ResourceCheck(str(error), frames)
+            result = ResourceCheck(str(error), frames, dependencies=tuple(dependencies))
         checked[path] = result
     return checked[path]
 
 
 def _validate_structured_resource(root: Path, path: Path, checked: dict[Path, ResourceCheck],
-                                  frames: set[str]) -> str | None:
+                                  frames: set[str], dependencies: list[Path]) -> str | None:
     suffix = path.suffix.lower()
     if suffix == '.exportjson':
         references = list(dict.fromkeys(read_runtime_exportjson_references(path)))
@@ -125,6 +147,7 @@ def _validate_structured_resource(root: Path, path: Path, checked: dict[Path, Re
             relative = scene_asset_path('./' + material.relative_to(root.resolve()).as_posix(), runtime=True)
             dependency = safe_relative(root, relative, must_exist=True)
             if dependency.suffix.lower() == '.plist' or dependency.suffix.lower() in IMAGE_FORMATS:
+                dependencies.append(dependency)
                 error = _resource_check(root, dependency, checked).error
                 if error is not None:
                     raise ValueError(f'{relative}: {error}')
@@ -146,6 +169,7 @@ def _validate_structured_resource(root: Path, path: Path, checked: dict[Path, Re
                 texture = safe_relative(root, relative, must_exist=True)
                 if texture.suffix.lower() not in IMAGE_FORMATS:
                     raise ValueError(f'パーティクルのテクスチャはPNGまたはJPGを指定してください。 {relative}')
+                dependencies.append(texture)
                 error = _resource_check(root, texture, checked).error
                 if error is not None:
                     raise ValueError(f'{relative}: {error}')
@@ -163,6 +187,7 @@ def _validate_structured_resource(root: Path, path: Path, checked: dict[Path, Re
         texture = safe_relative(root, relative, must_exist=True)
         if texture.suffix.lower() not in IMAGE_FORMATS:
             raise ValueError(f'アトラスのテクスチャはPNGまたはJPGを指定してください。 {relative}')
+        dependencies.append(texture)
         resource = _resource_check(root, texture, checked)
         if resource.error is not None:
             raise ValueError(f'{relative}: {resource.error}')

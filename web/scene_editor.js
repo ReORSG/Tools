@@ -1046,7 +1046,7 @@ const SceneStudio=(()=>{
   const current=()=>state.doc===editor&&state.route==='scene'&&previewData()===sourceDocument&&
    (fromSavedScene||editor?.editRevision===sourceRevision)&&core.preview_route_pending(request);
   try{
-   const {data,layers,findings=[]}=await api('/api/scene/preview-open',{name},{quiet:true});
+   const {data,layers,findings=[],resource_readiness:readiness}=await api('/api/scene/preview-open',{name},{quiet:true});
    if(!current())return;
    if(data?.scene!==name)throw Error('シーン名と遷移先が一致しません。');
    const backdrop=layers?.[0]==='background.main';
@@ -1058,7 +1058,9 @@ const SceneStudio=(()=>{
     writePreviewLayoutInput(core,data.scene);
     if(!core.preview_route_commit(request))return;
     setPreviewDocument(data,bgmReady,findings,ordered,backdrop);
-    const warning=findings.length?`（ゲーム用の素材・設定に警告 ${findings.length} 件。診断の詳細を確認してください）`:'';
+    const warning=readiness?.critical_ready===false
+     ?'（ゲーム開始に必要な素材・設定を確認できません。診断の詳細を確認してください）'
+     :findings.length?`（ゲーム用の素材・設定に警告 ${findings.length} 件。診断の詳細を確認してください）`:'';
     notice('プレビュー：'+name+warning);
    };
    if(bgm&&(allowHcaDecoder||!source.toLowerCase().endsWith('.hca'))){

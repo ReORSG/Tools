@@ -338,8 +338,8 @@ class NativeBridge:
             from .scene_migration import read_preview_scene
 
             preview = read_preview_scene(root, _obj(data).get('name'))
-            findings = planned_resource_findings(root, preview.pop('diagnostics'))
-            return {**preview, 'findings': findings}
+            findings, readiness = planned_resource_findings(root, preview['data'], preview.pop('diagnostics'))
+            return {**preview, 'findings': findings, 'resource_readiness': readiness}
         if operation == '/api/document/open':
             obj = _obj(data)
             tool, path = obj.get('tool'), obj.get('path')

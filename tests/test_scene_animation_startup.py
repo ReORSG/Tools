@@ -144,7 +144,7 @@ class SceneAnimationStartupTests(unittest.TestCase):
 
     def _check_atlas_diagnostics(self, *, embedded):
         tmp_path = self.tmp_path
-        from server import scene_load_diagnostics
+        from server import scene_load_diagnostics, scene_logic
 
         resource_findings = scene_load_diagnostics.resource_findings
 
@@ -170,7 +170,9 @@ class SceneAnimationStartupTests(unittest.TestCase):
                 else:
                     image.save(assets / 'hero.png')
             (assets / 'hero.plist').write_bytes(plistlib.dumps(atlas))
-            findings = resource_findings(tmp_path, scene)
+            plan = {'Ok': scene_logic.call('scene-load-checks', scene)}
+            findings, readiness = scene_load_diagnostics.planned_resource_findings(tmp_path, scene, plan)
+            self.assertEqual(readiness['critical_ready'], width == 4)
             if width == 3:
                 assert len(findings) == 1
                 assert '必要範囲 4×4、画像 3×4' in findings[0]['message']

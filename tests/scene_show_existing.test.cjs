@@ -495,6 +495,7 @@ test('button preview resolves conditions and loads only the preview Scene',async
  const field={value:''};
  const requests=[];
  let finishFirst;
+ let criticalReady=false;
  const destination=root({},['destination']);
  destination.scene='another_scene';
  destination.assets.background={main:image('backdrop')};
@@ -513,7 +514,8 @@ test('button preview resolves conditions and loads only the preview Scene',async
    requests.push([path,data.name]);
    if(data.name==='first_scene')return new Promise(resolve=>{finishFirst=resolve;});
    if(data.name==='missing_scene')throw Error('destination unavailable');
-   return {data:destination,layers:['background.main',...destination.asset_order.slice().reverse()],findings:[{severity:'warning',message:'ゲーム用の素材が不足しています。'}]};
+   return {data:destination,layers:['background.main',...destination.asset_order.slice().reverse()],
+    resource_readiness:{critical_ready:criticalReady},findings:[{severity:'warning',message:'ゲーム用の素材が不足しています。'}]};
   },
   document:{addEventListener(){},getElementById:id=>id==='scene-preview-condition'?field:id==='scene-preview'?canvas:null}});
  const click=navigate=>editor.applyInteraction(editor.readEntries().find(entry=>entry.name==='action'),navigate);
@@ -538,6 +540,7 @@ test('button preview resolves conditions and loads only the preview Scene',async
  await click(true);
  finishFirst({data:root({},['stale']),findings:[{severity:'warning',message:'古い要求'}]});
  await old;
+ assert.match(notices.at(-1),/^プレビュー：another_scene.*ゲーム開始に必要な素材・設定を確認できません/);
  assert.deepEqual(requests,[['/api/scene/preview-open','first_scene'],['/api/scene/preview-open','another_scene']]);
  assert.ok(Array.from(editor.previewSnapshot().entries,entry=>entry.ref).includes(ref('destination')));
  assert.deepEqual(Array.from(editor.previewSnapshot().ordered,entry=>entry.ref),[...destination.asset_order].reverse());
@@ -553,6 +556,7 @@ test('button preview resolves conditions and loads only the preview Scene',async
  editor.returnToEditedPreview();
  assert.ok(editor.previewOrder().includes(ref('shared')));
  assert.deepEqual(state,before);
+ criticalReady=true;
  await editor.applyInteraction({group:'background',item:{transition:{mode:'normal',scene:'another_scene'}}},true);
  assert.deepEqual(requests.at(-1),['/api/scene/preview-open','another_scene']);
  assert.match(notices.at(-1),/^プレビュー：another_scene.*警告 1 件/);
