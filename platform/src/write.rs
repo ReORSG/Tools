@@ -1,0 +1,159 @@
+use crate::path::{invalid, is_link, relative, resolve};
+use crate::read::{MAX_READ, digest, read_at};
+use serde_json::{Value, json};
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+pub const MAX_WRITE: usize = 12 * 1024 * 1024;
+static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
+
+struct Temporary(PathBuf);
+impl Drop for Temporary {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
+fn create_temp(parent: &Path, content: &[u8]) -> io::Result<Temporary> {
+    for _ in 0..100 {
+        let path = parent.join(format!(
+            ".tools-{}-{}.tmp",
+            std::process::id(),
+            NEXT_TEMP.fetch_add(1, Ordering::Relaxed)
+        ));
+        match OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(mut file) => {
+                let temporary = Temporary(path);
+                file.write_all(content)?;
+                file.sync_all()?;
+                if digest(&fs::read(&temporary.0)?) != digest(content) {
+                    return Err(invalid("Temporary file integrity check failed"));
+                }
+                return Ok(temporary);
+            }
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
+        }
+    }
+    Err(invalid("Could not create temporary file"))
+}
+
+fn lock_directory(parent: &Path) -> io::Result<File> {
+    let path = parent.join(".tools-storage.lock");
+    if fs::symlink_metadata(&path).is_ok_and(|metadata| is_link(&metadata) || !metadata.is_file()) {
+        return Err(invalid("Invalid storage lock"));
+    }
+    let lock = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path)?;
+    lock.lock()?;
+    Ok(lock)
+}
+
+fn existing(root: &Path, path: &str) -> io::Result<Option<Vec<u8>>> {
+    let target = resolve(root, path, false)?;
+    match fs::symlink_metadata(target) {
+        Ok(metadata) if metadata.is_file() => read_at(root, path, MAX_READ).map(Some),
+        Ok(_) => Err(invalid("Destination is not a file")),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+fn backup(parent: &Path, target: &Path, stamp: &str, content: &[u8]) -> io::Result<PathBuf> {
+    if stamp.len() != 15
+        || !stamp.bytes().enumerate().all(|(i, b)| {
+            if i == 8 {
+                b == b'_'
+            } else {
+                b.is_ascii_digit()
+            }
+        })
+    {
+        return Err(invalid("Invalid backup timestamp"));
+    }
+    let name = target
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| invalid("Invalid filename"))?;
+    let temporary = create_temp(parent, content)?;
+    for number in 0..100 {
+        let candidate = parent.join(format!("{name}.{stamp}.{number:02}.bak"));
+        match fs::hard_link(&temporary.0, &candidate) {
+            Ok(()) => return Ok(candidate),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
+        }
+    }
+    Err(invalid("Could not allocate backup filename"))
+}
+
+pub fn atomic_write(
+    root: &Path,
+    path: &str,
+    content: &[u8],
+    expected: Option<&str>,
+    overwrite: bool,
+    stamp: &str,
+) -> io::Result<Value> {
+    if content.len() > MAX_WRITE {
+        return Err(invalid("Content exceeds write limit"));
+    }
+    let root = root.canonicalize()?;
+    let target = resolve(&root, path, false)?;
+    let parent = target
+        .parent()
+        .ok_or_else(|| invalid("Invalid destination"))?;
+    fs::create_dir_all(parent)?;
+    resolve(&root, path, false)?;
+    // The OS releases the file lock when the process exits, including after a crash.
+    let _lock = lock_directory(parent)?;
+    let old = existing(&root, path)?;
+    match &old {
+        Some(_) if !overwrite => {
+            return Err(invalid("既存ファイルがあります。上書き確認が必要です。"));
+        }
+        Some(bytes) if expected != Some(digest(bytes).as_str()) => {
+            return Err(invalid(
+                "外部で変更されたファイルです。再読込後に保存してください。",
+            ));
+        }
+        None if expected.is_some() => {
+            return Err(invalid(
+                "元ファイルが見つかりません。保存先を確認してください。",
+            ));
+        }
+        _ => {}
+    }
+    let temporary = create_temp(parent, content)?;
+    if existing(&root, path)? != old {
+        return Err(invalid(
+            "外部で変更されたファイルです。再読込後に保存してください。",
+        ));
+    }
+    let backup_path = old
+        .as_ref()
+        .map(|bytes| backup(parent, &target, stamp, bytes))
+        .transpose()?;
+    if existing(&root, path)? != old {
+        return Err(invalid(
+            "外部で変更されたファイルです。再読込後に保存してください。",
+        ));
+    }
+    if old.is_some() {
+        fs::rename(&temporary.0, &target)?;
+    } else {
+        // Publish without replacing a file created by an independent writer.
+        fs::hard_link(&temporary.0, &target)?;
+    }
+    #[cfg(unix)]
+    File::open(parent)?.sync_all()?;
+    Ok(
+        json!({"path":path,"sha256":digest(content),"backup":backup_path.map(|path| relative(&root,&path)).transpose()?}),
+    )
+}
