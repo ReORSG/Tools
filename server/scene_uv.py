@@ -14,7 +14,7 @@ from typing import Any
 
 from PIL import Image
 
-from .scene_render import _asset_path, MAX_SOURCE_PIXELS, MAX_OUTPUT_PIXELS, MAX_IMAGE_SIDE, window_source_size
+from .scene_render import _asset_path, MAX_SOURCE_PIXELS, MAX_OUTPUT_PIXELS, window_source_size
 from .scene_uv_coordinates import convert
 from .scene_windows import window_plan
 
@@ -138,8 +138,7 @@ def _record_uv_errors(root, group, reference, item, issues):
     if group == 'window':
         try:
             source_size = window_source_size(root, item, suffixes=('.png', '.jpg', '.jpeg', '.webp'))
-            window_plan(source_size, item, max_side=MAX_IMAGE_SIDE,
-                        max_pixels=MAX_OUTPUT_PIXELS)
+            window_plan(source_size, item)
         except (OSError, ValueError, TypeError, Image.DecompressionBombError) as error:
             issues.append(f'{reference}: {error}')
 

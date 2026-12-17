@@ -523,11 +523,12 @@ const SceneStudio=(()=>{
  }
  function windowSliceMode(record){return record?.slice_mode===undefined?'nine':record.slice_mode;}
  function windowSliceModeLabel(record){return ({nine:'9スライス',horizontal:'左右3スライス',vertical:'上下3スライス'})[windowSliceMode(record)];}
- function prepareWindow(record,source){
+ function prepareWindow(record,source,raster=false){
   const {size,slice}=record;
   return clock().window_patches(size.width,size.height,record.sx??1,record.sy??1,
     slice.left,slice.right,slice.top,slice.bottom,WINDOW_MODES.indexOf(windowSliceMode(record)),
-    Number((record.fill??'repeat')==='repeat'),source?.width??0,source?.height??0,WINDOW_MAX_SIDE,WINDOW_MAX_PIXELS);
+    Number((record.fill??'repeat')==='repeat'),source?.width??0,source?.height??0,
+    raster?WINDOW_MAX_SIDE:0,raster?WINDOW_MAX_PIXELS:0);
  }
  function windowGeometryError(record,source=null){
   const size=record.size||{},slice=record.slice||{},values=[size.width,size.height,slice.left,slice.right,slice.top,slice.bottom];
@@ -555,7 +556,6 @@ const SceneStudio=(()=>{
    if(size.height<=vertical||h<=vertical)return '基本サイズ・倍率適用後の高さとも中央領域を1px以上確保してください。';
    if(source&&source.height<=vertical)return '元画像の中央領域を1px以上確保してください。';
   }
-  if(w>WINDOW_MAX_SIDE||h>WINDOW_MAX_SIDE||w*h>WINDOW_MAX_PIXELS||!Number.isFinite(w*h))return '倍率適用後の描画サイズが上限を超えています。';
   return '倍率またはスライス画像の描画領域が不正です。';
  }
  function repeatPattern(ctx,tile,dx,dy,dw,dh){ctx.save();ctx.translate(dx,dy);ctx.fillStyle=ctx.createPattern(tile,'repeat');ctx.fillRect(0,0,dw,dh);ctx.restore();}
@@ -568,6 +568,7 @@ const SceneStudio=(()=>{
  function scaledTile(source,sx,sy,sw,sh,dw,dh){const tile=document.createElement('canvas');tile.width=Math.max(1,dw);tile.height=Math.max(1,dh);const tc=linearContext(tile);tc.drawImage(source.image,sx,sy,sw,sh,0,0,tile.width,tile.height);return tile;}
  function windowRaster(record,source){
   const error=windowGeometryError(record,source);if(error)throw Error(error);
+  if(!prepareWindow(record,source,true))throw Error('プレビューの描画サイズが上限を超えています。');
   const core=clock();
   const w=core.window_output_extent(0),h=core.window_output_extent(1);
   const {left:l,right:r,top:t,bottom:b}=record.slice,mode=windowSliceMode(record),fill=record.fill??'repeat';
@@ -590,6 +591,7 @@ const SceneStudio=(()=>{
   if(e.group==='window'){
    const source=imageFor({group:'image',item:windowSourceRecord(e.item)});if(!source)return null;
    if(windowGeometryError(e.item,source))return null;
+   if(!prepareWindow(e.item,source,true))return null;
    const canvas=windowRaster(e.item,source);return {status:'ready',image:canvas,width:canvas.width,height:canvas.height};
   }
   active=buttonVisualActive(e,active);
@@ -2421,6 +2423,12 @@ const SceneStudio=(()=>{
    const error=windowGeometryError(draft,source);node('error').textContent=error;
    dialog.querySelector('[data-action=submit]').disabled=!!error;
    if(error){result.width=1;result.height=1;node('result-size').textContent='入力値を確認してください。';return;}
+   if(!prepareWindow(draft,source,true)){
+    result.width=1;result.height=1;
+    node('error').textContent='プレビューの描画サイズが上限を超えています。';
+    node('result-size').textContent=`実際の表示サイズ ${windowDimensions(draft).join(' × ')} px（倍率適用後）`;
+    return;
+   }
    const raster=windowRaster(draft,source),factor=Math.min(1,520/raster.width,320/raster.height);
    result.width=Math.max(1,Math.round(raster.width*factor));result.height=Math.max(1,Math.round(raster.height*factor));
    const target=linearContext(result);target.clearRect(0,0,result.width,result.height);target.drawImage(raster,0,0,result.width,result.height);

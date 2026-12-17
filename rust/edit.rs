@@ -55,12 +55,7 @@ pub fn convert_root(input: &str) -> Result<String, String> {
             integer(request["texture"][1].as_u64())?,
         )
         .ok_or("Invalid texture size")?;
-        let limits = OutputLimits {
-            max_side: integer(request["max_side"].as_u64())?,
-            max_pixels: request["max_pixels"]
-                .as_u64()
-                .ok_or("Invalid output limit")?,
-        };
+        let limits = OutputLimits::UNBOUNDED;
         let binding = WindowBinding::parse(&request["window"], PathUse::Authoring, limits)
             .map_err(|error| format!("{error:?}"))?;
         scene.convert_image_to_window(&source, texture, binding.window, limits)

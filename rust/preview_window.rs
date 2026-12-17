@@ -53,9 +53,13 @@ pub extern "C" fn window_patches(
                 Fill::Repeat
             },
         };
-        let limits = OutputLimits {
-            max_side,
-            max_pixels: u64::from(max_pixels),
+        let limits = if max_side == 0 && max_pixels == 0 {
+            OutputLimits::UNBOUNDED
+        } else {
+            OutputLimits {
+                max_side,
+                max_pixels: u64::from(max_pixels),
+            }
         };
         if source_width == 0 && source_height == 0 {
             if let Ok(size) = window.output_size(limits) {

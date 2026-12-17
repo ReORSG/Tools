@@ -82,9 +82,13 @@ pub fn geometry(input: &str) -> Result<String, String> {
         mode,
         fill,
     };
-    let limits = OutputLimits {
-        max_side: integer(input["max_side"].as_u64())?,
-        max_pixels: input["max_pixels"].as_u64().ok_or("InvalidBase")?,
+    let limits = if input["max_side"].is_null() && input["max_pixels"].is_null() {
+        OutputLimits::UNBOUNDED
+    } else {
+        OutputLimits {
+            max_side: integer(input["max_side"].as_u64())?,
+            max_pixels: input["max_pixels"].as_u64().ok_or("InvalidBase")?,
+        }
     };
     let plan = window
         .geometry(texture, uv, limits)

@@ -617,13 +617,12 @@ class NativeBridge:
             from . import scene_logic
             obj = _obj(data)
             if obj.get('destination') == 'window':
-                from .scene_render import MAX_IMAGE_SIDE, MAX_OUTPUT_PIXELS, window_source_size
+                from .scene_render import window_source_size
                 source = obj.get('source')
                 _require(isinstance(source, str) and source.startswith('ui.image.'),
                          '変換元の画像が不正です。')
                 entry = _obj(obj['document']['assets']['ui']['image'][source[len('ui.image.'):]])
-                obj = {**obj, 'texture': window_source_size(root, entry),
-                       'max_side': MAX_IMAGE_SIDE, 'max_pixels': MAX_OUTPUT_PIXELS}
+                obj = {**obj, 'texture': window_source_size(root, entry)}
             return scene_logic.call('convert-root', obj)
 
         if operation == '/api/scene/duplicate-root':

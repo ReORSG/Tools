@@ -14,7 +14,7 @@ const source=fs.readFileSync(path.join(__dirname,'../web/scene_editor.js'),'utf8
 const marker='return {render,reset,readEntries,';
 assert.ok(source.includes(marker));
 const instrumented=source.replace(marker,
- 'return {windowRaster,drawCanvas,previewHit,groupOffsets,imageFor,beginSceneAnimation,stopSceneAnimation,sceneAnimationFrame,frameFor,editSceneAudioRegistration,audioPreviewData,playSceneSound,playSelectedPreviewBgm,pruneSceneAudio,copyAsset,pasteAsset,updateSelection,updateIsometric,previewSnapshot,switchPreviewToggle,applyInteraction,returnToEditedPreview,rewriteAssetReferences,rewriteTargetEvents,renameDocument,planDeletion,planDuplicate,planRootOrder,rewriteScrollEventReferences,normalized,render,reset,readEntries,clearPreviewPress,setPreviewPress:press=>{previewPress=press;},');
+ 'return {windowRaster,windowGeometryError,drawCanvas,previewHit,groupOffsets,imageFor,beginSceneAnimation,stopSceneAnimation,sceneAnimationFrame,frameFor,editSceneAudioRegistration,audioPreviewData,playSceneSound,playSelectedPreviewBgm,pruneSceneAudio,copyAsset,pasteAsset,updateSelection,updateIsometric,previewSnapshot,switchPreviewToggle,applyInteraction,returnToEditedPreview,rewriteAssetReferences,rewriteTargetEvents,renameDocument,planDeletion,planDuplicate,planRootOrder,rewriteScrollEventReferences,normalized,render,reset,readEntries,clearPreviewPress,setPreviewPress:press=>{previewPress=press;},');
 const show=target=>({type:'show_existing',target});
 const hide=target=>({type:'hide',target});
 const image=name=>({file:'./assets/'+name+'.png',px:12,py:34,sx:1,sy:1,rotate:0});
@@ -68,6 +68,15 @@ test('slice preview rejects explicitly invalid modes and fills',()=>{
  for(const fill of [null,'mirror']) {
   assert.throws(()=>editor.windowRaster({...record,fill},source),/描画方式/);
  }
+});
+
+test('valid window geometry may exceed the preview raster limit',()=>{
+ const {editor}=setup(root({}));
+ const record={size:{width:8192,height:8192},slice:{left:1,right:1,top:1,bottom:1},sx:32,sy:32};
+ const source={image:{},width:5,height:5};
+ assert.equal(editor.windowGeometryError(record,source),'');
+ assert.throws(()=>editor.windowRaster(record,source),/プレビューの描画サイズが上限/);
+ assert.notEqual(editor.windowGeometryError({...record,sx:33},source),'');
 });
 
 test('preview drawing and coalesced pointer input respect the same scroll clip',()=>{
