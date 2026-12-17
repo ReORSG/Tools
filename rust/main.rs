@@ -84,7 +84,10 @@ fn run() -> io::Result<()> {
         animation::EXPORT_JSON_LIMIT
     } else if operation.as_deref() == Some("read-runtime-exportjson-references") {
         animation::EXPORT_JSON_LIMIT + 1 + scene_logic::json::MAX_JSON_BYTES
-    } else if operation.as_deref() == Some("read-motion-exportjson") {
+    } else if matches!(
+        operation.as_deref(),
+        Some("read-motion-exportjson" | "animation-movement-layouts")
+    ) {
         animation::MOTION_EXPORT_LIMIT
     } else if matches!(
         operation.as_deref(),
@@ -175,7 +178,7 @@ fn run() -> io::Result<()> {
         Some("select-generated-source") => migration::select_generated_source(&input),
         Some("select-generated-sources") => migration::select_generated_sources(&input),
         Some("animation-raster-frames") => animation::raster_frames(&input),
-        Some("animation-movement-durations") => animation::movement_durations(&input),
+        Some("animation-movement-layouts") => animation::movement_layouts(&input),
         Some("ambiguous-animation-sprites") => animation::ambiguous_sprites(&input),
         Some("armature-companion-names") => animation::armature_companion_names(&input),
         Some("classify-exportjson") => animation::classify_exportjson(&input),

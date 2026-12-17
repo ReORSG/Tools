@@ -800,33 +800,33 @@ def _armature_movements(root, armature_name, warnings):
         for mov in _export_array(anim.get('mov_data'), 'mov_data'):
             if not isinstance(mov, dict):
                 continue
-            duration = int(mov.get('dr', 1))
+            duration = float(mov.get('dr', 1))
             timelines = {}
             for timeline in _export_array(mov.get('mov_bone_data'), 'mov_bone_data'):
                 if not isinstance(timeline, dict) or not isinstance(timeline.get('name'), str):
                     continue
                 frames = [f for f in _export_array(timeline.get('frame_data'), 'frame_data')
                           if isinstance(f, dict)]
-                frames.sort(key=lambda f: _numeric(f, 'fi'))
                 timelines[timeline['name']] = tuple(frames)
-            if duration > MOVEMENT_FRAME_LIMIT:
+            if not math.isfinite(duration) or duration > MOVEMENT_FRAME_LIMIT:
                 warnings.append(f'動作の時間長が上限を超えています: {mov.get("name", "?")}')
                 continue
-            latest = max((_numeric(frame, 'fi') for frames in timelines.values() for frame in frames),
-                         default=0.0) if duration <= 0 else 0.0
-            requests.append([max(0, duration), latest])
+            requests.append([duration, [[_numeric(frame, 'fi') for frame in frames]
+                                        for frames in timelines.values()]])
             candidates.append((str(mov.get('name', 'unnamed')), bool(mov.get('lp', False)), timelines))
     if not requests:
         return []
-    durations = scene_logic.call('animation-movement-durations', requests)
-    if len(durations) != len(candidates):
-        raise ValueError('SceneLogic returned an incomplete movement duration batch')
+    layouts = scene_logic.call('animation-movement-layouts', requests)
+    if len(layouts) != len(candidates):
+        raise ValueError('SceneLogic returned an incomplete movement layout batch')
     movements = []
-    for (name, loop, timelines), duration in zip(candidates, durations):
+    for (name, loop, timelines), (duration, orders) in zip(candidates, layouts):
         if duration is None or duration > MOVEMENT_FRAME_LIMIT:
             warnings.append(f'動作の時間長が上限を超えています: {name}')
             continue
-        movements.append(MovementDef(name, int(duration), loop, timelines))
+        ordered = {bone: tuple(frames[index] for index in order)
+                   for (bone, frames), order in zip(timelines.items(), orders, strict=True)}
+        movements.append(MovementDef(name, int(duration), loop, ordered))
     return movements
 
 

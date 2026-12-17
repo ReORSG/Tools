@@ -894,12 +894,12 @@ test('Widget timing uses its authored seconds per frame and includes the last fr
  assert.deepEqual(result,[[8,8],[1,240],[3,1/60],null,null]);
 });
 
-test('preview movement durations use the shared end-exclusive fallback',()=>{
- const samples=[[0,5.75],[-2,8.25],[0,0],[3,9],[3.5,9]];
+test('preview movement layouts use shared end-exclusive duration and stable authored key order',()=>{
+ const samples=[[0,[[5.75,1,1]]],[-2,[[8.25,-1],[2]]],[0,[]],[3,[[9]]],[3.5,[[9]]]];
  const result=JSON.parse(execFileSync('cargo',
-  ['run','--quiet','--offline','--locked','--','animation-movement-durations'],
+  ['run','--quiet','--offline','--locked','--','animation-movement-layouts'],
   {cwd:path.join(__dirname,'..'),input:JSON.stringify(samples),encoding:'utf8'}));
- assert.deepEqual(result,[6,9,1,3,null]);
+ assert.deepEqual(result,[[6,[[1,2,0]]],[9,[[1,0],[0]]],[1,[]],[3,[[0]]],[null,[[0]]]]);
 });
 
 test('effect references distinguish missing values from malformed and unknown names',()=>{

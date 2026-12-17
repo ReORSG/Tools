@@ -11,13 +11,35 @@ use std::collections::BTreeSet;
 pub const EXPORT_JSON_LIMIT: usize = 20_000_000;
 pub const MOTION_EXPORT_LIMIT: usize = 24 * 1024 * 1024;
 
-pub fn movement_durations(input: &str) -> Result<String, String> {
-    let movements: Vec<[f64; 2]> = scene_logic::json::parse(input)?;
-    let durations: Vec<_> = movements
+pub fn movement_layouts(input: &str) -> Result<String, String> {
+    let movements: Vec<(f64, Vec<Vec<f64>>)> = serde_json::from_value(
+        scene_logic::json::parse_value_with_limit(input, MOTION_EXPORT_LIMIT)?,
+    )
+    .map_err(|error| error.to_string())?;
+    let layouts: Vec<_> = movements
         .into_iter()
-        .map(|[duration, latest]| armature_duration(duration, latest))
+        .map(|(duration, timelines)| {
+            let mut latest = 0.0_f64;
+            let order: Vec<_> = timelines
+                .iter()
+                .map(|frames| {
+                    let mut indices: Vec<_> = (0..frames.len()).collect();
+                    // Stable numeric ordering keeps repeated legacy key times in source order.
+                    indices.sort_by(|&a, &b| {
+                        frames[a]
+                            .partial_cmp(&frames[b])
+                            .expect("finite JSON frame time")
+                    });
+                    if let Some(&last) = indices.last() {
+                        latest = latest.max(frames[last]);
+                    }
+                    indices
+                })
+                .collect();
+            (armature_duration(duration, latest), order)
+        })
         .collect();
-    serde_json::to_string(&durations).map_err(|error| error.to_string())
+    serde_json::to_string(&layouts).map_err(|error| error.to_string())
 }
 
 pub fn sprite_bounds(input: &str) -> Result<String, String> {
