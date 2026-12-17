@@ -92,3 +92,54 @@ pub fn render(request: &Value, mut input: impl Read) -> io::Result<(Value, Vec<u
     }
     Ok((json!({"size":output.len()}), output))
 }
+
+pub fn restore_atlas(request: &Value, mut input: impl Read) -> io::Result<(Value, Vec<u8>)> {
+    let source: Size =
+        serde_json::from_value(request["source"].clone()).map_err(io::Error::other)?;
+    let target: Size =
+        serde_json::from_value(request["dimensions"].clone()).map_err(io::Error::other)?;
+    let origin: [i64; 2] =
+        serde_json::from_value(request["origin"].clone()).map_err(io::Error::other)?;
+    let turns = request["turns"]
+        .as_i64()
+        .ok_or_else(|| invalid("Invalid atlas rotation"))?;
+    let mut pixels = vec![0; byte_count(source, MAX_SOURCE_PIXELS)?];
+    let mut output = vec![0; byte_count(target, MAX_SOURCE_PIXELS)?];
+    input.read_exact(&mut pixels)?;
+    if input.read(&mut [0])? != 0 {
+        return Err(invalid("Unexpected atlas input"));
+    }
+    let [width, height] = source;
+    if !(-1..=1).contains(&turns) {
+        return Err(invalid("Invalid atlas rotation"));
+    }
+    for y in 0..height {
+        for x in 0..width {
+            // A quarter-turn maps (x,y) to (y,W-1-x) for CCW, or (H-1-y,x) for CW.
+            let (dx, dy) = match turns {
+                1 => (y, width - 1 - x),
+                -1 => (height - 1 - y, x),
+                _ => (x, y),
+            };
+            let Some(dx) = origin[0]
+                .checked_add(dx as i64)
+                .and_then(|n| usize::try_from(n).ok())
+            else {
+                continue;
+            };
+            let Some(dy) = origin[1]
+                .checked_add(dy as i64)
+                .and_then(|n| usize::try_from(n).ok())
+            else {
+                continue;
+            };
+            if dx >= target[0] || dy >= target[1] {
+                continue;
+            }
+            let src = (y * width + x) * CHANNELS;
+            let dst = (dy * target[0] + dx) * CHANNELS;
+            output[dst..dst + CHANNELS].copy_from_slice(&pixels[src..src + CHANNELS]);
+        }
+    }
+    Ok((json!({"size":output.len()}), output))
+}

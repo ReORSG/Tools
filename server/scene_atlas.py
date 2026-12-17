@@ -1,4 +1,4 @@
-"""Apply shared atlas geometry with Pillow in the Tools preview host."""
+"""Apply shared atlas geometry in the Tools preview host."""
 from __future__ import annotations
 
 from functools import lru_cache
@@ -50,11 +50,8 @@ def restore_sprite(image, frame, packed_rotation='cw'):
             (frame.packed_width, frame.packed_height), (frame.trim_x, frame.trim_y), rotation,
         )
     output, crop, origin, quarter_turns = plan
-    pixels = image.crop(tuple(crop))
-    if quarter_turns:
-        transpose = getattr(Image, 'Transpose', Image)
-        operation = {1: transpose.ROTATE_90, -1: transpose.ROTATE_270}[quarter_turns]
-        pixels = pixels.transpose(operation)
-    result = Image.new('RGBA', tuple(output), (0, 0, 0, 0))
-    result.paste(pixels, tuple(origin))
-    return result
+    from .storage_bridge import ROOT, invoke
+    pixels = image.crop(tuple(crop)).convert('RGBA')
+    _, restored = invoke('atlas', ROOT, content=pixels.tobytes(), source=pixels.size,
+                         dimensions=output, origin=origin, turns=quarter_turns)
+    return Image.frombytes('RGBA', tuple(output), restored)

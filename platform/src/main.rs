@@ -27,6 +27,7 @@ fn invoke(request: &Value, input: impl Read) -> io::Result<(Value, Vec<u8>)> {
     let root = Path::new(text(request, "root")?);
     let result = match text(request, "operation")? {
         "framebuffer" => return framebuffer::readback(request, input),
+        "atlas" => return raster::restore_atlas(request, input),
         "raster" => return raster::render(request, input),
         "audio" => {
             return audio::preview(
