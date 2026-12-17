@@ -95,10 +95,9 @@ class SceneNativeBridgeTests(unittest.TestCase):
             path = scene_preview_material_path(root, 'assets/TONE.HCA')
             source = checked_path(root, 'audio', path, must_exist=True)
             self.assertEqual(source.name, 'tone.hca')
-            with patch('server.audio_preview.subprocess.run') as decode:
-                with self.assertRaisesRegex(StorageError, '外部デコーダー'):
-                    audio_preview(root, path, source)
-                decode.assert_not_called()
+            # The native decoder entry point checks consent before locating an executable.
+            with self.assertRaisesRegex(StorageError, '外部デコーダー'):
+                audio_preview(root, path, source)
 
 
 @unittest.skipIf(Image is None, 'Pillow is unavailable')

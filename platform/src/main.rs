@@ -1,3 +1,4 @@
+mod audio;
 mod path;
 mod read;
 mod write;
@@ -23,6 +24,14 @@ fn number(value: &Value, key: &str) -> io::Result<usize> {
 fn invoke(request: &Value, input: impl Read) -> io::Result<(Value, Vec<u8>)> {
     let root = Path::new(text(request, "root")?);
     let result = match text(request, "operation")? {
+        "audio" => {
+            return audio::preview(
+                root,
+                text(request, "path")?,
+                request["allow_hca"].as_bool().unwrap_or(false),
+                text(request, "known_sha256")?,
+            );
+        }
         "read" => {
             let bytes = read::read_at(root, text(request, "path")?, number(request, "limit")?)?;
             return Ok((json!({"size":bytes.len()}), bytes));
