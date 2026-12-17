@@ -2,24 +2,21 @@
 /* Offline gacha table editor. Rarity rates are immutable specification values. */
 const GachaStudio = (() => {
  const RARITIES = Object.freeze(['R', 'SR', 'SSR', 'UR']);
- const WEIGHTS = Object.freeze({R:81, SR:13, SSR:4, UR:2});
- const TENTH = Object.freeze({R:0, SR:88, SSR:8, UR:4});
  const VIEW_LIMIT = 120, PICKER_PAGE_SIZE = 50;
  let kind='rare', table={R:[], SR:[], SSR:[], UR:[]};
  let sourceHash=null, isExisting=false, master=null, masterPath='', files=[];
  let filter='', busy=false, generation=0;const pages=Object.fromEntries(RARITIES.map(r=>[r,0]));const resetPages=()=>RARITIES.forEach(r=>pages[r]=0);
  const blank=()=>({R:[],SR:[],SSR:[],UR:[]});
- const idSet=()=>new Set(master?.ids||[]);
- const validID=(v)=>/^(?:0|[1-9][0-9]*)$/.test(v) && Number.isSafeInteger(Number(v)) && Number(v)<=4294967294;
  function dirty(){state.dirty=true;updateHeader();updateSummary();}
  function updateHeader(){
   const node=$('#gacha-state');if(node)node.textContent=`${isExisting?'既存ファイル':'新規（未保存）'}${state.dirty?' / 未保存':''}`;
  }
  function guarded(action){attempt(async()=>{if(busy)return;const epoch=routeEpoch;busy=true;try{await action(epoch);}finally{if(currentRoute(epoch,'gacha'))busy=false;}});}
  function summaryMarkup(){
+  const summary=toolsPreview('gacha.editor_summary',{table});
   const common=RARITIES.map(r=>{
-   const n=table[r].length,percent=(w)=>n?(w/n).toFixed(6).replace(/0+$/,'').replace(/\.$/,'')+'%':'—';
-   return `<tr><th>${r}</th><td>${n}</td><td>${WEIGHTS[r]}%</td><td>${percent(WEIGHTS[r])}</td><td>${kind==='rare'?TENTH[r]+'%':'通常枠と同じ'}</td><td>${kind==='rare'?percent(TENTH[r]):percent(WEIGHTS[r])}</td></tr>`;
+   const row=summary.rarities[r],n=row.count,percent=v=>v===null?'—':v.toFixed(6).replace(/0+$/,'').replace(/\.$/,'')+'%';
+   return `<tr><th>${r}</th><td>${n}</td><td>${summary.normal_weights[r]}%</td><td>${percent(row.normal_percent_per_character)}</td><td>${kind==='rare'?summary.rare_tenth_weights[r]+'%':'通常枠と同じ'}</td><td>${percent(kind==='rare'?row.rare_tenth_percent_per_character:row.normal_percent_per_character)}</td></tr>`;
   }).join('');
   return `<table><thead><tr><th>区分</th><th>候補数</th><th>通常枠</th><th>1候補／通常枠</th><th>10連最終枠</th><th>1候補／最終枠</th></tr></thead><tbody>${common}</tbody></table>`;
  }
@@ -51,16 +48,7 @@ const GachaStudio = (() => {
  }
  function addCandidates(rarity,values){
   if(!master)throw Error('先にCharacter Master CSVを読み込んでください。');
-  const allowed=idSet(),seen=new Set(RARITIES.flatMap(r=>table[r]));
-  for(const word of values){
-   if(!validID(word))throw Error(`CharacterID ${word} は不正です。`);
-   const id=Number(word);
-   if(!allowed.has(id))throw Error(`CharacterID ${id} はCSVにありません。`);
-   if(seen.has(id))throw Error(`CharacterID ${id} が重複します。`);
-   seen.add(id);
-  }
-  if(!values.length)throw Error('追加するCharacterIDを選択してください。');
-  for(const word of values)table[rarity].push(Number(word));
+  table=toolsPreview('gacha.editor_add',{table,rarity,values,valid_ids:master.ids});
   filter='';$('#gacha-filter').value='';pages[rarity]=Math.floor((table[rarity].length-1)/VIEW_LIMIT);
   dirty();renderRows();
   const list=$(`#gacha-rows-${rarity}`).closest('.gacha-list');list.scrollTop=list.scrollHeight;

@@ -67,10 +67,7 @@ pub fn validate_table(table: &Value, valid_ids: &BTreeSet<u32>) -> Result<Value>
         .filter(|o| o.len() == RARITIES.len())
         .ok_or("R/SR/SSR/URの4キーが必要です")?;
     let mut used = BTreeSet::new();
-    let mut summary = serde_json::Map::new();
-    let mut normal = serde_json::Map::new();
-    let mut tenth = serde_json::Map::new();
-    for (idx, rarity) in RARITIES.iter().enumerate() {
+    for rarity in &RARITIES {
         let list = object
             .get(*rarity)
             .and_then(Value::as_array)
@@ -93,13 +90,62 @@ pub fn validate_table(table: &Value, valid_ids: &BTreeSet<u32>) -> Result<Value>
                 ));
             }
         }
-        summary.insert((*rarity).into(),json!({"count":list.len(),"normal_percent_per_character":NORMAL_WEIGHTS[idx] as f64/list.len() as f64,"rare_tenth_percent_per_character":RARE_TENTH_WEIGHTS[idx] as f64/list.len() as f64}));
-        normal.insert((*rarity).into(), json!(NORMAL_WEIGHTS[idx]));
-        tenth.insert((*rarity).into(), json!(RARE_TENTH_WEIGHTS[idx]));
     }
-    Ok(
-        json!({"valid":true,"total":used.len(),"rarities":summary,"normal_weights":normal,"rare_tenth_weights":tenth}),
-    )
+    let mut result = editor_summary(table)?;
+    result["valid"] = json!(true);
+    result["total"] = json!(used.len());
+    Ok(result)
+}
+
+pub fn editor_summary(table: &Value) -> Result<Value> {
+    let mut summary = serde_json::Map::new();
+    let mut normal = serde_json::Map::new();
+    let mut tenth = serde_json::Map::new();
+    for (index, rarity) in RARITIES.iter().enumerate() {
+        let count = table[*rarity]
+            .as_array()
+            .ok_or("Invalid rarity list")?
+            .len();
+        // Probability per candidate = rarity allocation / number of candidates.
+        let percent = |weight: u32| (count > 0).then(|| weight as f64 / count as f64);
+        summary.insert((*rarity).into(), json!({"count":count,"normal_percent_per_character":percent(NORMAL_WEIGHTS[index]),"rare_tenth_percent_per_character":percent(RARE_TENTH_WEIGHTS[index])}));
+        normal.insert((*rarity).into(), json!(NORMAL_WEIGHTS[index]));
+        tenth.insert((*rarity).into(), json!(RARE_TENTH_WEIGHTS[index]));
+    }
+    Ok(json!({"rarities":summary,"normal_weights":normal,"rare_tenth_weights":tenth}))
+}
+
+pub fn editor_add(
+    table: &Value,
+    rarity: &str,
+    values: &[String],
+    allowed: &BTreeSet<u32>,
+) -> Result<Value> {
+    if !RARITIES.contains(&rarity) || values.is_empty() {
+        return Err("Select candidates and a rarity".into());
+    }
+    let mut seen = BTreeSet::new();
+    for key in RARITIES {
+        let list = table[key].as_array().ok_or("Invalid rarity list")?;
+        seen.extend(list.iter().filter_map(|v| v.as_u64()));
+    }
+    let mut added = Vec::new();
+    for value in values {
+        let id = crate::canonical(value, 0, u32::MAX as u64 - 1)?;
+        if !allowed.contains(&(id as u32)) {
+            return Err(format!("CharacterID {id}: CSV entry missing"));
+        }
+        if !seen.insert(id) {
+            return Err(format!("CharacterID {id}: duplicate candidate"));
+        }
+        added.push(json!(id));
+    }
+    let mut result = table.clone();
+    result[rarity]
+        .as_array_mut()
+        .ok_or("Invalid rarity list")?
+        .extend(added);
+    Ok(result)
 }
 
 pub fn encode_table(table: &Value, valid_ids: &BTreeSet<u32>) -> Result<Value> {

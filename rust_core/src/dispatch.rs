@@ -67,6 +67,13 @@ pub fn invoke(request: &Value) -> Result<Value> {
         }
         "character.parse" => character::parse_editable(text(v, "csv")?.as_bytes()),
         "gacha.master_ids" => as_json(gacha::master_ids(text(v, "csv")?.as_bytes())?),
+        "gacha.editor_summary" => gacha::editor_summary(&v["table"]),
+        "gacha.editor_add" => gacha::editor_add(
+            &v["table"],
+            text(v, "rarity")?,
+            &typed::<Vec<String>>(&v["values"])?,
+            &typed(&v["valid_ids"])?,
+        ),
         "gacha.validate" => gacha::validate_table(&v["table"], &typed(&v["valid_ids"])?),
         "gacha.encode" => gacha::encode_table(&v["table"], &typed(&v["valid_ids"])?),
         "masters.reference_ids" => {
