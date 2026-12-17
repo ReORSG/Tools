@@ -1,6 +1,7 @@
 use super::animation_particles::ParticleTrack;
 use scene_logic::animation::{
-    Bone, DrawProperties, Keyframe, Timeline, Transform, blend_factors, frame_at, pose_at,
+    Bone, DrawProperties, Keyframe, Timeline, TimelinePolicy, Transform, blend_factors, frame_at,
+    keyframe_order, pose_at,
 };
 use scene_logic::asset::{AssetPath, PathUse};
 use scene_logic::export::{
@@ -20,25 +21,20 @@ pub fn movement_layouts(input: &str) -> Result<String, String> {
         .into_iter()
         .map(|(duration, timelines)| {
             let mut latest = 0.0_f64;
-            let order: Vec<_> = timelines
+            let order = timelines
                 .iter()
                 .map(|frames| {
-                    let mut indices: Vec<_> = (0..frames.len()).collect();
-                    // Stable numeric ordering keeps repeated legacy key times in source order.
-                    indices.sort_by(|&a, &b| {
-                        frames[a]
-                            .partial_cmp(&frames[b])
-                            .expect("finite JSON frame time")
-                    });
+                    let indices = keyframe_order(frames, TimelinePolicy::LegacyExport)
+                        .map_err(|error| format!("{error:?}"))?;
                     if let Some(&last) = indices.last() {
                         latest = latest.max(frames[last]);
                     }
-                    indices
+                    Ok(indices)
                 })
-                .collect();
-            (armature_duration(duration, latest), order)
+                .collect::<Result<Vec<_>, String>>()?;
+            Ok((armature_duration(duration, latest), order))
         })
-        .collect();
+        .collect::<Result<Vec<_>, String>>()?;
     serde_json::to_string(&layouts).map_err(|error| error.to_string())
 }
 
