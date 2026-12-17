@@ -850,14 +850,7 @@ function questStatusMissingKeys(status){
  return QUEST_STATUS_FIELDS.filter(([key])=>!status||status[key]===undefined||status[key]===null||(typeof status[key]==='string'&&!status[key].trim())).map(([key])=>key);
 }
 function questStatusReferences(doc){
- const ids=new Set();
- for(const [name,wave] of Object.entries(doc)){
-  if(!/^wave\d+$/.test(name))continue;
-  const placement=wave?.placement||{};
-  const enemies=placement.mode==='fixed'?Object.values(placement.slots||{}):placement.mode==='auto'?(placement.candidates||[]):[];
-  for(const enemy of enemies)if(Number.isSafeInteger(enemy?.id)&&enemy.id>=0)ids.add(String(enemy.id));
- }
- return ids;
+ return new Set(toolsPreview('quest.editor_status_references',{document:doc}));
 }
 function openQuestStatusIndex(){
  const doc=state.doc?.data;if(!doc)return;
@@ -918,9 +911,7 @@ function questStatusFieldHTML(key,label,kind,existing,inline=false){
  return `<input ${identifier} type="${type}" value="${esc(value)}" ${extra} required autocomplete="off" aria-label="${esc(label)}">`;
 }
 function parseQuestRewardCount(raw){
- const text=String(raw).trim();
- if(!/^[1-9]\d{0,15}$/.test(text)||!Number.isSafeInteger(Number(text)))throw Error(`個数は1～${Number.MAX_SAFE_INTEGER}の整数で指定してください。`);
- return Number(text);
+ return toolsPreview('quest.editor_reward_count',{text:String(raw)});
 }
 function parseQuestStatusValue(key,kind,raw){
  const value=kind==='identifier'?raw:raw.trim();
@@ -954,7 +945,7 @@ function parseQuestStatusValue(key,kind,raw){
  return id===null?value:id;
 }
 function questSkillIdForComparison(value){
- const text=String(value);return text===text.trim()&&/^(0|[1-9][0-9]{0,9})$/.test(text)&&Number(text)<4294967295?Number(text):null;
+ return toolsPreview('quest.editor_skill_id',{value:String(value)});
 }
 function duplicateQuestSkillIds(first,second){const id=questSkillIdForComparison(first);return id!==null&&id!==0&&id===questSkillIdForComparison(second);}
 function openQuestStatusEditor(enemyId){
@@ -1370,29 +1361,25 @@ function openQuestRandomGenerator(management=false,returnDraft=null){
  };
 }
 
-function renderQuest(){const d=state.doc?.data;if(!d)return;const waves=Object.keys(d).filter(k=>/^wave\d+$/.test(k)).sort((a,b)=>num(a.slice(4))-num(b.slice(4)));if(!waves.includes(state.questWave))state.questWave=waves[0];const w=d[state.questWave]||{placement:{mode:'fixed',slots:{}}};const p=w.placement||{};const mode=p.mode||'fixed';const enemies=mode==='fixed'?(p.slots||{}):Object.fromEntries((p.candidates||[]).map((x,i)=>[i,x]));
- $('#editor').innerHTML=docToolbar('quest')+`<p class="muted">初回クリア報酬：${Array.isArray(d.clear_rewards)?d.clear_rewards.length+'明細':'未定義（初回クリア報酬で設定）'}</p><div class="field-row"><div class="field" style="max-width:210px"><label>ウェーブ</label><select id="quest-wave">${opt(waves,state.questWave)}</select></div>${button('ウェーブ追加','quest-add-wave')}${button('複製','quest-copy-wave','ghost mini')}${button('前へ','quest-wave-up','ghost mini')}${button('後へ','quest-wave-down','ghost mini')}${button('ウェーブ削除','quest-delete-wave','danger')}${button('敵ステータス','quest-status-index','secondary mini')}${button('アイテムマスタ（CSV）','quest-catalogs','ghost mini')}${button('Drop一括編集','quest-bulk-drop','secondary mini')}</div><div class="field-row"><span class="muted">配置方法</span><select id="quest-mode"><option value="fixed" ${mode==='fixed'?'selected':''}>固定配置</option><option value="auto" ${mode==='auto'?'selected':''}>自動配置</option></select></div><div class="split"><div><h3>3×3配置（奥 → 手前）</h3>${mode==='fixed'?`<div class="grid-board" id="quest-grid">${[9,8,7,6,5,4,3,2,1].map(slot=>{const owner=Object.entries(p.slots||{}).find(([k,v])=>Number(k)===slot||v.multi?.includes(slot));return `<button class="grid-tile ${owner?'active':''}" data-quest-slot="${slot}"><strong>${slot}</strong><span>${owner?'Enemy '+esc(owner[1].id):'＋ 配置'}</span></button>`}).join('')}</div><p class="muted">空マスをクリックしてEnemy IDを追加できます。</p>`:`<div class="field-row">${field('auto-min','最小出現数',p.min_count??1,'number','min=1')}${field('auto-max','最大出現数',p.max_count??1,'number','min=1')}</div><p class="muted">自動配置は出現候補を管理します。配置マスは確定しません。</p>`}</div><div><div class="panel-heading"><h3>敵とドロップ</h3>${mode==='auto'?button('敵候補を追加','quest-add-candidate','secondary mini'):''}</div><div id="quest-enemy-list" class="select-list">${Object.entries(enemies).map(([key,enemy])=>`<button class="list-item ${state.questEnemyKey===key?'active':''}" data-enemy="${esc(key)}">${mode==='fixed'?'Slot '+esc(key):'候補 '+(Number(key)+1)} — Enemy ${esc(enemy.id)}<small>Drop: ${Object.keys(enemy.drop||{}).length}件 ${esc(questEnemySpritePath(enemy.id).split('/').pop()||'素材なし')}</small></button>`).join('')||'<div class="blank">敵がありません。</div>'}</div><div id="quest-enemy-editor"></div></div></div><div id="quest-findings">${findingsHTML(state.doc.findings||[])}</div>`;
+function renderQuest(){const d=state.doc?.data;if(!d)return;const waves=toolsPreview('quest.editor_wave_keys',{document:d});if(!waves.includes(state.questWave))state.questWave=waves[0];const w=d[state.questWave]||{placement:{mode:'fixed',slots:{}}};const p=w.placement||{};const mode=p.mode||'fixed';const enemies=toolsPreview('quest.wave_enemies',{wave:w});const occupied=toolsPreview('quest.occupied_slots',{wave:w});
+ $('#editor').innerHTML=docToolbar('quest')+`<p class="muted">初回クリア報酬：${Array.isArray(d.clear_rewards)?d.clear_rewards.length+'明細':'未定義（初回クリア報酬で設定）'}</p><div class="field-row"><div class="field" style="max-width:210px"><label>ウェーブ</label><select id="quest-wave">${opt(waves,state.questWave)}</select></div>${button('ウェーブ追加','quest-add-wave')}${button('複製','quest-copy-wave','ghost mini')}${button('前へ','quest-wave-up','ghost mini')}${button('後へ','quest-wave-down','ghost mini')}${button('ウェーブ削除','quest-delete-wave','danger')}${button('敵ステータス','quest-status-index','secondary mini')}${button('アイテムマスタ（CSV）','quest-catalogs','ghost mini')}${button('Drop一括編集','quest-bulk-drop','secondary mini')}</div><div class="field-row"><span class="muted">配置方法</span><select id="quest-mode"><option value="fixed" ${mode==='fixed'?'selected':''}>固定配置</option><option value="auto" ${mode==='auto'?'selected':''}>自動配置</option></select></div><div class="split"><div><h3>3×3配置（奥 → 手前）</h3>${mode==='fixed'?`<div class="grid-board" id="quest-grid">${[9,8,7,6,5,4,3,2,1].map(slot=>{const owner=occupied[slot]===undefined?null:[occupied[slot],enemies[occupied[slot]]];return `<button class="grid-tile ${owner?'active':''}" data-quest-slot="${slot}"><strong>${slot}</strong><span>${owner?'Enemy '+esc(owner[1].id):'＋ 配置'}</span></button>`}).join('')}</div><p class="muted">空マスをクリックしてEnemy IDを追加できます。</p>`:`<div class="field-row">${field('auto-min','最小出現数',p.min_count??1,'number','min=1')}${field('auto-max','最大出現数',p.max_count??1,'number','min=1')}</div><p class="muted">自動配置は出現候補を管理します。配置マスは確定しません。</p>`}</div><div><div class="panel-heading"><h3>敵とドロップ</h3>${mode==='auto'?button('敵候補を追加','quest-add-candidate','secondary mini'):''}</div><div id="quest-enemy-list" class="select-list">${Object.entries(enemies).map(([key,enemy])=>`<button class="list-item ${state.questEnemyKey===key?'active':''}" data-enemy="${esc(key)}">${mode==='fixed'?'Slot '+esc(key):'候補 '+(Number(key)+1)} — Enemy ${esc(enemy.id)}<small>Drop: ${Object.keys(enemy.drop||{}).length}件 ${esc(questEnemySpritePath(enemy.id).split('/').pop()||'素材なし')}</small></button>`).join('')||'<div class="blank">敵がありません。</div>'}</div><div id="quest-enemy-editor"></div></div></div><div id="quest-findings">${findingsHTML(state.doc.findings||[])}</div>`;
  wireDocToolbar();$('[data-action=quest-clear-rewards]').onclick=openQuestClearRewards;$('[data-action=quest-status-index]').onclick=()=>openQuestStatusIndex();$('[data-action=quest-catalogs]').onclick=()=>attempt(openQuestCatalogs);$('[data-action=quest-bulk-drop]').onclick=()=>attempt(openQuestBulkDrop);$('#quest-wave').onchange=e=>{state.questWave=e.target.value;state.questEnemyKey=null;renderQuest()};
- $('[data-action=quest-add-wave]').onclick=()=>{const next=Math.max(0,...waves.map(x=>Number(x.slice(4))))+1;changeDoc(doc=>{doc[`wave${next}`]={placement:{mode:'fixed',slots:{}}}});state.questWave=`wave${next}`;renderQuest()};
- const renumberWaves=(doc,ordered)=>{const copies=ordered.map(name=>clone(doc[name]));for(const name of Object.keys(doc).filter(k=>/^wave\d+$/.test(k)))delete doc[name];copies.forEach((wave,i)=>doc['wave'+(i+1)]=wave)};
- $('[data-action=quest-copy-wave]').onclick=()=>{const index=waves.indexOf(state.questWave);changeDoc(doc=>{const order=[...waves];const snapshot=clone(doc[state.questWave]);renumberWaves(doc,order);const list=Object.keys(doc).filter(k=>/^wave\d+$/.test(k)).sort((a,b)=>num(a.slice(4))-num(b.slice(4))).map(name=>doc[name]);list.splice(index+1,0,snapshot);for(const name of Object.keys(doc).filter(k=>/^wave\d+$/.test(k)))delete doc[name];list.forEach((value,i)=>doc['wave'+(i+1)]=value)});state.questWave='wave'+(index+2);state.questEnemyKey=null;renderQuest()};
+ const editWave=(action,mode)=>{
+  try{
+   const result=toolsPreview('quest.editor_wave_change',{document:state.doc.data,selected:state.questWave||'',action,mode});
+   changeDoc(doc=>{Object.keys(doc).forEach(key=>delete doc[key]);Object.assign(doc,result.document)});
+   state.questWave=result.selected;state.questEnemyKey=null;renderQuest();return true;
+  }catch(error){notice(error.message,true);return false;}
+ };
+ $('[data-action=quest-add-wave]').onclick=()=>editWave('add');
+ $('[data-action=quest-copy-wave]').onclick=()=>editWave('copy');
  for(const [action,delta] of [['quest-wave-up',-1],['quest-wave-down',1]]){
   const buttonNode=$(`[data-action=${action}]`);buttonNode.disabled=waves.indexOf(state.questWave)+delta<0||waves.indexOf(state.questWave)+delta>=waves.length;
-  buttonNode.onclick=()=>{const i=waves.indexOf(state.questWave),j=i+delta;if(j<0||j>=waves.length)return;
-   changeDoc(doc=>{const order=[...waves];[order[i],order[j]]=[order[j],order[i]];renumberWaves(doc,order)});state.questWave='wave'+(j+1);state.questEnemyKey=null;renderQuest()};
+  buttonNode.onclick=()=>editWave(delta<0?'up':'down');
  }
- $('[data-action=quest-delete-wave]').onclick=()=>askConfirm('Waveを削除',`${state.questWave}を削除します。`,()=>{
-  const deletedIndex=waves.indexOf(state.questWave),remaining=waves.filter(w=>w!==state.questWave);
-  changeDoc(doc=>{
-   if(remaining.length)renumberWaves(doc,remaining);
-   else{for(const k of Object.keys(doc).filter(k=>/^wave\d+$/.test(k)))delete doc[k];
-    doc.wave1={placement:{mode:'fixed',slots:{}}};}
-  });
-  state.questWave='wave'+Math.max(1,Math.min(deletedIndex+1,remaining.length));
-  state.questEnemyKey=null;renderQuest();return true;
- });
- $('#quest-mode').onchange=e=>{const next=e.target.value;e.target.value=mode;askConfirm('配置方法を変更','配置方式を切り替えると、現在のWaveの敵設定が初期化されます。',()=>{changeDoc(doc=>doc[state.questWave].placement=next==='fixed'?{mode:'fixed',slots:{}}:{mode:'auto',min_count:1,max_count:1,candidates:[]});state.questEnemyKey=null;renderQuest()})};
- if(mode==='fixed'){$('#quest-grid').querySelectorAll('[data-quest-slot]').forEach(b=>b.onclick=()=>{const key=b.dataset.questSlot;const owner=Object.entries(p.slots||{}).find(([k,v])=>k===key||v.multi?.includes(Number(key)));if(owner){state.questEnemyKey=owner[0];renderQuest();return}openQuestEnemySelection('fixed',key,true)})}
+ $('[data-action=quest-delete-wave]').onclick=()=>askConfirm('Wave\u3092\u524a\u9664',`${state.questWave}\u3092\u524a\u9664\u3057\u307e\u3059\u3002`,()=>editWave('delete'));
+ $('#quest-mode').onchange=e=>{const next=e.target.value;e.target.value=mode;askConfirm('\u914d\u7f6e\u65b9\u6cd5\u3092\u5909\u66f4','\u914d\u7f6e\u65b9\u5f0f\u3092\u5207\u308a\u66ff\u3048\u308b\u3068\u3001\u73fe\u5728\u306eWave\u306e\u6575\u8a2d\u5b9a\u304c\u521d\u671f\u5316\u3055\u308c\u307e\u3059\u3002',()=>editWave('mode',next))};
+ if(mode==='fixed'){$('#quest-grid').querySelectorAll('[data-quest-slot]').forEach(b=>b.onclick=()=>{const key=b.dataset.questSlot;const owner=occupied[key];if(owner!==undefined){state.questEnemyKey=owner;renderQuest();return}openQuestEnemySelection('fixed',key,true)})}
  else{
   $('#auto-min').onchange=e=>{changeDoc(doc=>doc[state.questWave].placement.min_count=int(e.target.value,1));renderQuest()};
   $('#auto-max').onchange=e=>{changeDoc(doc=>doc[state.questWave].placement.max_count=int(e.target.value,1));renderQuest()};

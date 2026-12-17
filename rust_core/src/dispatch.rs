@@ -98,6 +98,22 @@ pub fn invoke(request: &Value) -> Result<Value> {
             typed(&v["kind"])?,
             &typed::<Vec<effect_dictionary::Rule>>(&v["rules"])?,
         )?),
+        "quest.editor_wave_keys" => as_json(quest::editor_wave_keys(&v["document"])),
+        "quest.editor_wave_change" => quest::editor_wave_change(
+            &v["document"],
+            text(v, "selected")?,
+            text(v, "action")?,
+            v["mode"].as_str(),
+        ),
+        "quest.editor_status_references" => {
+            as_json(quest::editor_status_references(&v["document"]))
+        }
+        "quest.editor_reward_count" => as_json(crate::canonical(
+            text(v, "text")?.trim(),
+            1,
+            crate::MAX_SAFE_COUNT,
+        )?),
+        "quest.editor_skill_id" => as_json(quest::public_skill_id(&v["value"]).ok()),
         "quest.editor_open" => quest::editor_open(text(v, "content")?.as_bytes()),
         "quest.editor_json_check" => quest::editor_json_check(text(v, "content")?.as_bytes()),
         "quest.editor_save" => {
