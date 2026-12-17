@@ -19,19 +19,7 @@ const MotionStage=(()=>{
  };
  function layout(){return state.motion?.stage_layout?.parameters||{viewport_size:[800,500],ally_origin:[525,325],enemy_origin:[275,155],basis_x:[57,19],basis_y:[-57,19],foot_anchor:[.5,1],global_scale:1}}
  function position(tick){
-  const start=layout().ally_origin||[525,325];const intervals=calcMotionIntervals();
-  let previous=start.slice();
-  for(const stage of intervals){
-   const move=state.motion.sequence.movement_after?.[stage.index];
-   if(!move)continue;
-   if(tick<stage.moveStart)break;
-   const target=move.target;
-   if(stage.moveEnd>stage.moveStart&&tick<stage.moveEnd){const fraction=(tick-stage.moveStart)/(stage.moveEnd-stage.moveStart);
-    return [previous[0]+(target[0]-previous[0])*fraction,previous[1]+(target[1]-previous[1])*fraction];
-   }
-   previous=target.slice();
-  }
-  return previous;
+  return toolsPreview('motion.preview_position',{origin:layout().ally_origin,intervals:calcMotionIntervals(),tick});
  }
  function reactionAt(tick){
   const intervals=calcMotionIntervals();

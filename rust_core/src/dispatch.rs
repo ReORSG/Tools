@@ -172,6 +172,19 @@ pub fn invoke(request: &Value) -> Result<Value> {
                 None => as_json(quest_random::generate_all(&config)?),
             }
         }
+        "motion.preview_intervals" => as_json(motion::preview_intervals(
+            &v["sequence"],
+            &typed::<Vec<u64>>(&v["durations"])?,
+        )?),
+        "motion.preview_marker_tick" => as_json(motion::preview_marker_tick(
+            &v["when"],
+            &typed(&v["interval"])?,
+        )),
+        "motion.preview_position" => as_json(motion::preview_position(
+            &typed::<Vec<motion::PreviewInterval>>(&v["intervals"])?,
+            typed(&v["origin"])?,
+            typed(&v["tick"])?,
+        )),
         "motion.default_stage" => Ok(motion::default_stage_parameters()),
         "motion.position" => as_json(motion::stage_world_position(
             &v["stage_layout"],

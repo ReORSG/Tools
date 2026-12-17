@@ -9,7 +9,7 @@ import base64
 import json
 from pathlib import Path
 
-from .preview_wasm import preview_wasm_bytes
+from .preview_wasm import preview_wasm_bytes, tools_wasm_bytes
 
 WEB_ROOT = Path(__file__).resolve().parent.parent / 'web'
 
@@ -28,9 +28,11 @@ def build_html(web_root: Path = WEB_ROOT) -> str:
     formation = (web_root / 'formation_studio.html').read_bytes()
     formation_b64 = base64.b64encode(formation).decode('ascii')
     preview_b64 = base64.b64encode(preview_wasm_bytes()).decode('ascii')
+    tools_b64 = base64.b64encode(tools_wasm_bytes()).decode('ascii')
     inline_setup = ('<script>window.__FORMATION_HTML_B64__='
                     + json.dumps(formation_b64) + ';window.__SCENE_PREVIEW_WASM_B64__='
-                    + json.dumps(preview_b64) + ';</script>')
+                    + json.dumps(preview_b64) + ';window.__TOOLS_PREVIEW_WASM_B64__='
+                    + json.dumps(tools_b64) + ';</script>')
     inline_app = '<script>' + js.replace('</script', '<\\/script') + '</script>'
     inline_scene = '<script>' + scene_js.replace('</script', '<\\/script') + '</script>'
     inline_motion = '<script>' + motion_js.replace('</script', '<\\/script') + '</script>'

@@ -1570,8 +1570,41 @@ function renderQuestEnemy(mode,enemy){const target=$('#quest-enemy-editor');if(!
 }
 function renderScene(){SceneStudio.render()}
 function motionDuration(motion){const a=state.motionAsset?.armatures?.[state.motionArmature]?.[motion];return Math.max(1,int(a?.duration,24))}
-function calcMotionIntervals(){const seq=state.motion?.sequence;if(!seq)return [];let tick=int(seq.start_tick),prev=[0,0];return seq.stages.map((motion,i)=>{const duration=motionDuration(motion),start=tick,end=start+duration,movement=seq.movement_after?.[i],wait=int(seq.wait_after_ticks?.[i]);let movementTicks=0;if(movement){const dist=Math.hypot(movement.target[0]-prev[0],movement.target[1]-prev[1]);movementTicks=dist?Math.max(1,Math.ceil(dist/movement.speed_px_per_tick)):0;prev=movement.target}const moveStart=movement?.start_on==='motion_start'?start:end;const moveEnd=moveStart+movementTicks;tick=Math.max(end,moveEnd)+wait;return {motion,stage_id:seq.stage_ids[i],index:i,start,end,next:tick,wait,moveStart,moveEnd,movementTicks,duration}})}
-function markerTick(marker,intervals){const interval=intervals.find(i=>i.stage_id===marker.when?.stage_id);return interval?Math.max(0,(marker.when.anchor==='stage_end'?interval.end:interval.start)+int(marker.when.offset_ticks)):0}
+let toolsPreviewCore=null;
+function toolsPreview(operation,input){
+ if(!toolsPreviewCore){
+  const bytes=Uint8Array.from(atob(window.__TOOLS_PREVIEW_WASM_B64__),c=>c.charCodeAt(0));
+  toolsPreviewCore=new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports;
+ }
+ const core=toolsPreviewCore,bytes=new TextEncoder().encode(JSON.stringify({operation,input}));
+ const ptr=core.tools_input(bytes.length);
+ if(!ptr)throw Error('Tools preview input exceeds size limit');
+ new Uint8Array(core.memory.buffer,ptr,bytes.length).set(bytes);
+ const length=core.tools_invoke();
+ if(!length)throw Error('Tools preview result is empty');
+ const result=JSON.parse(new TextDecoder().decode(new Uint8Array(core.memory.buffer,core.tools_output(),length)));
+ if(!result.ok)throw Error(result.error);
+ return result.data;
+}
+let motionIntervalInput='',motionIntervals=[],motionMarkerTicks=new Map();
+function calcMotionIntervals(){
+ const sequence=state.motion?.sequence;if(!sequence)return [];
+ const durations=sequence.stages.map(motionDuration),input=JSON.stringify([sequence,durations]);
+ if(input!==motionIntervalInput){
+  motionIntervals=toolsPreview('motion.preview_intervals',{sequence,durations});
+  motionIntervalInput=input;motionMarkerTicks.clear();
+ }
+ return motionIntervals;
+}
+function markerTick(marker,intervals){
+ const interval=intervals.find(i=>i.stage_id===marker.when?.stage_id);if(!interval)return 0;
+ const when=marker.when,key=JSON.stringify([when,interval.start,interval.end]);
+ if(!motionMarkerTicks.has(key)){
+  if(motionMarkerTicks.size>=4096)motionMarkerTicks.clear();
+  motionMarkerTicks.set(key,toolsPreview('motion.preview_marker_tick',{when,interval}));
+ }
+ return motionMarkerTicks.get(key);
+}
 function stopMotion(){state.motionPlaying=false;if(state.motionTimer)cancelAnimationFrame(state.motionTimer);state.motionTimer=null}
 async function loadMotion(key='normal_attack',character_id=''){
  const epoch=routeEpoch,ticket=++replacementTicket,previous=state.motion,before=JSON.stringify(previous);
