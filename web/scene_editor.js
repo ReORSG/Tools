@@ -3267,12 +3267,9 @@ const SceneStudio=(()=>{
   if(!entry){drag=null;return;}
   const px=value(entry,'px'),py=value(entry,'py'),sx=value(entry,'sx',1),sy=value(entry,'sy',1),rotate=value(entry,'rotate');
   mode=mode||{mode:'move'};
-  const centerX=W/2+px,centerY=H/2-py;
-  const dx=p.x-centerX,dy=p.y-centerY,co=Math.cos(rotate),si=Math.sin(rotate);
+  if(mode.mode!=='move'&&!clock().editor_transform_begin(px,py,sx,sy,rotate,p.wx,p.wy)){drag=null;return;}
   const origins=mode.mode==='move'?normalized().filter(e=>selectedKeys.has(e.key)).map(e=>({key:e.key,group:e.group,name:e.name,px:value(e,'px'),py:value(e,'py')})):[];
-  drag={key:entry.key,id:e.pointerId,start:p,px,py,sx,sy,rotate,origins,mode:mode.mode,corner:mode.corner,
-   localStartX:co*dx-si*dy,localStartY:si*dx+co*dy,
-   angleStart:Math.atan2(-dy,dx),moved:false};
+  drag={key:entry.key,id:e.pointerId,start:p,px,py,sx,sy,rotate,origins,mode:mode.mode,corner:mode.corner,moved:false};
   canvas.style.cursor=mode.mode==='move'?'move':mode.mode==='rotate'?'crosshair':'nwse-resize';
   canvas.setPointerCapture(e.pointerId);
  }
@@ -3329,23 +3326,14 @@ const SceneStudio=(()=>{
   const p=toCanvas(e),ctx=drag;
   ctx.moved ||= Math.hypot(p.x-ctx.start.x,p.y-ctx.start.y)>0.6;
   if(ctx.mode==='rotate'){
-   const angle=Math.atan2(-(p.y-H/2+ctx.py),p.x-W/2-ctx.px);
-   let delta=angle-ctx.angleStart;
-   while(delta>Math.PI)delta-=2*Math.PI;
-   while(delta< -Math.PI)delta+=2*Math.PI;
-   const step=Math.PI/12;
-   item.item.rotate=e.shiftKey?Math.round((ctx.rotate+delta)/step)*step:ctx.rotate+delta;
+   const rotate=clock().editor_transform_rotate(p.wx,p.wy,e.shiftKey);
+   if(Number.isFinite(rotate))item.item.rotate=rotate;
   }else if(ctx.mode==='scale'){
-   const dx=p.x-W/2-ctx.px,dy=p.y-H/2+ctx.py,co=Math.cos(ctx.rotate),si=Math.sin(ctx.rotate);
-   const localX=co*dx-si*dy,localY=si*dx+co*dy;
-   const ratioX=Math.abs(ctx.localStartX)>0.0001?localX/ctx.localStartX:1;
-   const ratioY=Math.abs(ctx.localStartY)>0.0001?localY/ctx.localStartY:1;
-   let sx=Math.max(0.02,Math.min(32,ctx.sx*ratioX));
-   let sy=Math.max(0.02,Math.min(32,ctx.sy*ratioY));
-   if(e.shiftKey){const uniform=Math.max(0.02,Math.min(32,Math.min(sx/ctx.sx,sy/ctx.sy)));
-    sx=Math.max(0.02,Math.min(32,ctx.sx*uniform));sy=Math.max(0.02,Math.min(32,ctx.sy*uniform));}
-   sx=Math.round(sx*1000)/1000;sy=Math.round(sy*1000)/1000;
-   if(item.group!=='window'||!windowGeometryError({...item.item,sx,sy})){item.item.sx=sx;item.item.sy=sy;}
+   const core=clock();
+   if(core.editor_transform_scale(p.wx,p.wy,e.shiftKey)){
+    const sx=core.editor_transform_scale_value(0),sy=core.editor_transform_scale_value(1);
+    if(item.group!=='window'||!windowGeometryError({...item.item,sx,sy})){item.item.sx=sx;item.item.sy=sy;}
+   }
   }else{
    const dx=p.wx-ctx.start.wx,dy=p.wy-ctx.start.wy;
    const aligned=snapPosition(item,ctx.px+dx,ctx.py+dy);
