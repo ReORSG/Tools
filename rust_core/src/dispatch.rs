@@ -93,7 +93,7 @@ pub fn invoke(request: &Value) -> Result<Value> {
                 items.as_ref(),
             ))
         }
-        "quest.index_reorder" => as_json(quest_index::reorder(
+        "quest.index_reorder" => quest_index::reorder_output(quest_index::reorder(
             &typed::<Vec<quest_index::FileEntry>>(&v["entries"])?,
             &typed(&v["titles"])?,
             &typed::<Vec<String>>(&v["ordered_paths"])?,

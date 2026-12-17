@@ -6,11 +6,9 @@ identical quest bytes under new numeric names; title metadata follows content.
 """
 from __future__ import annotations
 
-from engines.json_encoding import compact_json_bytes as _json_bytes
 from engines.quest.quest_core import QuestError
 
 import hashlib
-import json
 import os
 import re
 import tempfile
@@ -19,6 +17,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .storage import StorageError, read_bytes, safe_relative
+from . import tools_core
 
 QUEST_FOLDER = 'out/quest'
 TITLE_FILE = 'out/.development_tool_suite/quest_titles.json'
@@ -27,7 +26,6 @@ QUEST_PATTERN = re.compile(r'(0|[1-9][0-9]*)\.json\Z')
 MAX_QUEST_ID = 4_294_967_295
 MAX_FILES = 50_000
 MAX_FILE_SIZE = 5 * 1024 * 1024
-MAX_TITLE_LENGTH = 80
 MAX_TITLE_FILE_BYTES = 5 * 1024 * 1024
 
 
@@ -55,36 +53,11 @@ def _titles(root: Path) -> dict[str, str]:
     file = _title_path(root)
     if not file.exists():
         return {}
-    if file.stat().st_size > MAX_TITLE_FILE_BYTES:
-        raise StorageError('クエスト表示名の保存ファイルが大きすぎます。')
     try:
-        doc = json.loads(file.read_text(encoding='utf-8'))
+        content = read_bytes(root, TITLE_FILE, MAX_TITLE_FILE_BYTES).decode('utf-8')
+        return tools_core.call('quest.titles', {'content': content})
     except (UnicodeError, ValueError) as exc:
         raise StorageError('クエスト表示名ファイルの形式が不正です。') from exc
-    if not isinstance(doc, dict) or doc.get('schema_version') != 1 or not isinstance(doc.get('titles'), dict):
-        raise StorageError('クエスト表示名ファイルの形式が不正です。')
-    result = {}
-    for key, title in doc['titles'].items():
-        if not isinstance(key, str) or not key.isdecimal() or not isinstance(title, str):
-            raise StorageError('クエスト表示名の登録内容が不正です。')
-        result[key] = _validate_title(title)
-    return result
-
-
-def _validate_title(value: str) -> str:
-    if not isinstance(value, str):
-        raise StorageError('表示名には文字列を指定してください。')
-    title = value.strip()
-    if len(title) > MAX_TITLE_LENGTH or any(ord(char) < 32 or ord(char) == 127 for char in title):
-        raise StorageError(f'表示名は改行を含まない{MAX_TITLE_LENGTH}文字以内で指定してください。')
-    return title
-
-
-def _save_titles(root: Path, titles: dict[str, str]) -> None:
-    payload = _json_bytes({'schema_version': 1, 'titles': dict(sorted(titles.items(), key=lambda x: int(x[0])))})
-    if len(payload) > MAX_TITLE_FILE_BYTES:
-        raise StorageError('表示名が保存容量の上限を超えています。')
-    _atomic_bytes(_title_path(root), payload)
 
 
 def _scan(root: Path) -> tuple[list[dict], list[str]]:
@@ -113,17 +86,9 @@ def _scan(root: Path) -> tuple[list[dict], list[str]]:
     return found, sorted(skipped)
 
 
-def quest_index(root: Path) -> dict:
+def _index_input(root: Path) -> dict:
     found, skipped = _scan(root)
     names = _titles(root)
-    for entry in found:
-        entry['title'] = names.get(str(entry['id']), '')
-    # The revision protects both files and editor-only titles against external changes.
-    fingerprint = _json_bytes({'files': found, 'titles': names})
-    revision = hashlib.sha256(fingerprint).hexdigest()
-    next_id = (found[-1]['id'] + 1) if found else 1
-    if next_id > MAX_QUEST_ID:
-        next_id = None
     from . import quest_routes
     route_file = safe_relative(root, quest_routes.ROUTE_PATH)
     # If a dictionary is corrupt, fail closed for reordering, but retain access to Quest editing.
@@ -133,51 +98,33 @@ def quest_index(root: Path) -> dict:
             locked = bool(quest_routes.parse(read_bytes(root, quest_routes.ROUTE_PATH, quest_routes.MAX_BYTES)))
         except (ValueError, OSError, QuestError):
             locked = True
-    return {'items': found, 'files': found, 'next_id': next_id,
-            'revision': revision, 'unmanaged_files': skipped, 'reorder_locked': locked}
+    return {'entries': found, 'titles': names, 'unmanaged_files': skipped, 'locked': locked}
+
+
+def quest_index(root: Path) -> dict:
+    return tools_core.call('quest.index', _index_input(root))
 
 
 def set_quest_title(root: Path, *, quest_id: int, title: str, revision: str) -> dict:
-    index = quest_index(root)
-    if revision != index['revision']:
-        raise StorageError('クエスト一覧が別の操作で変更されました。再読込してください。')
-    if type(quest_id) is not int or not any(entry['id'] == quest_id for entry in index['items']):
-        raise StorageError('対象のクエストIDが見つかりません。')
-    title = _validate_title(title)
-    current = _titles(root)
-    if title:
-        current[str(quest_id)] = title
-    else:
-        current.pop(str(quest_id), None)
-    _save_titles(root, current)
+    plan = tools_core.call('quest.title_plan', {**_index_input(root), 'id': quest_id,
+                                               'title': title, 'revision': revision})
+    _atomic_bytes(_title_path(root), plan['content'].encode('utf-8'))
     return quest_index(root)
 
 
 def reorder_quests(root: Path, *, ordered_paths: list[str], revision: str) -> dict:
-    index = quest_index(root)
+    data = _index_input(root)
+    index = tools_core.call('quest.index', data)
     entries = index['items']
     originals = [entry['path'] for entry in entries]
-    if not isinstance(ordered_paths, list) or len(ordered_paths) != len(originals) or \
-            any(not isinstance(path, str) for path in ordered_paths) or \
-            len(set(ordered_paths)) != len(ordered_paths) or set(ordered_paths) != set(originals):
-        raise StorageError('並べ替え対象のクエスト一覧が一致しません。再読込してください。')
     if revision != index['revision']:
         raise StorageError('クエストファイルが外部で変更されました。再読込してください。')
-    if not entries:
+    if not entries and ordered_paths == []:
         return quest_index(root)
-    mappings = {path: f'{QUEST_FOLDER}/{i + 1}.json' for i, path in enumerate(ordered_paths)}
-    names = _titles(root)
-    new_names = {}
-    old_ids = {item['path']: item['id'] for item in entries}
-    for i, old in enumerate(ordered_paths, 1):
-        title = names.get(str(old_ids[old]), '')
-        if title:
-            new_names[str(i)] = title
-    if all(path == mappings[path] for path in originals) and new_names == names:
+    plan = tools_core.call('quest.index_reorder', {**data, 'ordered_paths': ordered_paths})
+    if not plan['changed']:
         return quest_index(root)
-    # Existing explicit bindings must never silently follow renumbered content.
-    if index['reorder_locked']:
-        raise StorageError('Quest遷移辞書が登録済みまたは確認不能のため、QuestIDの一括再採番はできません。')
+    mappings = plan['mappings']
     # Prepare durable backups of every source before replacing any quest file.
     identifier = datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S_') + uuid.uuid4().hex[:10]
     backup_dir = safe_relative(root, f'{BACKUP_FOLDER}/{identifier}/.anchor').parent
@@ -185,35 +132,32 @@ def reorder_quests(root: Path, *, ordered_paths: list[str], revision: str) -> di
     source_bytes: dict[str, bytes] = {}
     for entry in entries:
         path = entry['path']
-        data = safe_relative(root, path, must_exist=True).read_bytes()
-        if hashlib.sha256(data).hexdigest() != entry['sha256']:
+        source = safe_relative(root, path, must_exist=True).read_bytes()
+        if hashlib.sha256(source).hexdigest() != entry['sha256']:
             raise StorageError('クエストファイルが外部で変更されました。再読込してください。')
-        source_bytes[path] = data
+        source_bytes[path] = source
         with (backup_dir / Path(path).name).open('xb') as f:
-            f.write(data)
+            f.write(source)
             f.flush()
             os.fsync(f.fileno())
     # Drafts are addressed by the old filename; preserve their edit sessions
     # alongside the authored JSON and retarget them by the new numeric ID.
-    from .drafts import draft_name
     draft_sources = {}
     draft_targets = {}
     for old in ordered_paths:
-        draft_rel = 'out/' + draft_name('quest', old)
+        draft_rel = plan['draft_paths'][old]
         draft_path = safe_relative(root, draft_rel)
         if draft_path.is_file():
             content = draft_path.read_bytes()
             if len(content) > 12 * 1024 * 1024:
                 raise StorageError('クエストの復旧データが大きすぎます。')
             try:
-                doc = json.loads(content.decode('utf-8'))
+                remapped = tools_core.call('draft.remap_quest', {'content': content.decode('utf-8'),
+                                                                 'from': old, 'to': mappings[old]})
             except (UnicodeError, ValueError) as exc:
                 raise StorageError('クエストの復旧データが不正です。') from exc
-            if not isinstance(doc, dict) or doc.get('tool') != 'quest' or doc.get('source_path') != old:
-                raise StorageError('クエストの復旧データの参照先が一致しません。')
             draft_sources[draft_rel] = content
-            doc['source_path'] = mappings[old]
-            draft_targets['out/' + draft_name('quest', mappings[old])] = _json_bytes(doc)
+            draft_targets[remapped['to']] = remapped['content'].encode('utf-8')
     for draft_rel, content in draft_sources.items():
         with (backup_dir / Path(draft_rel).name).open('xb') as f:
             f.write(content)
@@ -234,7 +178,7 @@ def reorder_quests(root: Path, *, ordered_paths: list[str], revision: str) -> di
             dest = safe_relative(root, mappings[old])
             started_writing = True
             _atomic_bytes(dest, source_bytes[old])
-        _save_titles(root, new_names)
+        _atomic_bytes(_title_path(root), plan['content'].encode('utf-8'))
         for path, content in draft_targets.items():
             _atomic_bytes(safe_relative(root, path), content)
         for obsolete_draft in set(draft_sources) - set(draft_targets):

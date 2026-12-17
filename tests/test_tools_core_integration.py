@@ -7,10 +7,12 @@ import io
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from server import master_effect_dictionary as dictionary
 from server import quest_random_presets as presets
 from server import formation_csv
+from server import quest_index, tools_core
 
 
 class EffectDictionaryIntegration(unittest.TestCase):
@@ -79,6 +81,62 @@ class FormationIntegration(unittest.TestCase):
         published = formation_csv.normalize_formation_csv(raw.getvalue(), protect_formulas=False,
                                                            require_sequential_ids=False)
         self.assertEqual(list(csv.reader(io.StringIO(published.decode('utf-8-sig'))))[1][:2], ['42', '=Test'])
+
+
+class QuestIndexIntegration(unittest.TestCase):
+    def test_title_reorder_draft_remap_and_lock(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            folder = root / 'out/quest'
+            folder.mkdir(parents=True)
+            first, second = b'{"first":1}\n', b'{"second":2}\n'
+            (folder / '10.json').write_bytes(first)
+            (folder / '42.json').write_bytes(second)
+            (folder / 'notes.json').write_text('{}', encoding='utf-8')
+            index = quest_index.quest_index(root)
+            self.assertEqual([entry['id'] for entry in index['items']], [10, 42])
+            self.assertEqual(index['next_id'], 43)
+            self.assertEqual(index['unmanaged_files'], ['notes.json'])
+            index = quest_index.set_quest_title(root, quest_id=42, title='第二', revision=index['revision'])
+            self.assertEqual(index['items'][1]['title'], '第二')
+            old = 'out/quest/42.json'
+            draft = tools_core.call('draft.create', {'tool': 'quest', 'path': old, 'data': {'edited': True},
+                                                   'source_sha256': index['items'][1]['sha256'], 'saved_at': 'synthetic'})
+            draft_path = root / 'out' / draft['name']
+            draft_path.parent.mkdir(parents=True)
+            draft_path.write_text(draft['content'], encoding='utf-8')
+            order = [old, 'out/quest/10.json']
+            original_atomic = quest_index._atomic_bytes
+            calls = 0
+
+            def fail_once(path, content):
+                nonlocal calls
+                calls += 1
+                if calls == 2:
+                    raise OSError('synthetic failure')
+                return original_atomic(path, content)
+
+            with patch.object(quest_index, '_atomic_bytes', side_effect=fail_once):
+                with self.assertRaises(OSError):
+                    quest_index.reorder_quests(root, ordered_paths=order, revision=index['revision'])
+            self.assertEqual((folder / '10.json').read_bytes(), first)
+            self.assertEqual((folder / '42.json').read_bytes(), second)
+            self.assertTrue(draft_path.exists())
+            self.assertFalse((folder / '1.json').exists())
+            updated = quest_index.reorder_quests(root, ordered_paths=order, revision=index['revision'])
+            self.assertEqual((folder / '1.json').read_bytes(), second)
+            self.assertEqual((folder / '2.json').read_bytes(), first)
+            self.assertEqual(updated['items'][0]['title'], '第二')
+            self.assertFalse(draft_path.exists())
+            new_path = tools_core.call('draft.name', {'tool': 'quest', 'path': 'out/quest/1.json'})
+            self.assertEqual(json.loads((root / 'out' / new_path).read_bytes())['source_path'], 'out/quest/1.json')
+            route_path = root / 'out/data/quest/quest_routes.json'
+            route_path.parent.mkdir(parents=True)
+            route_path.write_text('{"route":1}', encoding='utf-8')
+            locked = quest_index.quest_index(root)
+            self.assertTrue(locked['reorder_locked'])
+            with self.assertRaises(ValueError):
+                quest_index.reorder_quests(root, ordered_paths=['out/quest/2.json', 'out/quest/1.json'], revision=locked['revision'])
 
 
 if __name__ == '__main__':

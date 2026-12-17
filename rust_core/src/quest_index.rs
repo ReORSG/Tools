@@ -19,6 +19,30 @@ pub struct ReorderPlan {
     pub titles: BTreeMap<String, String>,
     pub changed: bool,
 }
+
+pub fn reorder_output(plan: ReorderPlan) -> Result<serde_json::Value> {
+    use serde_json::{json, Map, Value};
+    let mut titles = plan.titles.iter().collect::<Vec<_>>();
+    titles.sort_by_key(|(id, _)| id.parse::<u32>().unwrap_or(u32::MAX));
+    let names: Map<String, Value> = titles
+        .into_iter()
+        .map(|(id, title)| (id.clone(), json!(title)))
+        .collect();
+    let content = title_content(&names)?;
+    let drafts: BTreeMap<_, _> = plan
+        .mappings
+        .keys()
+        .map(|old| {
+            Ok((
+                old.clone(),
+                format!("out/{}", crate::drafts::name("quest", old)?),
+            ))
+        })
+        .collect::<Result<_>>()?;
+    Ok(
+        json!({"mappings":plan.mappings,"titles":plan.titles,"changed":plan.changed,"content":content,"draft_paths":drafts}),
+    )
+}
 pub fn parse_file_name(name: &str) -> Option<u32> {
     name.strip_suffix(".json")
         .and_then(|s| canonical(s, 0, u32::MAX as u64).ok())
@@ -166,10 +190,15 @@ pub fn title_plan(
         .into_iter()
         .map(|(k, v)| (k.clone(), json!(v)))
         .collect();
-    let content = serde_json::to_string(&json!({"schema_version":1,"titles":names}))
+    let content = title_content(&names)?;
+    Ok(json!({"titles":names,"content":content,"index":index(entries,&names,unmanaged,locked)?}))
+}
+
+fn title_content(names: &serde_json::Map<String, serde_json::Value>) -> Result<String> {
+    let content = serde_json::to_string(&serde_json::json!({"schema_version":1,"titles":names}))
         .map_err(|e| e.to_string())?;
     if content.len() > quest::MAX_BYTES {
         return Err("表示名ファイル上限超過".into());
     }
-    Ok(json!({"titles":names,"content":content,"index":index(entries,&names,unmanaged,locked)?}))
+    Ok(content)
 }
