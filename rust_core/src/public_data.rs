@@ -63,6 +63,85 @@ fn display(doc: &Value, group: &str, fields: &[&str], ids: &BTreeSet<u32>) -> Re
     }
     Ok(())
 }
+pub fn validate_display(raw: &[u8], kind: &str, ids: &BTreeSet<u32>) -> Result<()> {
+    let (group, fields) = match kind {
+        "character" => ("characters", &["animationeffect"][..]),
+        "skill" => ("skills", &["voice", "skillcost"][..]),
+        _ => return Err("Invalid display data kind".into()),
+    };
+    display(&quest::parse(raw)?, group, fields, ids)
+}
+
+pub fn publish_quest(
+    raw: &[u8],
+    quest_id: u32,
+    skills: &BTreeSet<u32>,
+    items: &BTreeSet<u32>,
+) -> Result<Option<String>> {
+    let mut doc = quest::parse(raw).map_err(|error| format!("QUEST_STRUCTURE: {error}"))?;
+    let mut changed = false;
+    if let Some(statuses) = doc["enemy_status"].as_object_mut() {
+        for (id, status) in statuses {
+            if !status.is_object() {
+                continue;
+            }
+            let mut resolved = [0; 2];
+            for (index, field) in ["skill1", "skill2"].into_iter().enumerate() {
+                let label = format!("Quest {quest_id}/EnemyID {id}/{field}: {}", status[field]);
+                let value = quest::public_skill_id(&status[field])
+                    .map_err(|error| format!("{label}: {error}"))?;
+                if value != 0 && !skills.contains(&value) {
+                    return Err(format!("{label}: Skill Master ID missing"));
+                }
+                resolved[index] = value;
+            }
+            if resolved[0] != 0 && resolved[0] == resolved[1] {
+                return Err(format!(
+                    "Quest {quest_id}/EnemyID {id}/skill2: \u{91cd}\u{8907} Skill ID {}",
+                    resolved[1]
+                ));
+            }
+            for (field, value) in ["skill1", "skill2"].into_iter().zip(resolved) {
+                changed |= status[field].is_string();
+                status[field] = json!(value);
+            }
+        }
+    }
+    let serialized = quest::serialize(&doc).map_err(|error| format!("QUEST_STRUCTURE: {error}"))?;
+    let findings = quest::references(&doc, None, Some(skills), Some(items));
+    if let Some(finding) = findings.iter().find(|f| f.severity == "reference_error") {
+        return Err(format!(
+            "Quest {quest_id}{}: Offline Item ID: {}",
+            finding.path, finding.message
+        ));
+    }
+    Ok(changed.then_some(serialized))
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct ManifestEntry {
+    pub path: String,
+    pub kind: String,
+    pub size_bytes: usize,
+    pub sha256: String,
+}
+pub fn manifest(mut files: Vec<ManifestEntry>) -> Result<Value> {
+    files.sort_by(|a, b| a.path.cmp(&b.path));
+    let mut paths = BTreeSet::new();
+    for file in &files {
+        if !tool_catalog::relative_path(&file.path)
+            || !resource::valid_digest(&file.sha256)
+            || !paths.insert(&file.path)
+        {
+            return Err("Invalid or duplicate manifest entry".into());
+        }
+    }
+    for file in &mut files {
+        file.path = format!("./assets/{}", file.path);
+    }
+    Ok(json!({"schema_version":1,"files":files}))
+}
+
 pub fn collect(
     input: &BTreeMap<String, Vec<u8>>,
     opts: &Options,
@@ -201,43 +280,17 @@ pub fn collect(
             return Err("Quest JSONなし".into());
         }
         for path in paths {
-            crate::quest_index::parse_file_name(&path[10..]).ok_or("非正規Questファイル名")?;
+            let id =
+                crate::quest_index::parse_file_name(&path[10..]).ok_or("Invalid Quest filename")?;
             let raw = read(path, quest::MAX_BYTES)?;
-            let mut doc = quest::parse(raw)?;
-            let mut changed = false;
-            if let Some(s) = doc["enemy_status"].as_object_mut() {
-                for (_, status) in s {
-                    if !status.is_object() {
-                        continue;
-                    }
-                    let a = quest::public_skill_id(&status["skill1"])?;
-                    let b = quest::public_skill_id(&status["skill2"])?;
-                    if a != 0 && (a == b || !ids["skill"].contains(&a))
-                        || b != 0 && !ids["skill"].contains(&b)
-                    {
-                        return Err("Quest Skill参照不正".into());
-                    }
-                    for (k, id) in [("skill1", a), ("skill2", b)] {
-                        changed |= status[k].is_string();
-                        status[k] = json!(id);
-                    }
-                }
-            }
-            let serialized = quest::serialize(&doc)?;
-            let findings =
-                quest::references(&doc, None, Some(&ids["skill"]), Some(&ids["offline_item"]));
-            if findings.iter().any(|x| x.severity == "reference_error") {
-                return Err(format!("{path}: Quest参照不正"));
-            }
+            let serialized = publish_quest(raw, id, &ids["skill"], &ids["offline_item"])?;
             add(
                 &mut out,
                 &mut kinds,
                 &path[4..],
-                if changed {
-                    serialized.into_bytes()
-                } else {
-                    raw.clone()
-                },
+                serialized
+                    .map(String::into_bytes)
+                    .unwrap_or_else(|| raw.clone()),
                 Some("quest_json"),
             )?;
         }
@@ -294,12 +347,20 @@ pub fn collect(
             None,
         )?;
     }
-    let files:Vec<_>=kinds.iter().map(|(p,k)|{let b=&out[p];json!({"path":format!("./assets/{p}"),"kind":k,"size_bytes":b.len(),"sha256":resource::sha256(b)})}).collect();
+    let files = kinds
+        .iter()
+        .map(|(path, kind)| ManifestEntry {
+            path: path.clone(),
+            kind: kind.clone(),
+            size_bytes: out[path].len(),
+            sha256: resource::sha256(&out[path]),
+        })
+        .collect();
     add(
         &mut out,
         &mut kinds,
         MANIFEST,
-        compact(&json!({"schema_version":1,"files":files}))?,
+        compact(&manifest(files)?)?,
         None,
     )?;
     Ok(Plan {

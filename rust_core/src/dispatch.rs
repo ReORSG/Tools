@@ -313,6 +313,21 @@ pub fn invoke(request: &Value) -> Result<Value> {
             text(v, "kind")?,
             typed(&v["id"])?,
         ),
+        "public.display" => {
+            crate::public_data::validate_display(
+                text(v, "content")?.as_bytes(),
+                text(v, "kind")?,
+                &typed(&v["ids"])?,
+            )?;
+            Ok(json!({"valid":true}))
+        }
+        "public.quest" => as_json(crate::public_data::publish_quest(
+            text(v, "content")?.as_bytes(),
+            typed(&v["id"])?,
+            &typed(&v["skill_ids"])?,
+            &typed(&v["item_ids"])?,
+        )?),
+        "public.manifest" => crate::public_data::manifest(typed(&v["files"])?),
         "public.collect" => as_json(crate::public_data::collect(
             &typed(&v["input_bytes"])?,
             &typed(&v["options"])?,

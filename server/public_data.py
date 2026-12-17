@@ -7,8 +7,8 @@ import re
 from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
 
-from engines.quest.quest_core import parse_json_bytes, serialize_quest, sorted_waves, resolve_public_skill_id
-from . import character_master, extra_masters, formation_csv, gacha_tables, json_contract, asset_dictionary, quest_routes
+from engines.quest.quest_core import parse_json_bytes, QuestError
+from . import character_master, extra_masters, formation_csv, gacha_tables, asset_dictionary, quest_routes, tools_core
 from .master_paths import default_master_path
 from .storage import read_bytes, safe_relative, sha256
 
@@ -19,69 +19,8 @@ DICTIONARY_HASH_NAME = 'asset_dictionary_sha256.json'
 
 
 
-def _json(root, path):
-    raw = read_bytes(root, path)
-    return parse_json_bytes(raw), raw
-
-
 def _canonical_key(key, low=0, high=U32):
     return type(key) is str and re.fullmatch(r'0|[1-9][0-9]{0,9}', key) is not None and low <= int(key) <= high
-
-
-def _display(root, path, group, fields, allowed_ids):
-    doc, raw = _json(root, path)
-    json_contract.keys(doc, ('schema_version', group), path)
-    if not json_contract.integer(doc['schema_version'], 1, 1) or type(doc[group]) is not dict:
-        raise ValueError(f'{path}: Schemaが不正です。')
-    for ident, row in doc[group].items():
-        if not _canonical_key(ident) or int(ident) not in allowed_ids:
-            raise ValueError(f'{path}: 未知のID {ident}')
-        json_contract.keys(row, fields, f'{path}/{ident}')
-        for key in fields:
-            low = -2**31 if key == 'animationeffect' else 0
-            if not json_contract.integer(row[key], low, 2**31-1):
-                raise ValueError(f'{path}/{ident}/{key}: {low}～2147483647の整数が必要です。')
-    return raw
-
-
-def _convert_quest_skills(doc, quest_id, skills):
-    changed = False
-    statuses = doc.get('enemy_status') if type(doc) is dict else None
-    if type(statuses) is not dict:
-        return changed  # The structural validator reports missing/invalid enemy_status.
-    for ident, status in statuses.items():
-        if type(status) is not dict:
-            continue
-        resolved = []
-        for field in ('skill1', 'skill2'):
-            value = status.get(field)
-            label = f'Quest {quest_id}/EnemyID {ident}/{field}: {value!r}'
-            try:
-                skill_id = resolve_public_skill_id(value)
-            except ValueError as error:
-                raise ValueError(f'{label}: {error}') from None
-            if skill_id != 0 and skill_id not in skills:
-                raise ValueError(f'{label}: Skill Masterに解決できません。')
-            resolved.append(skill_id)
-        if resolved[0] != 0 and resolved[0] == resolved[1]:
-            raise ValueError(f"Quest {quest_id}/EnemyID {ident}/skill2: {status['skill2']!r}: 同一非ゼロSkill ID {resolved[1]} の重複です。")
-        for field, skill_id in zip(('skill1', 'skill2'), resolved):
-            changed |= type(status[field]) is str
-            status[field] = skill_id
-    return changed
-
-
-def _quest_refs(doc, quest_id, items):
-    for index, row in enumerate(doc["clear_rewards"]):
-        if row["item_id"] not in items:
-            raise ValueError(f'Quest {quest_id}/clear_rewards/{index}: 未知のOffline Item ID {row["item_id"]}')
-    for wave in sorted_waves(doc):
-        p = doc[wave]['placement']
-        placements = p['slots'].values() if p['mode'] == 'fixed' else p['candidates']
-        for enemy in placements:
-            for item in enemy['drop']:
-                if not _canonical_key(item, 1) or int(item) not in items:
-                    raise ValueError(f'Quest {quest_id}/{wave}: 未知のOffline Item ID {item}')
 
 
 def collect(root: Path, *, include_quests=False, include_gacha=False, include_dictionaries=False):
@@ -125,10 +64,11 @@ def collect(root: Path, *, include_quests=False, include_gacha=False, include_di
     # Public display values are the parsed source strings, not re-escaped text.
     normalized = formation_csv.normalize_formation_csv(read(path).decode('utf-8-sig'), protect_formulas=False, require_sequential_ids=False)
     add(path.removeprefix('out/'), normalized, 'formation_csv')
-    for group, kind, fields in (('characters', 'character', ('animationeffect',)), ('skills', 'skill', ('voice', 'skillcost'))):
+    for kind in ('character', 'skill'):
         path = f'out/data/{kind}/{kind}_quest_display.json'
         if safe_relative(root, path).is_file():
-            raw = _display(root, path, group, fields, masters[kind]);sources[path] = sha256(raw)
+            raw = read(path, 5 * 1024 * 1024)
+            tools_core.call('public.display', {'content': raw.decode('utf-8-sig'), 'kind': kind, 'ids': sorted(masters[kind])})
             add(path.removeprefix('out/'), raw, kind + '_quest_display_json')
     if include_gacha:
         for kind, name in gacha_tables.KIND_FILE.items():
@@ -147,11 +87,14 @@ def collect(root: Path, *, include_quests=False, include_gacha=False, include_di
             ident = int(file.stem)
             path = 'out/quest/'+file.name
             raw = read(path)
-            doc = parse_json_bytes(raw)
-            converted = _convert_quest_skills(doc, ident, masters['skill'])
-            serialize_quest(doc)
-            _quest_refs(doc, ident, masters['offline_item'])
-            add(path.removeprefix('out/'), serialize_quest(doc) if converted else raw, 'quest_json')
+            try:
+                content = tools_core.call('public.quest', {'content': raw.decode('utf-8-sig'), 'id': ident,
+                                                           'skill_ids': sorted(masters['skill']), 'item_ids': sorted(masters['offline_item'])})
+            except ValueError as error:
+                if str(error).startswith('QUEST_STRUCTURE:'):
+                    raise QuestError(str(error).removeprefix('QUEST_STRUCTURE: ')) from error
+                raise
+            add(path.removeprefix('out/'), content.encode('utf-8') if content is not None else raw, 'quest_json')
         # Routes are a separate Client Build asset, not an eleventh user dictionary.
         if safe_relative(root, quest_routes.ROUTE_PATH).exists():
             raw = read(quest_routes.ROUTE_PATH, quest_routes.MAX_BYTES)
@@ -175,10 +118,11 @@ def collect(root: Path, *, include_quests=False, include_gacha=False, include_di
             entries.append({'path': relative, 'sha256': sha256(data)})
         add(DICTIONARY_HASH_NAME, _json_bytes({'files': entries}))
     # The manifest describes exactly the managed files in this export, not a full Release.
-    add(MANIFEST_NAME, _json_bytes({'schema_version': 1, 'files': [
-        {'path': './assets/' + path, 'kind': kinds[path], 'size_bytes': len(output[path]),
-         'sha256': sha256(output[path])} for path in sorted(kinds)
-    ]}))
+    manifest = tools_core.call('public.manifest', {'files': [
+        {'path': path, 'kind': kinds[path], 'size_bytes': len(output[path]), 'sha256': sha256(output[path])}
+        for path in kinds
+    ]})
+    add(MANIFEST_NAME, _json_bytes(manifest))
     # Recheck source revisions before emitting a bundle; no writes to sources.
     for path, digest in sources.items():
         if sha256(read_bytes(root, path)) != digest:
