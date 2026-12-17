@@ -1176,10 +1176,11 @@ const SceneStudio=(()=>{
     else{ctx.moveTo(0,H/2-guide.value);ctx.lineTo(W,H/2-guide.value)}ctx.stroke()}ctx.restore()}
   if(editor)drawScrollOverlays(ctx);
   if(editor&&marquee){
-   const x=Math.min(marquee.start.x,marquee.end.x),y=Math.min(marquee.start.y,marquee.end.y);
+   const core=clock();core.editor_marquee_rect(marquee.start.x,marquee.start.y,marquee.end.x,marquee.end.y);
+   const rect=Array.from({length:4},(_,index)=>core.editor_marquee_rect_value(index));
    ctx.save();ctx.fillStyle='#76b8f12c';ctx.strokeStyle='#7dc6fe';ctx.lineWidth=2;
-   ctx.setLineDash([9,6]);ctx.fillRect(x,y,Math.abs(marquee.start.x-marquee.end.x),Math.abs(marquee.start.y-marquee.end.y));
-   ctx.strokeRect(x,y,Math.abs(marquee.start.x-marquee.end.x),Math.abs(marquee.start.y-marquee.end.y));ctx.restore();
+   ctx.setLineDash([9,6]);ctx.fillRect(...rect);
+   ctx.strokeRect(...rect);ctx.restore();
   }
   ctx.restore();
   if(editor){const label=el('coordinates');if(label)label.textContent=`${W} × ${H} · 中心 (0, 0) · X右/Y上${Object.keys(scrollGroups()).length?" · スクロール枠：移動ラベルをドラッグ":""}`;}
@@ -1205,6 +1206,10 @@ const SceneStudio=(()=>{
   const core=clock();
   core.editor_camera(editor?zoom:1,editor?pan.x:0,editor?pan.y:0);
   return core;
+ }
+ function adjustEditorZoom(action){
+  zoom=clock().editor_camera_zoom(zoom,action);
+  el('zoom-label').textContent=Math.round(zoom*100)+'%';drawSoon();
  }
  function toCanvas(e,editor=true,canvas=e.currentTarget){
   const r=canvas.getBoundingClientRect(),core=setupEditorCamera(editor);
@@ -3239,9 +3244,9 @@ const SceneStudio=(()=>{
    marquee.end=toCanvas(e);drawSoon();return;
   }
   if(panDrag&&panDrag.id===e.pointerId){
-   const rect=el('edit').getBoundingClientRect();
-   pan.x=Math.max(-W,Math.min(W,panDrag.px+(e.clientX-panDrag.x)*W/(rect.width*zoom)));
-   pan.y=Math.max(-H,Math.min(H,panDrag.py+(e.clientY-panDrag.y)*H/(rect.height*zoom)));
+   const rect=el('edit').getBoundingClientRect(),core=clock();
+   pan.x=core.editor_camera_pan(panDrag.px,e.clientX-panDrag.x,rect.width,zoom,0);
+   pan.y=core.editor_camera_pan(panDrag.py,e.clientY-panDrag.y,rect.height,zoom,1);
    drawSoon();return;
   }
   if(!drag){if(!e.buttons)el('edit').style.cursor=scrollGroupHit(e,true)!==null?'grab':'crosshair';return;}
@@ -3876,8 +3881,8 @@ const SceneStudio=(()=>{
   el('preview-apply').onclick=()=>{const shown=previewSnapshot().visibleKeys;visible=new Set(normalized().filter(e=>!shown.has(e.key)).map(e=>e.key));editorPreviewSync=false;el('sync-preview').checked=false;drawLayers();drawSoon();notice('プレビューの表示状態を編集画面に反映しました（JSONは変更されません）。')};
   el('grid').checked=showGrid;el('snap').checked=snap;el('snap-align').checked=snapAlign;el('snap-gap').checked=snapGap;el('snap-size').value=String(snapStep);
   el('grid').onchange=e=>{showGrid=e.target.checked;drawSoon()};el('snap').onchange=e=>snap=e.target.checked;el('snap-align').onchange=e=>snapAlign=e.target.checked;el('snap-gap').onchange=e=>snapGap=e.target.checked;el('snap-size').onchange=e=>snapStep=Number(e.target.value);
-  el('zoom-out').onclick=()=>{zoom=Math.max(.25,zoom/1.25);el('zoom-label').textContent=Math.round(zoom*100)+'%';drawSoon()};
-  el('zoom-in').onclick=()=>{zoom=Math.min(4,zoom*1.25);el('zoom-label').textContent=Math.round(zoom*100)+'%';drawSoon()};
+  el('zoom-out').onclick=()=>adjustEditorZoom(0);
+  el('zoom-in').onclick=()=>adjustEditorZoom(1);
   el('fit').onclick=()=>{zoom=1;pan={x:0,y:0};el('zoom-label').textContent='100%';drawSoon()};
   el('edit').addEventListener('contextmenu',showSceneContextMenu);
   el('edit').addEventListener('pointerdown',pointerDown);
@@ -3891,7 +3896,7 @@ const SceneStudio=(()=>{
     for(const origin of drag.origins||[]){const target=normalized().find(x=>x.key===origin.key);if(target){target.item.px=origin.px;target.item.py=origin.py;}}
    }drag=null;panDrag=null;drawSoon();
   });
-  el('edit').addEventListener('wheel',e=>{if(e.ctrlKey){e.preventDefault();zoom=Math.max(.25,Math.min(4,zoom*(e.deltaY>0?0.9:1.1)));el('zoom-label').textContent=Math.round(zoom*100)+'%';drawSoon()}},{passive:false});
+  el('edit').addEventListener('wheel',e=>{if(e.ctrlKey){e.preventDefault();adjustEditorZoom(e.deltaY>0?2:3);}},{passive:false});
   el('preview-animation-toggle').onclick=()=>{previewAnimationPlaying=!previewAnimationPlaying;el('preview-animation-toggle').textContent=previewAnimationPlaying?'アニメ停止':'アニメ再生';if(previewAnimationPlaying)clock().preview_seek(performance.now(),animationFrame);};
   // Scroll groups are wheel-controlled viewports. Pointer drag is reserved for
   // clicking buttons/toggles and must never pan the contents of a group.

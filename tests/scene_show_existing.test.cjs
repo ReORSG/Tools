@@ -712,6 +712,33 @@ test('transform fields and new placement use the editor scale and grid limits',(
  assert.equal(core.editor_spawn_position(-400,10,1),-360);
  assert.ok(Number.isNaN(core.editor_spawn_position(10,0,0)));
 });
+test('editor camera pan and zoom preserve logical coordinates and marquee bounds',()=>{
+ const {editor}=setup(root({})),core=editor.clock();
+ assert.equal(core.editor_camera_pan(10,20,640,2,0),30);
+ assert.equal(core.editor_camera_pan(-10,20,180,2,1),30);
+ assert.equal(core.editor_camera_pan(1270,20,640,1,0),1280);
+ assert.equal(core.editor_camera_pan(-710,-20,180,1,1),-720);
+ assert.equal(core.editor_camera_zoom(1,0),0.8);
+ assert.equal(core.editor_camera_zoom(1,1),1.25);
+ assert.equal(core.editor_camera_zoom(1,2),0.9);
+ assert.equal(core.editor_camera_zoom(1,3),1.1);
+ assert.equal(core.editor_camera_zoom(0.25,0),0.25);
+ assert.equal(core.editor_camera_zoom(3.9,3),4);
+ core.editor_camera(2,30,30);
+ core.editor_client_pointer(350,190,0,0,640,360);
+ assert.deepEqual(Array.from({length:4},(_,i)=>core.editor_pointer_value(i)),[640,340,-0,20]);
+ core.editor_marquee_rect(660,390,620,360);
+ assert.deepEqual(Array.from({length:4},(_,i)=>core.editor_marquee_rect_value(i)),[620,360,40,30]);
+ const input=new TextEncoder().encode(JSON.stringify([[660,390],[620,360],[
+  [[0,0,1,1,0],[false,false],[-20,-20,20,20],null],
+  [[100,0,1,1,0],[false,false],[-20,-20,20,20],null]
+ ]]));
+ const ptr=core.preview_layout_buffer(input.length);
+ new Uint8Array(core.memory.buffer,ptr,input.length).set(input);
+ assert.equal(core.editor_marquee_pick(),1);
+ assert.equal(core.editor_marquee_index(0),0);
+});
+
 test('scroll editor handles and drag positions respect camera and grid bounds',()=>{
  const {editor}=setup(root({})),core=editor.clock();
  core.editor_camera(2,0,0);

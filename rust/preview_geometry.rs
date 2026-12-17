@@ -55,6 +55,7 @@ thread_local! {
     static POINTER: Cell<[f64; 4]> = const { Cell::new([0.0; 4]) };
     static RASTER_KEY: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
     static MARQUEE: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
+    static MARQUEE_RECT: Cell<[f64; 4]> = const { Cell::new([0.0; 4]) };
 }
 
 #[unsafe(no_mangle)]
@@ -96,6 +97,38 @@ pub extern "C" fn editor_camera(zoom: f64, pan_x: f64, pan_y: f64) {
 #[unsafe(no_mangle)]
 pub extern "C" fn editor_camera_value(index: usize) -> f64 {
     CAMERA.get().0[index]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn editor_camera_pan(
+    origin: f64,
+    client_delta: f64,
+    css_extent: f64,
+    zoom: f64,
+    axis: usize,
+) -> f64 {
+    let Some(&extent) = [SCENE_WIDTH, SCENE_HEIGHT].get(axis) else {
+        return f64::NAN;
+    };
+    // Pan = original pan + CSS displacement × logical extent / (CSS extent × zoom).
+    (origin + client_delta * extent / (css_extent * zoom)).clamp(-extent, extent)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn editor_camera_zoom(zoom: f64, action: u32) -> f64 {
+    const MIN_ZOOM: f64 = 0.25;
+    const MAX_ZOOM: f64 = 4.0;
+    const BUTTON_FACTOR: f64 = 1.25;
+    const WHEEL_OUT_FACTOR: f64 = 0.9;
+    const WHEEL_IN_FACTOR: f64 = 1.1;
+    // New zoom = current zoom × the input-specific factor, bounded to the editor range.
+    match action {
+        0 => (zoom / BUTTON_FACTOR).max(MIN_ZOOM),
+        1 => (zoom * BUTTON_FACTOR).min(MAX_ZOOM),
+        2 => (zoom * WHEEL_OUT_FACTOR).clamp(MIN_ZOOM, MAX_ZOOM),
+        3 => (zoom * WHEEL_IN_FACTOR).clamp(MIN_ZOOM, MAX_ZOOM),
+        _ => zoom,
+    }
 }
 
 pub(crate) fn editor_canvas_bounds() -> Option<[[f64; 2]; 2]> {
@@ -326,8 +359,7 @@ pub extern "C" fn editor_marquee_pick() -> i32 {
         else {
             return -1;
         };
-        let near: [f64; 2] = std::array::from_fn(|axis| start[axis].min(end[axis]));
-        let far: [f64; 2] = std::array::from_fn(|axis| start[axis].max(end[axis]));
+        let [near, far] = marquee_bounds(start, end);
         let picked: Vec<_> = nodes
             .into_iter()
             .enumerate()
@@ -354,6 +386,26 @@ pub extern "C" fn editor_marquee_pick() -> i32 {
         MARQUEE.replace(picked);
         count
     })
+}
+
+fn marquee_bounds(start: [f64; 2], end: [f64; 2]) -> [[f64; 2]; 2] {
+    // Selection bounds are the minimum and maximum of both pointer coordinates.
+    [
+        std::array::from_fn(|axis| start[axis].min(end[axis])),
+        std::array::from_fn(|axis| start[axis].max(end[axis])),
+    ]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn editor_marquee_rect(start_x: f64, start_y: f64, end_x: f64, end_y: f64) {
+    let [near, far] = marquee_bounds([start_x, start_y], [end_x, end_y]);
+    // Selection rectangle extent = far edge − near edge.
+    MARQUEE_RECT.set([near[0], near[1], far[0] - near[0], far[1] - near[1]]);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn editor_marquee_rect_value(index: usize) -> f64 {
+    MARQUEE_RECT.get()[index]
 }
 
 #[unsafe(no_mangle)]
