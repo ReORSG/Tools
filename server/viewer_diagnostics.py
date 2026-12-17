@@ -54,7 +54,7 @@ def render_pose(path: Path, root: Path, armature: str, motion: str, frame: int,
                 flip_uv_y: bool = False, flip_screen_y: bool = False,
                 hair_layer: str = 'original', hidden_names: str = '') -> bytes:
     """Safe diagnostic frame: pixel transforms unchanged in the source model."""
-        if hair_layer not in ('original', 'swap', 'front', 'back'):
+    if hair_layer not in ('original', 'swap', 'front', 'back'):
         raise ValueError('不明なレイヤー表示設定です。')
     model = bridge._cached_model(path, root, armature)
     movement = next((item for item in model.movements if item.name == motion), None)
