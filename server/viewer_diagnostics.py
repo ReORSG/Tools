@@ -54,8 +54,7 @@ def render_pose(path: Path, root: Path, armature: str, motion: str, frame: int,
                 flip_uv_y: bool = False, flip_screen_y: bool = False,
                 hair_layer: str = 'original', hidden_names: str = '') -> bytes:
     """Safe diagnostic frame: pixel transforms unchanged in the source model."""
-    import io
-    if hair_layer not in ('original', 'swap', 'front', 'back'):
+        if hair_layer not in ('original', 'swap', 'front', 'back'):
         raise ValueError('不明なレイヤー表示設定です。')
     model = bridge._cached_model(path, root, armature)
     movement = next((item for item in model.movements if item.name == motion), None)
@@ -82,6 +81,5 @@ def render_pose(path: Path, root: Path, armature: str, motion: str, frame: int,
             flip_uv_x=flip_uv_x, flip_uv_y=flip_uv_y,
             flip_screen_y=flip_screen_y, hair_layer=hair_layer, bone_draws=draws,
         )
-    with io.BytesIO() as sink:
-        image.save(sink, format='PNG')
-        return sink.getvalue()
+    from .raster_bridge import encode_png
+    return encode_png(image)

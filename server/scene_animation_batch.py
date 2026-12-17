@@ -9,7 +9,6 @@ Never trust paths from the cache key: resolve through scene_render._asset_path.
 from __future__ import annotations
 
 import base64
-import io
 import hashlib
 import json
 import os
@@ -32,7 +31,7 @@ MAX_PENDING = 3
 MAX_CACHE_BYTES = 192 * 1024 * 1024
 # Persistent, bounded cache: same source + same motion + same native pixels.
 # Version is bumped whenever raster semantics or the sheet layout change.
-CACHE_FORMAT_VERSION = 14
+CACHE_FORMAT_VERSION = 15
 MAX_DISK_CACHE_BYTES = 512 * 1024 * 1024
 MAX_DISK_ENTRY_BYTES = 96 * 1024 * 1024
 _EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix='scene_animation_cache')
@@ -184,13 +183,14 @@ def _page_layout(width: int, height: int, remaining: int) -> tuple[int, int]:
 
 
 def _encode_page(cells: list[Image.Image], width: int, height: int, layout: dict) -> dict:
-    page = Image.new('RGBA', tuple(layout['size']))
+    from . import raster_bridge
+    page = raster_bridge.compose(layout['size'], cells, [
+        (role, offset, cell.size, (0, 0, cell.width, cell.height), False)
+        for role, (cell, offset) in enumerate(zip(cells, layout['offsets']))
+    ])
     try:
-        for cell, offset in zip(cells, layout['offsets']):
-            page.paste(cell, tuple(offset))
-        stream = io.BytesIO()
-        page.save(stream, format='PNG', optimize=False, compress_level=1)
-        return {'image': 'data:image/png;base64,' + base64.b64encode(stream.getvalue()).decode('ascii'),
+        png = raster_bridge.encode_png(page)
+        return {'image': 'data:image/png;base64,' + base64.b64encode(png).decode('ascii'),
                 'tile_width': width, 'tile_height': height, 'columns': layout['columns'],
                 'start': layout['start'], 'count': layout['count']}
     finally:

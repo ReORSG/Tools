@@ -5,11 +5,9 @@ source files are never modified. Exports are created without overwriting files.
 """
 from __future__ import annotations
 
-import io
 import os
 import re
 from pathlib import Path
-from PIL import Image
 
 from . import bridge
 from .storage import safe_relative
@@ -29,10 +27,10 @@ def _safe_file_label(text: str) -> str:
 def save_png(root: Path, png: bytes, label: str) -> dict:
     if not isinstance(png, bytes) or len(png) > MAX_EXPORT_BYTES:
         raise ValueError('画像の容量が上限を超えています。')
-    with Image.open(io.BytesIO(png)) as image:
-        if image.format != 'PNG' or image.width * image.height > 40_000_000:
-            raise ValueError('PNG画像の形式が不正です。')
-        size = [image.width, image.height]
+    from .raster_bridge import decode
+    if not png.startswith(b'\x89PNG\r\n\x1a\n'):
+        raise ValueError('PNG image format is invalid')
+    size = decode(png, metadata_only=True)
     name = _safe_file_label(label)
     folder = safe_relative(root, EXPORT_FOLDER + '/marker').parent
     folder.mkdir(parents=True, exist_ok=True)
@@ -58,9 +56,8 @@ def export_sprite(root: Path, source: Path, name: str) -> dict:
     if frame is None:
         raise ValueError('選択したSpriteがありません。')
     image = viewer_core.extract_sprite(atlas.image, frame)
-    with io.BytesIO() as sink:
-        image.save(sink, 'PNG')
-        data = sink.getvalue()
+    from .raster_bridge import encode_png
+    data = encode_png(image)
     return save_png(root, data, source.stem + '_' + name)
 
 

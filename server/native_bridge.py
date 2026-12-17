@@ -8,7 +8,6 @@ from __future__ import annotations
 from engines.json_encoding import compact_json_bytes as _json_bytes
 
 import base64
-import io
 import json
 import threading
 from pathlib import Path
@@ -829,16 +828,11 @@ class NativeBridge:
             obj = _obj(data)
             return scene_animation_info(root, _obj(obj.get('entry')))
         if operation == '/api/image':
-            from PIL import Image
+            from . import raster_bridge
             path = _q(query, 'path')
-            source = self._checked('image', path, must_exist=True)
-            with Image.open(io.BytesIO(read_bytes(root, path))) as image:
-                _require(image.width * image.height <= 40_000_000, '画像が大きすぎます。')
-                resized = image.convert('RGBA')
-            resized.thumbnail((1000, 800))
-            output = io.BytesIO()
-            resized.save(output, 'PNG')
-            return output.getvalue()
+            self._checked('image', path, must_exist=True)
+            image = raster_bridge.decode(read_bytes(root, path))
+            return raster_bridge.encode_png(raster_bridge.resize(image, (1000, 800), cubic=True, thumbnail=True))
 
         if operation == '/api/demo/quest':
             filename = Path(__file__).resolve().parents[1] / 'tests/fixtures/quest/101.json'

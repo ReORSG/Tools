@@ -193,7 +193,8 @@ def _old_image(root: Path, reference: str, record: dict):
         raise ValueError('旧生成PNGの容量が上限を超えています。')
     if path.suffix.lower() != '.png':
         raise ValueError('生成PNG以外は自動変換できません。')
-    with Image.open(path) as decoded:
+    from .raster_bridge import open_image
+    with open_image(path) as decoded:
         if decoded.width * decoded.height > MAX_PIXELS:
             raise ValueError('生成PNGが大きすぎます。')
         (size, digest), _ = _pixel_keys(decoded)

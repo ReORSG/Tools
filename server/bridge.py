@@ -167,10 +167,8 @@ def atlas_png(path: Path) -> bytes:
     image=atlas.image
     if image.width*image.height>40_000_000:
         raise ValueError('画像の画素数が上限を超えています。')
-    image=image.copy()
-    image.thumbnail((2400,2400))
-    from .raster_bridge import encode_png
-    return encode_png(image)
+    from .raster_bridge import encode_png, resize
+    return encode_png(resize(image, (2400, 2400), cubic=True, thumbnail=True))
 
 def sprite_png(path: Path, name: str, max_side: int=420) -> bytes:
     from .scene_atlas import restore_sprite
@@ -178,9 +176,8 @@ def sprite_png(path: Path, name: str, max_side: int=420) -> bytes:
     frame=next((f for f in atlas.frames if f.name==name),None)
     if frame is None:raise ValueError('スプライトが見つかりません。')
     image=restore_sprite(atlas.image,frame)
-    image.thumbnail((max_side,max_side))
-    from .raster_bridge import encode_png
-    return encode_png(image)
+    from .raster_bridge import encode_png, resize
+    return encode_png(resize(image, (max_side, max_side), cubic=True, thumbnail=True))
 
 
 def quest_serialize(document: dict) -> tuple[bytes,list[dict]]:

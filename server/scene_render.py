@@ -96,11 +96,11 @@ def _render_slice_region(tile: Image.Image, dest_size: tuple[int, int], fill: st
                          tile_x: bool, tile_y: bool) -> Image.Image:
     width, height = dest_size
     if fill == 'stretch':
-        return tile.resize((width, height), BILINEAR)
+        return raster_bridge.resize(tile, (width, height))
     if not tile_x and tile.width != width:
-        tile = tile.resize((width, tile.height), BILINEAR)
+        tile = raster_bridge.resize(tile, (width, tile.height))
     if not tile_y and tile.height != height:
-        tile = tile.resize((tile.width, height), BILINEAR)
+        tile = raster_bridge.resize(tile, (tile.width, height))
     return tile
 
 

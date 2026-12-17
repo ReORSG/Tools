@@ -1599,9 +1599,8 @@ def _draw_affine_sprite(target: Image.Image, item: PlacedSprite,
     # Pillow inverse mapping: output-to-source (source x, source y).
     coeffs=(aa,bb,-aa*tx-bb*ty+aa*x0+bb*y0,
             dd,ee,-dd*tx-ee*ty+dd*x0+ee*y0)
-    small = src.transform((x1-x0,y1-y0), IMAGE_TRANSFORM_AFFINE,
-                          coeffs, resample=resample)
-    from server.raster_bridge import blend as native_blend
+    from server.raster_bridge import affine, blend as native_blend
+    small = affine(src, (x1-x0,y1-y0), coeffs, resample)
     old = target.crop((x0, y0, x1, y1))
     result = native_blend(old, small, item.blend, item.tint)
     if item.blend == BLEND_DEFAULT or item.blend == (1, 771):

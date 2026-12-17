@@ -198,7 +198,6 @@ def text_raster(root: Path, label: dict) -> dict:
     image = Image.new('RGBA', (width, height))
     ImageDraw.Draw(image).multiline_text((x, y), label['text'], fill=tuple(style['rgba']),
                                         font=font, spacing=spacing, align='center')
-    output = io.BytesIO()
-    image.save(output, 'PNG')
-    return {'image': 'data:image/png;base64,' + base64.b64encode(output.getvalue()).decode('ascii'),
+    from .raster_bridge import encode_png
+    return {'image': 'data:image/png;base64,' + base64.b64encode(encode_png(image)).decode('ascii'),
             'width': width, 'height': height}
