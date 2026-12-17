@@ -7,6 +7,7 @@ use scene_logic::geometry::{SCENE_HEIGHT, SCENE_WIDTH};
 use scene_logic::layout::LoadingFlags;
 use scene_logic::transition::SceneName;
 use scene_logic::uv::TextureSize;
+use scene_logic::visibility::{Graph, Node, Toggle, ToggleEvent};
 use scene_logic::window::OutputLimits;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -93,6 +94,128 @@ pub fn plan_event_layers(input: &str) -> Result<String, String> {
         serde_json::json!({"removed":removed,"added": !added.is_empty(),"ordered":ordered})
             .to_string(),
     )
+}
+
+pub fn plan_reference_event(input: &str) -> Result<String, String> {
+    let request = scene_logic::json::parse_value(input)?;
+    let roots: Vec<String> =
+        serde_json::from_value(request["roots"].clone()).map_err(|_| "Invalid root references")?;
+    let owner = request["owner"].as_str().ok_or("Invalid event owner")?;
+    let kind = AssetRef::parse(owner)
+        .ok_or("Invalid event owner")?
+        .parts()
+        .0;
+    if !roots.iter().any(|reference| reference == owner)
+        || !matches!(kind, Kind::Button | Kind::Toggle)
+    {
+        return Err("Invalid event owner".into());
+    }
+    let groups = request["groups"]
+        .as_object()
+        .ok_or("Invalid scroll groups")?;
+    let members: Vec<Vec<&str>> = groups
+        .values()
+        .map(|group| {
+            group["members"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|member| member.as_str().filter(|name| *name == owner))
+                .collect()
+        })
+        .collect();
+    let membership = scene_logic::scroll::membership_index(
+        &BTreeSet::from([owner]),
+        groups
+            .keys()
+            .zip(&members)
+            .map(|(name, members)| (name.as_str(), members.as_slice())),
+    )
+    .map_err(|error| format!("{error:?}"))?;
+    let source_group = membership.get(owner).copied();
+    let mut events = request["events"]
+        .as_array()
+        .cloned()
+        .ok_or("Invalid events")?;
+    let event_type = request["type"].as_str().ok_or("Invalid event type")?;
+    let target = request["target"].as_str().ok_or("Invalid event target")?;
+    let event = match event_type {
+        "hide" | "show_existing" => serde_json::json!({"type":event_type,"target":target}),
+        "show_scroll_group" | "hide_scroll_group" | "toggle_scroll_group" => {
+            serde_json::json!({"type":event_type,"group":target})
+        }
+        _ => return Err("Invalid event type".into()),
+    };
+    events.push(event.clone());
+    match kind {
+        Kind::Button => {
+            let visible = groups.keys().map(|name| (name.as_str(), false)).collect();
+            super::scroll_policy::command_changes(
+                &visible,
+                source_group,
+                &serde_json::json!({"events":events}),
+            )?;
+        }
+        Kind::Toggle => validate_toggle_reference_events(
+            &roots,
+            owner,
+            source_group,
+            groups.keys().map(String::as_str).collect(),
+            &events,
+        )?,
+        _ => unreachable!("validated owner kind"),
+    }
+    Ok(event.to_string())
+}
+
+fn validate_toggle_reference_events<'a>(
+    roots: &'a [String],
+    owner: &'a str,
+    source_group: Option<&'a str>,
+    groups: BTreeSet<&'a str>,
+    events: &'a [serde_json::Value],
+) -> Result<(), String> {
+    let mut nodes = BTreeMap::new();
+    for reference in roots {
+        let kind = AssetRef::parse(reference)
+            .ok_or("Invalid root reference")?
+            .parts()
+            .0;
+        if !matches!(
+            kind,
+            Kind::Image | Kind::Button | Kind::Toggle | Kind::Window | Kind::Animation
+        ) || nodes.insert(reference.as_str(), Node::default()).is_some()
+        {
+            return Err("Invalid root references".into());
+        }
+    }
+    let actions = events
+        .iter()
+        .filter(|event| event["type"] != "show")
+        .map(|event| {
+            match event["type"].as_str() {
+                Some("hide") => event["target"].as_str().map(ToggleEvent::Hide),
+                Some("show_existing") => event["target"].as_str().map(ToggleEvent::ShowExisting),
+                Some("show_scroll_group") => event["group"].as_str().map(ToggleEvent::ShowGroup),
+                _ => None,
+            }
+            .ok_or("Invalid toggle event")
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    nodes.insert(
+        owner,
+        Node {
+            scroll_group: source_group,
+            toggle: Some(Toggle {
+                initial_on: false,
+                exclusive_group: None,
+                events: &actions,
+            }),
+            ..Node::default()
+        },
+    );
+    Graph::new(nodes, groups).map_err(|error| format!("{error:?}"))?;
+    Ok(())
 }
 
 pub fn edit_root_loading(input: &str) -> Result<String, String> {

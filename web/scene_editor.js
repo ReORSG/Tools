@@ -3597,12 +3597,12 @@ const SceneStudio=(()=>{
      previous:originalLayers.map(entry=>entry.ref),event_count:events.length,source},{quiet:true});
     if(!addEvent.isConnected||type.value!==t||state.doc!==doc||JSON.stringify(doc.data)!==baseline||JSON.stringify(events)!==submitted)return;
     events.push(event);
-   }else if(TARGET_EVENTS.has(t)){
-    if(!refs.includes(to))throw Error('対象アセットを選択してください。');
-    if(t==='show_existing'&&events.some(event=>event.type===t&&event.target===to))throw Error('この既存アセットは登録済みです。');
-    events.push({type:t,target:to});
    }else{
-    if(!to)throw Error('スクロールグループを作成してください。');events.push({type:t,group:to});
+    const submitted=JSON.stringify(events);
+    const event=await api('/api/scene/plan-reference-event',{roots:normalized().map(entry=>entry.ref),owner:e.ref,
+     groups:scrollGroups(),events,type:t,target:to},{quiet:true});
+    if(!addEvent.isConnected||type.value!==t||target.value!==to||state.doc!==doc||JSON.stringify(doc.data)!==baseline||JSON.stringify(events)!==submitted)return;
+    events.push(event);
    }
    drawList();
    }finally{addEvent.disabled=false;}
