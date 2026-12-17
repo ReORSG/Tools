@@ -14,7 +14,7 @@ const source=fs.readFileSync(path.join(__dirname,'../web/scene_editor.js'),'utf8
 const marker='return {render,reset,readEntries,';
 assert.ok(source.includes(marker));
 const instrumented=source.replace(marker,
- 'return {windowRaster,windowGeometryError,drawCanvas,previewHit,groupOffsets,imageFor,beginSceneAnimation,stopSceneAnimation,sceneAnimationFrame,frameFor,editSceneAudioRegistration,audioPreviewData,playSceneSound,playSelectedPreviewBgm,pruneSceneAudio,copyAsset,pasteAsset,updateSelection,updateIsometric,previewSnapshot,switchPreviewToggle,applyInteraction,returnToEditedPreview,rewriteAssetReferences,rewriteTargetEvents,renameDocument,planDeletion,planDuplicate,planRootOrder,rewriteScrollEventReferences,normalized,render,reset,readEntries,clearPreviewPress,setPreviewPress:press=>{previewPress=press;},');
+ 'return {clock,windowRaster,windowGeometryError,drawCanvas,previewHit,groupOffsets,imageFor,beginSceneAnimation,stopSceneAnimation,sceneAnimationFrame,frameFor,editSceneAudioRegistration,audioPreviewData,playSceneSound,playSelectedPreviewBgm,pruneSceneAudio,copyAsset,pasteAsset,updateSelection,updateIsometric,previewSnapshot,switchPreviewToggle,applyInteraction,returnToEditedPreview,rewriteAssetReferences,rewriteTargetEvents,renameDocument,planDeletion,planDuplicate,planRootOrder,rewriteScrollEventReferences,normalized,render,reset,readEntries,clearPreviewPress,setPreviewPress:press=>{previewPress=press;},');
 const show=target=>({type:'show_existing',target});
 const hide=target=>({type:'hide',target});
 const image=name=>({file:'./assets/'+name+'.png',px:12,py:34,sx:1,sy:1,rotate:0});
@@ -77,6 +77,24 @@ test('valid window geometry may exceed the preview raster limit',()=>{
  assert.equal(editor.windowGeometryError(record,source),'');
  assert.throws(()=>editor.windowRaster(record,source),/プレビューの描画サイズが上限/);
  assert.notEqual(editor.windowGeometryError({...record,sx:33},source),'');
+});
+
+test('window defaults and editor diagnostics use the shared geometry',()=>{
+ const {editor}=setup(root({})),core=editor.clock();
+ assert.equal(core.window_new_defaults(3,7),1);
+ assert.deepEqual(Array.from({length:4},(_,index)=>core.window_default_value(index)),[4,10,1,1]);
+ assert.equal(core.window_new_defaults(2,7),0);
+ assert.deepEqual(Array.from({length:4},(_,index)=>core.window_default_value(index)),[0,0,0,0]);
+ assert.equal(core.window_default_border(100,20,0.5),4);
+ const record={size:{width:11,height:8},slice:{left:1,right:1,top:1,bottom:1},sx:1,sy:1};
+ assert.equal(editor.windowGeometryError(record,{width:5,height:5}),'');
+ assert.match(editor.windowGeometryError({...record,size:{width:11.5,height:8}}),/整数/);
+ assert.match(editor.windowGeometryError({...record,slice:{...record.slice,left:0}}),/各分割幅/);
+ assert.match(editor.windowGeometryError({...record,slice_mode:'horizontal'}),/上・下分割/);
+ assert.match(editor.windowGeometryError({...record,sx:0.02}),/1px未満/);
+ assert.match(editor.windowGeometryError({...record,sx:0.2}),/中央領域/);
+ assert.match(editor.windowGeometryError(record,{width:2,height:5}),/元画像の中央領域/);
+ assert.notEqual(editor.windowGeometryError({...record,sx:NaN}),'');
 });
 
 test('preview drawing and coalesced pointer input respect the same scroll clip',()=>{

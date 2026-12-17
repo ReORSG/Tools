@@ -532,32 +532,18 @@ const SceneStudio=(()=>{
     raster?WINDOW_MAX_SIDE:0,raster?WINDOW_MAX_PIXELS:0);
  }
  function windowGeometryError(record,source=null){
-  const size=record.size||{},slice=record.slice||{},values=[size.width,size.height,slice.left,slice.right,slice.top,slice.bottom];
-  if(values.some(v=>!Number.isInteger(v)||v<0||v>WINDOW_MAX_SIDE))return '幅・高さ・分割幅は0〜8192の整数で指定してください。';
-  if(size.width<1||size.height<1)return '幅・高さは1〜8192の整数で指定してください。';
-  const mode=windowSliceMode(record);
-  if(!WINDOW_MODES.includes(mode))return '分割方式が不正です。';
-  if(record.fill!==undefined&&!['repeat','stretch'].includes(record.fill))return '描画方式が不正です。';
-  if(prepareWindow(record,source))return '';
-  // Explain rejected editor fields after Rust has checked the geometry.
-  const [w,h]=windowDimensions(record),horizontal=slice.left+slice.right,vertical=slice.top+slice.bottom;
-  if(w<1||h<1)return '倍率適用後のサイズが1px未満です。';
-  if(mode==='nine'){
-   if(Math.min(slice.left,slice.right,slice.top,slice.bottom)<1)return '9スライスの各分割幅は1px以上で指定してください。';
-   if(size.width<=horizontal||size.height<=vertical||w<=horizontal||h<=vertical)return '基本サイズ・倍率適用後のサイズとも中央領域を1px以上確保してください。';
-   if(source&&(source.width<=horizontal||source.height<=vertical))return '元画像の中央領域を1px以上確保してください。';
-  }else if(mode==='horizontal'){
-   if(slice.left<1||slice.right<1)return '左右3スライスの左・右分割幅は1px以上で指定してください。';
-   if(slice.top!==0||slice.bottom!==0)return '左右3スライスでは上・下分割は0にしてください。';
-   if(size.width<=horizontal||w<=horizontal)return '基本サイズ・倍率適用後の幅とも中央領域を1px以上確保してください。';
-   if(source&&source.width<=horizontal)return '元画像の中央領域を1px以上確保してください。';
-  }else{
-   if(slice.top<1||slice.bottom<1)return '上下3スライスの上・下分割幅は1px以上で指定してください。';
-   if(slice.left!==0||slice.right!==0)return '上下3スライスでは左・右分割は0にしてください。';
-   if(size.height<=vertical||h<=vertical)return '基本サイズ・倍率適用後の高さとも中央領域を1px以上確保してください。';
-   if(source&&source.height<=vertical)return '元画像の中央領域を1px以上確保してください。';
-  }
-  return '倍率またはスライス画像の描画領域が不正です。';
+  const mode=windowSliceMode(record),core=clock();
+  const dimensions=source?.width||source?.height?[source.width??0,source.height??0]:null;
+  const {size,slice,sx,sy,slice_mode,fill}=record;
+  writePreviewLayoutInput(core,JSON.stringify([{size,slice,sx:Number(sx??1),sy:Number(sy??1),slice_mode,fill},dimensions]));
+  const issue=core.window_editor_validate();
+  if(!issue)return '';
+  const messages=['','幅・高さ・分割幅は0〜8192の整数で指定してください。','幅・高さは1〜8192の整数で指定してください。','分割方式が不正です。','描画方式が不正です。','倍率適用後のサイズが1px未満です。',
+   ({nine:'9スライスの各分割幅',horizontal:'左右3スライスの左・右分割幅',vertical:'上下3スライスの上・下分割幅'})[mode]+'は1px以上で指定してください。',
+   mode==='horizontal'?'左右3スライスでは上・下分割は0にしてください。':'上下3スライスでは左・右分割は0にしてください。',
+   '基本サイズ・倍率適用後の'+({nine:'サイズ',horizontal:'幅',vertical:'高さ'})[mode]+'とも中央領域を1px以上確保してください。',
+   '元画像の中央領域を1px以上確保してください。','倍率またはスライス画像の描画領域が不正です。'];
+  return messages[issue]??messages[10];
  }
  function repeatPattern(ctx,tile,dx,dy,dw,dh){ctx.save();ctx.translate(dx,dy);ctx.fillStyle=ctx.createPattern(tile,'repeat');ctx.fillRect(0,0,dw,dh);ctx.restore();}
  function linearContext(canvas){
@@ -1976,11 +1962,11 @@ const SceneStudio=(()=>{
     }else if(group==='animation'){entry.file=reference;entry.key=$('#new-motion',host).value.trim();if(!entry.key){notice('素材に含まれるMotionを選択してください。',true);return false;}}
     else if(group==='window'){
      const image=await api('/api/scene/image',{group:'image',entry:{file:reference}});
-     if(image.width<3||image.height<3)throw Error('9スライスには幅・高さが各3px以上の画像が必要です。');
      if($('#new-file',host).value!==file)throw Error('素材が変更されました。再度実行してください。');
-     const l=Math.max(1,Math.floor(image.width/5)),t=Math.max(1,Math.floor(image.height/5));
      const core=clock();
-     entry={...entry,file:reference,size:{width:Math.min(WINDOW_MAX_SIDE,core.window_scaled_dimension(image.width,1.5)),height:Math.min(WINDOW_MAX_SIDE,core.window_scaled_dimension(image.height,1.5))},slice:{left:l,right:l,top:t,bottom:t},fill:'repeat',alpha:'source'};
+     if(!core.window_new_defaults(image.width,image.height))throw Error('9スライスには幅・高さが各3px以上の画像が必要です。');
+     const [width,height,l,t]=Array.from({length:4},(_,index)=>core.window_default_value(index));
+     entry={...entry,file:reference,size:{width,height},slice:{left:l,right:l,top:t,bottom:t},fill:'repeat',alpha:'source'};
      const error=windowGeometryError(entry,image);if(error)throw Error(error);
     }
     else Object.assign(entry,source||{file:reference});
@@ -2389,7 +2375,7 @@ const SceneStudio=(()=>{
   if(!current())return;
   const source={image,width:loaded.width,height:loaded.height};
   let draft=clone(original);
-  const border=(extent,base,scale)=>Math.max(1,Math.min(Math.floor(extent/5),Math.floor((Math.min(extent,base,clock().window_scaled_dimension(base,scale))-1)/2)));
+  const border=(extent,base,scale)=>clock().window_default_border(extent,base,scale);
   const defaultLeft=border(source.width,Math.min(WINDOW_MAX_SIDE,source.width),draft.sx??1);
   const defaultTop=border(source.height,Math.min(WINDOW_MAX_SIDE,source.height),draft.sy??1);
   if(conversion){

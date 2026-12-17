@@ -1,13 +1,15 @@
 use crate::window_raster::RasterPatch;
 use scene_logic::{
     uv::{TextureSize, UvRect},
-    window::{Fill, OutputLimits, SliceMode, Window},
+    window::{Fill, MAX_BASE_SIDE, OutputLimits, SliceMode, Window, WindowError},
 };
+use serde_json::Value;
 use std::cell::{Cell, RefCell};
 
 thread_local! {
     static PATCHES: RefCell<Vec<[u32; 10]>> = const { RefCell::new(Vec::new()) };
     static OUTPUT: Cell<[u32; 2]> = const { Cell::new([0; 2]) };
+    static DEFAULTS: Cell<[u32; 4]> = const { Cell::new([0; 4]) };
 }
 
 #[unsafe(no_mangle)]
@@ -15,6 +17,127 @@ pub extern "C" fn window_scaled_dimension(base: f64, scale: f64) -> f64 {
     // The draft extent is base × scale, rounded to the nearest even pixel
     // at ties, as in the validated SceneLogic window plan.
     (base * scale).round_ties_even()
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn window_new_defaults(width: u32, height: u32) -> bool {
+    DEFAULTS.set([0; 4]);
+    if width < 3 || height < 3 {
+        return false;
+    }
+    // New placement uses 1.5 times the source dimensions, with fixed borders of one fifth.
+    let size = [width, height].map(|extent| {
+        window_scaled_dimension(f64::from(extent), 1.5).min(f64::from(MAX_BASE_SIDE)) as u32
+    });
+    let [left, top] = [width, height].map(|extent| (extent / 5).max(1));
+    DEFAULTS.set([size[0], size[1], left, top]);
+    true
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn window_default_value(index: usize) -> u32 {
+    DEFAULTS.get()[index]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn window_default_border(extent: f64, base: f64, scale: f64) -> f64 {
+    if ![extent, base, scale].into_iter().all(f64::is_finite) {
+        return f64::NAN;
+    }
+    // Limit each equal border to half of the smallest extent minus one center pixel.
+    let available = extent.min(base).min(window_scaled_dimension(base, scale));
+    (extent / 5.0)
+        .floor()
+        .min(((available - 1.0) / 2.0).floor())
+        .max(1.0)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn window_editor_validate() -> u32 {
+    super::preview_layout::with_input(|bytes| {
+        let Ok((record, source)) = serde_json::from_slice::<(Value, Option<[u32; 2]>)>(bytes)
+        else {
+            return 10;
+        };
+        let pixel = |section: &str, key: &str| {
+            record[section][key]
+                .as_f64()
+                .filter(|value| {
+                    value.fract() == 0.0 && (0.0..=f64::from(MAX_BASE_SIDE)).contains(value)
+                })
+                .map(|value| value as u32)
+        };
+        let (Some(width), Some(height), Some(left), Some(right), Some(top), Some(bottom)) = (
+            pixel("size", "width"),
+            pixel("size", "height"),
+            pixel("slice", "left"),
+            pixel("slice", "right"),
+            pixel("slice", "top"),
+            pixel("slice", "bottom"),
+        ) else {
+            return 1;
+        };
+        if width == 0 || height == 0 {
+            return 2;
+        }
+        let mode = match record.get("slice_mode").map(Value::as_str) {
+            None | Some(Some("nine")) => SliceMode::Nine,
+            Some(Some("horizontal")) => SliceMode::Horizontal,
+            Some(Some("vertical")) => SliceMode::Vertical,
+            _ => return 3,
+        };
+        let fill = match record.get("fill").map(Value::as_str) {
+            None | Some(Some("repeat")) => Fill::Repeat,
+            Some(Some("stretch")) => Fill::Stretch,
+            _ => return 4,
+        };
+        let scale = |key: &str| {
+            record
+                .get(key)
+                .map_or(1.0, |value| value.as_f64().unwrap_or(f64::NAN))
+        };
+        let window = Window {
+            size: [width, height],
+            scale: [scale("sx"), scale("sy")],
+            edges: [[left, right], [top, bottom]],
+            mode,
+            fill,
+        };
+        let result = if let Some([width, height]) = source {
+            TextureSize::new(width, height)
+                .ok_or(WindowError::InvalidCrop)
+                .and_then(|texture| {
+                    window
+                        .geometry(texture, UvRect::FULL, OutputLimits::UNBOUNDED)
+                        .map(|_| ())
+                })
+        } else {
+            window.output_size(OutputLimits::UNBOUNDED).map(|_| ())
+        };
+        match result {
+            Ok(()) => 0,
+            Err(_)
+                if window
+                    .size
+                    .into_iter()
+                    .zip(window.scale)
+                    .any(|(size, scale)| window_scaled_dimension(f64::from(size), scale) < 1.0) =>
+            {
+                5
+            }
+            Err(WindowError::InvalidEdges) => {
+                let missing = match mode {
+                    SliceMode::Nine => [left, right, top, bottom].contains(&0),
+                    SliceMode::Horizontal => [left, right].contains(&0),
+                    SliceMode::Vertical => [top, bottom].contains(&0),
+                };
+                if missing { 6 } else { 7 }
+            }
+            Err(WindowError::InvalidBase | WindowError::InvalidOutput) => 8,
+            Err(WindowError::InvalidCrop) => 9,
+            Err(_) => 10,
+        }
+    })
 }
 
 #[unsafe(no_mangle)]
