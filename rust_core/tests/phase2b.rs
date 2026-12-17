@@ -1,9 +1,9 @@
 use serde_json::{json,Value};
 use tools_core::{dispatch,decimal,quest,motion_edit};
+mod common;
+use common::same;
 fn fixture()->Value{tools_core::json::parse(include_bytes!("fixtures/phase2b_baseline.json"),32*1024*1024).expect("phase2b fixture")}
 fn call(op:&str,v:Value)->Value{dispatch::invoke(&json!({"operation":op,"input":v})).unwrap_or_else(|e|panic!("{op}: {e}"))}
-/// Compare JSON value semantics, retaining exact decimal equality without coercing integer types on input.
-fn same(a:&Value,b:&Value)->bool{match(a,b){(Value::Number(_),Value::Number(_))=>decimal::Decimal::from_value(a).ok()==decimal::Decimal::from_value(b).ok(),(Value::Array(a),Value::Array(b))=>a.len()==b.len()&&a.iter().zip(b).all(|(a,b)|same(a,b)),(Value::Object(a),Value::Object(b))=>a.len()==b.len()&&a.iter().all(|(k,v)|b.get(k).is_some_and(|b|same(v,b))),_=>a==b}}
 #[test]
 fn description_oracle(){
     let f=fixture();for row in f["descriptions"].as_array().unwrap(){let got=call("masters.description",json!({"kind":row["kind"],"description":row["description"],"row":row["row"],"schema":row["schema"]}));assert!(same(&got,&row["expected"]),"{}: got {got}; expected {}",row["description"],row["expected"]);}

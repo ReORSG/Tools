@@ -1,5 +1,7 @@
 use serde_json::{json,Value};
 use tools_core::{dispatch,character,formation,quest,resource,masters,tactics};
+mod common;
+use common::same;
 fn fixture()->Value{serde_json::from_str(include_str!("fixtures/python_baseline.json")).expect("fixture JSON")}
 fn invoke(operation:&str,input:Value)->Value{
     dispatch::invoke(&json!({"operation":operation,"input":input})).expect(operation)
@@ -65,8 +67,10 @@ fn quest_drop_plan_and_overlap(){
 #[test]
 fn motion_python(){
     let f=fixture();let x=&f["motion"];
-    assert_eq!(invoke("motion.timeline",json!({"project":x["project"]})),x["expected"]);
-    assert_eq!(invoke("motion.position_at_tick",json!({"project":x["project"],"actor_id":"actor","tick":7})),x["position_at_tick_7"]);
+    let timeline=invoke("motion.timeline",json!({"project":x["project"]}));
+    assert!(same(&timeline,&x["expected"]),"timeline {timeline}; expected {}",x["expected"]);
+    let position=invoke("motion.position_at_tick",json!({"project":x["project"],"actor_id":"actor","tick":7}));
+    assert!(same(&position,&x["position_at_tick_7"]),"position {position}; expected {}",x["position_at_tick_7"]);
 }
 #[test]
 fn strict_inputs(){
