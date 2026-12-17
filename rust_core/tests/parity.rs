@@ -1,89 +1,167 @@
-use serde_json::{json,Value};
-use tools_core::{dispatch,character,formation,quest,resource,masters,tactics};
+use serde_json::{json, Value};
+use tools_core::{character, dispatch, formation, masters, quest, resource, tactics};
 mod common;
 use common::same;
-fn fixture()->Value{serde_json::from_str(include_str!("fixtures/python_baseline.json")).expect("fixture JSON")}
-fn invoke(operation:&str,input:Value)->Value{
+fn fixture() -> Value {
+    serde_json::from_str(include_str!("fixtures/python_baseline.json")).expect("fixture JSON")
+}
+fn invoke(operation: &str, input: Value) -> Value {
     dispatch::invoke(&json!({"operation":operation,"input":input})).expect(operation)
 }
 #[test]
-fn formation_python(){
-    let f=fixture();let x=&f["formation"];
-    assert_eq!(invoke("formation.normalize",json!({"csv":x["input"]}))["csv"],x["expected"]);
-    assert_eq!(formation::normalize_effect("BOTH_ALL_SPDUP0|ATKDOWN5").unwrap(),"BOTH_ALL_ATKDOWN5");
+fn formation_python() {
+    let f = fixture();
+    let x = &f["formation"];
+    assert_eq!(
+        invoke("formation.normalize", json!({"csv":x["input"]}))["csv"],
+        x["expected"]
+    );
+    assert_eq!(
+        formation::normalize_effect("BOTH_ALL_SPDUP0|ATKDOWN5").unwrap(),
+        "BOTH_ALL_ATKDOWN5"
+    );
     assert!(formation::normalize_effect("CB_ALL_ATKDOWN1|ATKUP10").is_err());
 }
 #[test]
-fn gacha_python(){
-    let f=fixture();let x=&f["gacha"];
-    assert_eq!(invoke("gacha.validate",json!({"table":x["table"],"valid_ids":x["valid_ids"]})),x["expected"]);
+fn gacha_python() {
+    let f = fixture();
+    let x = &f["gacha"];
+    assert_eq!(
+        invoke(
+            "gacha.validate",
+            json!({"table":x["table"],"valid_ids":x["valid_ids"]})
+        ),
+        x["expected"]
+    );
     assert!(dispatch::invoke(&json!({"operation":"gacha.validate","input":{"table":{"R":[1000],"SR":[1000],"SSR":[1002],"UR":[1003]},"valid_ids":[1000,1001,1002,1003]}})).is_err());
 }
 #[test]
-fn character_contract(){
-    assert_eq!(character::character_id(1_311_234,Some(13)).unwrap(),(13,1,1234));
-    assert!(character::character_id(1_311_234,Some(12)).is_err());
-    let rows=json!([[1000,0,10,100,20,30,32,0,0,0,0,0,0,0]]);
-    assert!(character::validate_rows(&rows,character::References::default()).is_ok());
-    let invalid=json!([[1000,0,10,100,20,30,33,0,0,0,0,0,0,0]]);
-    assert!(character::validate_rows(&invalid,character::References::default()).is_err());
+fn character_contract() {
+    assert_eq!(
+        character::character_id(1_311_234, Some(13)).unwrap(),
+        (13, 1, 1234)
+    );
+    assert!(character::character_id(1_311_234, Some(12)).is_err());
+    let rows = json!([[1000, 0, 10, 100, 20, 30, 32, 0, 0, 0, 0, 0, 0, 0]]);
+    assert!(character::validate_rows(&rows, character::References::default()).is_ok());
+    let invalid = json!([[1000, 0, 10, 100, 20, 30, 33, 0, 0, 0, 0, 0, 0, 0]]);
+    assert!(character::validate_rows(&invalid, character::References::default()).is_err());
 }
 #[test]
-fn masters_python(){
-    let f=fixture();
-    assert_eq!(invoke("masters.validate",json!({"kind":"skill","rows":f["skill"]["rows"]})),f["skill"]["expected"]);
-    assert_eq!(invoke("effects.validate",json!({"kind":"ability","rules":f["effect_dictionary"]["rules"]})),f["effect_dictionary"]["rules"]);
-    assert_eq!(tactics::effect_kind("ON_CB_BUFF_ATK"),Some(tactics::EffectKind::Strength));
-    assert_eq!(tactics::effect_kind("BLOCK_SURPRISE"),Some(tactics::EffectKind::Control));
-    assert!(tactics::validate_limit("Time","71582789").is_err());
-    assert!(masters::validate_rows(masters::Kind::OfflineItem,&[vec!["2".into(),"別名".into(),"".into()]],&Default::default()).is_err());
+fn masters_python() {
+    let f = fixture();
+    assert_eq!(
+        invoke(
+            "masters.validate",
+            json!({"kind":"skill","rows":f["skill"]["rows"]})
+        ),
+        f["skill"]["expected"]
+    );
+    assert_eq!(
+        invoke(
+            "effects.validate",
+            json!({"kind":"ability","rules":f["effect_dictionary"]["rules"]})
+        ),
+        f["effect_dictionary"]["rules"]
+    );
+    assert_eq!(
+        tactics::effect_kind("ON_CB_BUFF_ATK"),
+        Some(tactics::EffectKind::Strength)
+    );
+    assert_eq!(
+        tactics::effect_kind("BLOCK_SURPRISE"),
+        Some(tactics::EffectKind::Control)
+    );
+    assert!(tactics::validate_limit("Time", "71582789").is_err());
+    assert!(masters::validate_rows(
+        masters::Kind::OfflineItem,
+        &[vec!["2".into(), "別名".into(), "".into()]],
+        &Default::default()
+    )
+    .is_err());
 }
 #[test]
-fn quest_generation_python(){
-    let f=fixture();let x=&f["quest_random"];
-    let got=invoke("quest.generate",json!({"config":x["config"],"enemy_ids":x["enemy_ids"],"skill_ids":x["skill_ids"],"item_ids":x["item_ids"]}));
-    assert_eq!(got,x["expected"]);
-    for doc in got.as_array().unwrap(){
+fn quest_generation_python() {
+    let f = fixture();
+    let x = &f["quest_random"];
+    let got = invoke(
+        "quest.generate",
+        json!({"config":x["config"],"enemy_ids":x["enemy_ids"],"skill_ids":x["skill_ids"],"item_ids":x["item_ids"]}),
+    );
+    assert_eq!(got, x["expected"]);
+    for doc in got.as_array().unwrap() {
         assert!(quest::validate(doc).is_empty());
-        let encoded=quest::serialize(doc).unwrap();
-        let reparsed=quest::parse(encoded.as_bytes()).unwrap();
+        let encoded = quest::serialize(doc).unwrap();
+        let reparsed = quest::parse(encoded.as_bytes()).unwrap();
         assert!(quest::validate(&reparsed).is_empty());
     }
-    assert_eq!(quest::speed_entries(),f["speed"]);
+    assert_eq!(quest::speed_entries(), f["speed"]);
 }
 #[test]
-fn quest_drop_plan_and_overlap(){
-    let mut doc=json!({"clear_rewards":[],"enemy_status":{"1000":{"attribute":0,"hp":100,"attack":10,"defense":5,"speed":12,"skill1":0,"skill2":0,"gold":1,"objecttype":0,"animationeffect":0}},"wave1":{"placement":{"mode":"fixed","slots":{"1":{"id":1000,"multi":[2],"drop":{"2":{"probability":0.5,"count":3}},"bosstype":0}}}}});
+fn quest_drop_plan_and_overlap() {
+    let mut doc = json!({"clear_rewards":[],"enemy_status":{"1000":{"attribute":0,"hp":100,"attack":10,"defense":5,"speed":12,"skill1":0,"skill2":0,"gold":1,"objecttype":0,"animationeffect":0}},"wave1":{"placement":{"mode":"fixed","slots":{"1":{"id":1000,"multi":[2],"drop":{"2":{"probability":0.5,"count":3}},"bosstype":0}}}}});
     assert!(quest::validate(&doc).is_empty());
-    let plan=quest::plan_drop_rates(&doc,"quest","","2","25",false,"1").unwrap();
-    assert_eq!(plan.changes.len(),1);
-    let changed=quest::apply_drop_rates(&doc,&plan).unwrap();
-    assert_eq!(changed["wave1"]["placement"]["slots"]["1"]["drop"]["2"]["probability"],json!(0.25));
-    assert_eq!(changed["wave1"]["placement"]["slots"]["1"]["drop"]["2"]["count"],3);
-    assert!(quest::apply_drop_rates(&changed,&plan).is_err());
-    doc["wave1"]["placement"]["slots"]["2"]=json!({"id":1000,"multi":[],"drop":{},"bosstype":0});
-    assert!(quest::validate(&doc).iter().any(|f|f.code=="QUEST_SLOT_OCCUPIED"));
+    let plan = quest::plan_drop_rates(&doc, "quest", "", "2", "25", false, "1").unwrap();
+    assert_eq!(plan.changes.len(), 1);
+    let changed = quest::apply_drop_rates(&doc, &plan).unwrap();
+    assert_eq!(
+        changed["wave1"]["placement"]["slots"]["1"]["drop"]["2"]["probability"],
+        json!(0.25)
+    );
+    assert_eq!(
+        changed["wave1"]["placement"]["slots"]["1"]["drop"]["2"]["count"],
+        3
+    );
+    assert!(quest::apply_drop_rates(&changed, &plan).is_err());
+    doc["wave1"]["placement"]["slots"]["2"] = json!({"id":1000,"multi":[],"drop":{},"bosstype":0});
+    assert!(quest::validate(&doc)
+        .iter()
+        .any(|f| f.code == "QUEST_SLOT_OCCUPIED"));
 }
 #[test]
-fn motion_python(){
-    let f=fixture();let x=&f["motion"];
-    let timeline=invoke("motion.timeline",json!({"project":x["project"]}));
-    assert!(same(&timeline,&x["expected"]),"timeline {timeline}; expected {}",x["expected"]);
-    let position=invoke("motion.position_at_tick",json!({"project":x["project"],"actor_id":"actor","tick":7}));
-    assert!(same(&position,&x["position_at_tick_7"]),"position {position}; expected {}",x["position_at_tick_7"]);
+fn motion_python() {
+    let f = fixture();
+    let x = &f["motion"];
+    let timeline = invoke("motion.timeline", json!({"project":x["project"]}));
+    assert!(
+        same(&timeline, &x["expected"]),
+        "timeline {timeline}; expected {}",
+        x["expected"]
+    );
+    let position = invoke(
+        "motion.position_at_tick",
+        json!({"project":x["project"],"actor_id":"actor","tick":7}),
+    );
+    assert!(
+        same(&position, &x["position_at_tick_7"]),
+        "position {position}; expected {}",
+        x["position_at_tick_7"]
+    );
 }
 #[test]
-fn strict_inputs(){
-    assert!(tools_core::json::parse(br#"{"a":1,"a":2}"#,100).is_err());
-    assert!(tools_core::json::parse(br#"{"a":NaN}"#,100).is_err());
-    assert!(tools_core::csv::parse("a,\"unterminated",1024,10).is_err());
-    let rows=tools_core::csv::parse("a,\"b\r\nc\"\r\n",1024,10).unwrap();
-    assert_eq!(rows,vec![vec!["a".to_owned(),"b\r\nc".to_owned()]]);
+fn strict_inputs() {
+    assert!(tools_core::json::parse(br#"{"a":1,"a":2}"#, 100).is_err());
+    assert!(tools_core::json::parse(br#"{"a":NaN}"#, 100).is_err());
+    assert!(tools_core::csv::parse("a,\"unterminated", 1024, 10).is_err());
+    let rows = tools_core::csv::parse("a,\"b\r\nc\"\r\n", 1024, 10).unwrap();
+    assert_eq!(rows, vec![vec!["a".to_owned(), "b\r\nc".to_owned()]]);
 }
 #[test]
-fn dictionary_grouping(){
-    let hash=resource::sha256(b"a");
-    let files=vec![resource::AssetMetadata{path:"a/x.png".into(),sha256:hash.clone()},resource::AssetMetadata{path:"b/x.png".into(),sha256:hash.clone()}];
-    let d=resource::compile_dictionary(&files).unwrap();
-    assert_eq!(d["outputs"]["out/dict/png/assets_dict.json"]["x.png"]["paths"][hash],json!(["a/x.png","b/x.png"]));
+fn dictionary_grouping() {
+    let hash = resource::sha256(b"a");
+    let files = vec![
+        resource::AssetMetadata {
+            path: "a/x.png".into(),
+            sha256: hash.clone(),
+        },
+        resource::AssetMetadata {
+            path: "b/x.png".into(),
+            sha256: hash.clone(),
+        },
+    ];
+    let d = resource::compile_dictionary(&files).unwrap();
+    assert_eq!(
+        d["outputs"]["out/dict/png/assets_dict.json"]["x.png"]["paths"][hash],
+        json!(["a/x.png", "b/x.png"])
+    );
 }

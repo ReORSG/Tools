@@ -179,11 +179,7 @@ pub const SKILL_STATUS_MAIN: &[&str] = &[
     "ENEMY_STATUS_SILENCE",
     "ENEMY_STATUS_SLEEP",
 ];
-pub const SKILL_SUB_STRENGTH: &[&str] = &[
-    "SELF_BUFF_ATK",
-    "SELF_BUFF_DEF",
-    "SELF_HEAL_HP",
-];
+pub const SKILL_SUB_STRENGTH: &[&str] = &["SELF_BUFF_ATK", "SELF_BUFF_DEF", "SELF_HEAL_HP"];
 pub const SKILL_DAMAGE_MAIN: &[&str] = &[
     "ALL_ENEMY_ATTACK",
     "CROSS",
