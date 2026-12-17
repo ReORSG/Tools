@@ -785,18 +785,19 @@ const SceneStudio=(()=>{
   return spriteCorners(g,b,true);
  }
  function editHandles(g){
-  const points=corners(g),top=[(points[0][0]+points[1][0])/2,(points[0][1]+points[1][1])/2];
-  const center=[W/2+g.px,H/2-g.py];
-  const nx=top[0]-center[0],ny=top[1]-center[1],length=Math.hypot(nx,ny)||1;
-  return {corners:points,top,rotation:[top[0]+nx/length*55,top[1]+ny/length*55]};
+  const core=spriteCore(g);
+  core.editor_handles(...(g.bounds||[-g.width/2,-g.height/2,g.width/2,g.height/2]));
+  const points=Array.from({length:4},(_,index)=>[core.sprite_corner(index,0),core.sprite_corner(index,1)]);
+  const handle=index=>[core.editor_handle_value(index,0),core.editor_handle_value(index,1)];
+  return {corners:points,top:handle(0),rotation:handle(1)};
  }
  function handleHit(event,entry){
   const p=toCanvas(event),im=imageFor(entry),g={...entry.item,width:im?.width||96,height:im?.height||72,
    bounds:sourceBounds(entry,im),r:value(entry,'rotate'),px:value(entry,'px'),py:value(entry,'py'),
    sx:drawScale(entry,'sx'),sy:drawScale(entry,'sy'),flipX:!!entry.item.flip_x,flipY:!!entry.item.flip_y};
-  const h=editHandles(g),radius=14/Math.max(.25,zoom);
-  if(Math.hypot(h.rotation[0]-p.x,h.rotation[1]-p.y)<=radius)return {mode:'rotate'};
-  const index=h.corners.findIndex(pt=>Math.hypot(pt[0]-p.x,pt[1]-p.y)<=radius);
+  editHandles(g);
+  const index=clock().editor_handle_hit(p.x,p.y,zoom);
+  if(index===4)return {mode:'rotate'};
   return index>=0?{mode:'scale',corner:index}:null;
  }
  function polygon(ctx,points){ctx.beginPath();points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath()}

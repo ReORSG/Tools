@@ -14,7 +14,7 @@ const source=fs.readFileSync(path.join(__dirname,'../web/scene_editor.js'),'utf8
 const marker='return {render,reset,readEntries,';
 assert.ok(source.includes(marker));
 const instrumented=source.replace(marker,
- 'return {clock,windowRaster,windowGeometryError,drawCanvas,previewHit,groupOffsets,imageFor,beginSceneAnimation,stopSceneAnimation,sceneAnimationFrame,frameFor,editSceneAudioRegistration,audioPreviewData,playSceneSound,playSelectedPreviewBgm,pruneSceneAudio,copyAsset,pasteAsset,updateSelection,updateIsometric,nudgePositions,previewSnapshot,switchPreviewToggle,applyInteraction,returnToEditedPreview,rewriteAssetReferences,rewriteTargetEvents,renameDocument,planDeletion,planDuplicate,planRootOrder,rewriteScrollEventReferences,normalized,render,reset,readEntries,clearPreviewPress,setPreviewPress:press=>{previewPress=press;},');
+ 'return {clock,windowRaster,windowGeometryError,drawCanvas,previewHit,groupOffsets,imageFor,beginSceneAnimation,stopSceneAnimation,sceneAnimationFrame,frameFor,editSceneAudioRegistration,audioPreviewData,playSceneSound,playSelectedPreviewBgm,pruneSceneAudio,copyAsset,pasteAsset,updateSelection,updateIsometric,nudgePositions,editHandles,previewSnapshot,switchPreviewToggle,applyInteraction,returnToEditedPreview,rewriteAssetReferences,rewriteTargetEvents,renameDocument,planDeletion,planDuplicate,planRootOrder,rewriteScrollEventReferences,normalized,render,reset,readEntries,clearPreviewPress,setPreviewPress:press=>{previewPress=press;},');
 const show=target=>({type:'show_existing',target});
 const hide=target=>({type:'hide',target});
 const image=name=>({file:'./assets/'+name+'.png',px:12,py:34,sx:1,sy:1,rotate:0});
@@ -595,6 +595,25 @@ test('isometric edits apply the projected state only when valid',()=>{
  assert.deepEqual(record,{px:13,py:29,isometric:iso});
  assert.equal(editor.updateIsometric(record,iso,false),true);
  assert.deepEqual([record.isometric.x,record.isometric.y,record.px,record.py],[-2,8,-640,-64]);
+});
+test('transform handles use projected corners and preserve hit priority at zoom boundaries',()=>{
+ const {editor}=setup(root({})),core=editor.clock();
+ const g={px:12,py:-8,sx:2,sy:1,r:0,flipX:false,flipY:false,bounds:[-10,-20,10,20]};
+ const h=editor.editHandles(g);
+ assert.deepEqual(Array.from(h.top),[652,348]);
+ assert.deepEqual(Array.from(h.rotation),[652,293]);
+ assert.equal(core.editor_handle_hit(652,307,1),4);
+ assert.equal(core.editor_handle_hit(652,307.01,1),-1);
+ assert.equal(core.editor_handle_hit(...h.corners[0],1),0);
+ assert.equal(core.editor_handle_hit(h.corners[0][0]+7,h.corners[0][1],2),0);
+ assert.equal(core.editor_handle_hit(h.corners[0][0]+7.01,h.corners[0][1],2),-1);
+ const reflected=editor.editHandles({...g,r:Math.PI/2,flipY:true});
+ assert.ok(Math.abs(reflected.rotation[0]-727)<1e-9);
+ assert.ok(Math.abs(reflected.rotation[1]-368)<1e-9);
+ assert.equal(core.editor_handle_hit(...reflected.rotation,1),4);
+ const collapsed=editor.editHandles({...g,bounds:[0,0,0,0]});
+ assert.deepEqual(Array.from(collapsed.rotation),[652,368]);
+ assert.equal(core.editor_handle_hit(...collapsed.rotation,1),4);
 });
 test('keyboard movement preserves a shared displacement and rejects invalid batches',()=>{
  const {editor}=setup(root({}));

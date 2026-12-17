@@ -49,6 +49,7 @@ thread_local! {
     static SPRITE_INPUT: Cell<Affine> = const { Cell::new(Affine::IDENTITY) };
     static SPRITE_DESTINATION: Cell<[f64; 4]> = const { Cell::new([0.0; 4]) };
     static SPRITE_CORNERS: Cell<[[f64; 2]; 4]> = const { Cell::new([[0.0; 2]; 4]) };
+    static EDIT_HANDLES: Cell<[[f64; 2]; 2]> = const { Cell::new([[0.0; 2]; 2]) };
     static COVER: Cell<[f64; 4]> = const { Cell::new([0.0; 4]) };
     static CAMERA: Cell<Affine> = const { Cell::new(Affine::IDENTITY) };
     static POINTER: Cell<[f64; 4]> = const { Cell::new([0.0; 4]) };
@@ -224,6 +225,48 @@ pub extern "C" fn sprite_corners(left: f64, bottom: f64, right: f64, top: f64, t
 #[unsafe(no_mangle)]
 pub extern "C" fn sprite_corner(index: usize, axis: usize) -> f64 {
     SPRITE_CORNERS.get()[index][axis]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn editor_handles(left: f64, bottom: f64, right: f64, top: f64) {
+    const ROTATION_HANDLE_DISTANCE: f64 = 55.0;
+    sprite_corners(left, bottom, right, top, 1);
+    let corners = SPRITE_CORNERS.get();
+    let center = WORLD_TO_CANVAS
+        .compose(SPRITE_INPUT.get())
+        .project([0.0; 2]);
+    // Top midpoint = average of top corners; rotation handle = midpoint + unit outward vector × distance.
+    let top: [f64; 2] = std::array::from_fn(|axis| (corners[0][axis] + corners[1][axis]) / 2.0);
+    let normal = [top[0] - center[0], top[1] - center[1]];
+    let length = normal[0].hypot(normal[1]);
+    let rotation = if length == 0.0 {
+        top
+    } else {
+        std::array::from_fn(|axis| top[axis] + normal[axis] / length * ROTATION_HANDLE_DISTANCE)
+    };
+    EDIT_HANDLES.set([top, rotation]);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn editor_handle_value(index: usize, axis: usize) -> f64 {
+    EDIT_HANDLES.get()[index][axis]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn editor_handle_hit(x: f64, y: f64, zoom: f64) -> i32 {
+    const HIT_RADIUS: f64 = 14.0;
+    const MIN_ZOOM: f64 = 0.25;
+    // Scene-space hit radius = screen-space radius / zoom.
+    let radius = HIT_RADIUS / zoom.max(MIN_ZOOM);
+    let hit = |point: [f64; 2]| (point[0] - x).hypot(point[1] - y) <= radius;
+    if hit(EDIT_HANDLES.get()[1]) {
+        return 4;
+    }
+    SPRITE_CORNERS
+        .get()
+        .into_iter()
+        .position(hit)
+        .map_or(-1, |index| index as i32)
 }
 
 #[unsafe(no_mangle)]
