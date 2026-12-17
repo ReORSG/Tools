@@ -1,6 +1,6 @@
 use super::animation_particles::ParticleTrack;
 use scene_logic::animation::{
-    Bone, DrawProperties, Keyframe, Timeline, Transform, frame_at, pose_at,
+    Bone, DrawProperties, Keyframe, Timeline, Transform, blend_factors, frame_at, pose_at,
 };
 use scene_logic::asset::{AssetPath, PathUse};
 use scene_logic::export::{
@@ -469,11 +469,13 @@ fn bone_blend(entry: &serde_json::Value) -> Result<[u16; 2], &'static str> {
     if blend.is_null() {
         return Ok(INVALID_BONE_BLEND);
     }
-    let factor = |index: usize| {
-        blend[index]
-            .as_u64()
-            .and_then(|value| u16::try_from(value).ok())
-            .ok_or("Invalid bone blend factor")
-    };
-    Ok([factor(0)?, factor(1)?])
+    let factors = blend
+        .as_array()
+        .filter(|pair| pair.len() == 2)
+        .ok_or("Invalid bone blend factor")?;
+    Ok(factors[0]
+        .as_f64()
+        .zip(factors[1].as_f64())
+        .and_then(|(source, destination)| blend_factors(source, destination))
+        .unwrap_or(INVALID_BONE_BLEND))
 }

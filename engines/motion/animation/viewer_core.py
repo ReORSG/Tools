@@ -1088,7 +1088,10 @@ def armature_raster_tracks(model: ArmatureModel, bones: list[BoneDef], movement:
 
     def draw_fields(bone: BoneDef, state: Mapping[str, Any]) -> dict:
         try:
-            blend = _blend_for_state(state)
+            blend = [float(state.get('bd_src', BLEND_DEFAULT[0])),
+                     float(state.get('bd_dst', BLEND_DEFAULT[1]))]
+            if not all(math.isfinite(factor) for factor in blend):
+                blend = None
         except (ValueError, TypeError, OverflowError):
             # Defer the original error until a sprite actually uses these factors.
             blend = None
@@ -1164,16 +1167,6 @@ BLEND_FACTOR_NAMES = {
 }
 BLEND_DEFAULT = (770, 771)
 COLOR_WHITE = (255, 255, 255, 255)
-
-
-def _blend_for_state(state: Optional[Mapping[str, Any]]) -> tuple[int, int]:
-    if state is None:
-        return BLEND_DEFAULT
-    source = int(state.get('bd_src', BLEND_DEFAULT[0]))
-    dest = int(state.get('bd_dst', BLEND_DEFAULT[1]))
-    if source not in BLEND_FACTOR_NAMES or dest not in BLEND_FACTOR_NAMES or dest == 776:
-        raise ValueError(f'未対応のブレンド係数: src={source}, dst={dest}')
-    return source, dest
 
 
 def _color_for_state(state: Optional[Mapping[str, Any]]) -> tuple[int, int, int, int]:
@@ -1385,8 +1378,10 @@ def _compose_pose_uncached(model: ArmatureModel, movement: MovementDef, frame: f
         if blend is None:
             positions = [_numeric(key, 'fi') for key in timeline]
             index = bisect.bisect_right(positions, frame)
-            state = timeline[max(0, index - 1)] if timeline else None
-            blend = _blend_for_state(state)
+            state = timeline[max(0, index - 1)] if timeline else {}
+            source = state.get('bd_src', BLEND_DEFAULT[0])
+            destination = state.get('bd_dst', BLEND_DEFAULT[1])
+            raise ValueError(f'未対応のブレンド係数: src={source}, dst={destination}')
         placed.append(PlacedSprite(bone.name, name, texture, image,
                                    sprite_matrix, z, blend, frame_color))
     placed.sort(key=lambda item: item.z)
