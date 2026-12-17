@@ -524,6 +524,12 @@ const SceneStudio=(()=>{
  }
  function windowSliceMode(record){return record?.slice_mode===undefined?'nine':record.slice_mode;}
  function windowSliceModeLabel(record){return ({nine:'9スライス',horizontal:'左右3スライス',vertical:'上下3スライス'})[windowSliceMode(record)];}
+ const WINDOW_EDGES=['left','right','top','bottom'];
+ function windowModeEdges(mode,slice,defaultLeft=1,defaultTop=1){
+  const core=clock();
+  if(!core.window_mode_edges(WINDOW_MODES.indexOf(mode),...WINDOW_EDGES.map(key=>Number(slice[key])),defaultLeft,defaultTop))return slice;
+  return Object.fromEntries(WINDOW_EDGES.map((key,index)=>[key,core.window_mode_edge(index)]));
+ }
  function prepareWindow(record,source,raster=false){
   const {size,slice}=record;
   return clock().window_patches(size.width,size.height,record.sx??1,record.sy??1,
@@ -2401,12 +2407,9 @@ const SceneStudio=(()=>{
   const displayScale=Math.min(8,440/source.width,320/source.height);
   canvas.width=Math.max(1,Math.round(source.width*displayScale));canvas.height=Math.max(1,Math.round(source.height*displayScale));
   let scheduled=false,guide=null;
-  const edgeKeys=['left','right','top','bottom'];
+  const edgeKeys=WINDOW_EDGES;
   function ensureMode(){
-   const mode=windowSliceMode(draft);
-   if(mode==='horizontal'){draft.slice.top=0;draft.slice.bottom=0;if(draft.slice.left<1)draft.slice.left=defaultLeft;if(draft.slice.right<1)draft.slice.right=defaultLeft;}
-   else if(mode==='vertical'){draft.slice.left=0;draft.slice.right=0;if(draft.slice.top<1)draft.slice.top=defaultTop;if(draft.slice.bottom<1)draft.slice.bottom=defaultTop;}
-   else{if(draft.slice.left<1)draft.slice.left=defaultLeft;if(draft.slice.right<1)draft.slice.right=defaultLeft;if(draft.slice.top<1)draft.slice.top=defaultTop;if(draft.slice.bottom<1)draft.slice.bottom=defaultTop;}
+   draft.slice=windowModeEdges(windowSliceMode(draft),draft.slice,defaultLeft,defaultTop);
   }
   function syncModeFields(){
    const mode=windowSliceMode(draft),showHorizontal=mode!=='vertical',showVertical=mode!=='horizontal';
@@ -2420,7 +2423,6 @@ const SceneStudio=(()=>{
    draft.fill=node('fill').value;ensureMode();
    edgeKeys.forEach(k=>node(k).value=String(draft.slice[k]));
   }
-  function activeGuides(){const mode=windowSliceMode(draft);return mode==='horizontal'?['left','right']:mode==='vertical'?['top','bottom']:['left','right','top','bottom'];}
   function draw(){scheduled=false;if(!dialog.isConnected)return;readDraft();syncModeFields();
    const ctx=linearContext(canvas);ctx.clearRect(0,0,canvas.width,canvas.height);ctx.drawImage(image,0,0,canvas.width,canvas.height);
    const {left,right,top,bottom}=draft.slice,mode=windowSliceMode(draft);
@@ -2443,19 +2445,21 @@ const SceneStudio=(()=>{
   }
   function schedule(){if(!scheduled){scheduled=true;requestAnimationFrame(draw);}}
   ['slice-mode','width','height','left','right','top','bottom','fill'].forEach(k=>node(k).addEventListener(k==='fill'||k==='slice-mode'?'change':'input',schedule));
-  function point(event){const box=canvas.getBoundingClientRect();return {x:(event.clientX-box.left)*source.width/box.width,y:(event.clientY-box.top)*source.height/box.height,box};}
-  canvas.addEventListener('pointerdown',event=>{if(event.button!==0)return;const {x,y,box}=point(event),{left,right,top,bottom}=draft.slice;
-   const entries={left:Math.abs(x-left)*box.width/source.width,right:Math.abs(x-(source.width-right))*box.width/source.width,top:Math.abs(y-top)*box.height/source.height,bottom:Math.abs(y-(source.height-bottom))*box.height/source.height};
-   const choices=activeGuides().map(name=>[name,entries[name]]).sort((a,b)=>a[1]-b[1]);
-   if(choices[0]&&choices[0][1]<=14){guide=choices[0][0];canvas.setPointerCapture(event.pointerId);event.preventDefault();}
+  canvas.addEventListener('pointerdown',event=>{if(event.button!==0||guide)return;
+   const box=canvas.getBoundingClientRect(),core=clock();
+   writePreviewLayoutInput(core,JSON.stringify([WINDOW_MODES.indexOf(windowSliceMode(draft)),edgeKeys.map(key=>draft.slice[key]),
+    [source.width,source.height],[box.width,box.height],[event.clientX-box.left,event.clientY-box.top]]));
+   const index=core.window_guide_pick();
+   if(index>=0){guide={index,id:event.pointerId};canvas.setPointerCapture(event.pointerId);event.preventDefault();}
   });
-  canvas.addEventListener('pointermove',event=>{if(!guide)return;const {x,y}=point(event),axis=['left','right'].includes(guide),opposite={left:'right',right:'left',top:'bottom',bottom:'top'}[guide],extent=axis?source.width:source.height;
-   const position=guide==='left'?x:guide==='right'?source.width-x:guide==='top'?y:source.height-y;
-   const other=Number(node(opposite).value)||1,base=axis?draft.size.width:draft.size.height,[rw,rh]=windowDimensions(draft),rendered=axis?rw:rh;
-   const limit=Math.floor(Math.min(extent,base,rendered)-other-1);if(limit<1)return;
-   node(guide).value=String(Math.max(1,Math.min(limit,Math.round(position))));schedule();
+  canvas.addEventListener('pointermove',event=>{if(!guide||guide.id!==event.pointerId)return;
+   const box=canvas.getBoundingClientRect(),index=guide.index,horizontal=index<2,opposite=edgeKeys[index^1];
+   const width=clock().window_guide_drag(index,horizontal?event.clientX-box.left:event.clientY-box.top,
+    horizontal?source.width:source.height,horizontal?box.width:box.height,horizontal?draft.size.width:draft.size.height,
+    Number((horizontal?draft.sx:draft.sy)??1),Number(node(opposite).value));
+   if(Number.isFinite(width)){node(edgeKeys[index]).value=String(width);schedule();}
   });
-  canvas.addEventListener('lostpointercapture',()=>{guide=null;});canvas.addEventListener('pointerup',()=>{guide=null;});
+  for(const type of ['lostpointercapture','pointerup','pointercancel'])canvas.addEventListener(type,event=>{if(guide?.id===event.pointerId)guide=null;});
   ensureMode();draw();
  }
  async function openSourceEditor(conversion=null){
@@ -3183,7 +3187,8 @@ const SceneStudio=(()=>{
     if(!rawInput||!Number.isSafeInteger(n)||n<(isSize?1:0)||n>8192){notice('スライス画像は幅・高さを1〜8192、分割幅を0〜8192の整数で指定してください。',true);drawInspector();return;}
     const loc=isSize?'size':'slice',candidate={...r,size:{...r.size},slice:{...r.slice},fill:r.fill,slice_mode:windowSliceMode(r)};candidate[loc][k]=n;applyWindowCandidate(candidate);
    }});
-   el('window-slice-mode').onchange=x=>{const next=x.target.value,candidate={...r,size:{...r.size},slice:{...r.slice},fill:r.fill,slice_mode:next};if(next==='horizontal'){candidate.slice.top=0;candidate.slice.bottom=0;candidate.slice.left=Math.max(1,candidate.slice.left||1);candidate.slice.right=Math.max(1,candidate.slice.right||1);}else if(next==='vertical'){candidate.slice.left=0;candidate.slice.right=0;candidate.slice.top=Math.max(1,candidate.slice.top||1);candidate.slice.bottom=Math.max(1,candidate.slice.bottom||1);}else{candidate.slice.left=Math.max(1,candidate.slice.left||1);candidate.slice.right=Math.max(1,candidate.slice.right||1);candidate.slice.top=Math.max(1,candidate.slice.top||1);candidate.slice.bottom=Math.max(1,candidate.slice.bottom||1);}applyWindowCandidate(candidate);};
+   el('window-slice-mode').onchange=x=>{const next=x.target.value,slice=Object.fromEntries(WINDOW_EDGES.map(key=>[key,r.slice?.[key]||1]));
+    applyWindowCandidate({...r,size:{...r.size},slice:windowModeEdges(next,slice),fill:r.fill,slice_mode:next});};
    el('window-mode').onchange=x=>applyWindowCandidate({...r,size:{...r.size},slice:{...r.slice},fill:x.target.value,slice_mode:windowSliceMode(r)});
   }
   if(e.group==='image'){

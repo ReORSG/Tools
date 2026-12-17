@@ -95,6 +95,25 @@ test('window defaults and editor diagnostics use the shared geometry',()=>{
  assert.match(editor.windowGeometryError({...record,sx:0.2}),/中央領域/);
  assert.match(editor.windowGeometryError(record,{width:2,height:5}),/元画像の中央領域/);
  assert.notEqual(editor.windowGeometryError({...record,sx:NaN}),'');
+ assert.equal(core.window_mode_edges(1,0,2,3,4,5,6),1);
+ assert.deepEqual(Array.from({length:4},(_,index)=>core.window_mode_edge(index)),[5,2,0,0]);
+ assert.equal(core.window_mode_edges(2,5,2,0,0,5,6),1);
+ assert.deepEqual(Array.from({length:4},(_,index)=>core.window_mode_edge(index)),[0,0,6,6]);
+ const pick=(mode,point)=>{
+  const bytes=new TextEncoder().encode(JSON.stringify([mode,[10,15,20,25],[100,100],[200,200],point]));
+  const ptr=core.preview_layout_buffer(bytes.length);
+  new Uint8Array(core.memory.buffer,ptr,bytes.length).set(bytes);
+  return core.window_guide_pick();
+ };
+ assert.equal(pick(0,[20,40]),0);
+ assert.equal(pick(2,[20,40]),2);
+ assert.equal(pick(1,[100,40]),-1);
+ assert.equal(pick(0,[34,100]),0);
+ assert.equal(pick(0,[35,100]),-1);
+ assert.equal(core.window_guide_drag(0,100,100,200,30,0.5,4),10);
+ assert.equal(core.window_guide_drag(1,180,100,200,100,1,4),10);
+ assert.equal(core.window_guide_drag(2,30,100,200,100,1,4),15);
+ assert.ok(Number.isNaN(core.window_guide_drag(0,100,100,200,8,0.5,4)));
 });
 
 test('preview drawing and coalesced pointer input respect the same scroll clip',()=>{

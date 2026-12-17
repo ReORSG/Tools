@@ -10,6 +10,7 @@ thread_local! {
     static PATCHES: RefCell<Vec<[u32; 10]>> = const { RefCell::new(Vec::new()) };
     static OUTPUT: Cell<[u32; 2]> = const { Cell::new([0; 2]) };
     static DEFAULTS: Cell<[u32; 4]> = const { Cell::new([0; 4]) };
+    static EDITOR_EDGES: Cell<[f64; 4]> = const { Cell::new([0.0; 4]) };
 }
 
 #[unsafe(no_mangle)]
@@ -50,6 +51,129 @@ pub extern "C" fn window_default_border(extent: f64, base: f64, scale: f64) -> f
         .floor()
         .min(((available - 1.0) / 2.0).floor())
         .max(1.0)
+}
+
+fn active_edges(mode: u32) -> Option<[bool; 4]> {
+    match mode {
+        0 => Some([true; 4]),
+        1 => Some([true, true, false, false]),
+        2 => Some([false, false, true, true]),
+        _ => None,
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn window_mode_edges(
+    mode: u32,
+    left: f64,
+    right: f64,
+    top: f64,
+    bottom: f64,
+    default_x: f64,
+    default_y: f64,
+) -> bool {
+    let Some(active) = active_edges(mode) else {
+        return false;
+    };
+    let edges = [left, right, top, bottom];
+    let defaults = [default_x, default_x, default_y, default_y];
+    EDITOR_EDGES.set(std::array::from_fn(|index| {
+        if !active[index] {
+            0.0
+        } else if edges[index] < 1.0 {
+            defaults[index]
+        } else {
+            edges[index]
+        }
+    }));
+    true
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn window_mode_edge(index: usize) -> f64 {
+    EDITOR_EDGES.get()[index]
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn window_guide_pick() -> i32 {
+    const HANDLE_TOLERANCE: f64 = 14.0;
+    super::preview_layout::with_input(|bytes| {
+        type GuideInput = (u32, [Option<f64>; 4], [f64; 2], [f64; 2], [f64; 2]);
+        let Ok((mode, edges, source, canvas, point)) = serde_json::from_slice::<GuideInput>(bytes)
+        else {
+            return -1;
+        };
+        let Some(active) = active_edges(mode) else {
+            return -1;
+        };
+        if source
+            .into_iter()
+            .chain(canvas)
+            .any(|extent| !extent.is_finite() || extent <= 0.0)
+        {
+            return -1;
+        }
+        let mut nearest = None;
+        let mut best = HANDLE_TOLERANCE;
+        for (index, edge) in edges.into_iter().enumerate() {
+            let Some(edge) = edge.filter(|_| active[index]) else {
+                continue;
+            };
+            let axis = index / 2;
+            // Pointer source coordinate = CSS position * source extent / CSS extent.
+            let coordinate = point[axis] * source[axis] / canvas[axis];
+            let guide = if index.is_multiple_of(2) {
+                edge
+            } else {
+                source[axis] - edge
+            };
+            let distance = (coordinate - guide).abs() * canvas[axis] / source[axis];
+            if distance < best || (nearest.is_none() && distance == best) {
+                best = distance;
+                nearest = Some(index);
+            }
+        }
+        nearest.map_or(-1, |index| index as i32)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn window_guide_drag(
+    index: u32,
+    coordinate: f64,
+    source: f64,
+    canvas: f64,
+    base: f64,
+    scale: f64,
+    opposite: f64,
+) -> f64 {
+    if index >= 4
+        || ![coordinate, source, canvas, base, scale]
+            .into_iter()
+            .all(f64::is_finite)
+        || source <= 0.0
+        || canvas <= 0.0
+    {
+        return f64::NAN;
+    }
+    // Border limit = smallest source, base or rendered extent minus opposite border and one center pixel.
+    let opposite = if opposite.is_finite() && opposite != 0.0 {
+        opposite
+    } else {
+        1.0
+    };
+    let limit =
+        (source.min(base).min(window_scaled_dimension(base, scale)) - opposite - 1.0).floor();
+    if limit < 1.0 {
+        return f64::NAN;
+    }
+    let position = coordinate * source / canvas;
+    let edge = if index.is_multiple_of(2) {
+        position
+    } else {
+        source - position
+    };
+    super::preview_geometry::round_editor(edge).clamp(1.0, limit)
 }
 
 #[unsafe(no_mangle)]
