@@ -40,9 +40,12 @@ def binary_path() -> Path:
 def invoke(operation: str, root: Path, *, content: bytes = b'', **parameters):
     header = json.dumps({'operation': operation, 'root': str(root.absolute()), **parameters},
                         ensure_ascii=False, allow_nan=False, separators=(',', ':')).encode('utf-8') + b'\n'
-    result = subprocess.run((str(binary_path()),), input=header + content,
-                            capture_output=True, check=False, timeout=120,
-                            creationflags=CREATE_FLAGS)
+    try:
+        result = subprocess.run((str(binary_path()),), input=header + content,
+                                capture_output=True, check=False, timeout=120,
+                                creationflags=CREATE_FLAGS)
+    except subprocess.TimeoutExpired as error:
+        raise ValueError(f'Tools storage timed out: {operation}') from error
     response, separator, payload = result.stdout.partition(b'\n')
     if result.returncode or not separator:
         raise ValueError('Tools storage did not return a response: ' + result.stderr.decode('utf-8', errors='replace'))

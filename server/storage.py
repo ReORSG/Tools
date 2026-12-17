@@ -85,10 +85,10 @@ def hash_files_at(root: Path, relatives: list[str]) -> dict[str, str]:
     for path in relatives:
         length = len(compact_json_bytes(path)) + 1
         if batch and size + length > 32 * 1024:
-            hashes.update(zip(batch, _native('hash_batch', root, paths=batch)))
+            hashes.update(zip(batch, _native('hash_batch', root, paths=batch), strict=True))
             batch, size = [], 0
         batch.append(path)
         size += length
     if batch:
-        hashes.update(zip(batch, _native('hash_batch', root, paths=batch)))
+        hashes.update(zip(batch, _native('hash_batch', root, paths=batch), strict=True))
     return hashes
