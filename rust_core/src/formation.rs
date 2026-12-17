@@ -79,7 +79,12 @@ pub fn normalize(text: &str, protect_formulas: bool, sequential: bool) -> Result
             }
             let len = value.encode_utf16().count();
             if len > max || (i == 1 && len == 0) {
-                return Err(format!("{}行目: 文字列長不正", idx + 2));
+                return Err(format!(
+                    "{}行目の{}: 長さは{}～{max}文字（UTF-16単位）が必要です。実際: {len}文字",
+                    idx + 2,
+                    HEADERS[i],
+                    usize::from(i == 1)
+                ));
             }
         }
         let mut pairs = Vec::new();

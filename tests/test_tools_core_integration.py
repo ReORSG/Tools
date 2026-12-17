@@ -2,12 +2,15 @@
 from __future__ import annotations
 
 import json
+import csv
+import io
 from pathlib import Path
 import tempfile
 import unittest
 
 from server import master_effect_dictionary as dictionary
 from server import quest_random_presets as presets
+from server import formation_csv
 
 
 class EffectDictionaryIntegration(unittest.TestCase):
@@ -59,6 +62,23 @@ class QuestPresetIntegration(unittest.TestCase):
             removed = presets.change(root, {'action': 'delete', 'name': '更新',
                                               'expected_sha256': updated['sha256']})
             self.assertEqual(removed['presets'], [])
+
+
+class FormationIntegration(unittest.TestCase):
+    def test_editor_and_public_csv_use_the_same_core(self):
+        fixture = Path(__file__).resolve().parents[1] / 'rust_core/tests/fixtures/python_baseline.json'
+        sample = json.loads(fixture.read_text(encoding='utf-8'))['formation']
+        self.assertEqual(formation_csv.normalize_studio_csv(sample['input']), sample['expected'].encode('utf-8'))
+        rows = list(csv.reader(io.StringIO(sample['input'].lstrip('\ufeff'))))
+        rows[1][0] = '42'
+        rows[1][1] = '=Test'
+        raw = io.StringIO(newline='')
+        csv.writer(raw).writerows(rows)
+        with self.assertRaisesRegex(ValueError, '連番'):
+            formation_csv.normalize_studio_csv(raw.getvalue())
+        published = formation_csv.normalize_formation_csv(raw.getvalue(), protect_formulas=False,
+                                                           require_sequential_ids=False)
+        self.assertEqual(list(csv.reader(io.StringIO(published.decode('utf-8-sig'))))[1][:2], ['42', '=Test'])
 
 
 if __name__ == '__main__':
