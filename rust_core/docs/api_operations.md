@@ -1,4 +1,4 @@
-# tools_core JSON CLI 操作一覧
+# tools_core JSON CLI / WASM 操作一覧
 
 入力は operation と input のJSONオブジェクトです。正確なパラメータ及び型は src/dispatch.rs のマッチ分岐を参照してください。
 
@@ -81,10 +81,46 @@
 - resource.preview
 - resource.confirm
 
+- character.collection_groups
+- character.id_parts
+- formation.editor_amount
+- formation.editor_csv
+- formation.editor_effect
+- formation.editor_import
+- formation.editor_move
+- formation.editor_normalize
+- formation.editor_renumber
+- formation.editor_text
+- gacha.editor_add
+- gacha.editor_summary
+- motion.preview_intervals
+- motion.preview_layout
+- motion.preview_marker_tick
+- motion.preview_position
+- motion.preview_repair
+- motion.summary
+- public.display
+- public.gacha
+- public.manifest
+- public.quest
+- quest.editor_drop_batch
+- quest.editor_drop_tsv
+- quest.editor_json_check
+- quest.editor_open
+- quest.editor_percent
+- quest.editor_reward_count
+- quest.editor_save
+- quest.editor_skill_id
+- quest.editor_status_references
+- quest.editor_status_value
+- quest.editor_wave_change
+- quest.editor_wave_keys
+- resource.dictionary_compact
+
 ## ホスト側の責務
 
 - 素材情報、現行ファイルのSHA-256、ID、時刻、原本のバイト列を信頼できるホスト側から渡します。
-- motion.edit の action: origins / new_actor / new_sequence / new_marker / reorder_stage / insert_stage / remove_stage / set_wait / set_movement / ensure_library / add_preset / activate_preview / commit_preview / storage。parameters は操作ごとの配列・識別子・座標・Tick等です。new_ids は新規IDの供給列です。
+- motion.edit の action: origins / new_actor / new_sequence / new_marker / reorder_stage / insert_stage / remove_stage / set_wait / set_movement / ensure_library / add_preset / activate_preview / commit_preview / storage / update_library / approve_library。parameters は操作ごとの配列・識別子・座標・Tick等です。new_ids は新規IDの供給列です。
 - quest.create_plan は期待revisionとpool revisionを現在の一覧と比較します。実書込み直前の競合・symlink確認はホスト側で実施します。
 - public.collect の routes_validated はSceneLogicのS24参照検証を同一スナップショットに対して行った結果を渡してください。UIの入力値として扱わないでください。
 - public.collect と resource のバイト配列出力はファイル書込み計画であり、書込み済みを意味しません。

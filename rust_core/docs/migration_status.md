@@ -2,18 +2,30 @@
 
 作成日：2026-12-16
 
-## 2026-12-17 Current integration status (Phase 3)
+## 2026-12-17 工程3統合状況
 
-- The standalone Rust core now passes all 17 existing parity tests, all-target Clippy with warnings denied, and formatting checks.
-- The Python host calls Rust for effect dictionaries, Quest generation presets, formation CSV, Quest index/title/reordering, gacha tables, source master CSV, character master CSV, description analysis, and Quest route dictionaries. File access, atomic replacement, backup, and UI presentation remain host responsibilities.
-- The description preview now calls Rust through the actual editor API. The former JavaScript parser is retained only as a parity fixture.
-- Nine standard-library unittest integration tests pass using synthetic data. These cover the host adapters, including Quest reorder rollback and route validation. The WebView HTML bundle builds successfully. Interactive native WebView verification remains pending because Pillow is unavailable in this environment.
-- Client and Tools currently pin SceneLogic at `7585ec44efba01c6aa3a7f56fa4eecda3cd29208`.
-- Motion JSON parity compares exact decimal values, including equivalent integer and decimal spellings. Byte-output tests retain their original comparisons.
+| 編集機能 | Rustとの接続 |
+|---|---|
+| Scene | SceneLogicのネイティブ橋渡し・プレビューWASM、共通素材参照・描画計画・操作処理 |
+| Quest | JSON検証、精密な数値の修復、Wave編集、占有マス、Drop一括編集・TSV、敵/Item参照、生成、Preset、一覧・再採番、遷移辞書 |
+| 編成 | CSV読み込み・出力、効果コード変換、配置入替、再採番、効果量の検証 |
+| Character | CSV編集・参照検証、合成ID、BP別統計、名称・プレビュー素材の解決 |
+| ガチャ | CSV参照、候補追加の検証、割当率と候補別確率、保存用JSON |
+| 各種マスター | CSV編集、効果辞書、説明文解析・参照検証 |
+| モーション | Preset生成・編集・承認・出力、関連配列の更新、時刻・移動のプレビュー計算 |
+| 素材辞書・公開データ | 素材名・ハッシュの集約、公開Questの参照変換、公開データ検証・manifest生成 |
+| 復旧Draft | 名前・内容の生成、検証、Quest再採番時の復旧参照更新 |
 
-Remaining integration includes Quest JSON editing and generation, motion editing and presets, asset dictionaries, public data collection, draft recovery, additional character editor calculations, and full interactive editor regression checks.
+- Tools固有処理は `tools-core` ネイティブバイナリと `tools-preview.wasm` を既存GUIから利用します。WASMは編成iframe、Questの編集操作、Character ID表示、ガチャ、モーションプレビューの即時処理に使用します。
+- `package_release.py` はSceneLogicとtools_coreのネイティブバイナリ・WASMを配布アーカイブに同梱します。
+- ClientとToolsのSceneLogic参照はいずれも `7585ec44efba01c6aa3a7f56fa4eecda3cd29208` です。
+- Rustの回帰・境界テスト20件、標準ライブラリ unittest のホスト統合テスト12件が成功しました。モーションJSONの数値は十進値を正確に比較し、成果物のバイト一致テストも維持しています。
+- SceneLogicの全ターゲットテスト、Toolsブリッジとtools_coreの全ターゲットビルド・Clippy・整形チェック、ネイティブおよびWASMのリリースビルドが成功しました。Node.jsで実際のWebView側WASM呼び出しを検証し、HTMLバンドルも生成できました。
+- 実GUIの全操作回帰は未実施です。この環境にはPillow、pywebview、Playwrightがありません。代替のヘッドレスChromeも環境の暗号化・アクセス制御エラーで起動検証を完了できませんでした。Sceneの不完全な編集中データ向けの詳細診断など、ホスト側に残る処理も継続して確認が必要です。
 
-The report below records the historical Phase 2-B handoff before the current repository integration and validation.
+工程4では実ファイルの探索・読み書き・排他・バックアップ、画像・フォント・音声の取得や描画実行、キャッシュ等をRust側へ移行します。主要編集機能の計算・検証APIは接続済みです。工程3の全GUI受入判定には実操作の回帰検証が必要です。
+
+以下は現行リポジトリへの統合前の工程2-B引継ぎ時点の記録です。
 
 ## 結論
 
