@@ -1,4 +1,8 @@
+pub mod dictionary;
 pub mod master;
+pub mod other_documents;
+pub mod plist;
+pub mod scene;
 use std::path::{Path, PathBuf};
 use tools_platform::{path, read, write};
 
@@ -12,10 +16,15 @@ pub enum Editor {
     Ability,
     Tactics,
     OfflineItem,
+    Gacha,
+    QuestRoutes,
+    Motion,
+    Dictionary,
+    Atlas,
 }
 
 impl Editor {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 13] = [
         Self::Scene,
         Self::Quest,
         Self::Formation,
@@ -24,6 +33,11 @@ impl Editor {
         Self::Ability,
         Self::Tactics,
         Self::OfflineItem,
+        Self::Gacha,
+        Self::QuestRoutes,
+        Self::Motion,
+        Self::Dictionary,
+        Self::Atlas,
     ];
 
     pub fn label(self) -> &'static str {
@@ -36,10 +50,33 @@ impl Editor {
             Self::Ability => "Ability",
             Self::Tactics => "Tactics",
             Self::OfflineItem => "Offline Item",
+            Self::Gacha => "Gacha",
+            Self::QuestRoutes => "Quest Routes",
+            Self::Motion => "Motion",
+            Self::Dictionary => "Dictionary",
+            Self::Atlas => "Atlas",
         }
     }
 
     pub fn files(self, root: &Path) -> Result<Vec<String>, String> {
+        if self == Self::Atlas {
+            let folder = path::resolve(root, "assets", false).map_err(|e| e.to_string())?;
+            if !folder.exists() {
+                return Ok(Vec::new());
+            }
+            return read::list(&folder, &[".plist".into()], 250_000, 64)
+                .map(|files| {
+                    files
+                        .iter()
+                        .filter_map(|file| file["path"].as_str())
+                        .map(|file| format!("assets/{file}"))
+                        .collect()
+                })
+                .map_err(|e| e.to_string());
+        }
+        if self == Self::Dictionary {
+            return Ok(Vec::new());
+        }
         if master::name(self).is_some() {
             return master::files(root, self);
         }
@@ -47,6 +84,9 @@ impl Editor {
             Self::Scene => "out/scene",
             Self::Quest => "out/quest",
             Self::Formation => "out/data/formation",
+            Self::Gacha => "assets/gacha",
+            Self::QuestRoutes => "out/data/quest",
+            Self::Motion => "out",
             _ => unreachable!(),
         };
         let directory = path::resolve(root, folder, false).map_err(|e| e.to_string())?;
@@ -54,7 +94,7 @@ impl Editor {
             return Ok(Vec::new());
         }
         let suffix = match self {
-            Self::Scene | Self::Quest => ".json",
+            Self::Scene | Self::Quest | Self::Gacha | Self::QuestRoutes | Self::Motion => ".json",
             _ => ".csv",
         };
         let files =
@@ -79,6 +119,14 @@ impl Editor {
                 })
             }),
             Self::Formation => file == "out/data/formation/formation.csv",
+            Self::Gacha => matches!(
+                file,
+                "assets/gacha/gacha_normal_0.json" | "assets/gacha/gacha_rare_0.json"
+            ),
+            Self::QuestRoutes => file == other_documents::ROUTES,
+            Self::Motion => file
+                .strip_prefix("out/")
+                .is_some_and(|name| name.ends_with(".bmtproj.json") && !name.contains('/')),
             _ => master::name(self).is_some_and(|kind| {
                 tools_core::tool_catalog::writable_master_path(kind, file)
                     || (kind != "offline_item"
@@ -98,9 +146,7 @@ impl Editor {
                     .and_then(scene_logic::transition::SceneName::new)
                     .ok_or("Invalid Scene name")?;
                 let scene = scene_logic::document::SceneDocument::parse(text, name)?;
-                scene
-                    .prepare(scene_logic::window::OutputLimits::UNBOUNDED)
-                    .map_err(|error| format!("{error:?}"))?;
+                crate::scene::validate(root, &scene)?;
                 Ok(text.to_owned())
             }
             Self::Quest => {
@@ -117,7 +163,10 @@ pub struct Document {
     pub file: String,
     pub text: String,
     original: String,
-    hash: String,
+    hash: Option<String>,
+    pub reference: Option<(String, String)>,
+    undo: Vec<String>,
+    redo: Vec<String>,
     root: PathBuf,
 }
 
@@ -142,9 +191,108 @@ impl Document {
             file: file.into(),
             original: text.clone(),
             text,
-            hash,
+            hash: Some(hash),
+            reference: Self::initial_reference(root, editor)?,
+            undo: Vec::new(),
+            redo: Vec::new(),
             root: root.into(),
         })
+    }
+
+    pub fn new_document(root: &Path, editor: Editor, name: &str) -> Result<Self, String> {
+        let (file, value) = match editor {
+            Editor::Scene => (
+                format!("out/scene/{name}.json"),
+                serde_json::json!({"version":scene_logic::migration::CURRENT_SCENE_VERSION,"scene":name,"assets":{"bgm":{},"se":{},"background":{},"animation":{},"ui":{"image":{},"button":{},"toggle button":{},"window":{}}},"asset_order":[],"critical":[],"prefetch":[]}),
+            ),
+            Editor::Quest => (
+                format!("out/quest/{name}.json"),
+                tools_core::quest::empty_quest(),
+            ),
+            Editor::Gacha => (
+                tools_core::tool_catalog::gacha_path(name, 0)?,
+                serde_json::json!({"R":[],"SR":[],"SSR":[],"UR":[]}),
+            ),
+            Editor::QuestRoutes => (other_documents::ROUTES.into(), serde_json::json!({})),
+            Editor::Motion => {
+                let stamp = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_err(|e| e.to_string())?
+                    .as_nanos();
+                let ids = (0..6)
+                    .map(|i| {
+                        tools_core::resource::sha256(
+                            format!("{stamp}:{}:{i}", std::process::id()).as_bytes(),
+                        )[..32]
+                            .to_owned()
+                    })
+                    .collect();
+                (
+                    format!("out/{name}.bmtproj.json"),
+                    tools_core::motion_edit::new_project(ids)?,
+                )
+            }
+            _ => return Err("Select an authoring editor".into()),
+        };
+        Self::create(
+            root,
+            editor,
+            &file,
+            serde_json::to_string_pretty(&value).map_err(|e| e.to_string())?,
+        )
+    }
+
+    pub fn create(root: &Path, editor: Editor, file: &str, text: String) -> Result<Self, String> {
+        if !editor.accepts(file)
+            || master::name(editor)
+                .is_some_and(|kind| !tools_core::tool_catalog::writable_master_path(kind, file))
+        {
+            return Err("Invalid output path".into());
+        }
+        if path::resolve(root, file, false)
+            .map_err(|e| e.to_string())?
+            .exists()
+        {
+            return Err("Destination already exists".into());
+        }
+        Ok(Self {
+            editor,
+            file: file.into(),
+            original: text.clone(),
+            text,
+            hash: None,
+            reference: Self::initial_reference(root, editor)?,
+            root: root.into(),
+            undo: Vec::new(),
+            redo: Vec::new(),
+        })
+    }
+
+    pub fn remember(&mut self, previous: String) {
+        if previous != self.text {
+            self.redo.clear();
+            self.undo.push(previous);
+            // Retain history within the same byte budget as one authored document.
+            while self.undo.iter().map(String::len).sum::<usize>() > write::MAX_WRITE {
+                self.undo.remove(0);
+            }
+        }
+    }
+    pub fn can_undo(&self) -> bool {
+        !self.undo.is_empty()
+    }
+    pub fn can_redo(&self) -> bool {
+        !self.redo.is_empty()
+    }
+    pub fn undo(&mut self) {
+        if let Some(previous) = self.undo.pop() {
+            self.redo.push(std::mem::replace(&mut self.text, previous));
+        }
+    }
+    pub fn redo(&mut self) {
+        if let Some(next) = self.redo.pop() {
+            self.undo.push(std::mem::replace(&mut self.text, next));
+        }
     }
 
     pub fn writable(&self) -> bool {
@@ -155,40 +303,140 @@ impl Document {
         &self.root
     }
     pub fn dirty(&self) -> bool {
-        self.text != self.original
+        self.hash.is_none() || self.text != self.original
     }
 
+    fn initial_reference(root: &Path, editor: Editor) -> Result<Option<(String, String)>, String> {
+        if editor == Editor::QuestRoutes
+            && path::resolve(root, other_documents::ROUTE_SCENE, false)
+                .map_err(|e| e.to_string())?
+                .is_file()
+        {
+            return Ok(Some((
+                other_documents::ROUTE_SCENE.into(),
+                read::hash_at(root, other_documents::ROUTE_SCENE).map_err(|e| e.to_string())?,
+            )));
+        }
+        Ok(None)
+    }
+    pub fn set_master(&mut self, file: &str) -> Result<(), String> {
+        if self.editor != Editor::Gacha || !Editor::Character.accepts(file) {
+            return Err("Invalid Character Master reference".into());
+        }
+        let hash = read::hash_at(&self.root, file).map_err(|e| e.to_string())?;
+        self.reference = Some((file.into(), hash));
+        Ok(())
+    }
+    fn encoded(&self) -> Result<String, String> {
+        match self.editor {
+            Editor::Gacha => {
+                other_documents::gacha_encode(&self.root, &self.text, self.reference.as_ref())
+            }
+            Editor::QuestRoutes => {
+                other_documents::route_encode(&self.root, &self.text, self.reference.as_ref())
+            }
+            Editor::Motion => other_documents::motion_encode(&self.root, &self.text),
+            _ => self.editor.encode(&self.root, &self.file, &self.text),
+        }
+    }
     pub fn validate(&self) -> Result<(), String> {
-        self.editor
-            .encode(&self.root, &self.file, &self.text)
-            .map(|_| ())
+        self.encoded().map(|_| ())
+    }
+
+    fn draft_tool(&self) -> Option<&'static str> {
+        match self.editor {
+            Editor::Scene => Some("scene"),
+            Editor::Quest => Some("quest"),
+            Editor::Motion => Some("motion"),
+            _ => None,
+        }
+    }
+    pub fn supports_draft(&self) -> bool {
+        self.draft_tool().is_some()
+    }
+    fn draft_path(&self) -> Result<String, String> {
+        let tool = self.draft_tool().ok_or("Drafts not supported")?;
+        Ok(format!(
+            "out/{}",
+            tools_core::drafts::name(tool, &self.file)?
+        ))
+    }
+    pub fn save_draft(&self) -> Result<(), String> {
+        let tool = self.draft_tool().ok_or("Drafts not supported")?;
+        let value = tools_core::json::parse(self.text.as_bytes(), tools_core::drafts::MAX_BYTES)?;
+        let stamp = backup_stamp()?;
+        let timestamp = format!(
+            "{}-{}-{}T{}:{}:{}+00:00",
+            &stamp[0..4],
+            &stamp[4..6],
+            &stamp[6..8],
+            &stamp[9..11],
+            &stamp[11..13],
+            &stamp[13..15]
+        );
+        let plan =
+            tools_core::drafts::create(tool, &self.file, &value, self.hash.as_deref(), &timestamp)?;
+        let bytes = plan["content"]
+            .as_str()
+            .ok_or("Missing draft content")?
+            .as_bytes();
+        write::atomic_write(
+            &self.root,
+            &self.draft_path()?,
+            bytes,
+            write::WritePolicy::Recovery,
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+    pub fn restore_draft(&mut self) -> Result<(), String> {
+        let tool = self.draft_tool().ok_or("Drafts not supported")?;
+        let bytes = read::read_at(
+            &self.root,
+            &self.draft_path()?,
+            tools_core::drafts::MAX_BYTES,
+        )
+        .map_err(|e| e.to_string())?;
+        let value = tools_core::drafts::load(&bytes, tool, &self.file)?;
+        if value["source_sha256"].as_str() != self.hash.as_deref() {
+            return Err("Draft source changed; reload and verify the original file".into());
+        }
+        let text = serde_json::to_string_pretty(&value["data"]).map_err(|e| e.to_string())?;
+        let previous = std::mem::replace(&mut self.text, text);
+        self.remember(previous);
+        Ok(())
+    }
+    pub fn discard_draft(&self) -> Result<(), String> {
+        write::remove_recovery(&self.root, &self.draft_path()?).map_err(|e| e.to_string())
     }
 
     pub fn save(&mut self, stamp: &str) -> Result<(), String> {
-        if self.editor == Editor::Scene {
-            return Err("Scene resource validation is not yet connected to native save".into());
-        }
         if !self.writable() {
             return Err("Read-only source file".into());
         }
-        let content = self.editor.encode(&self.root, &self.file, &self.text)?;
+        let content = self.encoded()?;
         let result = write::atomic_write(
             &self.root,
             &self.file,
             content.as_bytes(),
             write::WritePolicy::Authored {
-                expected: Some(&self.hash),
-                overwrite: true,
+                expected: self.hash.as_deref(),
+                overwrite: self.hash.is_some(),
                 stamp,
             },
         )
         .map_err(|e| e.to_string())?;
-        self.hash = result["sha256"]
-            .as_str()
-            .ok_or("Missing saved revision")?
-            .into();
+        self.hash = Some(
+            result["sha256"]
+                .as_str()
+                .ok_or("Missing saved revision")?
+                .into(),
+        );
         self.original = content.clone();
         self.text = content;
+        if self.supports_draft() {
+            self.discard_draft()?;
+        }
         Ok(())
     }
 }

@@ -447,3 +447,22 @@ pub fn record<'a>(
     }
     root_record(value, reference)
 }
+
+pub fn alternate_visual(
+    root: &Path,
+    kind: Kind,
+    value: &Value,
+    texture: u32,
+) -> Result<Option<AssetImage>, String> {
+    if kind == Kind::Button && value["press_scale"].is_null() {
+        let appearance = scene_logic::document::button_appearance(value, PathUse::Runtime)
+            .map_err(|e| format!("{e:?}"))?;
+        return button_image(root, appearance.pressed, texture).map(Some);
+    }
+    if kind == Kind::Toggle {
+        let mut value = value.clone();
+        value["default"] = json!("on");
+        return resolve_visual(root, kind, &value, texture);
+    }
+    Ok(None)
+}

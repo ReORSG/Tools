@@ -1,6 +1,12 @@
+mod animation_view;
+mod atlas_view;
+mod dictionary_view;
 mod formation_view;
+mod json_editor;
 mod master_view;
+mod other_views;
 mod quest_view;
+mod scene_view;
 use eframe::egui;
 use std::path::PathBuf;
 use tools_desktop::{Document, Editor};
@@ -14,6 +20,14 @@ struct App {
     waves: quest_view::WaveEditor,
     formations: formation_view::FormationEditor,
     master: master_view::MasterEditor,
+    scene: scene_view::SceneEditor,
+    gacha: other_views::GachaEditor,
+    routes: other_views::RouteEditor,
+    motion: other_views::MotionEditor,
+    dictionary: dictionary_view::DictionaryView,
+    atlas: atlas_view::AtlasView,
+    draft_due: Option<(String, std::time::Instant)>,
+    new_name: String,
 }
 
 impl App {
@@ -51,6 +65,7 @@ impl App {
                     && let Some(root) = rfd::FileDialog::new().pick_folder()
                 {
                     self.root = Some(root);
+                    self.draft_due = None;
                     self.document = None;
                     self.refresh();
                 }
@@ -67,6 +82,7 @@ impl App {
                         && self.allow_leave()
                     {
                         self.editor = editor;
+                        self.draft_due = None;
                         self.document = None;
                         self.refresh();
                     }
@@ -78,6 +94,53 @@ impl App {
     fn files_panel(&mut self, ctx: &egui::Context) {
         egui::SidePanel::left("files").show(ctx, |ui| {
             ui.heading("ファイル");
+            if matches!(
+                self.editor,
+                Editor::Scene
+                    | Editor::Quest
+                    | Editor::Gacha
+                    | Editor::QuestRoutes
+                    | Editor::Motion
+            ) {
+                ui.text_edit_singleline(&mut self.new_name);
+                if ui.button("New document").clicked()
+                    && self.allow_leave()
+                    && let Some(root) = &self.root
+                {
+                    match Document::new_document(root, self.editor, &self.new_name) {
+                        Ok(document) => {
+                            self.document = Some(document);
+                            self.status.clear();
+                        }
+                        Err(error) => self.status = error,
+                    }
+                }
+            }
+            if ui
+                .add_enabled(
+                    tools_desktop::master::name(self.editor).is_some(),
+                    egui::Button::new("New Master"),
+                )
+                .clicked()
+                && self.allow_leave()
+                && let (Some(root), Some(kind), Some(columns)) = (
+                    &self.root,
+                    tools_desktop::master::name(self.editor),
+                    tools_desktop::master::columns(self.editor),
+                )
+            {
+                let result = tools_core::tool_catalog::default_master_path(kind).and_then(|file| {
+                    tools_core::csv::encode(columns, &[], false, false, tools_core::csv::MAX_BYTES)
+                        .and_then(|text| Document::create(root, self.editor, &file, text))
+                });
+                match result {
+                    Ok(document) => {
+                        self.document = Some(document);
+                        self.status.clear();
+                    }
+                    Err(error) => self.status = error,
+                }
+            }
             if ui.button("再読み込み").clicked() {
                 self.refresh();
             }
@@ -88,9 +151,16 @@ impl App {
                         && !selected
                         && self.allow_leave()
                     {
+                        if self.editor == Editor::Atlas {
+                            if let Err(error) = self.atlas.open(self.root.as_ref().unwrap(), file) {
+                                self.status = error;
+                            }
+                            continue;
+                        }
                         match Document::open(self.root.as_ref().unwrap(), self.editor, file) {
                             Ok(document) => {
                                 self.document = Some(document);
+                                self.draft_due = None;
                                 self.status.clear();
                             }
                             Err(error) => self.status = error,
@@ -103,8 +173,58 @@ impl App {
 
     fn document_panel(&mut self, ctx: &egui::Context) {
         egui::CentralPanel::default().show(ctx, |ui| {
+            if self.editor == Editor::Atlas
+                && let Some(root) = &self.root
+            {
+                self.atlas.show(ui, root, &mut self.status);
+                return;
+            }
+            if self.editor == Editor::Dictionary
+                && let Some(root) = &self.root
+            {
+                self.dictionary.show(ui, root, &mut self.status);
+                return;
+            }
             if let Some(document) = &mut self.document {
                 ui.heading(&document.file);
+                ui.horizontal(|ui| {
+                    if ui
+                        .add_enabled(document.can_undo(), egui::Button::new("Undo"))
+                        .clicked()
+                    {
+                        document.undo();
+                    }
+                    if ui
+                        .add_enabled(document.can_redo(), egui::Button::new("Redo"))
+                        .clicked()
+                    {
+                        document.redo();
+                    }
+                });
+                if document.supports_draft() {
+                    ui.horizontal(|ui| {
+                        if ui.button("Save recovery draft").clicked() {
+                            self.status = document
+                                .save_draft()
+                                .map(|_| "Draft saved".into())
+                                .unwrap_or_else(|e| e);
+                        }
+                        if ui.button("Restore draft").clicked()
+                            && rfd::MessageDialog::new()
+                                .set_title("Restore draft")
+                                .set_description("Restore the saved draft into the editor?")
+                                .set_buttons(rfd::MessageButtons::YesNo)
+                                .show()
+                                == rfd::MessageDialogResult::Yes
+                        {
+                            self.status = document
+                                .restore_draft()
+                                .map(|_| "Draft restored".into())
+                                .unwrap_or_else(|e| e);
+                        }
+                    });
+                }
+                let previous = document.text.clone();
                 if document.editor == Editor::Quest {
                     self.waves.show(ui, document, &mut self.status);
                 }
@@ -114,8 +234,17 @@ impl App {
                 if tools_desktop::master::name(document.editor).is_some() {
                     self.master.show(ui, document, &mut self.status);
                 }
+                if document.editor == Editor::Gacha {
+                    self.gacha.show(ui, document, &mut self.status);
+                }
+                if document.editor == Editor::QuestRoutes {
+                    self.routes.show(ui, document, &mut self.status);
+                }
+                if document.editor == Editor::Motion {
+                    self.motion.show(ui, document, &mut self.status);
+                }
                 if document.editor == Editor::Scene {
-                    ui.label("Scene の閲覧・構造検証（素材検証の接続後に保存を有効化します）");
+                    self.scene.show(ui, document, &mut self.status);
                 }
                 if document.dirty() {
                     ui.label("未保存の変更");
@@ -128,7 +257,7 @@ impl App {
                 }
                 if ui
                     .add_enabled(
-                        document.dirty() && document.editor != Editor::Scene && document.writable(),
+                        document.dirty() && document.writable(),
                         egui::Button::new("保存"),
                     )
                     .clicked()
@@ -146,7 +275,24 @@ impl App {
                         .map(|_| "保存しました".into())
                         .unwrap_or_else(|error| error);
                 }
-                let editable = document.editor != Editor::Scene && document.writable();
+                if matches!(
+                    document.editor,
+                    Editor::Quest | Editor::Motion | Editor::Gacha | Editor::QuestRoutes
+                ) {
+                    ui.collapsing("Structured document", |ui| {
+                        if let Ok(mut value) = tools_core::json::parse(
+                            document.text.as_bytes(),
+                            tools_platform::write::MAX_WRITE,
+                        ) && json_editor::show(ui, &mut value, ui.id().with(&document.file))
+                        {
+                            match serde_json::to_string_pretty(&value) {
+                                Ok(text) => document.text = text,
+                                Err(error) => self.status = error.to_string(),
+                            }
+                        }
+                    });
+                }
+                let editable = document.writable();
                 egui::ScrollArea::both().show(ui, |ui| {
                     ui.add(
                         egui::TextEdit::multiline(&mut document.text)
@@ -157,6 +303,13 @@ impl App {
                             .desired_rows(30),
                     );
                 });
+                if previous != document.text && document.dirty() && document.supports_draft() {
+                    self.draft_due = Some((
+                        document.file.clone(),
+                        std::time::Instant::now() + std::time::Duration::from_millis(500),
+                    ));
+                }
+                document.remember(previous);
             } else {
                 ui.heading("作業フォルダーとファイルを選択してください");
             }
@@ -175,6 +328,25 @@ impl eframe::App for App {
             ui.label(&self.status);
         });
         self.document_panel(ctx);
+        if let Some((file, due)) = &self.draft_due {
+            if let Some(document) = &self.document
+                && document.file == *file
+                && document.dirty()
+            {
+                if std::time::Instant::now() >= *due {
+                    if let Err(error) = document.save_draft() {
+                        self.status = error;
+                    }
+                    self.draft_due = None;
+                } else {
+                    ctx.request_repaint_after(
+                        due.saturating_duration_since(std::time::Instant::now()),
+                    );
+                }
+            } else {
+                self.draft_due = None;
+            }
+        }
     }
 }
 
@@ -197,6 +369,14 @@ fn main() -> eframe::Result<()> {
                 waves: Default::default(),
                 formations: Default::default(),
                 master: Default::default(),
+                scene: Default::default(),
+                gacha: Default::default(),
+                routes: Default::default(),
+                motion: Default::default(),
+                dictionary: Default::default(),
+                atlas: Default::default(),
+                draft_due: None,
+                new_name: String::new(),
             }))
         }),
     )
