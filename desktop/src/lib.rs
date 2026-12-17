@@ -141,13 +141,8 @@ impl Editor {
     fn encode(self, root: &Path, file: &str, text: &str) -> Result<String, String> {
         match self {
             Self::Scene => {
-                let name = file
-                    .strip_prefix("out/scene/")
-                    .and_then(|name| name.strip_suffix(".json"))
-                    .and_then(scene_logic::transition::SceneName::new)
-                    .ok_or("Invalid Scene name")?;
-                let scene = parse_scene(text.as_bytes(), Some(name.as_str()))?;
-                crate::scene::validate(root, &scene)?;
+                let scene = parse_scene(text.as_bytes(), None)?;
+                crate::scene::validate(root, &scene, file)?;
                 Ok(text.to_owned())
             }
             Self::Quest => {
@@ -416,17 +411,42 @@ impl Document {
             return Err("Read-only source file".into());
         }
         let content = self.encoded()?;
-        let result = write::atomic_write(
-            &self.root,
-            &self.file,
-            content.as_bytes(),
-            write::WritePolicy::Authored {
-                expected: self.hash.as_deref(),
-                overwrite: self.hash.is_some(),
+        let destination = if self.editor == Editor::Scene {
+            let scene = parse_scene(content.as_bytes(), None)?;
+            format!("out/scene/{}.json", scene.scene)
+        } else {
+            self.file.clone()
+        };
+        let previous_draft = if self.supports_draft() {
+            Some(self.draft_path()?)
+        } else {
+            None
+        };
+        let result = if destination != self.file
+            && let Some(expected) = self.hash.as_deref()
+        {
+            write::rename_scene(
+                &self.root,
+                &self.file,
+                &destination,
+                content.as_bytes(),
+                expected,
                 stamp,
-            },
-        )
+            )
+        } else {
+            write::atomic_write(
+                &self.root,
+                &destination,
+                content.as_bytes(),
+                write::WritePolicy::Authored {
+                    expected: self.hash.as_deref(),
+                    overwrite: self.hash.is_some(),
+                    stamp,
+                },
+            )
+        }
         .map_err(|e| e.to_string())?;
+        self.file = destination;
         self.hash = Some(
             result["sha256"]
                 .as_str()
@@ -435,8 +455,8 @@ impl Document {
         );
         self.original = content.clone();
         self.text = content;
-        if self.supports_draft() {
-            self.discard_draft()?;
+        if let Some(path) = previous_draft {
+            write::remove_recovery(&self.root, &path).map_err(|e| e.to_string())?;
         }
         Ok(())
     }

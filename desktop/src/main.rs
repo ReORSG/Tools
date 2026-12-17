@@ -221,6 +221,7 @@ impl App {
     }
 
     fn document_panel(&mut self, ctx: &egui::Context) {
+        let mut refresh = false;
         egui::CentralPanel::default().show(ctx, |ui| {
             if self.editor == Editor::Atlas
                 && let Some(root) = &self.root
@@ -341,10 +342,13 @@ impl App {
                         .show()
                         == rfd::MessageDialogResult::Yes
                 {
-                    self.status = tools_desktop::backup_stamp()
-                        .and_then(|stamp| document.save(&stamp))
-                        .map(|_| "保存しました".into())
-                        .unwrap_or_else(|error| error);
+                    match tools_desktop::backup_stamp().and_then(|stamp| document.save(&stamp)) {
+                        Ok(()) => {
+                            self.status = "保存しました".into();
+                            refresh = true;
+                        }
+                        Err(error) => self.status = error,
+                    }
                 }
                 if matches!(
                     document.editor,
@@ -385,6 +389,10 @@ impl App {
                 ui.heading("作業フォルダーとファイルを選択してください");
             }
         });
+        if refresh {
+            self.refresh();
+            self.quest_catalog = Default::default();
+        }
     }
 }
 

@@ -266,3 +266,53 @@ pub fn remove_recovery(root: &Path, path: &str) -> io::Result<()> {
         Err(error) => Err(error),
     }
 }
+
+/// Rename an authored Scene within its fixed output directory while preserving the
+/// old revision in a backup and refusing an occupied destination.
+pub fn rename_scene(
+    root: &Path,
+    source: &str,
+    destination: &str,
+    content: &[u8],
+    expected: &str,
+    stamp: &str,
+) -> io::Result<Value> {
+    let valid = |file: &str| {
+        file.strip_prefix("out/scene/")
+            .is_some_and(|name| name.ends_with(".json") && !name.contains('/'))
+    };
+    if !valid(source) || !valid(destination) || source == destination || content.len() > MAX_WRITE {
+        return Err(invalid("Invalid Scene rename"));
+    }
+    let root = root.canonicalize()?;
+    let original = resolve(&root, source, true)?;
+    let target = resolve(&root, destination, false)?;
+    let parent = original
+        .parent()
+        .ok_or_else(|| invalid("Invalid Scene parent"))?;
+    let _lock = lock_directory(parent)?;
+    let old = existing(&root, source)?.ok_or_else(|| invalid("Original Scene missing"))?;
+    if digest(&old) != expected {
+        return Err(invalid("Original Scene changed externally"));
+    }
+    if existing(&root, destination)?.is_some() {
+        return Err(invalid("Scene destination already exists"));
+    }
+    let backup_path = backup(parent, &original, stamp, &old)?;
+    let new_hash = digest(content);
+    replace_checked(&root, destination, Some(content), None)?;
+    if let Err(error) = replace_checked(&root, source, None, Some(expected)) {
+        if let Err(rollback) = replace_checked(&root, destination, None, Some(&new_hash)) {
+            return Err(io::Error::other(format!(
+                "Scene rename failed: {error}; rollback failed: {rollback}"
+            )));
+        }
+        return Err(error);
+    }
+    #[cfg(unix)]
+    File::open(parent)?.sync_all()?;
+    debug_assert!(target.is_file());
+    Ok(
+        json!({"path":destination,"sha256":new_hash,"backup":relative(&root,&backup_path)?,"renamed_from":source}),
+    )
+}
