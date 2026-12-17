@@ -117,11 +117,12 @@ pub extern "C" fn finish_preview_bgm(sequence: u32) -> u32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn cancel_preview_bgm() {
+pub extern "C" fn cancel_preview_bgm(sequence: u32) {
     MUSIC.with_borrow_mut(|(audio, pending)| {
-        *pending = None;
-        if audio.begin_scene().is_err() {
-            audio.silence();
+        if let Some(token) = pending.filter(|token| token.sequence() == u64::from(sequence))
+            && audio.cancel_bgm(token)
+        {
+            *pending = None;
         }
     });
 }

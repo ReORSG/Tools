@@ -201,7 +201,7 @@ const SceneStudio=(()=>{
   for(const [player,entry] of playingAudio)if(entry.type===type)player.volume=audioVolume[type];
  }
  function cancelPendingBgm(){
-  if(pendingBgm){const request=pendingBgm;pendingBgm=null;clock().cancel_preview_bgm();request.cancel?.();if(request.player)releasePlayer(request.player);}
+  if(pendingBgm){const request=pendingBgm;pendingBgm=null;clock().cancel_preview_bgm(request.musicTicket);request.cancel?.();if(request.player)releasePlayer(request.player);}
  }
  function prepareAudio(player,request){
   return new Promise((resolve,reject)=>{
@@ -230,7 +230,7 @@ const SceneStudio=(()=>{
   let preview=previewData();
   let navigation=transition;
   if(!source){notice(`音声「${name}」は登録されていません。`,true);return;}
-  const request={name,source,player:null,cancel:null,effect:0};
+  const request={name,source,player:null,cancel:null,effect:0,musicTicket:0};
   if(type==='bgm'){
    audioGeneration.bgm++;cancelPendingBgm();pendingBgm=request;updateAudioControls();
   }else{
@@ -262,6 +262,7 @@ const SceneStudio=(()=>{
     const existing=currentBgmPlayer();
     const core=clock();writePreviewLayoutInput(core,result.sha256);
     musicTicket=core.prepare_preview_bgm(Number(!existing));
+    request.musicTicket=musicTicket;
     if(!musicTicket)throw Error('BGMの再生要求を準備できません。');
     if(existing&&core.retain_preview_bgm(musicTicket)){
      existing[1].name=name;existing[1].source=source;existing[1].carried=false;
@@ -303,7 +304,7 @@ const SceneStudio=(()=>{
    if(request.effect)clock().release_effect(request.effect);
    const waiting=pendingBgm===request&&request.resume;
    if(player&&!waiting&&!playingAudio.has(player))releasePlayer(player);
-   if(pendingBgm===request&&!waiting){pendingBgm=null;clock().cancel_preview_bgm();}
+   if(pendingBgm===request&&!waiting){pendingBgm=null;clock().cancel_preview_bgm(request.musicTicket);}
    updateAudioControls();
   }
  }
