@@ -6,6 +6,8 @@ mod framebuffer;
 mod gpu;
 mod path;
 mod raster;
+#[cfg(test)]
+mod raster_tests;
 mod read;
 mod resize;
 mod write;
