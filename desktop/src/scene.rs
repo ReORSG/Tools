@@ -1,0 +1,449 @@
+use scene_logic::{
+    asset::{AssetPath, ImageSource, PathUse},
+    document::{SceneDocument, VisualSources},
+    drawing::{DrawPatch, Rect},
+    edit::{AssetRef, Kind},
+    uv::{TextureSize, UvRect},
+    window::OutputLimits,
+};
+use serde_json::{Value, json};
+use std::path::Path;
+use tools_platform::{invoke, path, read};
+
+pub const LIMITS: OutputLimits = OutputLimits {
+    max_side: 8192,
+    max_pixels: 16_777_216,
+};
+
+pub struct Pixels {
+    pub size: [u32; 2],
+    pub rgba: Vec<u8>,
+}
+
+pub fn decode(root: &Path, bytes: &[u8]) -> Result<Pixels, String> {
+    let (meta, rgba) = invoke(&json!({"root":root,"operation":"image_decode"}), bytes)
+        .map_err(|e| e.to_string())?;
+    let size = ["width", "height"].map(|key| meta[key].as_u64().unwrap_or_default() as u32);
+    Ok(Pixels { size, rgba })
+}
+
+fn asset_bytes(root: &Path, relative: &str) -> Result<Vec<u8>, String> {
+    let file = format!("assets/{relative}");
+    read::read_at(root, &file, read::MAX_READ).map_err(|e| format!("{file}: {e}"))
+}
+
+fn crop_pixels(image: &Pixels, origin: [u32; 2], size: [u32; 2]) -> Vec<u8> {
+    let mut output = Vec::with_capacity(size[0] as usize * size[1] as usize * 4);
+    // Copy the half-open source rectangle row by row, using the source stride.
+    for y in origin[1]..origin[1] + size[1] {
+        let start = (y as usize * image.size[0] as usize + origin[0] as usize) * 4;
+        output.extend_from_slice(&image.rgba[start..start + size[0] as usize * 4]);
+    }
+    output
+}
+
+fn atlas(
+    root: &Path,
+    source: AssetPath<'_>,
+    sprite: &str,
+    storage: Option<scene_logic::asset::TextureStorage>,
+) -> Result<Pixels, String> {
+    use scene_logic::atlas::{AtlasTexture, plist_frame_geometry, plist_texture};
+    let raw = asset_bytes(root, source.relative())?;
+    let plist = crate::plist::parse(&raw).map_err(|e| format!("{}: {e}", source.relative()))?;
+    let texture =
+        plist_texture(&plist, source, storage, None, None).map_err(|e| format!("{e:?}"))?;
+    let image = match texture {
+        AtlasTexture::Embedded(bytes) => decode(root, &bytes)?,
+        AtlasTexture::External(paths) => {
+            let selected = paths
+                .select(|candidate| {
+                    AssetPath::new(candidate, PathUse::Runtime)
+                        .ok()
+                        .and_then(|asset| {
+                            let relative = asset.relative();
+                            path::resolve(root, &format!("assets/{relative}"), true)
+                                .ok()
+                                .map(|_| relative.to_owned())
+                        })
+                })
+                .map_err(|e| format!("{e:?}"))?;
+            decode(root, &asset_bytes(root, &selected)?)?
+        }
+    };
+    let texture_size = TextureSize::new(image.size[0], image.size[1]).ok_or("Invalid texture")?;
+    let frames = plist_frame_geometry(&plist).map_err(|e| format!("{e:?}"))?;
+    let frame = frames
+        .get(sprite)
+        .ok_or("Missing atlas sprite")?
+        .bind(texture_size)
+        .map_err(|e| format!("{e:?}"))?;
+    let plan = frame
+        .restore(texture_size, UvRect::FULL)
+        .map_err(|e| format!("{e:?}"))?;
+    let copy = plan.copy.ok_or("Empty atlas sprite")?;
+    let cropped = crop_pixels(&image, copy.packed.origin(), copy.packed.size());
+    let (_, rgba) = invoke(&json!({"root":root,"operation":"atlas","dimensions":plan.output,"source":copy.packed.size(),"origin":copy.origin,"turns":copy.rotation.upright_quarter_turns()}),cropped.as_slice()).map_err(|e| e.to_string())?;
+    Ok(Pixels {
+        size: plan.output,
+        rgba,
+    })
+}
+
+pub fn image(root: &Path, source: ImageSource<'_>) -> Result<(Pixels, UvRect), String> {
+    match source {
+        ImageSource::File { path, uv } => Ok((
+            decode(root, &asset_bytes(root, path.relative())?)?,
+            uv.unwrap_or(UvRect::FULL),
+        )),
+        ImageSource::PlistSprite {
+            path,
+            sprite,
+            texture,
+        } => Ok((atlas(root, path, sprite, texture)?, UvRect::FULL)),
+    }
+}
+
+pub fn centered(size: [f64; 2]) -> Rect {
+    Rect {
+        origin: size.map(|v| -v / 2.0),
+        size,
+    }
+}
+
+pub struct AssetImage {
+    pub pixels: Pixels,
+    pub bounds: Rect,
+    pub patches: Vec<DrawPatch>,
+}
+
+pub fn resolve_visual(
+    root: &Path,
+    kind: Kind,
+    value: &Value,
+    texture: u32,
+) -> Result<Option<AssetImage>, String> {
+    if kind == Kind::Window {
+        let binding = scene_logic::document::WindowBinding::parse(value, PathUse::Runtime, LIMITS)
+            .map_err(|e| format!("{e:?}"))?;
+        let pixels = decode(root, &asset_bytes(root, binding.path.relative())?)?;
+        let size =
+            TextureSize::new(pixels.size[0], pixels.size[1]).ok_or("Invalid window texture")?;
+        let geometry = binding
+            .geometry(size, LIMITS)
+            .map_err(|e| format!("{e:?}"))?;
+        let mut sources = Vec::new();
+        let mut data = Vec::new();
+        let mut patches = Vec::new();
+        for patch in geometry.patches {
+            let crop = patch.uv.pixels(size).ok_or("Invalid window crop")?;
+            let mut rgba = crop_pixels(&pixels, crop.origin(), crop.size());
+            let tile = std::array::from_fn(|axis| {
+                if patch.repetitions[axis] == 1.0 {
+                    patch.size[axis]
+                } else {
+                    crop.size()[axis]
+                }
+            });
+            if tile != crop.size() {
+                rgba = invoke(&json!({"root":root,"operation":"resize","source":crop.size(),"dimensions":tile}),rgba.as_slice()).map_err(|e| e.to_string())?.1;
+            }
+            patches.push(json!([
+                sources.len(),
+                patch.origin,
+                patch.size,
+                [0, 0, tile[0], tile[1]],
+                false
+            ]));
+            sources.push(tile);
+            data.extend(rgba);
+        }
+        let (_,rgba)=invoke(&json!({"root":root,"operation":"raster","dimensions":geometry.size,"sources":sources,"patches":patches}),data.as_slice()).map_err(|e|e.to_string())?;
+        return Ok(Some(full_image(
+            Pixels {
+                size: geometry.size,
+                rgba,
+            },
+            texture,
+        )));
+    }
+    if kind == Kind::Button {
+        let appearance = scene_logic::document::button_appearance(value, PathUse::Runtime)
+            .map_err(|e| format!("{e:?}"))?;
+        return button_image(root, appearance.idle, texture).map(Some);
+    }
+    let source = if kind == Kind::Background {
+        scene_logic::document::image_source(value, PathUse::Runtime, false)
+            .map_err(|e| format!("{e:?}"))?
+    } else {
+        match scene_logic::document::visual_sources(kind, value, PathUse::Runtime)
+            .map_err(|e| format!("{e:?}"))?
+        {
+            Some(VisualSources::Image(source)) => source,
+            Some(VisualSources::Button { idle, .. }) => idle,
+            Some(VisualSources::Toggle { off, on }) => {
+                if value["default"] == "on" {
+                    on
+                } else {
+                    off
+                }
+            }
+            None => return Ok(None),
+        }
+    };
+    let (pixels, mut uv) = image(root, source)?;
+    let size = TextureSize::new(pixels.size[0], pixels.size[1]).ok_or("Invalid texture")?;
+    let bounds = if kind == Kind::Background {
+        uv = UvRect::background_cover(size);
+        centered([
+            scene_logic::geometry::SCENE_WIDTH,
+            scene_logic::geometry::SCENE_HEIGHT,
+        ])
+    } else {
+        centered(
+            uv.pixels(size)
+                .ok_or("Empty UV crop")?
+                .size()
+                .map(f64::from),
+        )
+    };
+    Ok(Some(AssetImage {
+        pixels,
+        bounds,
+        patches: vec![DrawPatch {
+            texture,
+            local: bounds,
+            uv,
+            flip_x: false,
+            repeat: None,
+        }],
+    }))
+}
+
+pub fn validate(root: &Path, scene: &SceneDocument) -> Result<(), String> {
+    let prepared = scene.prepare(LIMITS).map_err(|e| format!("{e:?}"))?;
+    let dependencies = scene_logic::document::asset_dependencies(&prepared.layout)
+        .map_err(|e| format!("{e:?}"))?;
+    let mut budget = scene_logic::text::RasterBudget::default();
+    for (reference, node) in &prepared.layout.nodes {
+        if let Some(labels) = prepared.labels.get(reference) {
+            for label in labels {
+                let (raster, _) = raster_label(root, *label)?;
+                budget.reserve(raster).map_err(|e| format!("{e:?}"))?;
+            }
+        }
+        if reference.parts().0 == Kind::Button {
+            let appearance = scene_logic::document::button_appearance(node.data, PathUse::Runtime)
+                .map_err(|e| format!("{e:?}"))?;
+            button_image(root, appearance.pressed, 0)?;
+        }
+        if let Some(VisualSources::Toggle { off, on }) =
+            scene_logic::document::visual_sources(reference.parts().0, node.data, PathUse::Runtime)
+                .map_err(|e| format!("{e:?}"))?
+        {
+            for source in [off, on] {
+                let (pixels, uv) = image(root, source)?;
+                let size =
+                    TextureSize::new(pixels.size[0], pixels.size[1]).ok_or("Invalid texture")?;
+                uv.pixels(size).ok_or("Invalid toggle UV")?;
+            }
+        }
+        resolve_visual(root, reference.parts().0, node.data, 0)
+            .map_err(|e| format!("{}: {e}", reference.as_str()))?;
+        if let Some(resources) = dependencies.get(reference) {
+            for resource in resources {
+                path::resolve(root, &format!("assets/{}", resource.path), true)
+                    .map_err(|e| format!("{}: {}: {e}", reference.as_str(), resource.path))?;
+            }
+        }
+    }
+    Ok(())
+}
+
+pub fn root_record<'a>(value: &'a mut Value, reference: &AssetRef) -> Option<&'a mut Value> {
+    let (kind, name) = reference.parts();
+    let assets = value.get_mut("assets")?;
+    let registry = match kind {
+        Kind::Image => assets.get_mut("ui")?.get_mut("image")?,
+        Kind::Button => assets.get_mut("ui")?.get_mut("button")?,
+        Kind::Toggle => assets.get_mut("ui")?.get_mut("toggle button")?,
+        Kind::Window => assets.get_mut("ui")?.get_mut("window")?,
+        Kind::Animation => assets.get_mut("animation")?,
+        Kind::Background => assets.get_mut("background")?,
+        Kind::Bgm => assets.get_mut("bgm")?,
+        Kind::Se => assets.get_mut("se")?,
+    };
+    registry.get_mut(name)
+}
+
+pub fn raster_label(
+    root: &Path,
+    label: scene_logic::text::Label<'_>,
+) -> Result<(scene_logic::text::Raster, Pixels), String> {
+    let raw = asset_bytes(root, label.font().relative())?;
+    let mut request = json!({"root":root,"operation":"font","text":label.text(),"font_size":label.font_size(),"face":label.font().face(),"spacing":label.line_spacing()});
+    let (meta, _) = invoke(&request, raw.as_slice()).map_err(|e| e.to_string())?;
+    let bounds = serde_json::from_value(meta["bounds"].clone()).map_err(|e| e.to_string())?;
+    let raster =
+        scene_logic::text::Raster::from_measured_bounds(bounds).map_err(|e| format!("{e:?}"))?;
+    request["dimensions"] = json!(raster.size);
+    request["origin"] = json!(raster.draw_origin);
+    request["color"] = json!(label.rgba());
+    let (_, rgba) = invoke(&request, raw.as_slice()).map_err(|e| e.to_string())?;
+    Ok((
+        raster,
+        Pixels {
+            size: raster.size,
+            rgba,
+        },
+    ))
+}
+
+fn full_image(pixels: Pixels, texture: u32) -> AssetImage {
+    let bounds = centered(pixels.size.map(f64::from));
+    AssetImage {
+        pixels,
+        bounds,
+        patches: vec![DrawPatch {
+            texture,
+            local: bounds,
+            uv: UvRect::FULL,
+            flip_x: false,
+            repeat: None,
+        }],
+    }
+}
+
+fn button_image(
+    root: &Path,
+    state: scene_logic::document::ButtonState<'_>,
+    texture: u32,
+) -> Result<AssetImage, String> {
+    use scene_logic::{
+        button::{ButtonError, Part, TextureRole},
+        document::ButtonState,
+    };
+    let parts = state.image_parts();
+    let mut images = Vec::new();
+    for source in parts.into_iter().flatten() {
+        images.push(image(root, source)?);
+    }
+    if let ButtonState::Repeated(repeat) = state {
+        let mut index = 0;
+        let geometry = repeat
+            .compose(|_| {
+                let (pixels, uv) = images.get(index).ok_or(ButtonError::Crop)?;
+                index += 1;
+                Ok(Part {
+                    texture: TextureSize::new(pixels.size[0], pixels.size[1])
+                        .ok_or(ButtonError::Crop)?,
+                    uv: *uv,
+                })
+            })
+            .map_err(|e| format!("{e:?}"))?;
+        let sizes: Vec<_> = images.iter().map(|(pixel, _)| pixel.size).collect();
+        let mut patches = Vec::new();
+        for patch in geometry.patches {
+            let slot = match patch.texture {
+                TextureRole::Edge => 0,
+                TextureRole::Repeat => 1,
+                TextureRole::Right => 2,
+            };
+            let size = sizes[slot];
+            let rect = patch
+                .uv
+                .pixels(TextureSize::new(size[0], size[1]).ok_or("Invalid button texture")?)
+                .ok_or("Invalid button UV")?;
+            let [x, y] = rect.origin();
+            let [w, h] = rect.size();
+            patches.push(json!([
+                slot,
+                [patch.x, 0],
+                [patch.width, geometry.size[1]],
+                [x, y, x + w, y + h],
+                patch.flip_x
+            ]));
+        }
+        let bytes: Vec<_> = images
+            .into_iter()
+            .flat_map(|(pixels, _)| pixels.rgba)
+            .collect();
+        let (_,rgba)=invoke(&json!({"root":root,"operation":"raster","dimensions":geometry.size,"sources":sizes,"patches":patches}),bytes.as_slice()).map_err(|e|e.to_string())?;
+        return Ok(full_image(
+            Pixels {
+                size: geometry.size,
+                rgba,
+            },
+            texture,
+        ));
+    }
+    let (pixels, uv) = images.pop().ok_or("Missing button image")?;
+    let size = TextureSize::new(pixels.size[0], pixels.size[1]).ok_or("Invalid button texture")?;
+    let bounds = centered(
+        uv.pixels(size)
+            .ok_or("Empty button UV")?
+            .size()
+            .map(f64::from),
+    );
+    Ok(AssetImage {
+        pixels,
+        bounds,
+        patches: vec![DrawPatch {
+            texture,
+            local: bounds,
+            uv,
+            flip_x: false,
+            repeat: None,
+        }],
+    })
+}
+
+pub fn edited_value(previous: &Value, next: SceneDocument) -> Result<Value, String> {
+    let mut value = serde_json::to_value(next).map_err(|e| e.to_string())?;
+    // Authored scroll registration order controls overlapping input priority.
+    if let (Some(old), Some(groups)) = (
+        previous["scroll_groups"].as_object(),
+        value["scroll_groups"].as_object_mut(),
+    ) {
+        let mut ordered = serde_json::Map::new();
+        for name in old.keys() {
+            if let Some(group) = groups.shift_remove(name) {
+                ordered.insert(name.clone(), group);
+            }
+        }
+        ordered.append(groups);
+        *groups = ordered;
+    }
+    Ok(value)
+}
+
+pub fn record<'a>(
+    value: &'a mut Value,
+    reference: &AssetRef,
+    layout: &scene_logic::layout::SceneLayout<'_, Value>,
+) -> Option<&'a mut Value> {
+    if let Some(owner) = layout.nodes.get(reference)?.owner.as_ref() {
+        let parent = record(value, owner, layout)?;
+        let (kind, name) = reference.parts();
+        let group = match kind {
+            Kind::Image => "image",
+            Kind::Button => "button",
+            Kind::Toggle => "toggle button",
+            Kind::Window => "window",
+            Kind::Animation => "animation",
+            _ => return None,
+        };
+        return parent
+            .get_mut("events")?
+            .as_array_mut()?
+            .iter_mut()
+            .find(|event| {
+                event["type"] == "show"
+                    && event["asset"]["group"] == group
+                    && event["asset"]["name"] == name
+            })?
+            .get_mut("asset")?
+            .get_mut("data");
+    }
+    root_record(value, reference)
+}

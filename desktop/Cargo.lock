@@ -2984,6 +2984,7 @@ dependencies = [
  "serde_json",
  "tools-platform",
  "tools_core",
+ "xml-rs",
 ]
 
 [[package]]
