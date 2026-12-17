@@ -14,7 +14,7 @@ const source=fs.readFileSync(path.join(__dirname,'../web/scene_editor.js'),'utf8
 const marker='return {render,reset,readEntries,';
 assert.ok(source.includes(marker));
 const instrumented=source.replace(marker,
- 'return {clock,windowRaster,windowGeometryError,drawCanvas,previewHit,groupOffsets,imageFor,beginSceneAnimation,stopSceneAnimation,sceneAnimationFrame,frameFor,editSceneAudioRegistration,audioPreviewData,playSceneSound,playSelectedPreviewBgm,pruneSceneAudio,copyAsset,pasteAsset,updateSelection,updateIsometric,nudgePositions,editHandles,previewSnapshot,switchPreviewToggle,applyInteraction,returnToEditedPreview,rewriteAssetReferences,rewriteTargetEvents,renameDocument,planDeletion,planDuplicate,planRootOrder,rewriteScrollEventReferences,normalized,render,reset,readEntries,clearPreviewPress,setPreviewPress:press=>{previewPress=press;},');
+ 'return {clock,windowRaster,windowGeometryError,drawCanvas,previewHit,groupOffsets,imageFor,beginSceneAnimation,stopSceneAnimation,sceneAnimationFrame,frameFor,editSceneAudioRegistration,audioPreviewData,playSceneSound,playSelectedPreviewBgm,pruneSceneAudio,copyAsset,pasteAsset,updateSelection,updateIsometric,nudgePositions,editHandles,layerTree,previewSnapshot,switchPreviewToggle,applyInteraction,returnToEditedPreview,rewriteAssetReferences,rewriteTargetEvents,renameDocument,planDeletion,planDuplicate,planRootOrder,rewriteScrollEventReferences,normalized,render,reset,readEntries,clearPreviewPress,setPreviewPress:press=>{previewPress=press;},');
 const show=target=>({type:'show_existing',target});
 const hide=target=>({type:'hide',target});
 const image=name=>({file:'./assets/'+name+'.png',px:12,py:34,sx:1,sy:1,rotate:0});
@@ -634,6 +634,23 @@ test('transform handles use projected corners and preserve hit priority at zoom 
  const collapsed=editor.editHandles({...g,bounds:[0,0,0,0]});
  assert.deepEqual(Array.from(collapsed.rotation),[652,368]);
  assert.equal(core.editor_handle_hit(...collapsed.rotation,1),4);
+});
+
+test('layer tree retains authored order and the first draft membership without copying records',()=>{
+ const doc=root({},['a','b','c','d']);
+ doc.scroll_groups={later:{members:['ui.image.c','ui.image.d']},first:{members:['ui.image.a','ui.image.c']},empty:{members:['ui.image.unknown']}};
+ const {editor}=setup(doc);
+ const entries=editor.readEntries();
+ const describe=nodes=>Array.from(nodes,node=>node.kind==='scroll'?[node.name,Array.from(node.children,entry=>entry.ref)]:node.entry.ref);
+ const tree=editor.layerTree(entries);
+ assert.deepEqual(describe(tree),[['first',['ui.image.a']], 'ui.image.b', ['later',['ui.image.c','ui.image.d']], 'ui.button.action','animation.effect',['empty',[]]]);
+ assert.equal(tree[0].children[0],entries[0]);
+ assert.equal(tree[2].children[0],entries[2]);
+ const replacement={...entries[0],item:{...entries[0].item,px:99}};
+ assert.equal(editor.layerTree([replacement,...entries.slice(1)])[0].children[0],replacement);
+ doc.scroll_groups.later.members=['ui.image.d'];
+ assert.deepEqual(describe(editor.layerTree(entries)),[['first',['ui.image.a','ui.image.c']], 'ui.image.b', ['later',['ui.image.d']], 'ui.button.action','animation.effect',['empty',[]]]);
+ assert.deepEqual(Array.from(doc.asset_order),Array.from(entries,entry=>entry.ref));
 });
 
 test('transform fields and new placement use the editor scale and grid limits',()=>{

@@ -2984,23 +2984,21 @@ const SceneStudio=(()=>{
   // Source bitmap may be scaled visually; rectangle coordinates stay original pixels.
   syncVariant();
  }
+ let layerTreeInput='',layerTreePlan=[];
  function layerTree(entries){
-  const assignments=new Map(),scroll=scrollGroups();
-  for(const [name,group] of Object.entries(scroll))for(const ref of group.members||[]){
-   if(!assignments.has(ref))assignments.set(ref,name);
+  const groups=Object.entries(scrollGroups());
+  const input=JSON.stringify([entries.map(entry=>entry.ref),groups.map(([name,group])=>[
+   name,Array.isArray(group?.members)?group.members.filter(member=>typeof member==='string'):[]])]);
+  if(input!==layerTreeInput){
+   const core=clock();writePreviewLayoutInput(core,input);
+   const length=core.editor_layer_tree();
+   if(!length)throw Error('Scene のレイヤー所属を解決できません。');
+   layerTreePlan=JSON.parse(new TextDecoder().decode(new Uint8Array(core.memory.buffer,core.editor_layer_tree_bytes(),length)));
+   layerTreeInput=input;
   }
-  const top=[];
-  const inserted=new Set();
-  // Put a group at the index of its first member, but keep the Scene v2
-  // asset_order unchanged. A group is an editing-tree container only.
-  for(const entry of entries){
-   const name=assignments.get(entry.ref);
-   if(name){
-    if(!inserted.has(name)){top.push({kind:'scroll',name});inserted.add(name);}
-   }else top.push({kind:'asset',entry});
-  }
-  for(const name of Object.keys(scroll))if(!inserted.has(name))top.push({kind:'scroll',name});
-  return {top,assignments};
+  const [top,children]=layerTreePlan;
+  return top.map(([group,index])=>group?{kind:'scroll',name:groups[index][0],children:children[index].map(child=>entries[child])}:
+   {kind:'asset',entry:entries[index]});
  }
  function updateLayerSelection(){
   const host=el('layers');if(!host)return;
@@ -3020,7 +3018,7 @@ const SceneStudio=(()=>{
  }
  function drawLayers(){const host=el('layers');if(!host)return;
   const topBefore=host.scrollTop,active=document.activeElement,focused=host.contains(active)?[...active.attributes].find(a=>['data-pick','data-select-layer','data-eye','data-scroll-expand','data-scroll-edit'].includes(a.name)):null;
-  const q=searchText.trim().toLowerCase(),entries=normalized(),{top,assignments}=layerTree(entries);
+  const q=searchText.trim().toLowerCase(),top=layerTree(normalized());
   const groupMatches=name=>!q||name.toLowerCase().includes(q);
   const itemMatches=e=>!q||`${e.name} ${e.group} ${e.group==='toggle button'?e.item.group||'':''}`.toLowerCase().includes(q);
   const assetRow=(e,nested=false)=>`<div class="scene-layer ${nested?'scene-layer-child':''} ${selectedKeys.has(e.key)?'active':''}" data-scene-row="${esc(e.key)}" draggable="${!q}" title="ドラッグで重なり順を変更"><input type="checkbox" class="scene-layer-check" data-select-layer="${esc(e.key)}" aria-label="${esc(e.name)}を選択" ${selectedKeys.has(e.key)?'checked':''}><button data-pick="${esc(e.key)}" title="${esc(e.name)}${e.group==='toggle button'&&e.item.group?'（排他：'+esc(e.item.group)+'）':''}：選択／ダブルクリック・F2で名前変更" aria-pressed="${selectedKeys.has(e.key)}"><span class="scene-type">${esc(e.group==='toggle button'&&e.item.group?'排他トグル':LABELS[e.group])}</span> ${esc(e.name)}</button><button class="scene-eye" data-eye="${esc(e.key)}" title="編集画面で表示／非表示">${visible.has(e.key)?'非表示':'表示'}</button></div>`;
@@ -3030,7 +3028,7 @@ const SceneStudio=(()=>{
     if(itemMatches(node.entry))rows.push(assetRow(node.entry));
     continue;
    }
-   const name=node.name,children=entries.filter(e=>assignments.get(e.ref)===name),filtered=children.filter(itemMatches);
+   const {name,children}=node,filtered=children.filter(itemMatches);
    if(q&&!groupMatches(name)&&!filtered.length)continue;
    const open=expandedScrollGroups.has(name)||!!q;
    rows.push(`<div class="scene-layer scene-layer-scroll"><button data-scroll-expand="${esc(name)}" aria-expanded="${open}"><span class="scene-group-arrow">${open?'▾':'▸'}</span><span class="scene-type">スクロール</span> ${esc(name)} <span class="scene-group-count">(${children.length})</span></button><button data-scroll-edit="${esc(name)}" title="スクロール範囲を編集">設定</button></div>`);

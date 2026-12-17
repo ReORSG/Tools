@@ -15,6 +15,7 @@ thread_local! {
     static INPUT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
     static CHILDREN: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
     static ROOT_REGISTRY: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+    static LAYER_TREE: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
 }
 
 pub(crate) fn with_input<T>(read: impl FnOnce(&[u8]) -> T) -> T {
@@ -78,6 +79,72 @@ pub extern "C" fn preview_root_registry() -> usize {
 #[unsafe(no_mangle)]
 pub extern "C" fn preview_root_registry_bytes() -> *const u8 {
     ROOT_REGISTRY.with_borrow(|bytes| bytes.as_ptr())
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn editor_layer_tree() -> usize {
+    LAYER_TREE.with_borrow_mut(Vec::clear);
+    with_input(|bytes| {
+        type LayerInput = (Vec<String>, Vec<(String, Vec<String>)>);
+        let Ok((references, groups)) = serde_json::from_slice::<LayerInput>(bytes) else {
+            return 0;
+        };
+        // Use the preview's shared draft membership rules without applying event visibility.
+        let entries: Vec<_> = references
+            .iter()
+            .map(|reference| {
+                (
+                    reference,
+                    None::<usize>,
+                    false,
+                    false,
+                    false,
+                    Vec::<Value>::new(),
+                )
+            })
+            .collect();
+        let bindings: Vec<_> = groups
+            .iter()
+            .map(|(name, members)| (name, None::<bool>, members))
+            .collect();
+        let Ok(input) = serde_json::to_vec(&(entries, bindings)) else {
+            return 0;
+        };
+        let Some(result) = scene_logic::document::draft_visibility(&input) else {
+            return 0;
+        };
+        let mut children = vec![Vec::new(); groups.len()];
+        let mut top = Vec::new();
+        for (index, membership) in result.membership.into_iter().enumerate() {
+            if let Some(group) = membership {
+                if children[group].is_empty() && !groups[group].0.is_empty() {
+                    top.push((true, group));
+                }
+                children[group].push(index);
+                if !groups[group].0.is_empty() {
+                    continue;
+                }
+            }
+            top.push((false, index));
+        }
+        // Empty groups appear after the last root in authored group order.
+        for (index, members) in children.iter().enumerate() {
+            if members.is_empty() || groups[index].0.is_empty() {
+                top.push((true, index));
+            }
+        }
+        let Ok(bytes) = serde_json::to_vec(&(top, children)) else {
+            return 0;
+        };
+        let length = bytes.len();
+        LAYER_TREE.replace(bytes);
+        length
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn editor_layer_tree_bytes() -> *const u8 {
+    LAYER_TREE.with_borrow(|bytes| bytes.as_ptr())
 }
 
 fn visual_reference(group: &str, kind: Kind, name: &str) -> String {
