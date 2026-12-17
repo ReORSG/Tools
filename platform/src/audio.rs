@@ -1,5 +1,5 @@
 use crate::path::{invalid, resolve};
-use crate::read::{digest, hash_at};
+use crate::read::{digest, hash_at, read_audio_at};
 use serde_json::{Value, json};
 use std::fs;
 use std::io;
@@ -137,7 +137,7 @@ pub fn preview(
         (hash, content)
     } else {
         // Audio previews have no document-read size cap in the existing contract.
-        let content = fs::read(source)?;
+        let content = read_audio_at(root, path)?;
         let hash = digest(&content);
         if hash == known {
             return Ok((json!({"sha256":hash}), Vec::new()));
@@ -148,4 +148,59 @@ pub fn preview(
         json!({"sha256":hash,"mime":mime,"size":content.len()}),
         content,
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn native_audio_preview_preserves_pcm_bytes_and_cache_identity() {
+        let directory = PreviewDir::new().unwrap();
+        let mut wav = vec![];
+        wav.extend_from_slice(b"RIFF");
+        wav.extend_from_slice(&40u32.to_le_bytes());
+        wav.extend_from_slice(b"WAVEfmt ");
+        wav.extend_from_slice(&16u32.to_le_bytes());
+        wav.extend_from_slice(&1u16.to_le_bytes());
+        wav.extend_from_slice(&1u16.to_le_bytes());
+        wav.extend_from_slice(&16000u32.to_le_bytes());
+        wav.extend_from_slice(&32000u32.to_le_bytes());
+        wav.extend_from_slice(&2u16.to_le_bytes());
+        wav.extend_from_slice(&16u16.to_le_bytes());
+        wav.extend_from_slice(b"data");
+        wav.extend_from_slice(&4u32.to_le_bytes());
+        wav.extend_from_slice(&1000i16.to_le_bytes());
+        wav.extend_from_slice(&(-1000i16).to_le_bytes());
+        fs::write(directory.0.join("preview.wav"), &wav).unwrap();
+        let (meta, bytes) = preview(&directory.0, "preview.wav", false, "").unwrap();
+        assert_eq!(bytes, wav);
+        assert_eq!(meta["mime"], "audio/wav");
+        let (cached, bytes) = preview(
+            &directory.0,
+            "preview.wav",
+            false,
+            meta["sha256"].as_str().unwrap(),
+        )
+        .unwrap();
+        assert!(bytes.is_empty());
+        assert_eq!(cached["sha256"], meta["sha256"]);
+        assert!(cached.get("mime").is_none());
+    }
+
+    #[test]
+    fn hca_requires_explicit_consent_and_local_decoder() {
+        let directory = PreviewDir::new().unwrap();
+        let file = directory.0.join("effect.hca");
+        fs::write(&file, b"synthetic invalid HCA").unwrap();
+        let denied = preview(&directory.0, "effect.hca", false, "")
+            .unwrap_err()
+            .to_string();
+        assert!(denied.contains("\u{8a31}\u{53ef}"));
+        let missing = preview(&directory.0, "effect.hca", true, "")
+            .unwrap_err()
+            .to_string();
+        assert!(missing.contains("vgmstream-cli.exe"));
+        fs::remove_file(file).unwrap();
+    }
 }

@@ -50,6 +50,25 @@ fn same_revision(a: &fs::Metadata, b: &fs::Metadata) -> io::Result<bool> {
     Ok(unchanged)
 }
 
+/// Audio intentionally has no document-size cap, but must be the same file
+/// throughout the read so a cached preview cannot advertise mixed contents.
+pub fn read_audio_at(root: &Path, path: &str) -> io::Result<Vec<u8>> {
+    let target = resolve(root, path, true)?;
+    let mut file = File::open(target)?;
+    let before = file.metadata()?;
+    if !before.is_file() {
+        return Err(invalid("Audio source is not a file"));
+    }
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)?;
+    let after = file.metadata()?;
+    let current = fs::metadata(resolve(root, path, true)?)?;
+    if !same_revision(&before, &after)? || !same_revision(&before, &current)? {
+        return Err(invalid("Audio source changed during preview"));
+    }
+    Ok(bytes)
+}
+
 pub fn hash_at(root: &Path, path: &str) -> io::Result<String> {
     hash_observed(root, path, || Ok(()))
 }
