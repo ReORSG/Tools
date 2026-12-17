@@ -1,8 +1,4 @@
-"""Opt-in adapter for the existing Python Tools host. No filesystem mutation.
-
-Use the Rust backend only after parity.rs passes against the actual target.
-Never silently fall back to the old Python implementation.
-"""
+"""Invoke the standalone Rust authoring logic from the existing Python host."""
 from __future__ import annotations
 
 import json
@@ -14,14 +10,17 @@ from typing import Any
 MAX_REQUEST_BYTES = 32 * 1024 * 1024
 TIMEOUT_SECONDS = 60
 BINARY_NAME = "tools-core.exe" if os.name == "nt" else "tools-core"
+MANIFEST = Path(__file__).resolve().parents[1] / "Cargo.toml"
 
 
 def invoke(operation: str, data: dict[str, Any], *, binary: Path | None = None) -> Any:
     if binary is None:
-        binary = Path(__file__).resolve().parents[1] / "target" / "release" / BINARY_NAME
-    binary = binary.resolve(strict=True)
-    if not binary.is_file():
-        raise ValueError("Rust実行ファイルがありません。cargo build --releaseを実行してください。")
+        command = ["cargo", "run", "--quiet", "--offline", "--locked", "--manifest-path", str(MANIFEST), "--bin", "tools-core"]
+    else:
+        binary = binary.resolve(strict=True)
+        if not binary.is_file():
+            raise ValueError("Rust実行ファイルがありません。cargo build --releaseを実行してください。")
+        command = [str(binary)]
     payload = json.dumps(
         {"operation": operation, "input": data},
         ensure_ascii=False,
@@ -31,13 +30,15 @@ def invoke(operation: str, data: dict[str, Any], *, binary: Path | None = None) 
     if len(payload) > MAX_REQUEST_BYTES:
         raise ValueError("Rust処理の入力サイズ上限を超えています。")
     result = subprocess.run(
-        [str(binary)],
+        command,
         input=payload,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         timeout=TIMEOUT_SECONDS,
         check=False,
         shell=False,
+        cwd=MANIFEST.parent,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
     try:
         reply = json.loads(result.stdout.decode("utf-8"))

@@ -1,4 +1,4 @@
-"""Locate the optional Tools Rust backend for editor operations."""
+"""Locate and invoke the Tools Rust backend for editor operations."""
 from __future__ import annotations
 
 import os
@@ -15,7 +15,7 @@ def selected_binary() -> Path | None:
     return bundled if bundled.is_file() else None
 
 
-def call(operation: str, data: dict, binary: Path):
+def call(operation: str, data: dict, binary: Path | None = None):
     from rust_core.adapters.tools_core_bridge import invoke
 
-    return invoke(operation, data, binary=binary)
+    return invoke(operation, data, binary=binary if binary is not None else selected_binary())
