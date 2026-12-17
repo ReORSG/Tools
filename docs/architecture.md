@@ -3,6 +3,7 @@
 - `launch.py`：起動時に`server.native_html.build_html()`でHTML・CSS・JavaScriptをメモリ内に結合し、`pywebview.create_window(html=..., js_api=NativeBridge(...))`へ渡します。HTTPサーバーは起動しません。
 - `server/native_bridge.py`：固定操作だけを公開するJS–Python直接ブリッジ。ファイルパス、入力サイズ、保存先を検証します。
 - `server/storage.py`、`server/paths.py`：アセット参照を`./assets/`、書き出しを`./out/`に制限。出力リポジトリは `./out/` 自体で、旧 `./out/assets/` は作成しません。Quest／Sceneは `out/quest/`・`out/scene/` に固定。原子的保存・SHA-256・バックアップ。
+- `platform/src/quest_store.rs`：Questの一覧・表示名・再採番・一括生成の保存をRustで処理。複数ファイルの更新は共通排他、先行バックアップ、競合確認、失敗時の巻き戻しを伴います。
 - `server/bridge.py`／`engines/motion/`：ゲーム素材の読み込み、Preset評価、Cocos 1.x Motion姿勢計算、plist画像抽出。
 - `server/scene_buttons.py`：通常ボタンの可変長・押下縮小の追加契約、端画像の片側反転・旧横並び切り出し・別UV／独立右端の解決、反復寸法検証、原寸RGBA合成、イベント追加ボタンの走査。`server/scene_render.py`でプレビュー画像を生成し、`web/scene_editor.js`で押下縮小を一時描画変換として適用します。`server/bridge.py`・`server/scene_uv.py`で構造と実素材を保存前に検証します。
 - `server/scene_render.py`、`server/scene_uv.py`、`server/scene_features.py`：Sceneの画像・直接編集用UV数値変換・スライス画像・Cocos UIアニメーション、イベント・スクロール定義の検証。
@@ -26,9 +27,11 @@ FreeTypeとrustybuzzを使用し、Sceneの付属テキスト、UIラベル、�
 
 WebView2のHTML読み込み上限に合わせ、SceneとToolsのWASMは起動時にネイティブブリッジ経由で192 KiBずつ取得します。HTTPサーバーは使用しません。
 
+音声試聴はRustで音声データを取得し、WebView2のHTML Audioを再生に使用します。合成WAVによるBGM・SEの実再生は実WebView2とChromiumで検証済みです。HCAの実素材による再生検証は未実施です。
+
 ## セキュリティ
 
-WebViewの画面はメモリ内のHTMLで、`connect-src 'none'`のCSPによりネットワークへの要求を抑止します。外部コードの実行、任意のパス参照、未知の保存先を許可しません。共通ストレージは `.git` 管理領域への直接アクセスを拒否します。画像と音声はローカルPython処理で読み込み、データURIで表示します。
+WebViewの画面はメモリ内のHTMLで、`connect-src 'none'`のCSPによりネットワークへの要求を抑止します。外部コードの実行、任意のパス参照、未知の保存先を許可しません。共通ストレージは `.git` 管理領域への直接アクセスを拒否します。画像と音声はローカルのRust処理で読み込み、データURIで転送します。
 
 ## 共通UIの作業支援
 
