@@ -110,3 +110,63 @@ pub fn transform(request: &Value, mut input: impl Read) -> io::Result<(Value, Ve
     }
     Ok((json!({"size":output.len()}), output))
 }
+
+pub fn sprite(request: &Value, input: impl Read) -> io::Result<(Value, Vec<u8>)> {
+    let source: Size =
+        serde_json::from_value(request["source"].clone()).map_err(io::Error::other)?;
+    let viewport: Size =
+        serde_json::from_value(request["viewport"].clone()).map_err(io::Error::other)?;
+    let [a, b, c, d, tx, ty]: [f64; 6] =
+        serde_json::from_value(request["matrix"].clone()).map_err(io::Error::other)?;
+    count(source)?;
+    count(viewport)?;
+    // Inverse of the 2x2 affine linear part is (d,-c,-b,a)/det, det=a*d-b*c.
+    let det = a * d - b * c;
+    if det.abs() < 1e-10 {
+        return Ok((json!({"size":0}), vec![]));
+    }
+    let [w, h] = source.map(|v| v as f64);
+    let polygon =
+        [(0., 0.), (w, 0.), (w, h), (0., h)].map(|(x, y)| [a * x + c * y + tx, b * x + d * y + ty]);
+    let min = |axis| {
+        polygon
+            .iter()
+            .map(|p| p[axis])
+            .fold(f64::INFINITY, f64::min)
+    };
+    let max = |axis| {
+        polygon
+            .iter()
+            .map(|p| p[axis])
+            .fold(f64::NEG_INFINITY, f64::max)
+    };
+    let [x0, y0] = [
+        (min(0).floor() - 1.).max(0.) as usize,
+        (min(1).floor() - 1.).max(0.) as usize,
+    ];
+    let [x1, y1] = [
+        (max(0).ceil() + 1.).min(viewport[0] as f64) as usize,
+        (max(1).ceil() + 1.).min(viewport[1] as f64) as usize,
+    ];
+    if x0 >= x1 || y0 >= y1 {
+        return Ok((json!({"size":0}), vec![]));
+    }
+    let [aa, bb, dd, ee] = [d / det, -c / det, -b / det, a / det];
+    let dimensions = [x1 - x0, y1 - y0];
+    let coefficients = [
+        aa,
+        bb,
+        -aa * tx - bb * ty + aa * x0 as f64 + bb * y0 as f64,
+        dd,
+        ee,
+        -dd * tx - ee * ty + dd * x0 as f64 + ee * y0 as f64,
+    ];
+    let (_, pixels) = transform(
+        &json!({"source":source,"dimensions":dimensions,"coefficients":coefficients,"method":request["method"]}),
+        input,
+    )?;
+    Ok((
+        json!({"size":pixels.len(),"origin":[x0,y0],"dimensions":dimensions,"polygon":polygon}),
+        pixels,
+    ))
+}

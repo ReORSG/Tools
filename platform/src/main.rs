@@ -35,6 +35,7 @@ fn invoke(request: &Value, input: impl Read) -> io::Result<(Value, Vec<u8>)> {
     let result = match text(request, "operation")? {
         "gpu" => return gpu::render(request, input),
         "framebuffer" => return framebuffer::readback(request, input),
+        "sprite_raster" => return affine::sprite(request, input),
         "affine" => return affine::transform(request, input),
         "resize" => return resize::resize(request, input),
         "blend" => return blend::blend(request, input),

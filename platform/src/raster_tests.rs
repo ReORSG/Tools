@@ -50,6 +50,25 @@ fn linear_resize_and_affine_preserve_straight_alpha() {
 }
 
 #[test]
+fn sprite_clipping_and_inverse_transform_use_viewport_coordinates() {
+    let source = pixels(&[1, 2, 3, 4]);
+    let (meta, result) = affine::sprite(
+        &json!({"source":[2,2],"viewport":[2,2],"matrix":[1,0,0,1,-1,0],"method":2}),
+        source.as_slice(),
+    )
+    .unwrap();
+    assert_eq!(meta["origin"], json!([0, 0]));
+    assert_eq!(meta["dimensions"], json!([2, 2]));
+    assert_eq!(result, [2, 0, 0, 255, 0, 0, 0, 0, 4, 0, 0, 255, 0, 0, 0, 0]);
+    let (_, offscreen) = affine::sprite(
+        &json!({"source":[2,2],"viewport":[2,2],"matrix":[1,0,0,1,20,20],"method":2}),
+        source.as_slice(),
+    )
+    .unwrap();
+    assert!(offscreen.is_empty());
+}
+
+#[test]
 fn blend_and_framebuffer_conversion_match_integer_contract() {
     let (_, result) = blend::blend(
         &json!({"dimensions":[1,1],"blend":[770,771],"tint":[255,255,255,255]}),

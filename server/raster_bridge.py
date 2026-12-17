@@ -52,3 +52,12 @@ def affine(image, dimensions, coefficients, method):
                        coefficients=coefficients, method=int(method),
                        content=image.convert('RGBA').tobytes())
     return Image.frombytes('RGBA', dimensions, pixels)
+
+
+def sprite_raster(image, viewport, matrix, method):
+    metadata, pixels = invoke('sprite_raster', ROOT, source=image.size, viewport=viewport,
+                              matrix=matrix, method=int(method), content=image.convert('RGBA').tobytes())
+    if not pixels:
+        return None
+    return (Image.frombytes('RGBA', tuple(metadata['dimensions']), pixels),
+            metadata['origin'], metadata['polygon'])

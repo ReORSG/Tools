@@ -1581,26 +1581,14 @@ def _draw_affine_sprite(target: Image.Image, item: PlacedSprite,
         return
     tw, th = target.size
     src = item.image
-    a, b, c, d, tx, ty = sprite_pixel_to_screen(
-        item, tw, th, scale, camera, flip_uv_y, flip_screen_y,
-        flip_uv_x)
-    det = a*d-b*c
-    if abs(det) < 1e-10:
+    matrix = sprite_pixel_to_screen(item, tw, th, scale, camera,
+                                    flip_uv_y, flip_screen_y, flip_uv_x)
+    from server.raster_bridge import sprite_raster, blend as native_blend
+    raster = sprite_raster(src, (tw, th), matrix, resample)
+    if raster is None:
         return
-    polygon = [(a*x+c*y+tx,b*x+d*y+ty) for x,y in
-               ((0,0),(src.width,0),(src.width,src.height),(0,src.height))]
-    x0=max(0,math.floor(min(x for x,_ in polygon)) - 1)
-    y0=max(0,math.floor(min(y for _,y in polygon)) - 1)
-    x1=min(tw,math.ceil(max(x for x,_ in polygon)) + 1)
-    y1=min(th,math.ceil(max(y for _,y in polygon)) + 1)
-    if x0>=x1 or y0>=y1:
-        return
-    aa=d/det; bb=-c/det; dd=-b/det; ee=a/det
-    # Pillow inverse mapping: output-to-source (source x, source y).
-    coeffs=(aa,bb,-aa*tx-bb*ty+aa*x0+bb*y0,
-            dd,ee,-dd*tx-ee*ty+dd*x0+ee*y0)
-    from server.raster_bridge import affine, blend as native_blend
-    small = affine(src, (x1-x0,y1-y0), coeffs, resample)
+    small, (x0, y0), polygon = raster
+    x1, y1 = x0 + small.width, y0 + small.height
     old = target.crop((x0, y0, x1, y1))
     result = native_blend(old, small, item.blend, item.tint)
     if item.blend == BLEND_DEFAULT or item.blend == (1, 771):
