@@ -1,14 +1,5 @@
-use scene_logic::{
-    edit::AssetRef,
-    layout::{Definition, LoadingFlags, SceneLayout, Show},
-};
 use serde_json::Value;
 use std::cell::RefCell;
-
-struct Entry {
-    owner: Option<usize>,
-    layer: usize,
-}
 
 thread_local! {
     static LAYER_ORDER: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
@@ -74,22 +65,8 @@ pub extern "C" fn preview_named_layout_run() -> i32 {
         else {
             return -1;
         };
-        let references = rows
-            .iter()
-            .map(|(raw, _, _)| AssetRef::parse(raw))
-            .collect::<Option<Vec<_>>>();
-        let entries: Vec<_> = rows
-            .iter()
-            .map(|(_, owner, layer)| Entry {
-                owner: *owner,
-                layer: layer.unwrap_or(usize::MAX),
-            })
-            .collect();
-        let strict = references
-            .as_deref()
-            .and_then(|references| order(&entries, references));
-        let valid = strict.is_some();
-        LAYER_ORDER.replace(strict.unwrap_or_else(|| draft_order(&entries)));
+        let (valid, order) = scene_logic::document::draft_visual_order(&rows);
+        LAYER_ORDER.replace(order);
         i32::from(valid)
     })
 }
@@ -97,65 +74,4 @@ pub extern "C" fn preview_named_layout_run() -> i32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn preview_layout_at(index: usize) -> usize {
     LAYER_ORDER.with_borrow(|order| order[index])
-}
-
-fn draft_order(entries: &[Entry]) -> Vec<usize> {
-    let mut slots = vec![None; entries.len()];
-    let mut roots = Vec::new();
-    let mut unplaced = Vec::new();
-    for (index, entry) in entries.iter().enumerate() {
-        if entry.owner.is_none() {
-            roots.push(index);
-        } else if let Some(slot @ None) = slots.get_mut(entry.layer) {
-            *slot = Some(index);
-        } else {
-            unplaced.push(index);
-        }
-    }
-    // Drafts retain the first claimant to an absolute slot. Fill gaps in
-    // root order, then append children whose slot was missing or occupied.
-    let mut remaining = roots.into_iter().chain(unplaced);
-    slots
-        .into_iter()
-        .map(|slot| {
-            slot.or_else(|| remaining.next())
-                .expect("one entry per slot")
-        })
-        .collect()
-}
-
-fn order(entries: &[Entry], references: &[AssetRef]) -> Option<Vec<usize>> {
-    let identities: Vec<_> = (0..entries.len()).collect();
-    let mut children = (0..entries.len()).map(|_| Vec::new()).collect::<Vec<_>>();
-    let mut roots = Vec::new();
-    for (index, entry) in entries.iter().enumerate().rev() {
-        let reference = references.get(index)?.clone();
-        let definition = Definition {
-            reference,
-            data: &identities[index],
-            shows: std::mem::take(&mut children[index]),
-        };
-        if let Some(owner) = entry.owner {
-            if owner >= index {
-                return None;
-            }
-            children[owner].push(Show {
-                definition,
-                layer: entry.layer,
-                loading: LoadingFlags::default(),
-            });
-        } else {
-            roots.push(definition);
-        }
-    }
-    roots.reverse();
-    let root_order: Vec<_> = roots.iter().map(|entry| entry.reference.clone()).collect();
-    let layout = SceneLayout::build(&roots, &root_order, &[], &[]).ok()?;
-    Some(
-        layout
-            .layers
-            .iter()
-            .map(|reference| *layout.nodes[reference].data)
-            .collect(),
-    )
 }
