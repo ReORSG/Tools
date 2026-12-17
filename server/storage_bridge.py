@@ -55,9 +55,9 @@ def invoke(operation: str, root: Path, *, content: bytes = b'', **parameters):
         raise ValueError('Tools storage response is invalid') from error
     if not reply.get('ok'):
         raise ValueError(reply.get('error', 'Tools storage failed'))
-    if operation == 'audio':
+    if operation in ('audio', 'raster'):
         if len(payload) != reply['data'].get('size', 0):
-            raise ValueError('Tools storage returned incomplete audio data')
+            raise ValueError('Tools storage returned incomplete binary data')
         return reply['data'], payload
     if operation == 'read':
         if len(payload) != reply['data']['size']:

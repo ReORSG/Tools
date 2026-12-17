@@ -17,7 +17,7 @@ from PIL import Image
 from engines.motion.exportjson import exportjson_family, read_exportjson_document
 
 from .paths import checked_path, scene_asset_path, scene_preview_material_path
-from . import bridge, scene_logic
+from . import bridge, scene_logic, raster_bridge
 
 MAX_SOURCE_PIXELS = 40_000_000
 MAX_OUTPUT_PIXELS = 16_777_216
@@ -102,49 +102,33 @@ def _source_image(root: Path, record: dict, *, crop: bool = True) -> Image.Image
     return result
 
 
-def _tile_native(tile: Image.Image, width: int, height: int) -> Image.Image:
-    first_w, first_h = min(width, tile.width), min(height, tile.height)
-    area = Image.new('RGBA', (width, height))
-    area.paste(tile.crop((0, 0, first_w, first_h)), (0, 0))
-    filled = first_w
-    while filled < width:
-        chunk = min(filled, width - filled)
-        area.paste(area.crop((0, 0, chunk, first_h)), (filled, 0))
-        filled += chunk
-    filled = first_h
-    while filled < height:
-        chunk = min(filled, height - filled)
-        area.paste(area.crop((0, 0, width, chunk)), (0, filled))
-        filled += chunk
-    return area
-
-
 def _render_slice_region(tile: Image.Image, dest_size: tuple[int, int], fill: str,
                          tile_x: bool, tile_y: bool) -> Image.Image:
     width, height = dest_size
     if fill == 'stretch':
         return tile.resize((width, height), BILINEAR)
-    work = tile
-    if not tile_x and work.width != width:
-        work = work.resize((width, work.height), BILINEAR)
-    if not tile_y and work.height != height:
-        work = work.resize((work.width, height), BILINEAR)
-    return _tile_native(work, width, height)
+    if not tile_x and tile.width != width:
+        tile = tile.resize((width, tile.height), BILINEAR)
+    if not tile_y and tile.height != height:
+        tile = tile.resize((tile.width, height), BILINEAR)
+    return tile
 
 
 def _nine_slice(source: Image.Image, record: dict) -> Image.Image:
     from .scene_windows import window_plan
     dimensions, patches = window_plan(source.size, record, max_side=MAX_IMAGE_SIDE,
                                       max_pixels=MAX_OUTPUT_PIXELS)
-    result = Image.new('RGBA', tuple(dimensions), (0, 0, 0, 0))
+    sources = []
+    raster_patches = []
     fill = record.get('fill', 'repeat')
     for origin, size, crop, tile_x, tile_y in patches:
         tile = source.crop(tuple(crop))
         dest_size = tuple(size)
         if tile.size != dest_size:
             tile = _render_slice_region(tile, dest_size, fill, tile_x, tile_y)
-        result.paste(tile, tuple(origin))
-    return result
+        raster_patches.append((len(sources), origin, size, (0, 0, tile.width, tile.height), False))
+        sources.append(tile)
+    return raster_bridge.compose(dimensions, sources, raster_patches)
 
 
 @lru_cache(maxsize=3)

@@ -1,5 +1,6 @@
 mod audio;
 mod path;
+mod raster;
 mod read;
 mod write;
 
@@ -24,6 +25,7 @@ fn number(value: &Value, key: &str) -> io::Result<usize> {
 fn invoke(request: &Value, input: impl Read) -> io::Result<(Value, Vec<u8>)> {
     let root = Path::new(text(request, "root")?);
     let result = match text(request, "operation")? {
+        "raster" => return raster::render(request, input),
         "audio" => {
             return audio::preview(
                 root,

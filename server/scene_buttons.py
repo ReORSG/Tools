@@ -9,9 +9,9 @@ from __future__ import annotations
 
 import math
 from functools import lru_cache
-from PIL import Image, ImageOps
+from PIL import Image
 
-from . import scene_logic
+from . import scene_logic, raster_bridge
 
 MIN_PRESS_SCALE = 0.02
 DEFAULT_PRESS_SCALE = 0.9
@@ -129,23 +129,13 @@ def compose_repeat(edge: Image.Image, tile: Image.Image, width: int, layout=None
                    right_edge: Image.Image | None = None, *, uvs=(None, None, None)) -> Image.Image:
     patches = _repeat_patches(edge.size, tile.size, width, layout, right_edge.size if right_edge is not None else None, uvs)
     _, top, _, bottom = patches[0][3]
-    result = Image.new('RGBA', (width, bottom - top))
-    sources = (edge, tile, right_edge)
-    for role, x, span, crop, flip in patches:
-        source = sources[role].crop(tuple(crop))
-        if flip:
-            source = ImageOps.mirror(source)
-        if role != 1:
-            result.paste(source, (x, 0))
-            continue
-        # Doubling avoids thousands of tiny paste calls for narrow strips.
-        filled = min(span, source.width)
-        result.paste(source.crop((0, 0, filled, source.height)), (x, 0))
-        while filled < span:
-            count = min(filled, span - filled)
-            result.paste(result.crop((x, 0, x + count, source.height)), (x + filled, 0))
-            filled += count
-    return result
+    sources = [edge, tile]
+    if right_edge is not None:
+        sources.append(right_edge)
+    return raster_bridge.compose((width, bottom - top), sources, [
+        (role, (x, 0), (span, bottom - top), crop, flip)
+        for role, x, span, crop, flip in patches
+    ])
 
 
 def iter_buttons(document):
