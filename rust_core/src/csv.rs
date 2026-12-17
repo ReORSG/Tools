@@ -30,6 +30,20 @@ pub fn parse_delimited(
     max_rows: usize,
     delimiter: char,
 ) -> Result<Vec<Vec<String>>> {
+    parse_delimited_inner(text, limit, max_rows, delimiter, false)
+}
+
+pub fn parse_editor(text: &str, limit: usize, max_rows: usize) -> Result<Vec<Vec<String>>> {
+    parse_delimited_inner(text, limit, max_rows, ',', true)
+}
+
+fn parse_delimited_inner(
+    text: &str,
+    limit: usize,
+    max_rows: usize,
+    delimiter: char,
+    strict_quotes: bool,
+) -> Result<Vec<Vec<String>>> {
     if ![',', '\t'].contains(&delimiter) {
         return Err("区切り文字不正".into());
     }
@@ -74,7 +88,7 @@ pub fn parse_delimited(
             if rows.len() > max_rows {
                 return Err("CSV行数上限超過".into());
             }
-        } else if closed {
+        } else if closed || (strict_quotes && ch == '"') {
             return Err("CSV閉じ引用符の後に不正な文字があります".into());
         } else {
             field.push(ch);

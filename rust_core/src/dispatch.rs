@@ -34,6 +34,19 @@ pub fn invoke(request: &Value) -> Result<Value> {
         .filter(|v| v.is_object())
         .ok_or("inputはオブジェクトです")?;
     match op {
+        "formation.editor_effect" => {
+            as_json(typed::<formation::EditorEffect>(&v["position"])?.encode()?)
+        }
+        "formation.editor_normalize" => as_json(formation::normalize_editor(
+            typed(&v["formations"])?,
+            boolean(v, "required", false)?,
+        )?),
+        "formation.editor_csv" => as_json(formation::editor_csv(
+            typed(&v["formations"])?,
+            boolean(v, "bom", true)?,
+        )?),
+        "formation.editor_import" => as_json(formation::editor_import(text(v, "csv")?)?),
+        "formation.editor_text" => as_json(formation::formula_text(text(v, "text")?)),
         "formation.normalize" => Ok(
             json!({"csv":formation::normalize(text(v,"csv")?,boolean(v,"protect_formulas",true)?,boolean(v,"require_sequential_ids",true)?)?}),
         ),

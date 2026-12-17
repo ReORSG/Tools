@@ -275,7 +275,6 @@ input:focus-visible,select:focus-visible,button:focus-visible,textarea:focus-vis
     skill_activation_correction: 0,
     skill_power_correction: 0,
   });
-  const CSV_DANGEROUS_PREFIX = /^[\s]*[=+\-@]/u;
   const $ = (id) => document.getElementById(id);
 
   let formations = [];
@@ -299,163 +298,18 @@ input:focus-visible,select:focus-visible,button:focus-visible,textarea:focus-vis
   function createEffect() {
     return { ...DEFAULT_EFFECT };
   }
-  function validId(id) {
-    return Number.isInteger(id) && id >= 0 && id <= CONFIG.MAX_FORMATION_ID;
-  }
   function validGrid(id) {
     return Number.isInteger(id) && id >= 1 && id <= CONFIG.MAX_GRID_ID;
   }
-  function assertFiniteNumber(value, context) {
-    if (typeof value !== 'number' || !Number.isFinite(value)) {
-      throw new Error(`${context}は有限の数値である必要があります。`);
-    }
-    return value;
-  }
-  function normalizeEffect(value, context) {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) {
-      throw new Error(`${context}: 効果データの形式が不正です。`);
-    }
-    const keys = Object.keys(value);
-    if (keys.length !== EFFECT_KEYS.length
-        || keys.some((key) => !EFFECT_KEYS.includes(key))
-        || EFFECT_KEYS.some((key) => !Object.hasOwn(value, key))) {
-      throw new Error(`${context}: 効果の有無・対象・条件ID・5つの効果量をすべて指定してください。`);
-    }
-    if (typeof value.enabled !== 'boolean') {
-      throw new Error(`${context}: 効果の有無はtrue/falseで指定してください。`);
-    }
-    const scope = value.scope;
-    if (typeof scope !== 'string' || !Object.hasOwn(SCOPE_LABELS, scope)) {
-      throw new Error(`${context}: 対象はBATTLE / CB / BOTHを指定してください。`);
-    }
-    const condition = value.condition_id;
-    if (!Number.isInteger(condition) || !Object.hasOwn(CONDITION_LABELS, condition)) {
-      throw new Error(`${context}: condition_idは0～4の整数を指定してください。`);
-    }
-    const result = { enabled: value.enabled, scope, condition_id: condition };
-    for (const key of NUMERIC_EFFECT_KEYS) {
-      const amount = assertFiniteNumber(value[key], `${context}の${key}`);
-      if (!Number.isInteger(amount) || Math.abs(amount) > CONFIG.MAX_EFFECT_AMOUNT) {
-        throw new Error(`${context}: ${key}の効果量は0～10の整数にしてください。`);
-      }
-      if (STAT_CODES.some((entry) => entry.key === key && !entry.allowDown) && amount < 0) {
-        throw new Error(`${context}: ${key}はUPのみ指定できます（効果量0～10）。`);
-      }
-      result[key] = amount;
-    }
-    if (!result.enabled && (result.scope !== DEFAULT_EFFECT.scope || result.condition_id !== DEFAULT_EFFECT.condition_id
-      || NUMERIC_EFFECT_KEYS.some((key) => result[key] !== 0))) {
-      throw new Error(`${context}: 効果なしのマスに効果設定が残っています。`);
-    }
-    return result;
-  }
   function encodeEffect(position) {
-    const normalized = normalizeEffect(
-      Object.fromEntries(EFFECT_KEYS.map((key) => [key, position[key]])), 'Effect');
-    const segments = [];
-    for (const stat of STAT_CODES) {
-      const signedAmount = normalized[stat.key];
-      if (signedAmount === 0) continue;
-      const direction = stat.allowDown && signedAmount < 0 ? 'DOWN' : 'UP';
-      segments.push(`${stat.code}${direction}${Math.abs(signedAmount)}`);
-    }
-    if (segments.length === 0) return 'NONE';
-    return `${normalized.scope}_${CONDITION_CODES[normalized.condition_id]}_${segments.join('|')}`;
-  }
-  function decodeEffect(code, context) {
-    if (code === 'NONE') return createEffect();
-    if (typeof code !== 'string' || code.length > 100 || !/^[A-Z0-9_|]+$/.test(code)) {
-      throw new Error(`${context}: Effectコードに使用できない文字があります。`);
-    }
-    const parts = code.split('_');
-    if (parts.length !== 3) {
-      throw new Error(`${context}: Effectは「対象_属性_効果」で指定してください。`);
-    }
-    const [scope, conditionCode, effects] = parts;
-    if (!Object.hasOwn(SCOPE_LABELS, scope)) {
-      throw new Error(`${context}: 対象はBATTLE / CB / BOTHのみです。`);
-    }
-    const condition = CONDITION_CODES.indexOf(conditionCode);
-    if (condition === -1) {
-      throw new Error(`${context}: 属性はALL / SLASH / PIERCE / STRIKE / RANGEDのみです。`);
-    }
-    if (effects === 'NONE') {
-      throw new Error(`${context}: 効果なしの場合はEffect列全体をNONEにしてください。`);
-    }
-    const parsed = { ...createEffect(), enabled: true, scope, condition_id: condition };
-    const tokens = effects.split('|');
-    if (tokens.length < 1 || tokens.length > STAT_CODES.length) {
-      throw new Error(`${context}: 効果は1～5種類を指定してください。`);
-    }
-    const used = new Set();
-    for (const token of tokens) {
-      const match = /^(ATK|DEF|SPD|SKILLRATE|SKILLPOWER)(UP|DOWN)(10|[0-9])$/.exec(token);
-      if (!match) throw new Error(`${context}: 効果「${token}」はATKUP5／SKILLRATEUP5等の形式で、効果量0～10を指定してください。`);
-      const [, codeName, direction, amountCode] = match;
-      if (used.has(codeName)) throw new Error(`${context}: ${codeName}が重複しています。`);
-      used.add(codeName);
-      const stat = STAT_CODES.find((entry) => entry.code === codeName);
-      if (!stat.allowDown && direction === 'DOWN') {
-        throw new Error(`${context}: ${codeName}はUPのみ指定できます。`);
-      }
-      const amount = Number(amountCode);
-      // レベル0は無補正です。再出力時には当該効果を省略します。
-      parsed[stat.key] = amount === 0 ? 0 : (direction === 'UP' ? amount : -amount);
-    }
-    return parsed;
-  }
-  function normalizePosition(value, context) {
-    if (!value || typeof value !== 'object') {
-      throw new Error(`${context}: 位置情報が不正です。`);
-    }
-    const grid = value.grid;
-    if (!validGrid(grid)) {
-      throw new Error(`${context}: マス番号は1～9の整数を指定してください。`);
-    }
-    const effectData = Object.fromEntries(EFFECT_KEYS.map((key) => [key, value[key]]));
-    return { grid, ...normalizeEffect(effectData, context) };
+    return window.parent.toolsPreview('formation.editor_effect', {position});
   }
   function normalizeFormation(value, context, requirePositions) {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) {
-      throw new Error(`${context}: 編成情報が不正です。`);
-    }
-    if (!validId(value.id)) {
-      throw new Error(`${context}: IDは0～4294967295の整数を指定してください。`);
-    }
-    if (typeof value.name !== 'string' || (requirePositions && !value.name.trim()) || value.name.length > CONFIG.MAX_NAME_LENGTH) {
-      throw new Error(`${context}: 名前は1～20文字で指定してください。`);
-    }
-    if (typeof value.description !== 'string' || value.description.length > CONFIG.MAX_DESCRIPTION_LENGTH) {
-      throw new Error(`${context}: 説明は256文字以内で指定してください。`);
-    }
-    if (!Array.isArray(value.positions) || value.positions.length > CONFIG.MAX_POSITIONS || (requirePositions && value.positions.length < 1)) {
-      throw new Error(`${context}: 配置は${requirePositions ? '1～' : '0～'}5マスにしてください。`);
-    }
-    const usedGrids = new Set();
-    const positions = value.positions.map((position, index) => {
-      const normalized = normalizePosition(position, `${context}の位置${index + 1}`);
-      if (usedGrids.has(normalized.grid)) {
-        throw new Error(`${context}: マス${normalized.grid}が重複しています。`);
-      }
-      usedGrids.add(normalized.grid);
-      return normalized;
-    });
-    positions.sort((a, b) => a.grid - b.grid);
-    return { id: value.id, name: value.name, description: value.description, positions };
+    try { return normalizeFormations([value], requirePositions)[0]; }
+    catch(error) { throw new Error(`${context}: ${error.message}`); }
   }
   function normalizeFormations(values, requirePositions) {
-    if (!Array.isArray(values)) {
-      throw new Error('編成データが配列ではありません。');
-    }
-    const usedIds = new Set();
-    return values.map((value, index) => {
-      const normalized = normalizeFormation(value, `${index + 1}件目`, requirePositions);
-      if (usedIds.has(normalized.id)) {
-        throw new Error(`ID ${normalized.id}が複数の編成で重複しています。`);
-      }
-      usedIds.add(normalized.id);
-      return normalized;
-    });
+    return window.parent.toolsPreview('formation.editor_normalize', {formations:values,required:requirePositions});
   }
   function getActive() {
     return formations.find((formation) => formation.id === activeId) || null;
@@ -774,36 +628,11 @@ input:focus-visible,select:focus-visible,button:focus-visible,textarea:focus-vis
     const code = $('effectCode');
     if (code) code.textContent = encodeEffect(position);
   }
-  function encodeCSVField(value) {
-    const text = String(value);
-    return /[,\r\n"]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
-  }
   function safeText(value) {
-    return CSV_DANGEROUS_PREFIX.test(value) ? `'${value}` : value;
-  }
-  function restoreText(value) {
-    return value.startsWith("'") && CSV_DANGEROUS_PREFIX.test(value.slice(1)) ? value.slice(1) : value;
+    return window.parent.toolsPreview('formation.editor_text', {text:value});
   }
   function serializeCSV(values, includeBOM) {
-    const lines = [CSV_HEADERS.map(encodeCSVField).join(',')];
-    for (const formation of values) {
-      const name = safeText(formation.name), description = safeText(formation.description);
-      if (name.length > CONFIG.MAX_NAME_LENGTH || description.length > CONFIG.MAX_DESCRIPTION_LENGTH) {
-        throw new Error(`編成 #${formation.id}: 数式対策後の名前・説明が文字数上限を超えています。`);
-      }
-      const cells = [formation.id, name, description];
-      const positions = getSortedPositions(formation);
-      for (let index = 0; index < CONFIG.MAX_POSITIONS; index += 1) {
-        const position = positions[index];
-        if (!position) {
-          cells.push('', '');
-        } else {
-          cells.push(position.grid, encodeEffect(position));
-        }
-      }
-      lines.push(cells.map(encodeCSVField).join(','));
-    }
-    return `${includeBOM ? '\uFEFF' : ''}${lines.join('\r\n')}\r\n`;
+    return window.parent.toolsPreview('formation.editor_csv', {formations:values,bom:includeBOM});
   }
   function renderPreview() {
     const formation = getActive();
@@ -997,90 +826,8 @@ input:focus-visible,select:focus-visible,button:focus-visible,textarea:focus-vis
       notify(`CSV出力前の確認: ${error.message}`, true);
     }
   }
-  function parseCSV(text) {
-    const source = text.replace(/^\uFEFF/, '');
-    const rows = [];
-    let cells = [];
-    let current = '';
-    let quoted = false;
-    let closedQuote = false;
-    for (let index = 0; index < source.length; index += 1) {
-      const char = source[index];
-      if (quoted) {
-        if (char === '"') {
-          if (source[index + 1] === '"') {
-            current += '"';
-            index += 1;
-          } else {
-            quoted = false;
-            closedQuote = true;
-          }
-        } else {
-          current += char;
-        }
-        continue;
-      }
-      if (char === '"') {
-        if (closedQuote || current !== '') throw new Error(`CSVの引用符が不正です（${rows.length + 1}行目）。`);
-        quoted = true;
-      } else if (char === ',') {
-        cells.push(current);
-        current = '';
-        closedQuote = false;
-      } else if (char === '\n' || char === '\r') {
-        if (char === '\r' && source[index + 1] === '\n') index += 1;
-        cells.push(current);
-        if (cells.some((cell) => cell !== '')) rows.push(cells);
-        cells = [];
-        current = '';
-        closedQuote = false;
-      } else {
-        if (closedQuote) throw new Error(`引用符の直後に不正な文字があります（${rows.length + 1}行目）。`);
-        current += char;
-      }
-    }
-    if (quoted) throw new Error('CSVの引用符が閉じられていません。');
-    if (current !== '' || cells.length > 0 || closedQuote) {
-      cells.push(current);
-      if (cells.some((cell) => cell !== '')) rows.push(cells);
-    }
-    return rows;
-  }
   function deserializeCSV(text) {
-    const rows = parseCSV(text);
-    if (rows.length < 2) throw new Error('ヘッダーと1件以上の編成行が必要です。');
-    if (rows[0].length !== CSV_HEADERS.length || !CSV_HEADERS.every((header, index) => header === rows[0][index])) {
-      throw new Error(`CSVヘッダーが一致しません。必要な列は「${CSV_HEADERS.join(',')}」です。`);
-    }
-    const formationsFromFile = [];
-    for (let rowIndex = 1; rowIndex < rows.length; rowIndex += 1) {
-      const cells = rows[rowIndex];
-      const rowContext = `CSV ${rowIndex + 1}行目`;
-      if (cells.length !== CSV_HEADERS.length) {
-        throw new Error(`${rowContext}: 列数が${cells.length}列です。${CSV_HEADERS.length}列必要です。`);
-      }
-      const idText = cells[0].trim();
-      if (!/^(0|[1-9]\d*)$/.test(idText)) throw new Error(`${rowContext}: IDが整数ではありません。`);
-      const id = Number(idText);
-      const positions = [];
-      for (let index = 0; index < CONFIG.MAX_POSITIONS; index += 1) {
-        const gridText = cells[3 + index * 2].trim();
-        const effectText = cells[4 + index * 2].trim();
-        if (!gridText && !effectText) continue;
-        if (!/^[1-9]$/.test(gridText) || !effectText) {
-          throw new Error(`${rowContext}: GridID${index + 1}とEffectは両方指定してください。`);
-        }
-        const effect = decodeEffect(effectText, `${rowContext}のEffect ${index + 1}`);
-        positions.push({ grid: Number(gridText), ...effect });
-      }
-      formationsFromFile.push({
-        id,
-        name: restoreText(cells[1]),
-        description: restoreText(cells[2]),
-        positions,
-      });
-    }
-    return formationsFromFile.map((item, index) => normalizeFormation(item, `CSV ${index + 2}行目`, true));
+    return window.parent.toolsPreview('formation.editor_import', {csv:text});
   }
   function openDialog(element) {
     if (typeof element.showModal === 'function') element.showModal();
