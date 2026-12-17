@@ -19,9 +19,9 @@ from engines.json_encoding import compact_json_bytes
 from engines.motion.plist import load_atlas_document
 
 from . import scene_logic
+from .paths import is_generated_path
 from .storage import MAX_READ, StorageError, atomic_write, read_bytes, safe_relative, sha256
 
-GENERATED_NAMES = frozenset({'scene_generated', '.scene_generated'})
 MAX_PIXELS = 16_777_216
 LEGACY_ID_LENGTH = 32
 SELECTION_REQUEST_LIMIT = 8_000_000
@@ -80,11 +80,6 @@ def _source_key(reference: str, record: dict, decoded=None):
         }
         raise ValueError(messages.get(str(error), str(error))) from error
     return tuple(size) if size is not None else None, digest
-
-
-def is_generated_path(value: object) -> bool:
-    return isinstance(value, str) and any(
-        part.isascii() and part.lower() in GENERATED_NAMES for part in value.replace('\\', '/').split('/'))
 
 
 def generated_references(value: Any, label: str = '$'):

@@ -13,6 +13,14 @@ from pathlib import Path, PurePosixPath
 from .storage import StorageError, MAX_READ, list_files, safe_relative
 
 
+GENERATED_NAMES = frozenset({'scene_generated', '.scene_generated'})
+
+
+def is_generated_path(value: object) -> bool:
+    return isinstance(value, str) and any(
+        part.isascii() and part.lower() in GENERATED_NAMES for part in value.replace('\\', '/').split('/'))
+
+
 @lru_cache(maxsize=1024)
 def scene_asset_path(path: str, *, runtime: bool = False) -> str:
     from . import scene_logic
@@ -127,7 +135,6 @@ def checked_path(root: Path, category: str, relative: str, *, writing: bool = Fa
     if not isinstance(relative, str) or not relative:
         raise StorageError('相対パスを指定してください。')
     if category in ('image', 'atlas', 'motion', 'viewer', 'font'):
-        from .scene_source_migration import is_generated_path
         if is_generated_path(relative):
             raise StorageError('生成素材は使用できません。Scene素材参照変換を実行してください。')
     if category == 'formation':
@@ -156,7 +163,6 @@ def files_for(root: Path, category: str) -> list[dict]:
     if category in ('audio', 'atlas'):
         # Scene plist replacement and audio selection require complete path
         # indices, not the generic 1500-file/depth-limited explorer listing.
-        from .scene_source_migration import is_generated_path
         root = root.resolve(strict=True)
         location = safe_relative(root, 'assets/.list_anchor').parent
         files = []
@@ -192,7 +198,6 @@ def files_for(root: Path, category: str) -> list[dict]:
             continue
         for record in list_files(location, EXTENSIONS[category]):
             full_path = folder + '/' + record['path']
-            from .scene_source_migration import is_generated_path
             if category in ('image', 'atlas', 'motion', 'viewer', 'font') and is_generated_path(full_path):
                 continue
             if category == 'formation' and full_path not in FORMATION_READ_PATHS:
@@ -211,7 +216,6 @@ def scene_material_folder(root: Path, directory: str, kind: str) -> dict:
         raise StorageError('素材の形式が不正です。')
     if not isinstance(directory, str) or len(directory) > 400:
         raise StorageError('素材フォルダーの指定が不正です。')
-    from .scene_source_migration import is_generated_path
     if is_generated_path(directory):
         raise StorageError('生成素材フォルダーは使用できません。')
     parts = directory.split('/')

@@ -175,6 +175,7 @@ pub fn invoke(request: &Value) -> Result<Value> {
         "resource.dictionary" => {
             resource::compile_dictionary(&typed::<Vec<resource::AssetMetadata>>(&v["files"])?)
         }
+        "resource.dictionary_compact" => resource::compile_compact_dictionary(typed(&v["files"])?),
         "quest.empty_wave" => quest::empty_wave(text(v, "mode")?),
         "quest.wave_enemies" => Ok(quest::wave_enemies(&v["wave"])),
         "quest.occupied_slots" => as_json(quest::occupied_slots(&v["wave"])),

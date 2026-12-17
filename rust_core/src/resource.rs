@@ -32,6 +32,28 @@ pub struct AssetMetadata {
     pub path: String,
     pub sha256: String,
 }
+/// Singleton filenames need no content digest. Duplicate filenames always do.
+pub fn compile_compact_dictionary(entries: Vec<(String, Option<String>)>) -> Result<Value> {
+    let mut names = BTreeMap::new();
+    for (path, _) in &entries {
+        let name = path.rsplit('/').next().ok_or("Invalid asset name")?;
+        *names.entry(name.to_owned()).or_insert(0usize) += 1;
+    }
+    let files = entries
+        .into_iter()
+        .map(|(path, digest)| {
+            let name = path.rsplit('/').next().ok_or("Invalid asset name")?;
+            let sha256 = match digest {
+                Some(digest) => digest,
+                None if names[name] == 1 => "0".repeat(64),
+                None => return Err("Missing digest for duplicate asset".into()),
+            };
+            Ok(AssetMetadata { path, sha256 })
+        })
+        .collect::<Result<Vec<_>>>()?;
+    compile_dictionary(&files)
+}
+
 /// This is only metadata sanity checking; canonical Scene asset path policy
 /// belongs to SceneLogic and the caller must apply it upstream.
 pub fn compile_dictionary(files: &[AssetMetadata]) -> Result<Value> {

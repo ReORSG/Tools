@@ -15,6 +15,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from . import tools_core
 from .storage import MAX_WRITE, StorageError, safe_relative, sha256, atomic_write
 
 EXTENSIONS: tuple[str, ...] = (
@@ -67,7 +68,7 @@ def collect(root: Path) -> tuple[dict[str, dict[str, dict[str, Any]]], dict[str,
     def walk_error(error: OSError) -> None:
         raise StorageError(f'アセットを読み取れません: {error}')
 
-    from .scene_source_migration import is_generated_path
+    from .paths import is_generated_path
     for current, dirs, names in os.walk(assets, topdown=True, followlinks=False, onerror=walk_error):
         directory = Path(current)
         # Prevent symlink traversal, including linked directories inside assets.
@@ -98,23 +99,22 @@ def collect(root: Path) -> tuple[dict[str, dict[str, dict[str, Any]]], dict[str,
     dictionaries: dict[str, dict[str, dict[str, Any]]] = {}
     stats: list[dict[str, Any]] = []
     for ext in EXTENSIONS:
-        records: dict[str, dict[str, Any]] = {}
-        duplicate_names = 0
-        group = grouped[ext]
-        for name, paths in sorted(group.items()):
-            if len(paths) == 1:
-                records[name] = {'path': paths[0].relative_to(assets).as_posix(), 'paths': {}}
-                continue
-            duplicate_names += 1
-            hashes: dict[str, list[str]] = {}
+        # Hash only duplicate names, as required by the existing dictionary format.
+        # The Rust core owns the record grouping and hash buckets.
+        entries = []
+        for paths in grouped[ext].values():
             for path in paths:
-                digest = hash_file(path)
-                hashes.setdefault(digest, []).append(path.relative_to(assets).as_posix())
-            records[name] = {'path': '', 'paths': hashes}
-        dictionaries[ext] = records
-        stats.append({'extension': ext, 'files': sum(len(p) for p in group.values()),
-                      'names': len(records), 'duplicates': duplicate_names,
-                      'relative_path': f'{OUTPUT_ROOT}/{ext[1:]}/{OUTPUT_NAME}'})
+                entries.append([path.relative_to(assets).as_posix(),
+                                hash_file(path) if len(paths) > 1 else None])
+        relative = f'{OUTPUT_ROOT}/{ext[1:]}/{OUTPUT_NAME}'
+        if entries:
+            result = tools_core.call('resource.dictionary_compact', {'files': entries})
+            dictionaries[ext] = result['outputs'][relative]
+            stats.append(next(row for row in result['summary']['extensions'] if row['extension'] == ext))
+        else:
+            dictionaries[ext] = {}
+            stats.append({'extension': ext, 'files': 0, 'names': 0, 'duplicates': 0,
+                          'relative_path': relative})
     return dictionaries, {'files': scanned, 'extensions': stats}
 
 
