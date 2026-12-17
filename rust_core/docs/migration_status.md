@@ -2,6 +2,19 @@
 
 作成日：2026-12-16
 
+## 2026-12-17 Current integration status (Phase 3)
+
+- The standalone Rust core now passes all 17 existing parity tests, all-target Clippy with warnings denied, and formatting checks.
+- The Python host calls Rust for effect dictionaries, Quest generation presets, formation CSV, Quest index/title/reordering, gacha tables, source master CSV, character master CSV, description analysis, and Quest route dictionaries. File access, atomic replacement, backup, and UI presentation remain host responsibilities.
+- The description preview now calls Rust through the actual editor API. The former JavaScript parser is retained only as a parity fixture.
+- Nine standard-library unittest integration tests pass using synthetic data. These cover the host adapters, including Quest reorder rollback and route validation. The WebView HTML bundle builds successfully. Interactive native WebView verification remains pending because Pillow is unavailable in this environment.
+- Client and Tools currently pin SceneLogic at `7585ec44efba01c6aa3a7f56fa4eecda3cd29208`.
+- Motion JSON parity compares exact decimal values, including equivalent integer and decimal spellings. Byte-output tests retain their original comparisons.
+
+Remaining integration includes Quest JSON editing and generation, motion editing and presets, asset dictionaries, public data collection, draft recovery, additional character editor calculations, and full interactive editor regression checks.
+
+The report below records the historical Phase 2-B handoff before the current repository integration and validation.
+
 ## 結論
 
 前回の Tools_non_scene_rust.zip のRustクレートに、未実装として列挙されていた非Sceneの編集・検証・計算処理を追加しました。全リポジトリの最新Git状態への適用及びRustでのビルド・回帰テストは未実施です。したがって工程2-Bは**ソース実装の補完版・受入検証未完了**です。工程2-Bを完了と判定するための「単体テスト合格」「現行成果物との互換性検証」はまだ満たしていません。

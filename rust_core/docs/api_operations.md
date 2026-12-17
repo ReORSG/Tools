@@ -8,9 +8,11 @@
 - character.parse
 - gacha.master_ids
 - gacha.validate
+- gacha.encode
 - masters.parse
 - masters.validate
 - masters.encode
+- masters.reference_ids
 - effects.validate
 - effects.extensions
 - quest.validate
@@ -52,6 +54,7 @@
 - motion.export_project
 - masters.metadata
 - masters.description
+- masters.description_batch
 - masters.path
 - effects.load
 - effects.change
@@ -69,7 +72,9 @@
 - draft.create
 - draft.remap_quest
 - quest.route_classify
+- quest.route_classify_batch
 - quest.route_mapping
+- quest.route_encode
 - quest.route_parse
 - quest.route_import
 - quest.route_check_ids
