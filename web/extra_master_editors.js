@@ -46,8 +46,10 @@ const MasterCsvStudio = (() => {
   if(isSub)return `${control}<div class="master-inline"><select data-sub-choice aria-label="追加効果を追加"><option value="">効果を選択</option>${choices.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join('')}</select><button type="button" class="btn secondary mini" data-add-sub>追加</button><button type="button" class="btn ghost mini" data-clear-sub>消去</button></div><small>複数指定時は + で連結し、順序を保持します。</small>`;
   return control;
  }
- function previewForDescriptions(kindAtStart, snapshot, indices) {
-  return indices.map(index => ({index, result:MasterDescriptionParser.analyze(kindAtStart, snapshot[index][2], snapshot[index], schema)}));
+ async function previewForDescriptions(kindAtStart, snapshot, indices, dictionaryHash) {
+  const results=await api('/api/master-csv/description-preview',{kind:kindAtStart,
+   rows:indices.map(index=>snapshot[index]),dictionary_sha256:dictionaryHash});
+  return indices.map((index,position)=>({index,result:results[position]}));
  }
  function renderDescriptionPreview() {
   const pane=$('#master-desc-preview');if(!pane)return;
@@ -89,15 +91,14 @@ const MasterCsvStudio = (() => {
  async function showDescriptionPreview(scope) {
   if(loading || !schema || !['skill','ability','tactics'].includes(kind))return;
   if(scope==='selected' && (selected<0 || !rows[selected])){notice('行を選択してください。',true);return;}
-  const taskSession=session, startRevision=revision, targetKind=kind;
+  const taskSession=session, startRevision=revision, targetKind=kind, dictionaryHash=schema.dictionary_sha256;
   const snapshot=clone(rows), indices=scope==='selected'?[selected]:snapshot.map((_,i)=>i);
   loading=true;updateStatus();
   try{
    const entries=[];
    for(let start=0;start<indices.length;start+=200){
     if(session!==taskSession || revision!==startRevision || !active())return;
-    entries.push(...previewForDescriptions(targetKind,snapshot,indices.slice(start,start+200)));
-    if(start+200<indices.length)await new Promise(resolve=>setTimeout(resolve,0));
+    entries.push(...await previewForDescriptions(targetKind,snapshot,indices.slice(start,start+200),dictionaryHash));
    }
    if(session!==taskSession || revision!==startRevision || !active())return;
    descriptionPage=0;descriptionFilter='all';descriptionPreview={entries,revision:startRevision,session:taskSession};renderDescriptionPreview();

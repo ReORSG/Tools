@@ -202,6 +202,22 @@ class SourceMasterIntegration(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, '重複'):
                         extra_masters.validate_rows(kind, [row, row], root=root)
 
+    def test_batch_description_uses_current_dictionary(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            row = ['1', 'name', '新規効果[大]', '', 'ALWAYS', '0', '']
+            rule = {'phrase': '新規効果[{power}]', 'values': {
+                'Effect': 'NEW_EFFECT', 'Condition': 'ALWAYS', 'EffectLevel': '{power}'},
+                'level_kind': 'strength'}
+            saved = dictionary.save(root, 'ability', [rule], None)
+            results = extra_masters.analyze_descriptions(root, 'ability', [row, row], saved['sha256'])
+            self.assertEqual(len(results), 2)
+            self.assertEqual(results[0], results[1])
+            self.assertTrue(results[0]['safe'])
+            self.assertEqual(results[0]['proposed'][3:6], ['NEW_EFFECT', 'ALWAYS', '3'])
+            with self.assertRaisesRegex(ValueError, '更新'):
+                extra_masters.analyze_descriptions(root, 'ability', [row], None)
+
 
 class CharacterMasterIntegration(unittest.TestCase):
     def test_reference_checks_and_repairable_input(self):

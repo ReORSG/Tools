@@ -704,20 +704,47 @@ fn custom(kind: Kind, description: &str, rules: &[Rule]) -> Result<Option<Value>
     Ok(None)
 }
 pub fn analyze(kind: Kind, description: &str, row: &[String], schema: &Value) -> Result<Value> {
-    if description.len() > MAX_DESCRIPTION || row.len() != kind.columns().len() {
-        return Err("説明文長またはCSV列数不正".into());
+    let rules = validated_rules(kind, schema)?;
+    analyze_with_rules(kind, description, row, schema, &rules)
+}
+
+pub fn analyze_batch(kind: Kind, rows: &[Vec<String>], schema: &Value) -> Result<Vec<Value>> {
+    if rows.len() > 200 {
+        return Err("説明文解析は1回につき200件までです。".into());
     }
+    let rules = validated_rules(kind, schema)?;
+    rows.iter()
+        .map(|row| {
+            let description = row.get(2).ok_or("説明文の列がありません")?;
+            analyze_with_rules(kind, description, row, schema, &rules)
+        })
+        .collect()
+}
+
+fn validated_rules(kind: Kind, schema: &Value) -> Result<Vec<Rule>> {
     let rules: Vec<Rule> =
         serde_json::from_value(schema.get("dictionary_rules").cloned().unwrap_or(json!([])))
             .map_err(|e| e.to_string())?;
+    crate::effect_dictionary::validate_rules(kind, &rules)
+}
+
+fn analyze_with_rules(
+    kind: Kind,
+    description: &str,
+    row: &[String],
+    schema: &Value,
+    rules: &[Rule],
+) -> Result<Value> {
+    if description.len() > MAX_DESCRIPTION || row.len() != kind.columns().len() {
+        return Err("説明文長またはCSV列数不正".into());
+    }
     let columns: &[usize] = match kind {
         Kind::Skill => &[3, 4, 5, 6, 7],
         Kind::Ability => &[3, 4, 5],
         Kind::Tactics => &[4, 5, 6, 7, 8, 9],
         _ => return Err("説明文解析対象外".into()),
     };
-    let rules = crate::effect_dictionary::validate_rules(kind, &rules)?;
-    let raw = custom(kind, description, &rules)?.unwrap_or_else(|| match kind {
+    let raw = custom(kind, description, rules)?.unwrap_or_else(|| match kind {
         Kind::Skill => skill(description),
         Kind::Ability => ability(description),
         _ => tactic(description),

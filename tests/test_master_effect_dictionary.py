@@ -15,7 +15,7 @@ from server.native_bridge import NativeBridge
 from server.native_html import build_html
 
 ROOT = Path(__file__).resolve().parents[1]
-PARSER = ROOT / 'web' / 'master_description_parser.js'
+PARSER = ROOT / 'tests' / 'fixtures' / 'master_description_parser.js'
 
 
 def rule(kind: str, phrase='新しい効果[{power}]', effect=None, level_kind='strength'):

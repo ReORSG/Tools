@@ -20,7 +20,7 @@ from server.native_bridge import NativeBridge
 from server.native_html import build_html
 
 ROOT = Path(__file__).resolve().parents[1]
-PARSER = ROOT / 'web' / 'master_description_parser.js'
+PARSER = ROOT / 'tests' / 'fixtures' / 'master_description_parser.js'
 
 SKILL = ['1', 'test', '敵単体攻撃[小]', 'ENEMY_ONE_ATTACK', '', '1', '0', '0']
 ABILITY = ['2', 'test', 'test', 'SELF_BUFF_ATK', 'ALWAYS', '1', '']

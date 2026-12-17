@@ -19,7 +19,7 @@ from server.native_bridge import NativeBridge
 from server.native_html import build_html
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = ROOT / 'web' / 'master_description_parser.js'
+SCRIPT = ROOT / 'tests' / 'fixtures' / 'master_description_parser.js'
 FIXTURES = {
     'skill': [
         '', '　', '敵単体攻撃[大]', '敵全体攻撃[小]', '敵全体に固定ダメージ[超特大]',

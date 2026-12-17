@@ -24,7 +24,6 @@ def build_html(web_root: Path = WEB_ROOT) -> str:
     gacha_js = (web_root / 'gacha_editor.js').read_text(encoding='utf-8')
     character_js = (web_root / 'character_master_editor.js').read_text(encoding='utf-8')
     extra_master_js = (web_root / 'extra_master_editors.js').read_text(encoding='utf-8')
-    description_parser_js = (web_root / 'master_description_parser.js').read_text(encoding='utf-8')
     quest_routes_js = (web_root / 'quest_route_editor.js').read_text(encoding='utf-8')
     formation = (web_root / 'formation_studio.html').read_bytes()
     formation_b64 = base64.b64encode(formation).decode('ascii')
@@ -39,7 +38,6 @@ def build_html(web_root: Path = WEB_ROOT) -> str:
     inline_gacha = '<script>' + gacha_js.replace('</script', '<\\/script') + '</script>'
     inline_character = '<script>' + character_js.replace('</script', '<\\/script') + '</script>'
     inline_extra_master = '<script>' + extra_master_js.replace('</script', '<\\/script') + '</script>'
-    inline_description_parser = '<script>' + description_parser_js.replace('</script', '<\\/script') + '</script>'
 
     inline_quest_routes = '<script>' + quest_routes_js.replace('</script', '<\\/script') + '</script>'
     assert '<link rel="stylesheet" href="/web/styles.css">' in html
@@ -47,7 +45,6 @@ def build_html(web_root: Path = WEB_ROOT) -> str:
     assert '<script defer src="/web/gacha_editor.js"></script>' in html
     assert '<script defer src="/web/character_master_editor.js"></script>' in html
     assert '<script defer src="/web/extra_master_editors.js"></script>' in html
-    assert '<script defer src="/web/master_description_parser.js"></script>' in html
     assert '<script defer src="/web/scene_editor.js"></script>' in html
     assert '<script defer src="/web/motion_stage.js"></script>' in html
     assert '<script defer src="/web/atlas_viewer.js"></script>' in html
@@ -57,11 +54,10 @@ def build_html(web_root: Path = WEB_ROOT) -> str:
     html = html.replace('<script defer src="/web/quest_route_editor.js"></script>', '')
     html = html.replace('<script defer src="/web/character_master_editor.js"></script>', '')
     html = html.replace('<script defer src="/web/extra_master_editors.js"></script>', '')
-    html = html.replace('<script defer src="/web/master_description_parser.js"></script>', '')
     html = html.replace('<script defer src="/web/scene_editor.js"></script>', '')
     html = html.replace('<script defer src="/web/motion_stage.js"></script>', '')
     html = html.replace('<script defer src="/web/atlas_viewer.js"></script>', '')
-    html = html.replace('</body>', inline_app + '\n' + inline_scene + '\n' + inline_motion + '\n' + inline_atlas + '\n' + inline_gacha + '\n' + inline_character + '\n' + inline_description_parser + '\n' + inline_extra_master + '\n' + inline_quest_routes + '\n</body>', 1)
+    html = html.replace('</body>', inline_app + '\n' + inline_scene + '\n' + inline_motion + '\n' + inline_atlas + '\n' + inline_gacha + '\n' + inline_character + '\n' + inline_extra_master + '\n' + inline_quest_routes + '\n</body>', 1)
     # All images are supplied by the validated Python bridge as data URIs.
     # Neither external connections nor local filesystem URLs are required.
     csp = ('<meta http-equiv="Content-Security-Policy" content="'

@@ -133,6 +133,13 @@ def inspect(kind: object, rows: object, *, root: Path | None = None) -> dict:
     return {key:value for key,value in checked.items() if key != 'rows'} | {'valid': True}
 
 
+def analyze_descriptions(root: Path, kind: object, rows: object, dictionary_sha256: object) -> list[dict]:
+    schema = metadata(kind, root=root)
+    if schema['dictionary_sha256'] != dictionary_sha256:
+        raise ValueError('効果辞書が外部で更新されています。再読込してください。')
+    return tools_core.call('masters.description_batch', {'kind': schema['kind'], 'rows': rows, 'schema': schema})
+
+
 def save_master(root: Path, kind: object, request: object) -> dict:
     kind = _kind(kind)
     if not isinstance(request, dict) or set(request) != {'path', 'rows', 'expected_sha256'}:

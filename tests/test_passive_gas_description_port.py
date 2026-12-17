@@ -20,7 +20,7 @@ from server.native_html import build_html
 
 ROOT = Path(__file__).resolve().parents[1]
 ORIGINAL = ROOT / 'tests/fixtures/gs_source/passive_codes_1based.gs'
-PORT = ROOT / 'web/master_description_parser.js'
+PORT = ROOT / 'tests/fixtures/master_description_parser.js'
 
 # One or more real representative phrases for every parser rule, plus level
 # boundaries, unknown wording, and normalization cases.

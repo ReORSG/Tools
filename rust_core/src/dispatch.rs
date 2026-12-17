@@ -252,6 +252,11 @@ pub fn invoke(request: &Value) -> Result<Value> {
             &typed::<Vec<String>>(&v["row"])?,
             &v["schema"],
         ),
+        "masters.description_batch" => as_json(crate::description::analyze_batch(
+            typed(&v["kind"])?,
+            &typed::<Vec<Vec<String>>>(&v["rows"])?,
+            &v["schema"],
+        )?),
         "masters.path" => Ok(
             json!({"default":crate::tool_catalog::default_master_path(text(v,"kind")?)?,"folders":crate::tool_catalog::browse_folders(text(v,"kind")?)?,"writable":crate::tool_catalog::writable_master_path(text(v,"kind")?,v["path"].as_str().unwrap_or(""))}),
         ),

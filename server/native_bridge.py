@@ -52,7 +52,7 @@ WRITE_OPERATIONS = frozenset({
     '/api/draft/save', '/api/draft/remove', '/api/motion/edit',
     '/api/motion/preset', '/api/motion/new', '/api/motion/load', '/api/motion/layout',
     '/api/motion/approve', '/api/motion/save', '/api/motion/export', '/api/viewer/export',
-    '/api/gacha/master', '/api/gacha/open', '/api/gacha/validate', '/api/gacha/save', '/api/character-master/open', '/api/character-master/validate', '/api/character-master/save', '/api/character-master/preview', '/api/master-csv/schema', '/api/master-csv/files', '/api/master-csv/open', '/api/master-csv/validate', '/api/master-csv/save', '/api/master-effects/open', '/api/master-effects/save',
+    '/api/gacha/master', '/api/gacha/open', '/api/gacha/validate', '/api/gacha/save', '/api/character-master/open', '/api/character-master/validate', '/api/character-master/save', '/api/character-master/preview', '/api/master-csv/schema', '/api/master-csv/files', '/api/master-csv/open', '/api/master-csv/validate', '/api/master-csv/save', '/api/master-csv/description-preview', '/api/master-effects/open', '/api/master-effects/save',
     '/api/scene/source-migration', '/api/scene/rename-references', '/api/scene/rename-asset', '/api/scene/delete-plan', '/api/scene/configure-toggle-group', '/api/scene/scroll-event-plan', '/api/scene/image', '/api/scene/text', '/api/scene/animation-sheet', '/api/scene/uv', '/api/scene/animation-info', '/api/quest/drop-batch', '/api/quest/references', '/api/motion/inspect',
     '/api/motion/asset', '/api/atlas/open', '/api/quest/reorder', '/api/quest/title', '/api/quest/random/preview', '/api/quest/random/create', '/api/quest/random/presets/change',
 })
@@ -224,6 +224,8 @@ class NativeBridge:
                 return extra_masters.open_master(root, kind, obj.get('path'))
             if operation == '/api/master-csv/validate':
                 return extra_masters.inspect(kind, obj.get('rows'), root=root)
+            if operation == '/api/master-csv/description-preview':
+                return extra_masters.analyze_descriptions(root, kind, obj.get('rows'), obj.get('dictionary_sha256'))
             if operation == '/api/master-csv/save':
                 return extra_masters.save_master(root, kind, {'path': obj.get('path'), 'rows':obj.get('rows'),
                                                             'expected_sha256': obj.get('expected_sha256')})

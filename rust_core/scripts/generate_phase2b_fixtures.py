@@ -39,7 +39,10 @@ vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),ctx);
 ctx.cases=JSON.parse(fs.readFileSync(0,'utf8'));
 console.log(vm.runInContext('JSON.stringify(cases.map(c=>MasterDescriptionParser.analyze(c.kind,c.description,c.row,c.schema)))',ctx));
 """
-results = json.loads(subprocess.run(["node","-e",js,str(root/"web/master_description_parser.js")], input=json.dumps(cases,ensure_ascii=False), text=True,capture_output=True,check=True).stdout)
+parser = root / "tests/fixtures/master_description_parser.js"
+if not parser.is_file():
+    parser = root / "web/master_description_parser.js"
+results = json.loads(subprocess.run(["node","-e",js,str(parser)], input=json.dumps(cases,ensure_ascii=False), text=True,capture_output=True,check=True).stdout)
 for case, result in zip(cases, results):
     case["expected"] = result
 # Deterministic injected identifiers for Python and Rust.
