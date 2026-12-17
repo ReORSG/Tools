@@ -341,15 +341,8 @@ class NativeBridge:
         if operation == '/api/quest/json-check':
             text = _obj(data).get('text')
             _require(type(text) is str, 'Quest JSONのテキストが必要です。')
-            parsed = bridge.quest_core.parse_json_bytes(text.encode('utf-8'))
-            _require(type(parsed) is dict, '最上位のJSONオブジェクトが必要です。')
-            invalid = next(bridge.quest_core.invalid_reward_count_entries(parsed), None)
-            if invalid is not None:
-                raise ValueError(f'{invalid[0]}: 個数は1～{bridge.quest_core.MAX_AMOUNT}の正確なJSON整数です。')
-            for pointer, row, key in bridge.quest_core.integer_field_entries(parsed):
-                if row[key] is None or isinstance(row[key], bridge.quest_core.Decimal):
-                    raise ValueError(f'{pointer}: nullではなくJSON整数または有効なSkill参照が必要です。')
-            return {'valid': True}
+            from . import tools_core
+            return tools_core.call('quest.editor_json_check', {'content': text})
         if operation == '/api/scene/preview-open':
             from .scene_load_diagnostics import planned_resource_findings
             from .scene_migration import read_preview_scene
@@ -371,26 +364,12 @@ class NativeBridge:
                 # Report structural problems at open time with the offending row/column.
                 normalize_studio_csv(decoded)
                 return {'path': path, 'sha256': sha256(source), 'csv': decoded}
-            parsed = bridge.parse_json(source)
             if tool == 'quest':
-                parsed = bridge.quest_from_bytes(source)
-                # Keep invalid numeric counts repairable without silently rounding
-                # them into valid JavaScript integers. The raw file is untouched.
-                for _, entry in bridge.quest_core.invalid_reward_count_entries(parsed):
-                    if type(entry['count']) in (int, bridge.quest_core.Decimal):
-                        entry['count'] = str(entry['count'])
-                for _, row, key in bridge.quest_core.integer_field_entries(parsed):
-                    if isinstance(row[key], bridge.quest_core.Decimal):
-                        # Preserve an invalid numeric token as an invalid editing string.
-                        # Skill values are strings in editing data, so add a visible decimal
-                        # marker when scientific notation has already become an integer.
-                        text = str(row[key])
-                        row[key] = text if '.' in text or 'e' in text.lower() else text + '.0'
-                normalized = bridge.quest_core.serialize_quest(parsed, validate=False)
-                parsed = json.loads(normalized)
-                findings = [{'severity': issue.severity, 'message': issue.message, 'path': issue.path}
-                            for issue in bridge.quest_core.validate_quest(bridge.quest_from_bytes(source))]
+                from . import tools_core
+                result = tools_core.call('quest.editor_open', {'content': source.decode('utf-8-sig')})
+                parsed, findings = result['document'], result['findings']
             else:
+                parsed = bridge.parse_json(source)
                 from .scene_migration import upgrade_scene
                 parsed, migrated = upgrade_scene(parsed, original_json=source)
                 findings = bridge.validate_scene(parsed)
@@ -712,33 +691,24 @@ class NativeBridge:
             return speed_codes(root)
         if operation == '/api/quest/references':
             obj = _obj(data)
-            document = bridge.quest_from_bytes(_json_bytes(obj.get('document')))
+            document = obj.get('document')
+            _require(isinstance(document, dict), 'Quest document required')
             import re
             match = re.search(r'/([0-9]+)\.json$', str(obj.get('path', '')))
             quest_id = int(match.group(1)) if match else 0
             from .quest_assets import quest_references
             return {'findings': quest_references(root, document, quest_id, obj.get('item_master_path'))}
         if operation == '/api/quest/drop-batch':
-            from engines.quest.drop_batch import plan_drop_rates, apply_drop_rates
+            from . import tools_core
             obj = _obj(data)
             document = obj.get('document')
-            _require(isinstance(document, dict), 'Questデータが必要です。')
-            normalized = bridge.quest_from_bytes(_json_bytes(document))
-            changes, rate, count = plan_drop_rates(
-                normalized, obj.get('scope', 'wave'), obj.get('wave', ''),
-                str(obj.get('item_id', '')), str(obj.get('percentage', '')),
-                obj.get('add_missing', False) is True, str(obj.get('count', '1')))
-            maximum = 5000
-            _require(len(changes) <= maximum, f'一括編集は最大{maximum}件です。')
-            records = [{'wave': c.wave, 'placement': c.placement,
-                        'enemy_id': c.enemy_id, 'item_id': c.item_id,
-                        'action': c.action, 'old_percent': c.old_percent}
-                       for c in changes]
-            if obj.get('apply') is True:
-                apply_drop_rates(normalized, changes, rate, count)
-                raw = bridge.quest_core.serialize_quest(normalized)
-                return {'changes': records, 'document': json.loads(raw), 'total': len(records)}
-            return {'changes': records, 'total': len(records), 'percentage': str(rate * 100)}
+            _require(isinstance(document, dict), 'Quest document required')
+            return tools_core.call('quest.editor_drop_batch', {
+                'document': document, 'scope': obj.get('scope', 'wave'),
+                'current_wave': obj.get('wave', ''), 'item_text': str(obj.get('item_id', '')),
+                'percent_text': str(obj.get('percentage', '')), 'add_missing': obj.get('add_missing') is True,
+                'count_text': str(obj.get('count', '1')), 'apply': obj.get('apply') is True,
+            })
 
         if operation == '/api/motion/preview':
             source = self._checked('motion', _q(query, 'path'), must_exist=True)

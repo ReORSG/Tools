@@ -85,6 +85,19 @@ pub fn invoke(request: &Value) -> Result<Value> {
             typed(&v["kind"])?,
             &typed::<Vec<effect_dictionary::Rule>>(&v["rules"])?,
         )?),
+        "quest.editor_open" => quest::editor_open(text(v, "content")?.as_bytes()),
+        "quest.editor_json_check" => quest::editor_json_check(text(v, "content")?.as_bytes()),
+        "quest.editor_save" => {
+            let raw = serde_json::to_vec(&v["document"]).map_err(|error| error.to_string())?;
+            let document = &quest::parse(&raw)?;
+            let findings = quest::validate(document);
+            let content = if findings.is_empty() {
+                quest::serialize(document)?
+            } else {
+                String::new()
+            };
+            Ok(json!({"json":content,"findings":findings}))
+        }
         "quest.validate" => as_json(quest::validate(&v["document"])),
         "quest.references" => {
             let enemies = optional_ids(v, "enemy_ids")?;
@@ -115,7 +128,7 @@ pub fn invoke(request: &Value) -> Result<Value> {
         "quest.reindex" => {
             quest::reindex_waves(&v["document"], &typed::<Vec<String>>(&v["order"])?)
         }
-        "quest.drop_plan" | "quest.drop_apply" => {
+        "quest.drop_plan" | "quest.drop_apply" | "quest.editor_drop_batch" => {
             let plan = quest::plan_drop_rates(
                 &v["document"],
                 text(v, "scope")?,
@@ -127,6 +140,22 @@ pub fn invoke(request: &Value) -> Result<Value> {
             )?;
             if op == "quest.drop_plan" {
                 as_json(plan)
+            } else if op == "quest.editor_drop_batch" {
+                if plan.changes.len() > 5000 {
+                    return Err("Bulk Drop edit exceeds 5000 entries".into());
+                }
+                let mut result = json!({"changes":plan.changes,"total":plan.changes.len()});
+                if boolean(v, "apply", false)? {
+                    let document = quest::apply_drop_rates(&v["document"], &plan)?;
+                    result["document"] = quest::parse(quest::serialize(&document)?.as_bytes())?;
+                } else {
+                    result["percentage"] = json!(crate::decimal::Decimal::from_value(&json!(
+                        plan.probability
+                    ))?
+                    .shift(2)?
+                    .plain()?);
+                }
+                Ok(result)
             } else {
                 quest::apply_drop_rates(&v["document"], &plan)
             }

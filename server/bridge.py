@@ -17,7 +17,6 @@ from .motion_authoring import new_motion_project, motion_summary, update_motion
 
 from engines.motion import core as motion_core, assets as motion_assets
 from engines.motion.animation import viewer_core
-from engines.quest import quest_core
 
 MAX_DEPTH = 64
 
@@ -187,17 +186,10 @@ def sprite_png(path: Path, name: str, max_side: int=420) -> bytes:
     return out.getvalue()
 
 
-def quest_from_bytes(raw: bytes) -> dict:
-    return quest_core.parse_json_bytes(raw)
-
-
 def quest_serialize(document: dict) -> tuple[bytes,list[dict]]:
-    raw=compact_json_bytes(document)
-    parsed=quest_core.parse_json_bytes(raw)
-    findings=[{'severity':f.severity,'code':f.code,'path':f.path,'message':f.message} for f in quest_core.validate_quest(parsed)]
-    errors=[f for f in findings if f['severity']=='error']
-    if errors:return b'',findings
-    return quest_core.serialize_quest(parsed),findings
+    from . import tools_core
+    result = tools_core.call('quest.editor_save', {'document': document})
+    return result['json'].encode('utf-8'), result['findings']
 
 
 def scene_entries(document: dict) -> list[dict]:
