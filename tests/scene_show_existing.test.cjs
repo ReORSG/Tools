@@ -116,6 +116,38 @@ test('window defaults and editor diagnostics use the shared geometry',()=>{
  assert.ok(Number.isNaN(core.window_guide_drag(0,100,100,200,8,0.5,4)));
 });
 
+test('UV handle selection and dragging preserve bounded pixel crops',()=>{
+ const {editor}=setup(root({})),core=editor.clock();
+ core.preview_uv_projection(100,80,10,20,200,160);
+ const rect=[20,20,40,30],result=()=>Array.from({length:4},(_,index)=>core.preview_uv_drag_value(index));
+ assert.equal(core.preview_uv_handles(...rect),1);
+ assert.deepEqual([core.preview_uv_handle_value(0,0),core.preview_uv_handle_value(0,1)],[50,60]);
+ assert.deepEqual([core.preview_uv_handle_value(1,0),core.preview_uv_handle_value(1,1)],[90,60]);
+ assert.equal(core.preview_uv_handle_pick(...rect,61,71),0);
+ assert.equal(core.preview_uv_handle_pick(...rect,90,90),8);
+ assert.equal(core.preview_uv_handle_pick(...rect,0,0),9);
+ assert.equal(core.preview_uv_drag_begin(8,...rect,40,35),1);
+ assert.equal(core.preview_uv_drag_update(99,80),1);
+ assert.deepEqual(result(),[60,50,40,30]);
+ assert.equal(core.preview_uv_drag_begin(9,...rect,100,80),1);
+ assert.equal(core.preview_uv_drag_update(100,80),1);
+ assert.deepEqual(result(),[99,79,1,1]);
+ assert.equal(core.preview_uv_drag_begin(9,...rect,80,60),1);
+ assert.equal(core.preview_uv_drag_update(10,20),1);
+ assert.deepEqual(result(),[10,20,70,40]);
+ assert.equal(core.preview_uv_drag_begin(0,...rect,20,20),1);
+ assert.equal(core.preview_uv_drag_update(100,80),1);
+ assert.deepEqual(result(),[59,49,1,1]);
+ assert.equal(core.preview_uv_drag_begin(3,...rect,60,35),1);
+ assert.equal(core.preview_uv_drag_update(0,35),1);
+ assert.deepEqual(result(),[20,20,1,30]);
+ assert.equal(core.preview_uv_convert(100,80,1,...result()),1);
+ assert.equal(core.preview_uv_value(4),0.2);
+ assert.equal(core.preview_uv_value(6),0.21);
+ core.preview_uv_drag_end();
+ assert.equal(core.preview_uv_drag_update(1,1),0);
+});
+
 test('preview drawing and coalesced pointer input respect the same scroll clip',()=>{
  const doc=root({},['a']);
  doc.assets.ui.button={};

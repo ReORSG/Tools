@@ -2657,9 +2657,7 @@ const SceneStudio=(()=>{
     if(generation===cropRequestId&&sourceDialog.isConnected){const preview=node('source-preview');preview.src=result.image;if(normalButton){const factor=Math.min(6,Math.max(1,preview.parentElement.clientWidth-16)/result.width,76/result.height);preview.style.width=`${result.width*factor}px`;preview.style.height=`${result.height*factor}px`;}}
    }catch(error){if(generation===cropRequestId)showError(error.message);}
   }
-  const handles=rect=>{const {x,y,w,h}=rect;return {
-   nw:[x,y],n:[x+w/2,y],ne:[x+w,y],e:[x+w,y+h/2],se:[x+w,y+h],
-   s:[x+w/2,y+h],sw:[x,y+h],w:[x,y+h/2]};};
+  const UV_MOVE=8,UV_DRAW=9;
   function uvProjection(left,top,width,height){
    const core=clock();
    core.preview_uv_projection(info.width,info.height,left,top,width,height);
@@ -2689,7 +2687,8 @@ const SceneStudio=(()=>{
    const scale=canvas.width/Math.max(1,canvas.getBoundingClientRect().width);
    const line=normalButton?Math.max(.5,1.5*scale):2;ctx.lineWidth=line;ctx.strokeStyle='#ffc56d';if(normalButton)ctx.strokeRect(left,top,Math.max(1,right-left),Math.max(1,bottom-top));else ctx.strokeRect(left+1,top+1,Math.max(1,right-left-2),Math.max(1,bottom-top-2));
    const radius=normalButton?Math.max(.5,4*scale):Math.max(4,Math.min(20,5*scale));
-   for(const [px,py] of Object.values(handles(info.rect))){const [hx,hy]=projectUv(projection,px,py);
+   if(projection.preview_uv_handles(x,y,w,h))for(let index=0;index<8;index++){
+    const hx=projection.preview_uv_handle_value(index,0),hy=projection.preview_uv_handle_value(index,1);
     ctx.fillStyle='#ffcd82';ctx.fillRect(hx-radius,hy-radius,2*radius,2*radius);
     ctx.strokeStyle='#543215';ctx.strokeRect(hx-radius,hy-radius,2*radius,2*radius);}
   }
@@ -2700,52 +2699,37 @@ const SceneStudio=(()=>{
   function locateHandle(event){
    const box=canvas.getBoundingClientRect(),r=info.rect;
    const projection=uvProjection(box.left,box.top,box.width,box.height);
-   for(const [name,p] of Object.entries(handles(r))){
-    const [px,py]=projectUv(projection,...p);
-    if(Math.abs(event.clientX-px)<=11 && Math.abs(event.clientY-py)<=11)return name;
-   }
-   const [x,y]=eventPixel(event);
-   if(x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h)return 'move';
-   return 'draw';
+   return projection.preview_uv_handle_pick(...rectKeys.map(key=>r[key]),event.clientX,event.clientY);
   }
   canvas.addEventListener('pointerdown',event=>{
-   if(event.button!==0||!info)return;
-   drag={id:event.pointerId,mode:forceDraw?'draw':locateHandle(event),start:eventPixel(event),
-     rect:{...info.rect}};forceDraw=false;canvas.setPointerCapture(event.pointerId);
+   if(event.button!==0||!info||drag)return;
+   const mode=forceDraw?UV_DRAW:locateHandle(event),start=eventPixel(event);
+   if(mode<0||!clock().preview_uv_drag_begin(mode,...rectKeys.map(key=>info.rect[key]),...start))return;
+   drag={id:event.pointerId,rect:{...info.rect}};forceDraw=false;canvas.setPointerCapture(event.pointerId);
   });
   canvas.addEventListener('pointermove',event=>{
    if(!info)return;
-   if(!drag){canvas.style.cursor=locateHandle(event)==='move'?'move':'crosshair';return;}
+   if(!drag){canvas.style.cursor=locateHandle(event)===UV_MOVE?'move':'crosshair';return;}
    if(drag.id!==event.pointerId)return;
-   const [x,y]=eventPixel(event),[sx,sy]=drag.start,{mode,rect:r}=drag;
-   let left=r.x,top=r.y,right=r.x+r.w,bottom=r.y+r.h;
-   if(mode==='move'){
-    left=Math.max(0,Math.min(info.width-r.w,r.x+x-sx));top=Math.max(0,Math.min(info.height-r.h,r.y+y-sy));right=left+r.w;bottom=top+r.h;
-   }else if(mode==='draw'){
-    left=Math.min(sx,x);top=Math.min(sy,y);right=Math.max(sx,x);bottom=Math.max(sy,y);
-    if(left===right){right=Math.min(info.width,left+1);left=Math.max(0,right-1);}
-    if(top===bottom){bottom=Math.min(info.height,top+1);top=Math.max(0,bottom-1);}
-   }else{
-    if(mode.includes('w'))left=Math.min(x,right-1);
-    if(mode.includes('e'))right=Math.max(x,left+1);
-    if(mode.includes('n'))top=Math.min(y,bottom-1);
-    if(mode.includes('s'))bottom=Math.max(y,top+1);
-   }
-   if(right-left<1||bottom-top<1)return;
-   info.rect={x:left,y:top,w:right-left,h:bottom-top};
+   const point=eventPixel(event),core=clock();
+   if(!core.preview_uv_drag_update(...point))return;
+   info.rect=Object.fromEntries(rectKeys.map((key,index)=>[key,core.preview_uv_drag_value(index)]));
    for(const k of rectKeys)node('source-pixel-'+k).value=info.rect[k];
    drawCanvas();
   });
-  async function endDrag(event){if(!drag||drag.id!==event.pointerId)return;drag=null;
-   if(canvas.hasPointerCapture(event.pointerId))canvas.releasePointerCapture(event.pointerId);
+  function releaseUvDrag(){if(!drag)return;const id=drag.id;drag=null;clock().preview_uv_drag_end();if(canvas.hasPointerCapture(id))canvas.releasePointerCapture(id);}
+  async function endDrag(event){if(!drag||drag.id!==event.pointerId)return;releaseUvDrag();
    lastInput='pixel';await updateRect('from_pixels',info.rect);
   }
   canvas.addEventListener('pointerup',endDrag);
-  canvas.addEventListener('pointercancel',event=>{if(!drag)return;info.rect=drag.rect;drag=null;drawCanvas();fillFields({...info,rect:info.rect});});
+  function cancelDrag(event){if(!drag||drag.id!==event.pointerId)return;info.rect=drag.rect;releaseUvDrag();drawCanvas();fillFields({...info,rect:info.rect});}
+  canvas.addEventListener('pointercancel',cancelDrag);
+  canvas.addEventListener('lostpointercapture',cancelDrag);
   async function loadImage(uvOverride){
    const file=drafts.get(variant).file;
    const thisRequest=++loadRequestId;
-   info=null;fullImage=null;drag=null;
+   releaseUvDrag();
+   info=null;fullImage=null;
    node('source-image-size').textContent='';
    if(!file){showError('画像ファイルがありません。');return;}
    fieldsPending=true;ctx.clearRect(0,0,canvas.width,canvas.height);node('source-preview').removeAttribute('src');showError('画像を読み込んでいます…');
@@ -2853,7 +2837,7 @@ const SceneStudio=(()=>{
    const d=drafts.get(variant);
    node('source-kind').value=d.kind;
    node('source-image-fields').hidden=d.kind==='atlas';node('source-atlas-fields').hidden=d.kind!=='atlas';
-   info=null;fullImage=null;drag=null;lastInput='pixel';fieldsPending=false;fieldsValid=true;clearError();ctx.clearRect(0,0,canvas.width,canvas.height);node('source-preview').removeAttribute('src');
+   releaseUvDrag();info=null;fullImage=null;lastInput='pixel';fieldsPending=false;fieldsValid=true;clearError();ctx.clearRect(0,0,canvas.width,canvas.height);node('source-preview').removeAttribute('src');
    if(isButton)node('source-state-copy').disabled=!variants.includes(counterpart(variant));
    if(normalButton){node('source-state-copy').hidden=scaleEnabled||!variants.includes(counterpart(variant))||d.kind==='atlas';node('source-copy-left').hidden=partSuffix(variant)!==BUTTON_RIGHT_SUFFIX;renderButtonNavigation();}
    if(d.kind==='atlas'){atlasBrowser.sync();updateSprites();}else{imageBrowser.sync();loadImage();}
