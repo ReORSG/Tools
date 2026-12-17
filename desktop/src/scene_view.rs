@@ -1,5 +1,6 @@
 mod creation;
 mod gpu;
+mod groups;
 mod inspector;
 mod resources;
 mod scroll;
@@ -37,7 +38,8 @@ pub struct SceneEditor {
     selected: Option<AssetRef>,
     error: String,
     drag_origin: Option<[f64; 2]>,
-    scroll: BTreeMap<String, scene_logic::scroll::ScrollPosition>,
+    scroll: scroll::ScrollState,
+    group_panel: groups::GroupPanel,
     rename: String,
     create_name: String,
     create_path: String,
@@ -65,6 +67,13 @@ impl SceneEditor {
             return;
         };
         if let Some(next) = self.insert_panel(ui, document, &scene, &value, status) {
+            match serde_json::to_string_pretty(&next) {
+                Ok(text) => document.text = text,
+                Err(error) => *status = error.to_string(),
+            };
+            return;
+        }
+        if let Some(next) = self.group_panel.show(ui, &scene, &value, status) {
             match serde_json::to_string_pretty(&next) {
                 Ok(text) => document.text = text,
                 Err(error) => *status = error.to_string(),
@@ -244,17 +253,41 @@ impl SceneEditor {
         else {
             return;
         };
-        scroll::update_scroll(
+        let visible_groups = if self.preview {
+            visibility
+                .as_ref()
+                .map(|visibility| visibility.groups.clone())
+                .unwrap_or_else(|| {
+                    prepared
+                        .initial_groups
+                        .iter()
+                        .map(|(name, shown)| (name.as_str(), *shown))
+                        .collect()
+                })
+        } else {
+            prepared
+                .initial_groups
+                .iter()
+                .map(|(name, shown)| (name.as_str(), *shown))
+                .collect()
+        };
+        if self.scroll.update(
             ui,
             &response,
             view,
-            &value,
-            &prepared,
-            &assets,
-            &mut self.scroll,
-        );
+            scroll::ScrollFrame {
+                value: &value,
+                prepared: &prepared,
+                assets: &assets,
+                visible: visible_groups,
+                preview: self.preview,
+            },
+        ) {
+            self.pointer.cancel();
+        }
         let positions = self
             .scroll
+            .positions
             .iter()
             .map(|(name, position)| (name.as_str(), *position))
             .collect();
@@ -486,6 +519,17 @@ impl SceneEditor {
             }
         });
         let mut changed = false;
+        if let Some(reference) = &self.selected
+            && let Some(result) = groups::layer_controls(ui, &scene, &value, reference)
+        {
+            match result {
+                Ok(next) => {
+                    value = next;
+                    changed = true;
+                }
+                Err(error) => *status = error,
+            }
+        }
         if let Some(reference) = self.selected.clone() {
             response.context_menu(|ui| {
                 ui.text_edit_singleline(&mut self.rename);

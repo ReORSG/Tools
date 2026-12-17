@@ -5,7 +5,7 @@ impl SceneEditor {
             self.assets.clear();
             self.labels.clear();
             self.selected = None;
-            self.scroll.clear();
+            self.scroll = Default::default();
             self.animations.clear();
             self.next_animation_texture = scene_logic::text::MAX_SCENE_LABELS as u32 + 1000;
             self.animation_started = ui.input(|input| input.time);

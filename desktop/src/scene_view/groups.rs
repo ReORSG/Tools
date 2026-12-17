@@ -1,0 +1,126 @@
+use super::*;
+use scene_logic::edit::Kind;
+use serde_json::json;
+
+#[derive(Default)]
+pub(super) struct GroupPanel {
+    selection: Option<String>,
+    new_name: String,
+    settings: Value,
+    toggle_group: String,
+    toggle_members: std::collections::BTreeSet<String>,
+    initial: String,
+}
+
+impl GroupPanel {
+    pub fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        scene: &SceneDocument,
+        value: &Value,
+        status: &mut String,
+    ) -> Option<Value> {
+        let mut result = None;
+        ui.collapsing("Scroll groups",|ui|{
+            ui.horizontal_wrapped(|ui|{if ui.button("New group").clicked(){self.selection=None;self.new_name="scroll_1".into();self.settings=json!({"px":0,"py":0,"width":640,"height":360,"scroll_x":false,"scroll_y":true,"members":[]});}for (name,settings) in &scene.scroll_groups{if ui.selectable_label(self.selection.as_ref()==Some(name),name).clicked(){self.selection=Some(name.clone());self.new_name=name.clone();self.settings=settings.clone();}}});
+            if !self.settings.is_object(){return;}
+            ui.text_edit_singleline(&mut self.new_name);
+            egui::Grid::new("group-geometry").show(ui,|ui|{for key in ["px","py","width","height"]{let mut number=self.settings[key].as_f64().unwrap_or_default();ui.label(key);if ui.add(egui::DragValue::new(&mut number)).changed(){self.settings[key]=json!(number);}ui.end_row();}for key in ["scroll_x","scroll_y"]{let mut flag=self.settings[key].as_bool().unwrap_or(false);ui.label(key);if ui.checkbox(&mut flag,"").changed(){self.settings[key]=json!(flag);}ui.end_row();}});
+            if let Ok(layout)=scene.layout(){let members=self.settings["members"].as_array_mut().unwrap();for reference in &layout.layers{let mut member=members.iter().any(|name|name==reference.as_str());if ui.checkbox(&mut member,reference.as_str()).changed(){if member{members.push(json!(reference.as_str()));}else{members.retain(|name|name!=reference.as_str());}}}}
+            if ui.button("Apply scroll group").clicked(){let next=scene.set_scroll_group(self.selection.as_deref(),&self.new_name,self.settings.clone()).map_err(|e|format!("{e:?}")).and_then(|next|scene::edited_value(value,next));match next{Ok(next)=>{result=Some(next);self.selection=Some(self.new_name.clone());status.clear();},Err(error)=>*status=error}}
+            if ui.add_enabled(self.selection.is_some(),egui::Button::new("Remove scroll group")).clicked()&&let Some(name)=&self.selection{match scene.remove_scroll_group(name).map_err(|e|format!("{e:?}")).and_then(|next|scene::edited_value(value,next)){Ok(next)=>{result=Some(next);self.selection=None;self.settings=Value::Null;},Err(error)=>*status=error}}
+        });
+        ui.collapsing("Exclusive toggle groups", |ui| {
+            ui.text_edit_singleline(&mut self.toggle_group);
+            self.toggle_members
+                .retain(|name| scene.assets.ui.toggle.contains_key(name));
+            for name in scene.assets.ui.toggle.keys() {
+                let mut selected = self.toggle_members.contains(name);
+                if ui.checkbox(&mut selected, name).changed() {
+                    if selected {
+                        self.toggle_members.insert(name.clone());
+                    } else {
+                        self.toggle_members.remove(name);
+                    }
+                }
+            }
+            egui::ComboBox::from_id_salt("initial-toggle")
+                .selected_text(&self.initial)
+                .show_ui(ui, |ui| {
+                    for name in &self.toggle_members {
+                        ui.selectable_value(&mut self.initial, name.clone(), name);
+                    }
+                });
+            ui.horizontal(|ui| {
+                for (label, grouping) in [
+                    (
+                        "Apply exclusive group",
+                        scene_logic::document::ToggleGrouping::Exclusive {
+                            group: &self.toggle_group,
+                            initial: &self.initial,
+                        },
+                    ),
+                    (
+                        "Make independent",
+                        scene_logic::document::ToggleGrouping::Independent,
+                    ),
+                ] {
+                    if ui.button(label).clicked() {
+                        let members = self.toggle_members.iter().map(String::as_str).collect();
+                        match scene
+                            .configure_toggle_group(&members, grouping, &BTreeMap::new())
+                            .map_err(|e| format!("{e:?}"))
+                            .and_then(|next| scene::edited_value(value, next))
+                        {
+                            Ok(next) => {
+                                result = Some(next);
+                                status.clear();
+                            }
+                            Err(error) => *status = error,
+                        }
+                    }
+                }
+            });
+        });
+        result
+    }
+}
+
+pub(super) fn layer_controls(
+    ui: &mut egui::Ui,
+    scene: &SceneDocument,
+    value: &Value,
+    reference: &AssetRef,
+) -> Option<Result<Value, String>> {
+    if matches!(reference.parts().0, Kind::Bgm | Kind::Se | Kind::Background) {
+        return None;
+    }
+    let index = scene
+        .asset_order
+        .iter()
+        .position(|name| name == reference.as_str())?;
+    let mut target = None;
+    ui.horizontal(|ui| {
+        if ui
+            .add_enabled(index > 0, egui::Button::new("Move backward"))
+            .clicked()
+        {
+            target = Some(index - 1);
+        }
+        if ui
+            .add_enabled(
+                index + 1 < scene.asset_order.len(),
+                egui::Button::new("Move forward"),
+            )
+            .clicked()
+        {
+            target = Some(index + 1);
+        }
+    });
+    target.map(|target| {
+        let mut next = scene.clone();
+        next.asset_order.swap(index, target);
+        next.layout().map_err(|e| format!("{e:?}"))?;
+        scene::edited_value(value, next)
+    })
+}
