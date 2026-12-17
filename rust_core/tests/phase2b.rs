@@ -172,3 +172,77 @@ fn quest_route_and_draft() {
     let doc = tools_core::json::parse(remap["content"].as_str().unwrap().as_bytes(), 4096).unwrap();
     assert_eq!(doc["source_path"], "out/quest/2.json");
 }
+
+#[test]
+fn quest_editor_repairs_exact_tokens_before_javascript_conversion() {
+    let raw = r#"{"clear_rewards":[{"item_id":1,"count":9007199254740990.9}],"enemy_status":{"5":{"objecttype":0.0}},"wave1":{"placement":{"mode":"fixed","slots":{}}}}"#;
+    let opened = call("quest.editor_open", json!({"content":raw}));
+    assert_eq!(
+        opened["document"]["clear_rewards"][0]["count"],
+        "9007199254740990.9"
+    );
+    assert_eq!(opened["document"]["enemy_status"]["5"]["objecttype"], "0.0");
+    assert!(dispatch::invoke(
+        &json!({"operation":"quest.editor_json_check","input":{"content":raw}})
+    )
+    .is_err());
+    let doc = json!({"clear_rewards":[],"enemy_status":{},"wave2":{"placement":{"mode":"fixed","slots":{}}},"wave4":{"placement":{"mode":"auto","candidates":[],"min_count":1,"max_count":1}}});
+    let result = call(
+        "quest.editor_wave_change",
+        json!({"document":doc,"selected":"wave2","action":"copy"}),
+    );
+    assert_eq!(result["selected"], "wave2");
+    assert_eq!(result["document"]["wave1"], result["document"]["wave2"]);
+    assert_eq!(result["document"]["wave3"], doc["wave4"]);
+    let dropped = call("quest.editor_drop_tsv", json!({"text":"301\t12.5\t2"}));
+    assert_eq!(dropped, json!({"301":{"probability":0.125,"count":2}}));
+}
+
+#[test]
+fn formation_editor_keeps_effects_when_swapping_grids() {
+    let csv = "ID,Name,Description,GridID1,Effect,GridID2,Effect,GridID3,Effect,GridID4,Effect,GridID5,Effect\r\n7,Test,,1,BATTLE_ALL_ATKUP5,2,CB_ALL_DEFDOWN2,,,,,,\r\n";
+    let rows = call("formation.editor_import", json!({"csv":csv}));
+    let moved = call(
+        "formation.editor_move",
+        json!({"formation":rows[0],"source":1,"target":2}),
+    );
+    assert_eq!(moved["swapped"], true);
+    assert_eq!(moved["formation"]["positions"][0]["defense_correction"], -2);
+    assert_eq!(moved["formation"]["positions"][1]["attack_correction"], 5);
+    let normalized = call(
+        "formation.editor_renumber",
+        json!({"formations":[moved["formation"]],"selection":0}),
+    );
+    assert_eq!(normalized["active_id"], 1);
+    let output = call(
+        "formation.editor_csv",
+        json!({"formations":normalized["formations"],"bom":false}),
+    );
+    assert!(output
+        .as_str()
+        .unwrap()
+        .contains("1,CB_ALL_DEFDOWN2,2,BATTLE_ALL_ATKUP5"));
+}
+
+#[test]
+fn motion_preview_timing_and_position() {
+    let seq = json!({"start_tick":0,"stages":["attack_in","attack"],"stage_ids":["a","b"],"wait_after_ticks":[2,0],"movement_after":[{"target":[6,8],"speed_px_per_tick":2,"start_on":"motion_start"},null]});
+    let intervals = call(
+        "motion.preview_intervals",
+        json!({"sequence":seq,"durations":[3,4]}),
+    );
+    assert_eq!(intervals[0]["movementTicks"], 5);
+    assert_eq!(intervals[1]["start"], 7);
+    assert_eq!(
+        call(
+            "motion.preview_marker_tick",
+            json!({"when":{"anchor":"stage_end","offset_ticks":-1},"interval":intervals[0]})
+        ),
+        2
+    );
+    let position = call(
+        "motion.preview_position",
+        json!({"origin":[0,0],"intervals":intervals,"tick":5}),
+    );
+    assert!(same(&position, &json!([6, 8])));
+}

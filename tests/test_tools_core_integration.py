@@ -273,5 +273,86 @@ class QuestRoutesIntegration(unittest.TestCase):
             self.assertEqual((root / saved['path']).read_bytes(), b'{"route":11101}')
 
 
+class Phase3HostIntegration(unittest.TestCase):
+    def test_quest_generation_and_draft_recovery(self):
+        from server import quest_random, drafts
+        from server.storage import StorageError
+        baseline = json.loads((Path(__file__).parents[1] / 'rust_core/tests/fixtures/python_baseline.json').read_text(encoding='utf-8'))['quest_random']
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            sprite = root / 'assets/image/character/sprite'
+            sprite.mkdir(parents=True)
+            for enemy in baseline['enemy_ids']:
+                (sprite / f'mini_{enemy}_l.ExportJson').touch()
+            item = root / 'out/data/item/offline_item_master.csv'
+            item.parent.mkdir(parents=True)
+            item.write_bytes(extra_masters.csv_bytes('offline_item', [[str(i), extra_masters.OFFLINE_ITEM_NAMES.get(i, f'Item {i}'), ''] for i in baseline['item_ids']]))
+            if any(baseline['config']['ranges'][key] != [0, 0] for key in ('skill1', 'skill2')):
+                skill = root / 'out/data/skill/skill_master.csv'
+                skill.parent.mkdir(parents=True)
+                skill.write_bytes(extra_masters.csv_bytes('skill', [[str(i), '', '', 'ENEMY_ONE_ATTACK', '', '1', '0', '0'] for i in baseline['skill_ids'] if i]))
+            config = baseline['config']
+            plan = quest_random.preview(root, config)
+            self.assertEqual(plan['document'], baseline['expected'][0])
+            result = quest_random.create(root, config, plan['revision'], plan['pool_revision'])
+            actual = [json.loads((root / path).read_bytes()) for path in result['created']]
+            self.assertEqual(actual, baseline['expected'])
+            with self.assertRaises(StorageError):
+                quest_random.create(root, config, plan['revision'], plan['pool_revision'])
+            path = result['created'][0]
+            before = (root / path).read_bytes()
+            drafts.save_draft(root / 'out', 'quest', path, {'edited': True})
+            self.assertEqual(drafts.load_draft(root / 'out', 'quest', path)['data'], {'edited': True})
+            self.assertEqual((root / path).read_bytes(), before)
+            drafts.delete_draft(root / 'out', 'quest', path)
+            self.assertIsNone(drafts.load_draft(root / 'out', 'quest', path))
+
+    def test_motion_library_edit_and_approval(self):
+        from server import motion_authoring as motion
+        project = motion.new_motion_project()
+        summary = motion.motion_summary(project)
+        sequence = summary['sequence']
+        sequence['wait_after_ticks'][0] = 5
+        motion.update_motion(project, 'normal_attack', '', sequence, [])
+        project = motion.add_preset(project, 'copy', 'normal_attack')
+        self.assertEqual(motion.motion_summary(project, 'copy')['sequence']['wait_after_ticks'][0], 5)
+        before = json.dumps(project)
+        invalid = dict(sequence, id='changed')
+        with self.assertRaises(ValueError):
+            motion.update_motion(project, 'normal_attack', '', invalid, [])
+        self.assertEqual(json.dumps(project), before)
+        with self.assertRaises(ValueError):
+            motion.export_library(project)
+        for key in ('normal_attack', 'special_attack', 'copy'):
+            project = motion.edit_project(project, 'approve_library', {'key': key, 'character_id': '', 'note': 'synthetic'})
+        exported = motion.export_library(project)
+        self.assertEqual(exported['kind'], 'battle_motion_timing_preset_export')
+        self.assertEqual(len(exported['source_evidence']['adoption_notes']), 3)
+
+    def test_dictionary_and_public_output(self):
+        from server import asset_dictionary, public_data
+        from server.storage import sha256
+        baseline = json.loads((Path(__file__).parents[1] / 'rust_core/tests/fixtures/phase2b_baseline.json').read_text(encoding='utf-8'))['public']
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for relative, content in baseline['input_bytes'].items():
+                path = root / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(bytes(content))
+            for relative, data in [('assets/a/sample.png', b'one'), ('assets/b/sample.png', b'two'), ('assets/a/single.PNG', b'unique')]:
+                path = root / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(data)
+            records, summary = asset_dictionary.collect(root)
+            self.assertEqual(summary['files'], 3)
+            self.assertEqual(records['.png']['sample.png']['paths'], {sha256(b'one'): ['a/sample.png'], sha256(b'two'): ['b/sample.png']})
+            outputs = public_data.collect(root, include_quests=True, include_dictionaries=True)
+            self.assertEqual(outputs['quest/1.json'], bytes(baseline['outputs']['quest/1.json']))
+            for entry in json.loads(outputs[public_data.MANIFEST_NAME])['files']:
+                content = outputs[entry['path'].removeprefix('./assets/')]
+                self.assertEqual((len(content), sha256(content)), (entry['size_bytes'], entry['sha256']))
+            self.assertFalse((root / 'out/dict').exists())
+
+
 if __name__ == '__main__':
     unittest.main()
