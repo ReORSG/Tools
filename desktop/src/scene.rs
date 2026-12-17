@@ -221,6 +221,7 @@ pub fn resolve_visual(
 }
 
 pub fn validate(root: &Path, scene: &SceneDocument) -> Result<(), String> {
+    validate_scene_ids(root, &scene.scene)?;
     let prepared = scene.prepare(LIMITS).map_err(|e| format!("{e:?}"))?;
     let dependencies = scene_logic::document::asset_dependencies(&prepared.layout)
         .map_err(|e| format!("{e:?}"))?;
@@ -465,4 +466,26 @@ pub fn alternate_visual(
         return resolve_visual(root, kind, &value, texture);
     }
     Ok(None)
+}
+
+fn validate_scene_ids(root: &Path, name: &str) -> Result<(), String> {
+    let files = crate::Editor::Scene.files(root)?;
+    let mut names: std::collections::BTreeSet<_> = files
+        .iter()
+        .filter_map(|file| file.strip_prefix("out/scene/")?.strip_suffix(".json"))
+        .collect();
+    names.insert(name);
+    let entries = names
+        .into_iter()
+        .filter_map(scene_logic::transition::SceneName::new);
+    scene_logic::index::SceneIndex::build(entries, |bytes| {
+        let hash = tools_core::resource::sha256(bytes);
+        let mut digest = [0u8; 32];
+        for (index, byte) in digest.iter_mut().enumerate() {
+            *byte = u8::from_str_radix(&hash[index * 2..index * 2 + 2], 16).expect("SHA-256 hex");
+        }
+        digest
+    })
+    .map(|_| ())
+    .map_err(|e| format!("Scene ID validation: {e:?}"))
 }

@@ -18,11 +18,7 @@ pub fn route_encode(
         if read::digest(&raw) != *hash {
             return Err("Quest Select Scene changed; reopen the document".into());
         }
-        let scene_text = std::str::from_utf8(&raw).map_err(|e| e.to_string())?;
-        let scene = scene_logic::document::SceneDocument::parse(
-            scene_text.trim_start_matches('\u{feff}'),
-            scene_logic::transition::SceneName::new("quest_select").unwrap(),
-        )?;
+        let scene = crate::parse_scene(&raw, Some("quest_select"))?;
         let layout = scene.layout().map_err(|e| format!("{e:?}"))?;
         let controls = scene_logic::bindings::Controls::for_layout(&layout, |_, _| false);
         let names = controls.button_names();

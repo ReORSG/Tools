@@ -1,0 +1,132 @@
+use eframe::egui;
+use scene_logic::{
+    document::{FrameAsset, FrameState, SceneDocument},
+    drawing::Surface,
+    edit::AssetRef,
+    geometry::Viewport,
+};
+use serde_json::{Value, json};
+use std::{collections::BTreeMap, path::PathBuf};
+use tools_desktop::Document;
+
+#[derive(Default)]
+pub struct MotionPreview {
+    root: PathBuf,
+    source: Value,
+    animation: Option<crate::animation_view::Animation>,
+    texture_id: u32,
+    renderer: Option<tools_platform::gpu::Renderer>,
+    texture: Option<egui::TextureHandle>,
+    time: f64,
+    playing: bool,
+}
+impl MotionPreview {
+    pub fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        doc: &Document,
+        project: &Value,
+        sequence: usize,
+        stage: usize,
+        status: &mut String,
+    ) {
+        let result = (|| -> Result<(), String> {
+            let sequence = &project["sequences"][sequence];
+            let actor = project["actors"]
+                .as_array()
+                .and_then(|rows| {
+                    rows.iter()
+                        .find(|actor| actor["id"] == sequence["actor_id"])
+                })
+                .ok_or("Motion actor missing")?;
+            let asset =
+                &project["assets"][actor["source_ref"].as_str().ok_or("Missing actor source")?];
+            let file = asset["local_path"]
+                .as_str()
+                .ok_or("Missing animation path")?;
+            let file = format!(
+                "./{}",
+                tools_desktop::other_documents::motion_relative(doc.root(), file)?
+            );
+            let key = sequence["stages"][stage]
+                .as_str()
+                .ok_or("Missing stage motion")?;
+            let source = json!({"file":file,"key":key,"armature_name":actor["armature_name"]});
+            if self.root != doc.root() || self.source != source || self.animation.is_none() {
+                self.animation = Some(crate::animation_view::Animation::load(doc.root(), &source)?);
+                self.root = doc.root().into();
+                self.source = source;
+                self.time = 0.0;
+                self.texture_id = 0;
+            }
+            ui.horizontal(|ui| {
+                ui.checkbox(&mut self.playing, "Play");
+                ui.add(
+                    egui::DragValue::new(&mut self.time)
+                        .range(0.0..=f64::MAX)
+                        .speed(1.0 / 60.0)
+                        .suffix(" sec"),
+                );
+            });
+            if self.playing {
+                self.time += f64::from(ui.input(|input| input.stable_dt));
+                ui.ctx().request_repaint();
+            }
+            let animation = self.animation.as_mut().ok_or("Animation not loaded")?;
+            let (parts, bounds) =
+                animation.pose(doc.root(), ui.ctx(), self.time, &mut self.texture_id)?;
+            let reference =
+                AssetRef::parse("animation.preview").ok_or("Invalid preview reference")?;
+            // A transient Scene owner lets the same SceneLogic frame projection render the motion.
+            let transient = SceneDocument::from_value(
+                json!({"version":scene_logic::migration::CURRENT_SCENE_VERSION,"scene":"preview","assets":{"bgm":{},"se":{},"background":{},"animation":{"preview":{"file":file,"key":key,"px":0,"py":0,"sx":1,"sy":1,"rotate":0}},"ui":{"image":{},"button":{},"toggle button":{},"window":{}}},"asset_order":["animation.preview"],"critical":[],"prefetch":[]}),
+                None,
+            )?;
+            let prepared = transient
+                .prepare(scene_logic::window::OutputLimits::UNBOUNDED)
+                .map_err(|e| format!("{e:?}"))?;
+            let assets = BTreeMap::from([(
+                reference.clone(),
+                FrameAsset {
+                    local_bounds: bounds,
+                    patches: &[],
+                    enabled: true,
+                },
+            )]);
+            let frame = prepared.frame(
+                &assets,
+                &FrameState {
+                    visible: &prepared.initial_visible,
+                    scroll_positions: &BTreeMap::new(),
+                    pressed: None,
+                },
+            );
+            let size = egui::vec2(ui.available_width().max(1.0), 260.0);
+            let (response, painter) = ui.allocate_painter(size, egui::Sense::hover());
+            let dimensions = [f64::from(size.x), f64::from(size.y)];
+            let view = Viewport::show_all(dimensions, [0.0; 4]).ok_or("Invalid motion viewport")?;
+            let surface = Surface::from_css(dimensions, f64::from(ui.ctx().pixels_per_point()))
+                .ok_or("Invalid motion surface")?;
+            let plans = frame.draw_with_resources(
+                view,
+                surface,
+                &BTreeMap::new(),
+                &BTreeMap::from([(reference, parts)]),
+            );
+            let pixels = animation.gpu_pixels().collect();
+            crate::gpu_canvas::render_gpu(
+                &painter,
+                response.rect,
+                surface,
+                &plans,
+                &pixels,
+                &mut self.renderer,
+                &mut self.texture,
+            )
+        })();
+        if let Err(error) = result {
+            *status = error;
+            self.playing = false;
+        }
+    }
+}

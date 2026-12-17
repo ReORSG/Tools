@@ -1,5 +1,5 @@
 mod creation;
-mod gpu;
+
 mod groups;
 mod inspector;
 mod resources;
@@ -60,7 +60,9 @@ pub struct SceneEditor {
 
 impl SceneEditor {
     pub fn show(&mut self, ui: &mut egui::Ui, document: &mut Document, status: &mut String) {
-        let Ok(mut value) = scene_logic::json::parse_value(&document.text) else {
+        let Ok(mut value) =
+            tools_core::json::parse(document.text.as_bytes(), tools_platform::read::MAX_READ)
+        else {
             return;
         };
         let Ok(scene) = SceneDocument::from_value(value.clone(), None) else {
@@ -325,7 +327,7 @@ impl SceneEditor {
                         .flat_map(|(_, animation)| animation.gpu_pixels()),
                 )
                 .collect();
-            match gpu::render_gpu(
+            match crate::gpu_canvas::render_gpu(
                 &painter,
                 response.rect,
                 surface,

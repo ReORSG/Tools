@@ -1,5 +1,8 @@
-use super::*;
-pub(super) fn render_gpu(
+use eframe::egui;
+use scene_logic::{drawing::Surface, edit::AssetRef};
+use std::collections::BTreeMap;
+use tools_desktop::scene;
+pub(crate) fn render_gpu(
     painter: &egui::Painter,
     rect: egui::Rect,
     surface: Surface,

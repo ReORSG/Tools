@@ -3,6 +3,7 @@ mod atlas_view;
 mod dictionary_view;
 mod effects_view;
 mod formation_view;
+mod gpu_canvas;
 mod json_editor;
 mod master_view;
 mod other_views;

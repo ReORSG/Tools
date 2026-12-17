@@ -25,6 +25,7 @@ pub struct Animation {
     names: Vec<String>,
     frames: Vec<(String, String)>,
     key: String,
+    owner: Option<String>,
     textures: BTreeMap<String, Texture>,
     emitters: BTreeMap<String, GravityEmitter>,
 }
@@ -42,8 +43,7 @@ impl Animation {
             read::MAX_READ,
         )
         .map_err(|e| e.to_string())?;
-        let document =
-            ExportDocument::parse(&bytes, read::MAX_READ).map_err(|e| format!("{e:?}"))?;
+        let document = tools_desktop::parse_export(&bytes, read::MAX_READ)?;
         let assets = path::resolve(root, "assets", false).map_err(|e| e.to_string())?;
         let files = read::list(
             &assets,
@@ -95,6 +95,7 @@ impl Animation {
             names,
             frames,
             key,
+            owner: value["armature_name"].as_str().map(str::to_owned),
             textures: BTreeMap::new(),
             emitters: BTreeMap::new(),
         })
@@ -141,7 +142,7 @@ impl Animation {
         if self.document.kind() == Kind::Armature {
             let movement = self
                 .document
-                .armature_movement(None, &self.key)
+                .armature_movement(self.owner.as_deref(), &self.key)
                 .map_err(|e| format!("{e:?}"))?;
             for draw in movement
                 .render_pose(elapsed)

@@ -6,6 +6,8 @@ use tools_desktop::Document;
 pub struct MotionEditor {
     sequence: usize,
     stage: usize,
+    preview: super::motion_preview::MotionPreview,
+    actors: super::motion_actors::ActorPanel,
 }
 impl MotionEditor {
     pub fn show(&mut self, ui: &mut egui::Ui, doc: &mut Document, status: &mut String) {
@@ -14,6 +16,10 @@ impl MotionEditor {
         else {
             return;
         };
+        if self.actors.show(ui, doc, &mut project, status) {
+            set_text(doc, &project, status);
+            return;
+        }
         let Some(sequences) = project["sequences"].as_array_mut() else {
             return;
         };
@@ -114,6 +120,10 @@ impl MotionEditor {
                 Err(error) => *status = error,
             }
         }
+        ui.collapsing("Motion preview", |ui| {
+            self.preview
+                .show(ui, doc, &project, self.sequence, self.stage, status)
+        });
         if changed {
             set_text(doc, &project, status);
         }

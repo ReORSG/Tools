@@ -53,7 +53,7 @@ fn scene_material_validation_and_save_use_the_same_resource_geometry() {
     let mut document = Document::open(&root, Editor::Scene, file).unwrap();
     document.validate().unwrap();
     let mut next = value.clone();
-    next["assets"]["ui"]["image"]["test"]["px"] = json!(30);
+    next["assets"]["ui"]["image"]["test"]["px"] = json!(30.5);
     let previous = std::mem::replace(&mut document.text, serde_json::to_string(&next).unwrap());
     document.remember(previous);
     document.undo();
@@ -71,7 +71,7 @@ fn scene_material_validation_and_save_use_the_same_resource_geometry() {
     assert_eq!(
         serde_json::from_str::<serde_json::Value>(&fs::read_to_string(root.join(file)).unwrap())
             .unwrap()["assets"]["ui"]["image"]["test"]["px"],
-        30
+        30.5
     );
     next["assets"]["ui"]["image"]["test"]["uv"] = json!({"u0":0.01,"v0":0,"u1":0.02,"v1":1});
     document.text = serde_json::to_string(&next).unwrap();
@@ -151,4 +151,48 @@ fn gpu_scene_quad_respects_scissor_and_blend() {
         result,
         [0, 0, 0, 0, 255, 0, 0, 255, 0, 0, 0, 0, 255, 0, 0, 255]
     );
+}
+
+#[test]
+fn gacha_save_checks_character_master_revision() {
+    use serde_json::json;
+    let root = std::env::temp_dir().join(format!("tools-desktop-gacha-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::create_dir_all(root.join("out/data/character")).unwrap();
+    let master = "out/data/character/character_master.csv";
+    let rows = json!([
+        [1000, 0, 10, 100, 20, 30, 32, 0, 0, 0, 0, 0, 0, 0],
+        [1001, 0, 10, 100, 20, 30, 32, 0, 0, 0, 0, 0, 0, 0],
+        [1002, 0, 10, 100, 20, 30, 32, 0, 0, 0, 0, 0, 0, 0],
+        [1003, 0, 10, 100, 20, 30, 32, 0, 0, 0, 0, 0, 0, 0]
+    ]);
+    let csv = tools_core::character::encode_rows(&rows, Default::default()).unwrap();
+    fs::write(root.join(master), &csv).unwrap();
+    let mut document = Document::new_document(&root, Editor::Gacha, "rare").unwrap();
+    document.text = json!({"R":[1000],"SR":[1001],"SSR":[1002],"UR":[1003]}).to_string();
+    assert!(document.validate().is_err());
+    document.set_master(master).unwrap();
+    document.save("20261218_130000").unwrap();
+    fs::write(root.join(master), format!("{csv}\n")).unwrap();
+    assert!(document.validate().is_err());
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn motion_import_uses_shared_duration_and_workspace_path() {
+    let root = std::env::temp_dir().join(format!("tools-desktop-motion-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::create_dir_all(root.join("assets")).unwrap();
+    let file = root.join("assets/test.ExportJson");
+    let fixture=br#"{"armature_data":[{"name":"hero","bone_data":[{"name":"body","x":10}]}],"animation_data":[{"name":"hero","mov_data":[{"name":"idle","dr":-1,"lp":1,"mov_bone_data":[{"name":"body","frame_data":[{"fi":3.5,"x":10,"dI":2},{"fi":0.5,"x":4,"dI":1}]}]}]}]}"#;
+    fs::write(&file, fixture).unwrap();
+    let asset =
+        tools_desktop::other_documents::import_asset(&root, &file.to_string_lossy()).unwrap();
+    assert_eq!(asset["armatures"]["hero"]["idle"]["duration"], 4);
+    assert_eq!(asset["armatures"]["hero"]["idle"]["loop"], true);
+    assert_eq!(
+        tools_desktop::other_documents::motion_relative(&root, &file.to_string_lossy()).unwrap(),
+        "assets/test.ExportJson"
+    );
+    fs::remove_dir_all(root).unwrap();
 }
