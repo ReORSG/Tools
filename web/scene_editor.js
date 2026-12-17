@@ -1677,7 +1677,7 @@ const SceneStudio=(()=>{
  function refreshTransformFields(){
   const entry=readEntries().find(e=>e.key===selected);if(!entry)return;
   for(const key of ['px','py','sx','sy','degrees','rotate']){
-   const input=el('field-'+key);if(input)input.value=String(key==='degrees'?value(entry,'rotate')*180/Math.PI:value(entry,key,key==='sx'||key==='sy'?1:0));
+   const input=el('field-'+key);if(input)input.value=String(key==='degrees'?clock().editor_rotation_degrees(value(entry,'rotate')):value(entry,key,key==='sx'||key==='sy'?1:0));
   }
   if(entry.group==='window'&&el('window-display-size'))el('window-display-size').textContent=`表示サイズ：${windowDimensions(entry.item).join(' × ')} px（四隅と枠の厚さは原寸）`;
   for(const key of ['x','y','z']){const input=el('iso-'+key);if(input&&entry.item.isometric)input.value=String(entry.item.isometric[key]);}
@@ -1942,8 +1942,8 @@ const SceneStudio=(()=>{
    // Directory navigation is authoritative, even when only plist files exist.
    let readSource=null;
    const nameDefault=uniqueAssetName(group);
-   const coord=spawn?{px:Math.max(-W/2,Math.min(W/2,Math.round(spawn.wx/(snap?snapStep:1))*(snap?snapStep:1))),
-                       py:Math.max(-H/2,Math.min(H/2,Math.round(spawn.wy/(snap?snapStep:1))*(snap?snapStep:1)))}:{px:0,py:0};
+   const core=clock(),step=snap?snapStep:1;
+   const coord=spawn?{px:core.editor_spawn_position(spawn.wx,step,0),py:core.editor_spawn_position(spawn.wy,step,1)}:{px:0,py:0};
    const positionInfo=(spawn?`<p class="scene-add-position">配置位置：X ${coord.px} / Y ${coord.py}</p>`:'')+(sourceMode==='uv'&&supportsPlist?'<p class="muted">通常画像は配置後にUVを指定します。plistはスプライトキーを選択して直接配置します。</p>':'');
    modal('要素を追加',positionInfo+field('new-name','名前',nameDefault)+`<div class="field"><label>${supportsPlist?'素材（画像・plist）':'素材（ディレクトリ別）'}</label>${supportsPlist?staticSourceMarkup('new-file','new-asset'):folderSelectorMarkup('new-file')}</div>`+(group==='animation'?`<div class="field"><label>Motion（素材から取得）</label><select id="new-motion"><option value="">読み込み中...</option></select><small id="new-motion-status" class="muted"></small></div>${sceneImagePreviewMarkup('new-animation')}`:supportsPlist?'':sceneImagePreviewMarkup('new-asset')),async host=>{
     const nameInput=$('#new-name',host),fileInput=$('#new-file',host);
@@ -3057,7 +3057,7 @@ const SceneStudio=(()=>{
   if(!host)return;if(!e){host.innerHTML='<div class="blank">配置された要素を選択してください。</div>';return}
   const multiple=selectedKeys.size>1;
   const r=e.item,ref=e.ref,crit=(state.doc.data.critical||[]).includes(ref),pref=(state.doc.data.prefetch||[]).includes(ref);
-  const degrees=(value(e,'rotate')*180/Math.PI);
+  const degrees=clock().editor_rotation_degrees(value(e,'rotate'));
   const fields=[['px','X',value(e,'px')],['py','Y',value(e,'py')],['sx','倍率X',value(e,'sx',1)],['sy','倍率Y',value(e,'sy',1)],['degrees','回転（度）',degrees],['rotate','回転（rad・保存値）',value(e,'rotate')]];
   host.innerHTML=`<div class="scene-inspector-header"><strong class="scene-copyable">${esc(e.name)}</strong><small>${esc(LABELS[e.group])}</small>${button('名前変更','scene-rename','secondary mini',multiple?'disabled':'')}</div><div class="scene-inspector-actions">${button('名前をコピー','scene-copy-name','ghost mini')}${button('参照名をコピー','scene-copy-ref','ghost mini')}${sourceDetails(e).length?button('素材情報をコピー','scene-copy-source','ghost mini'):''}</div>${multiple?`<p class="muted">${selectedKeys.size}件選択中。詳細設定は最後に選択した要素に適用されます。</p>`:''}`+
    `<div class="scene-inspector-actions">${button(`テキストを編集（${attachedTexts(e).length}件）`,'scene-text-edit','secondary mini',multiple?'disabled':'')}</div>`+
@@ -3078,22 +3078,21 @@ const SceneStudio=(()=>{
   fields.forEach(([k])=>{const input=el('field-'+k);
    if(k==='sx'||k==='sy')input.addEventListener('wheel',event=>{
     event.preventDefault();
-    const current=Number(input.value);
-    if(!Number.isFinite(current))return;
-    // One wheel event means exactly 0.1, independent of wheel hardware units.
-    const next=Math.round((current+(event.deltaY<0?0.1:-0.1))*10)/10;
-    input.value=String(Math.max(0.02,Math.min(32,next)));
+    const next=clock().editor_scale_wheel(Number(input.value),event.deltaY<0);
+    if(!Number.isFinite(next))return;
+    input.value=String(next);
     input.dispatchEvent(new Event('change',{bubbles:true}));
    },{passive:false});
    input.onchange=()=>{
-   const n=Number(input.value);if(!input.value.trim()||!Number.isFinite(n)||Math.abs(n)>1e6||(k==='sx'||k==='sy')&&(!(n>=.02)||n>32)){notice('有限数を入力してください。倍率は0.02〜32です。',true);refreshTransformFields();return}
+   const kind=k==='sx'||k==='sy'?1:k==='degrees'?2:0;
+   const n=clock().editor_transform_input(Number(input.value),kind);if(!input.value.trim()||!Number.isFinite(n)){notice('有限数を入力してください。倍率は0.02〜32です。',true);refreshTransformFields();return}
    if(e.group==='window'&&(k==='sx'||k==='sy')){const error=windowGeometryError({...r,[k]:n});if(error){notice(error,true);refreshTransformFields();return;}}
    const next={...r};
    if(k==='px'||k==='py'){
     if(!syncIsoFromWorld(next,k==='px'?n:r.px,k==='py'?n:r.py)){
      notice('等角座標の範囲外です。',true);refreshTransformFields();return;
     }
-   }else next[k==='degrees'?'rotate':k]=k==='degrees'?n*Math.PI/180:n;
+   }else next[k==='degrees'?'rotate':k]=n;
    endNudge();changeDoc(d=>Object.assign(groupData(d,e.group)[e.name],next));refreshTransformFields();updateToolbar();drawSoon();
   }});
   host.querySelectorAll('[data-check]').forEach(x=>x.onchange=()=>attempt(async()=>{
@@ -3277,7 +3276,7 @@ const SceneStudio=(()=>{
    }
   }
   drawSoon();const coord=el('cursor');if(coord)coord.textContent=ctx.mode==='rotate'
-   ?`回転 ${(value(item,'rotate')*180/Math.PI).toFixed(1)}°`
+   ?`回転 ${clock().editor_rotation_degrees(value(item,'rotate')).toFixed(1)}°`
    :ctx.mode==='scale'?`倍率 X ${value(item,'sx',1).toFixed(2)} / Y ${value(item,'sy',1).toFixed(2)}`
     :`X ${value(item,'px').toFixed(1)} / Y ${value(item,'py').toFixed(1)}`;
  }

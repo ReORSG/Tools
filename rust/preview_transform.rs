@@ -1,4 +1,4 @@
-use scene_logic::geometry::Affine;
+use scene_logic::geometry::{Affine, SCENE_HEIGHT, SCENE_WIDTH};
 use std::cell::{Cell, RefCell};
 use std::f64::consts::{PI, TAU};
 
@@ -7,6 +7,9 @@ const MAX_SCALE: f64 = 32.0;
 const MIN_HANDLE_DISTANCE: f64 = 0.0001;
 const SCALE_PRECISION: f64 = 1000.0;
 const ROTATION_STEP: f64 = PI / 12.0;
+const INPUT_LIMIT: f64 = 1_000_000.0;
+const SCALE_WHEEL_STEP: f64 = 0.1;
+const SCALE_WHEEL_PRECISION: f64 = 10.0;
 
 #[derive(Clone, Copy)]
 struct TransformDrag {
@@ -22,6 +25,55 @@ thread_local! {
     static DRAG: Cell<Option<TransformDrag>> = const { Cell::new(None) };
     static SCALE: Cell<[f64; 2]> = const { Cell::new([1.0; 2]) };
     static TRANSLATED: RefCell<Vec<[f64; 2]>> = const { RefCell::new(Vec::new()) };
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn editor_transform_input(value: f64, kind: u32) -> f64 {
+    if !value.is_finite() || value.abs() > INPUT_LIMIT {
+        return f64::NAN;
+    }
+    match kind {
+        0 => value,
+        1 if (MIN_SCALE..=MAX_SCALE).contains(&value) => value,
+        // Radians = degrees × π / 180, with the editor's authored operation order.
+        2 => value * PI / 180.0,
+        _ => f64::NAN,
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn editor_rotation_degrees(radians: f64) -> f64 {
+    // Degrees = radians × 180 / π.
+    radians * 180.0 / PI
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn editor_scale_wheel(value: f64, increase: bool) -> f64 {
+    if !value.is_finite() {
+        return f64::NAN;
+    }
+    let delta = if increase {
+        SCALE_WHEEL_STEP
+    } else {
+        -SCALE_WHEEL_STEP
+    };
+    // Each wheel action adds one step and rounds to the nearest tenth before clamping.
+    let next = super::preview_geometry::round_editor((value + delta) * SCALE_WHEEL_PRECISION)
+        / SCALE_WHEEL_PRECISION;
+    next.clamp(MIN_SCALE, MAX_SCALE)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn editor_spawn_position(value: f64, step: f64, axis: usize) -> f64 {
+    let Some(&extent) = [SCENE_WIDTH, SCENE_HEIGHT].get(axis) else {
+        return f64::NAN;
+    };
+    if !value.is_finite() || !step.is_finite() || step <= 0.0 {
+        return f64::NAN;
+    }
+    // New placement = nearest grid coordinate, constrained to the logical Scene extent.
+    let half = extent / 2.0;
+    (super::preview_geometry::round_editor(value / step) * step).clamp(-half, half)
 }
 
 #[unsafe(no_mangle)]

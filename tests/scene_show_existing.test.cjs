@@ -635,6 +635,28 @@ test('transform handles use projected corners and preserve hit priority at zoom 
  assert.deepEqual(Array.from(collapsed.rotation),[652,368]);
  assert.equal(core.editor_handle_hit(...collapsed.rotation,1),4);
 });
+
+test('transform fields and new placement use the editor scale and grid limits',()=>{
+ const {editor}=setup(root({})),core=editor.clock();
+ assert.equal(core.editor_transform_input(1000000,0),1000000);
+ assert.ok(Number.isNaN(core.editor_transform_input(1000001,0)));
+ assert.ok(Number.isNaN(core.editor_transform_input(Infinity,0)));
+ assert.equal(core.editor_transform_input(0.02,1),0.02);
+ assert.equal(core.editor_transform_input(32,1),32);
+ assert.ok(Number.isNaN(core.editor_transform_input(0.019,1)));
+ assert.ok(Number.isNaN(core.editor_transform_input(32.01,1)));
+ assert.equal(core.editor_transform_input(-180,2),-Math.PI);
+ assert.equal(core.editor_rotation_degrees(-Math.PI),-180);
+ assert.equal(core.editor_scale_wheel(1.24,1),1.3);
+ assert.equal(core.editor_scale_wheel(1.24,0),1.1);
+ assert.equal(core.editor_scale_wheel(0.02,0),0.02);
+ assert.equal(core.editor_scale_wheel(32,1),32);
+ assert.equal(core.editor_spawn_position(-15,10,0),-10);
+ assert.equal(core.editor_spawn_position(15,10,1),20);
+ assert.equal(core.editor_spawn_position(638,10,0),640);
+ assert.equal(core.editor_spawn_position(-400,10,1),-360);
+ assert.ok(Number.isNaN(core.editor_spawn_position(10,0,0)));
+});
 test('scroll editor handles and drag positions respect camera and grid bounds',()=>{
  const {editor}=setup(root({})),core=editor.clock();
  core.editor_camera(2,0,0);
