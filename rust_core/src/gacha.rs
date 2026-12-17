@@ -29,18 +29,25 @@ pub fn master_ids(raw: &[u8]) -> Result<BTreeSet<u32>> {
             }
         }
         let mut nums = vec![];
-        for (s, max) in row[..7].iter().zip([
-            character::MAX_ID,
-            3,
-            99,
-            u32::MAX,
-            u16::MAX as u32,
-            u16::MAX as u32,
-            character::MAX_SPEED,
-        ]) {
+        for (column, (s, max)) in row[..7]
+            .iter()
+            .zip([
+                character::MAX_ID,
+                3,
+                99,
+                u32::MAX,
+                u16::MAX as u32,
+                u16::MAX as u32,
+                character::MAX_SPEED,
+            ])
+            .enumerate()
+        {
             let n = s.trim().parse::<i64>().map_err(|_| "整数範囲不正")?;
             if n < 0 || n > max as i64 {
-                return Err("Character Master整数範囲不正".into());
+                return Err(format!(
+                    "Character Master CSVの{}: 整数範囲不正。期待0～{max}、実際{n}",
+                    character::COLUMNS[column]
+                ));
             }
             nums.push(n as u32);
         }
@@ -75,8 +82,15 @@ pub fn validate_table(table: &Value, valid_ids: &BTreeSet<u32>) -> Result<Value>
                 .and_then(|n| u32::try_from(n).ok())
                 .ok_or("CharacterID整数不正")?;
             character::character_id(id, None)?;
-            if !valid_ids.contains(&id) || !used.insert(id) {
-                return Err(format!("CharacterID {id} が参照不明または重複しています"));
+            if !used.insert(id) {
+                return Err(format!(
+                    "CharacterID {id}が同一テーブル内で重複しています。"
+                ));
+            }
+            if !valid_ids.contains(&id) {
+                return Err(format!(
+                    "CharacterID {id}は選択したCharacter Master CSVに存在しません。"
+                ));
             }
         }
         summary.insert((*rarity).into(),json!({"count":list.len(),"normal_percent_per_character":NORMAL_WEIGHTS[idx] as f64/list.len() as f64,"rare_tenth_percent_per_character":RARE_TENTH_WEIGHTS[idx] as f64/list.len() as f64}));
@@ -86,4 +100,17 @@ pub fn validate_table(table: &Value, valid_ids: &BTreeSet<u32>) -> Result<Value>
     Ok(
         json!({"valid":true,"total":used.len(),"rarities":summary,"normal_weights":normal,"rare_tenth_weights":tenth}),
     )
+}
+
+pub fn encode_table(table: &Value, valid_ids: &BTreeSet<u32>) -> Result<Value> {
+    let summary = validate_table(table, valid_ids)?;
+    let ordered: serde_json::Map<String, Value> = RARITIES
+        .iter()
+        .map(|rarity| ((*rarity).to_owned(), table[*rarity].clone()))
+        .collect();
+    let content = serde_json::to_string(&ordered).map_err(|error| error.to_string())?;
+    if content.len() > MAX_TABLE_BYTES {
+        return Err("ガチャテーブルが保存サイズ上限を超えています。".into());
+    }
+    Ok(json!({"content":content,"summary":summary}))
 }

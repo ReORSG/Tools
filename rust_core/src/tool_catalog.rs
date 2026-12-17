@@ -118,7 +118,13 @@ pub fn read_gacha(raw: Option<&[u8]>, kind: &str, id: u32) -> Result<Value> {
             json!({"path":path,"exists":false,"sha256":null,"table":{"R":[],"SR":[],"SSR":[],"UR":[]}}),
         );
     };
-    let table = crate::json::parse(raw, crate::gacha::MAX_TABLE_BYTES)?;
+    let table = crate::json::parse(raw, crate::gacha::MAX_TABLE_BYTES).map_err(|error| {
+        if error == "duplicate JSON key" {
+            "ガチャJSONのキーが重複しています。".to_owned()
+        } else {
+            format!("ガチャJSONを解析できません: {error}")
+        }
+    })?;
     if !table.as_object().is_some_and(|o| {
         o.len() == 4 && crate::gacha::RARITIES.iter().all(|r| table[*r].is_array())
     }) {

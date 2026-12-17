@@ -55,6 +55,7 @@ pub fn invoke(request: &Value) -> Result<Value> {
         "character.parse" => character::parse_editable(text(v, "csv")?.as_bytes()),
         "gacha.master_ids" => as_json(gacha::master_ids(text(v, "csv")?.as_bytes())?),
         "gacha.validate" => gacha::validate_table(&v["table"], &typed(&v["valid_ids"])?),
+        "gacha.encode" => gacha::encode_table(&v["table"], &typed(&v["valid_ids"])?),
         "masters.parse" | "masters.validate" | "masters.encode" => {
             let kind: masters::Kind = typed(&v["kind"])?;
             let ext = if let Some(rules) = v.get("rules") {

@@ -31,7 +31,9 @@ pub fn character_id(id: u32, bp: Option<u32>) -> Result<(u32, u32, u32)> {
         || !(1000..=9999).contains(&base)
         || bp.is_some_and(|b| variant != 0 && variant != b)
     {
-        return Err(format!("CharacterID不正: {id}"));
+        return Err(format!(
+            "CharacterID {id}: 有効な合成IDの整数、種別、基礎ID、BPを確認してください。"
+        ));
     }
     Ok((variant, flag, base))
 }

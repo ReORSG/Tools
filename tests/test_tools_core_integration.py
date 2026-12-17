@@ -12,7 +12,7 @@ from unittest.mock import patch
 from server import master_effect_dictionary as dictionary
 from server import quest_random_presets as presets
 from server import formation_csv
-from server import quest_index, tools_core
+from server import gacha_tables, quest_index, tools_core
 
 
 class EffectDictionaryIntegration(unittest.TestCase):
@@ -137,6 +137,39 @@ class QuestIndexIntegration(unittest.TestCase):
             self.assertTrue(locked['reorder_locked'])
             with self.assertRaises(ValueError):
                 quest_index.reorder_quests(root, ordered_paths=['out/quest/2.json', 'out/quest/1.json'], revision=locked['revision'])
+
+
+class GachaIntegration(unittest.TestCase):
+    def test_master_validation_and_canonical_table_save(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            relative = 'out/data/character/character_master.csv'
+            master_path = root / relative
+            master_path.parent.mkdir(parents=True)
+            with master_path.open('w', encoding='utf-8', newline='') as stream:
+                writer = csv.writer(stream)
+                writer.writerow(gacha_tables.CSV_COLUMNS)
+                for identifier in range(1001, 1005):
+                    writer.writerow([identifier, 0, 0, 100, 10, 10, 0, 0, 0, 0, 0, 0, 0, 0])
+            master = gacha_tables.load_master(root, relative)
+            self.assertEqual(master['ids'], [1001, 1002, 1003, 1004])
+            self.assertFalse(gacha_tables.read_table(root, 'rare')['exists'])
+            table = {'UR': [1004], 'SSR': [1003], 'SR': [1002], 'R': [1001]}
+            request = {'kind': 'rare', 'id': 0, 'table': table, 'master_path': relative,
+                       'master_sha256': master['sha256'], 'expected_sha256': None}
+            saved = gacha_tables.save_table(root, request)
+            target = root / saved['path']
+            self.assertEqual(target.read_bytes(), b'{"R":[1001],"SR":[1002],"SSR":[1003],"UR":[1004]}')
+            self.assertEqual(gacha_tables.read_table(root, 'rare')['table'], table)
+            self.assertEqual(saved['summary']['total'], 4)
+            with self.assertRaisesRegex(ValueError, '重複'):
+                gacha_tables.validate_table({**table, 'UR': [1001]}, set(master['ids']))
+            master_path.write_bytes(master_path.read_bytes() + b'1005,0,0,100,10,10,0,0,0,0,0,0,0,0\n')
+            with self.assertRaisesRegex(ValueError, '更新されています'):
+                gacha_tables.save_table(root, {**request, 'expected_sha256': saved['sha256']})
+            target.write_bytes(b'{"R":[],"R":[],"SR":[],"SSR":[],"UR":[]}')
+            with self.assertRaisesRegex(ValueError, '重複'):
+                gacha_tables.read_table(root, 'rare')
 
 
 if __name__ == '__main__':

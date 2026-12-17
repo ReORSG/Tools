@@ -5,16 +5,11 @@ No draw RNG or account/ownership logic is implemented in this editing tool.
 """
 from __future__ import annotations
 
-from engines.json_encoding import compact_json_bytes
-
-import csv
-import io
 import json
 import re
 from pathlib import Path
 
 from . import tools_core
-from .csv_diagnostics import check_header, check_columns
 from .storage import StorageError, atomic_write, list_files, read_bytes, safe_relative, sha256
 
 RARITIES = ('R', 'SR', 'SSR', 'UR')
@@ -44,10 +39,6 @@ def validate_character_id(identifier: int, bp: int | None = None) -> tuple[int, 
     if bp is not None and variant and variant != bp:
         raise ValueError(f'CharacterID {identifier}: BP違い識別 {variant} とBP {bp} が一致しません。')
     return variant, flag, base
-
-ID_PATTERN = re.compile(r'(?:0|[1-9][0-9]*)\Z')
-SIGNED_INTEGER = re.compile(r'[+-]?[0-9]+\Z')
-
 
 def _gacha_path(kind: object, gacha_id: object) -> str:
     if kind not in KIND_FILE or type(gacha_id) is not int or gacha_id != 0:
@@ -90,93 +81,24 @@ def load_master(root: Path, relative: object) -> dict:
             text = data.decode('cp932')
         except UnicodeDecodeError as exc:
             raise ValueError('CSVの文字コードはUTF-8またはCP932が必要です。') from exc
-    rows = csv.reader(io.StringIO(text, newline=''))
-    try:
-        header = next(rows)
-    except StopIteration:
-        raise ValueError('Character Master CSVが空です。') from None
-    check_header([column.strip() for column in header], CSV_COLUMNS, 'ガチャ参照Character Master CSV')
-    ids: set[int] = set()
-    for lineno, row in enumerate(rows, start=2):
-        if lineno > MAX_CHARACTER_ROWS + 1:
-            raise ValueError('Character Master CSVの行数が上限を超えました。')
-        row = check_columns(row, CSV_COLUMNS, lineno, 'ガチャ参照Character Master CSV')
-        for field, value in zip(CSV_COLUMNS, row):
-            if not SIGNED_INTEGER.fullmatch(value.strip()):
-                raise ValueError(f'Character Master CSV {lineno}行目の{field}: 整数が必要です。実際: {value!r}')
-        values = [int(cell.strip()) for cell in row]
-        identifier, attribute, bp, hp, attack, defence, speed = values[:7]
-        try:
-            validate_character_id(identifier, bp)
-        except ValueError as exc:
-            raise ValueError(f'Character Master CSV {lineno}行目: {exc}') from exc
-        if identifier in ids:
-            raise ValueError(f'Character Master CSVのID {identifier}が重複しています。')
-        for field, value, low, high in (('Attribute', attribute, 0, 3),
-                                        ('BP', bp, 0, 99),
-                                        ('HP', hp, 0, 4294967295),
-                                        ('Attack', attack, 0, 65535),
-                                        ('Defence', defence, 0, 65535),
-                                        ('Speed', speed, 0, 32)):
-            if not low <= value <= high:
-                raise ValueError(f'Character Master CSV {lineno}行目の{field}: '
-                                 f'期待{low}～{high}、実際: {value}')
-        ids.add(identifier)
-    if not ids:
-        raise ValueError('Character Master CSVにキャラクターがありません。')
-    return {'path': relative, 'sha256': sha256(data), 'count': len(ids), 'ids': sorted(ids)}
+    ids = tools_core.call('gacha.master_ids', {'csv': text})
+    return {'path': relative, 'sha256': sha256(data), 'count': len(ids), 'ids': ids}
 
 
 def validate_table(table: object, valid_ids: set[int]) -> dict:
-    if not isinstance(table, dict) or set(table) != set(RARITIES):
-        raise ValueError('排出テーブルにはR・SR・SSR・URの4キーだけが必要です。')
-    used: set[int] = set()
-    summary: dict[str, dict] = {}
-    for rarity in RARITIES:
-        candidates = table[rarity]
-        if not isinstance(candidates, list) or not candidates:
-            raise ValueError(f'{rarity}には1件以上のCharacterIDが必要です。')
-        for ident in candidates:
-            validate_character_id(ident)
-            if ident in used:
-                raise ValueError(f'CharacterID {ident}が同一テーブル内で重複しています。')
-            if ident not in valid_ids:
-                raise ValueError(f'CharacterID {ident}は選択したCharacter Master CSVに存在しません。')
-            used.add(ident)
-        summary[rarity] = {'count': len(candidates),
-                           'normal_percent_per_character': NORMAL_WEIGHTS[rarity] / len(candidates),
-                           'rare_tenth_percent_per_character': RARE_TENTH_WEIGHTS[rarity] / len(candidates)}
-    return {'valid': True, 'total': len(used), 'rarities': summary,
-            'normal_weights': NORMAL_WEIGHTS,
-            'rare_tenth_weights': RARE_TENTH_WEIGHTS}
+    return tools_core.call('gacha.validate', {'table': table, 'valid_ids': sorted(valid_ids)})
 
 
 def read_table(root: Path, kind: object, gacha_id: object = 0) -> dict:
     path = _gacha_path(kind, gacha_id)
     target = safe_relative(root, path)
-    if not target.is_file():
-        return {'path': path, 'exists': False, 'sha256': None,
-                'table': {rarity: [] for rarity in RARITIES}}
-    raw = read_bytes(root, path, MAX_GACHA_BYTES)
-
-    def unique_keys(pairs: list[tuple]) -> dict:
-        result: dict = {}
-        for key, value in pairs:
-            if key in result:
-                raise ValueError(f'JSONのキー {key} が重複しています。')
-            result[key] = value
-        return result
-
-    try:
-        parsed = json.loads(raw.decode('utf-8-sig'), object_pairs_hook=unique_keys,
-                            parse_constant=lambda name: (_ for _ in ()).throw(ValueError(name)))
-    except (UnicodeError, json.JSONDecodeError, ValueError) as exc:
-        raise ValueError('ガチャJSONを解析できません: ' + str(exc)) from exc
-    if not isinstance(parsed, dict) or set(parsed) != set(RARITIES) or any(
-            not isinstance(parsed[rarity], list) for rarity in RARITIES):
-        raise ValueError('ガチャJSONのルートは4レアリティの配列が必要です。')
-    return {'path': path, 'exists': True, 'sha256': sha256(raw), 'table': parsed}
-
+    content = None
+    if target.is_file():
+        try:
+            content = read_bytes(root, path, MAX_GACHA_BYTES).decode('utf-8')
+        except UnicodeDecodeError as exc:
+            raise ValueError('ガチャJSONを解析できません。') from exc
+    return tools_core.call('gacha.read', {'kind': kind, 'id': gacha_id, 'content': content})
 
 def list_tables(root: Path) -> dict:
     return {'tables': [dict(kind=kind, id=0, **{
@@ -185,32 +107,32 @@ def list_tables(root: Path) -> dict:
         for kind in KIND_FILE]}
 
 
-def prepare(root: Path, table: object, master_path: object, master_sha256: object) -> tuple[dict, dict]:
+def _checked_master(root: Path, master_path: object, master_sha256: object) -> dict:
     if not isinstance(master_sha256, str) or not re.fullmatch(r'[0-9a-f]{64}', master_sha256):
         raise ValueError('Character Master CSVを読み込んでください。')
     master = load_master(root, master_path)
     if master['sha256'] != master_sha256:
         raise ValueError('Character Master CSVが更新されています。再読込してください。')
-    binary = tools_core.selected_binary()
-    if binary is None:
-        return validate_table(table, set(master['ids'])), master
-    return tools_core.call('gacha.validate', {'table': table, 'valid_ids': master['ids']}, binary), master
+    return master
 
+
+def prepare(root: Path, table: object, master_path: object, master_sha256: object) -> tuple[dict, dict]:
+    master = _checked_master(root, master_path, master_sha256)
+    return validate_table(table, set(master['ids'])), master
 
 def save_table(root: Path, request: object) -> dict:
     if not isinstance(request, dict) or set(request) != {
         'kind', 'id', 'table', 'master_path', 'master_sha256', 'expected_sha256'}:
         raise ValueError('ガチャ保存リクエストの項目が不正です。')
     path = _gacha_path(request['kind'], request['id'])
-    summary, _ = prepare(root, request['table'], request['master_path'], request['master_sha256'])
+    master = _checked_master(root, request['master_path'], request['master_sha256'])
+    plan = tools_core.call('gacha.encode', {'table': request['table'], 'valid_ids': master['ids']})
     old_hash = request['expected_sha256']
     if old_hash is not None and (not isinstance(old_hash, str) or not re.fullmatch(r'[0-9a-f]{64}', old_hash)):
         raise ValueError('元ファイルの確認情報が不正です。')
-    encoded = compact_json_bytes({key: request['table'][key] for key in RARITIES})
-    if len(encoded) > MAX_GACHA_BYTES:
-        raise ValueError('ガチャテーブルが保存サイズ上限を超えています。')
+    encoded = plan['content'].encode('utf-8')
     result = atomic_write(root, path, encoded, expected_hash=old_hash, overwrite=old_hash is not None)
-    return {**result, 'summary': summary}
+    return {**result, 'summary': plan['summary']}
 
 
 def display_names(root: Path, ids: list[int]) -> dict[str, str]:
