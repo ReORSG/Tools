@@ -23,17 +23,21 @@ pub fn readback(request: &Value, mut input: impl Read) -> io::Result<(Value, Vec
         first[row * stride..(row + 1) * stride].swap_with_slice(&mut second[..stride]);
     }
     if request["transparent"].as_bool().unwrap_or(false) {
-        for pixel in pixels.chunks_exact_mut(4) {
-            let alpha = u32::from(pixel[3]);
-            for channel in &mut pixel[..3] {
-                // Straight RGB = round(premultiplied RGB * 255 / alpha).
-                *channel = if alpha == 0 {
-                    0
-                } else {
-                    ((u32::from(*channel) * 255 + alpha / 2) / alpha).min(255) as u8
-                };
-            }
-        }
+        straight_alpha(&mut pixels);
     }
     Ok((json!({"size":pixels.len()}), pixels))
+}
+
+pub fn straight_alpha(pixels: &mut [u8]) {
+    for pixel in pixels.chunks_exact_mut(4) {
+        let alpha = u32::from(pixel[3]);
+        for channel in &mut pixel[..3] {
+            // Straight RGB = round(premultiplied RGB * 255 / alpha).
+            *channel = if alpha == 0 {
+                0
+            } else {
+                ((u32::from(*channel) * 255 + alpha / 2) / alpha).min(255) as u8
+            };
+        }
+    }
 }

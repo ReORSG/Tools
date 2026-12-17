@@ -1,5 +1,7 @@
 mod audio;
+mod codec;
 mod framebuffer;
+mod gpu;
 mod path;
 mod raster;
 mod read;
@@ -26,7 +28,10 @@ fn number(value: &Value, key: &str) -> io::Result<usize> {
 fn invoke(request: &Value, input: impl Read) -> io::Result<(Value, Vec<u8>)> {
     let root = Path::new(text(request, "root")?);
     let result = match text(request, "operation")? {
+        "gpu" => return gpu::render(request, input),
         "framebuffer" => return framebuffer::readback(request, input),
+        "image_decode" => return codec::decode(request, input),
+        "image_encode" => return codec::encode(request, input),
         "atlas" => return raster::restore_atlas(request, input),
         "raster" => return raster::render(request, input),
         "audio" => {
@@ -100,13 +105,58 @@ fn run() -> io::Result<(Value, Vec<u8>)> {
     invoke(&request, stdin)
 }
 
-fn main() -> io::Result<()> {
-    let (header, data) = match run() {
+fn respond(mut output: impl Write, result: io::Result<(Value, Vec<u8>)>) -> io::Result<()> {
+    let (header, data) = match result {
         Ok((result, bytes)) => (json!({"ok":true,"data":result}), bytes),
         Err(error) => (json!({"ok":false,"error":error.to_string()}), Vec::new()),
     };
-    let mut stdout = io::stdout().lock();
-    serde_json::to_writer(&mut stdout, &header).map_err(io::Error::other)?;
-    stdout.write_all(b"\n")?;
-    stdout.write_all(&data)
+    serde_json::to_writer(&mut output, &header).map_err(io::Error::other)?;
+    output.write_all(b"\n")?;
+    output.write_all(&data)?;
+    output.flush()
+}
+
+fn gpu_worker() -> io::Result<()> {
+    let mut input = io::stdin().lock();
+    let mut output = io::stdout().lock();
+    let mut renderer = None;
+    loop {
+        let mut header = String::new();
+        if input
+            .by_ref()
+            .take(HEADER_LIMIT + 1)
+            .read_line(&mut header)?
+            == 0
+        {
+            return Ok(());
+        }
+        if header.len() as u64 > HEADER_LIMIT || !header.ends_with('\n') {
+            return Err(path::invalid("Invalid GPU request header"));
+        }
+        let request: Value = serde_json::from_str(&header).map_err(io::Error::other)?;
+        let size = number(&request, "content_size")?;
+        if size > 100 * 1024 * 1024 {
+            return Err(path::invalid("GPU request exceeds limit"));
+        }
+        let mut content = vec![0; size];
+        input.read_exact(&mut content)?;
+        let result = (|| {
+            if renderer.is_none() {
+                renderer = Some(gpu::Renderer::new()?);
+            }
+            gpu::render_with(
+                renderer.as_mut().expect("renderer initialized"),
+                &request,
+                content.as_slice(),
+            )
+        })();
+        respond(&mut output, result)?;
+    }
+}
+
+fn main() -> io::Result<()> {
+    if std::env::args().nth(1).as_deref() == Some("--gpu-worker") {
+        return gpu_worker();
+    }
+    respond(io::stdout().lock(), run())
 }
