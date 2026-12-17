@@ -96,6 +96,7 @@ fn factor(code: u32) -> io::Result<wgpu::BlendFactor> {
         773 => B::OneMinusDstAlpha,
         774 => B::Dst,
         775 => B::OneMinusDst,
+        776 => B::SrcAlphaSaturated,
         _ => return Err(invalid("Unsupported GPU blend factor")),
     })
 }
@@ -276,13 +277,25 @@ impl Renderer {
         })
     }
     fn sprite_texture(&mut self, sprite: &Sprite) -> io::Result<wgpu::BindGroup> {
-        let key = (sprite.size, crate::read::digest(&sprite.pixels));
+        self.image_texture(
+            sprite.size,
+            &sprite.pixels,
+            crate::read::digest(&sprite.pixels),
+        )
+    }
+    fn image_texture(
+        &mut self,
+        size: [u32; 2],
+        pixels: &[u8],
+        digest: String,
+    ) -> io::Result<wgpu::BindGroup> {
+        let key = (size, digest);
         self.sequence += 1;
         if let Some(entry) = self.textures.get_mut(&key) {
             entry.last_used = self.sequence;
             return Ok(entry.bind.clone());
         }
-        let bytes = sprite.pixels.len();
+        let bytes = pixels.len();
         while self.texture_bytes + bytes > MAX_TEXTURE_BYTES {
             let oldest = self
                 .textures
@@ -293,18 +306,18 @@ impl Renderer {
             self.texture_bytes -= self.textures.remove(&oldest).expect("cached texture").bytes;
         }
         let texture = self.texture(
-            sprite.size,
+            size,
             wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         );
         self.queue.write_texture(
             texture.as_image_copy(),
-            &sprite.pixels,
+            pixels,
             wgpu::TexelCopyBufferLayout {
                 offset: 0,
-                bytes_per_row: Some(sprite.size[0] * 4),
-                rows_per_image: Some(sprite.size[1]),
+                bytes_per_row: Some(size[0] * 4),
+                rows_per_image: Some(size[1]),
             },
-            extent(sprite.size),
+            extent(size),
         );
         let texture_view = texture.create_view(&Default::default());
         let bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -464,4 +477,107 @@ pub fn render_with(
     }
     let pixels = renderer.draw(size, &sprites)?;
     Ok((json!({"size":pixels.len()}), pixels))
+}
+
+/// A resolved draw quad using the same clip-space vertex order as SceneLogic.
+pub struct SceneQuad<'a> {
+    pub size: [u32; 2],
+    pub pixels: &'a [u8],
+    pub digest: &'a str,
+    pub vertices: [[f64; 4]; 6],
+    pub tint: [f64; 4],
+    pub blend: [u16; 2],
+    pub scissor: [u32; 4],
+}
+
+impl Renderer {
+    pub fn draw_scene(&mut self, size: [u32; 2], quads: &[SceneQuad<'_>]) -> io::Result<Vec<u8>> {
+        let limit = self.device.limits().max_texture_dimension_2d;
+        if size.contains(&0)
+            || size.iter().any(|n| *n > limit)
+            || u64::from(size[0]) * u64::from(size[1]) > MAX_PIXELS
+        {
+            return Err(invalid("Invalid Scene framebuffer dimensions"));
+        }
+        let target = self.texture(
+            size,
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        );
+        let view = target.create_view(&Default::default());
+        let mut draws = Vec::new();
+        let mut referenced = std::collections::HashSet::new();
+        let mut total = 0u64;
+        for quad in quads {
+            let [x, y, w, h] = quad.scissor;
+            if w == 0 || h == 0 {
+                continue;
+            }
+            if x > size[0] || y > size[1] || w > size[0] - x || h > size[1] - y {
+                return Err(invalid("Invalid Scene clip"));
+            }
+            let count = u64::from(quad.size[0]) * u64::from(quad.size[1]) * 4;
+            if quad.size.contains(&0)
+                || quad.size.iter().any(|n| *n > limit)
+                || count > MAX_TEXTURE_BYTES as u64
+                || count != quad.pixels.len() as u64
+            {
+                return Err(invalid("Invalid Scene texture"));
+            }
+            if referenced.insert((quad.size, quad.digest)) {
+                total = total
+                    .checked_add(count)
+                    .ok_or_else(|| invalid("Scene texture budget exceeded"))?;
+                if total > MAX_TEXTURE_BYTES as u64 {
+                    return Err(invalid("Scene texture budget exceeded"));
+                }
+            }
+            let blend = quad.blend.map(u32::from);
+            self.pipeline(blend)?;
+            let bind = self.image_texture(quad.size, quad.pixels, quad.digest.to_owned())?;
+            let mut bytes = Vec::with_capacity(144);
+            // The two authored triangles [0,2,1] and [1,2,3] form a four-vertex strip.
+            for index in [0, 2, 1, 5] {
+                for value in quad.vertices[index]
+                    .into_iter()
+                    .chain(quad.tint)
+                    .chain([if blend[0] == 1 { 1.0 } else { 0.0 }])
+                {
+                    bytes.extend_from_slice(&(value as f32).to_le_bytes());
+                }
+            }
+            let vertex = self
+                .device
+                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: None,
+                    contents: &bytes,
+                    usage: wgpu::BufferUsages::VERTEX,
+                });
+            draws.push((blend, bind, vertex, [x, y, w, h]));
+        }
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: None,
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            });
+            for (blend, bind, vertex, [x, y, w, h]) in &draws {
+                pass.set_pipeline(&self.pipelines[blend]);
+                pass.set_bind_group(0, bind, &[]);
+                pass.set_vertex_buffer(0, vertex.slice(..));
+                pass.set_scissor_rect(*x, *y, *w, *h);
+                pass.draw(0..4, 0..1);
+            }
+        }
+        self.readback(size, &target, encoder)
+    }
 }
