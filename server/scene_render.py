@@ -162,18 +162,17 @@ def _ui_model(path: Path, *, scene_assets: Path | None = None):
 
 def animation_source_signature(root: Path, file: Path) -> tuple[tuple[str, int, str | None], ...]:
     """Fingerprint authored animation and its actual referenced textures."""
-    folders = ()
     if exportjson_family(file) == 'ui':
         model = _ui_model(file, scene_assets=root / 'assets')
         dependencies = _ui_dependencies(file, model)
+        signature = model._dependency_fingerprint
     else:
-        model = bridge._cached_model(file, root / 'assets', '', scene=True)
+        model, signature = bridge._cached_model(file, root / 'assets', '', scene=True, with_signature=True)
         dependencies = bridge.armature_files(file, model)
-        folders = tuple(sorted(model.search_dirs))
     from .scene_source_migration import is_generated_path
     if any(is_generated_path(str(dep)) for dep in dependencies):
         raise ValueError('ExportJsonが生成素材を参照しています。元素材を指定してください。')
-    return bridge.animation_dependency_signature((*dependencies, *folders))
+    return signature
 
 
 @lru_cache(maxsize=40)

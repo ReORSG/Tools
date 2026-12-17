@@ -10,7 +10,7 @@ import math
 from pathlib import Path
 from typing import Any
 
-from .storage import StorageError
+from .storage import StorageError, hash_files_at
 from .asset_dictionary import hash_file
 from .motion_authoring import new_motion_project, motion_summary, update_motion
 
@@ -58,18 +58,27 @@ _MODEL_LIMIT = 3
 
 
 def animation_dependency_signature(paths: tuple[Path, ...]) -> tuple[tuple[str, int, str | None], ...]:
-    entries = []
+    observations = {}
+    files = {}
     for path in dict.fromkeys(paths):
         try:
             stat = path.stat()
-            digest = None if path.is_dir() else hash_file(path, stable=True)
-            # Only directory observations need metadata to detect a change
-            # in dependency resolution. Files are identified by content.
-            stamp = stat.st_mtime_ns if digest is None else 0
-            entries.append((str(path), stamp, digest))
+            if path.is_dir():
+                observations[path] = (stat.st_mtime_ns, None)
+            else:
+                files.setdefault(path.parent, []).append(path)
+                observations[path] = (0, None)
         except FileNotFoundError:
-            entries.append((str(path), -1, None))
-    return tuple(entries)
+            observations[path] = (-1, None)
+    for parent, group in files.items():
+        if len(group) == 1:
+            path = group[0]
+            observations[path] = (0, hash_file(path, stable=True))
+        else:
+            hashes = hash_files_at(parent, [path.name for path in group])
+            for path in group:
+                observations[path] = (0, hashes[path.name])
+    return tuple((str(path), stamp, digest) for path, (stamp, digest) in observations.items())
 
 
 def same_animation_revision(previous: tuple, current: tuple) -> bool:
@@ -100,7 +109,7 @@ def armature_files(path, model):
                                *model.loaded_particle_plists, *sorted(model.observed_files))))
 
 
-def _cached_model(path: Path, root: Path, armature: str, *, scene: bool = False):
+def _cached_model(path: Path, root: Path, armature: str, *, scene: bool = False, with_signature=False):
     """Bounded cache; invalidated if ExportJson or loaded plist/image changes."""
     key = (str(path), str(root), armature, scene)
     with _MODEL_LOCK:
@@ -111,7 +120,7 @@ def _cached_model(path: Path, root: Path, armature: str, *, scene: bool = False)
                 if same_animation_revision(fingerprints, current):
                     _MODEL_CACHE[key] = (model, current, deps)
                     _MODEL_CACHE.move_to_end(key)
-                    return model
+                    return (model, current) if with_signature else model
             except OSError:
                 pass
             del _MODEL_CACHE[key]
@@ -126,7 +135,7 @@ def _cached_model(path: Path, root: Path, armature: str, *, scene: bool = False)
         _MODEL_CACHE[key] = (model, fingerprints, deps)
         if len(_MODEL_CACHE) > _MODEL_LIMIT:
             _MODEL_CACHE.popitem(last=False)
-        return model
+        return (model, fingerprints) if with_signature else model
 
 
 def preview_motion(path: Path, root: Path, armature: str, motion: str, frame: int, width: int=460,height: int=360) -> bytes:
