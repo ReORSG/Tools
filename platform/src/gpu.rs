@@ -112,6 +112,14 @@ fn vertices(sprite: &Sprite, [width, height]: [u32; 2]) -> Vec<u8> {
     bytes
 }
 
+struct CachedTexture {
+    bind: wgpu::BindGroup,
+    bytes: usize,
+    last_used: u64,
+}
+
+type TextureKey = ([u32; 2], String);
+
 pub struct Renderer {
     device: wgpu::Device,
     queue: wgpu::Queue,
@@ -119,6 +127,9 @@ pub struct Renderer {
     shader: wgpu::ShaderModule,
     sampler: wgpu::Sampler,
     pipelines: HashMap<[u32; 2], wgpu::RenderPipeline>,
+    textures: HashMap<TextureKey, CachedTexture>,
+    texture_bytes: usize,
+    sequence: u64,
 }
 
 impl Renderer {
@@ -174,6 +185,9 @@ impl Renderer {
             shader,
             sampler,
             pipelines: HashMap::new(),
+            textures: HashMap::new(),
+            texture_bytes: 0,
+            sequence: 0,
         })
     }
     fn pipeline(&mut self, blend: [u32; 2]) -> io::Result<()> {
@@ -197,7 +211,38 @@ impl Renderer {
                 bind_group_layouts: &[&self.layout],
                 push_constant_ranges: &[],
             });
-        let pipeline=self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {label:None,layout:Some(&layout),vertex:wgpu::VertexState {module:&self.shader,entry_point:Some("vs"),compilation_options:Default::default(),buffers:&[wgpu::VertexBufferLayout {array_stride:36,step_mode:wgpu::VertexStepMode::Vertex,attributes:&wgpu::vertex_attr_array![0=>Float32x2,1=>Float32x2,2=>Float32x4,3=>Float32]}]},primitive:wgpu::PrimitiveState {topology:wgpu::PrimitiveTopology::TriangleStrip,..Default::default()},depth_stencil:None,multisample:Default::default(),fragment:Some(wgpu::FragmentState {module:&self.shader,entry_point:Some("fs"),compilation_options:Default::default(),targets:&[Some(wgpu::ColorTargetState {format:FORMAT,blend:Some(wgpu::BlendState {color,alpha}),write_mask:wgpu::ColorWrites::ALL})]}),multiview:None,cache:None});
+        let pipeline = self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: None,
+            layout: Some(&layout),
+            vertex: wgpu::VertexState {
+                module: &self.shader,
+                entry_point: Some("vs"),
+                compilation_options: Default::default(),
+                buffers: &[wgpu::VertexBufferLayout {
+                    array_stride: 36,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &wgpu::vertex_attr_array![0=>Float32x2,1=>Float32x2,2=>Float32x4,3=>Float32],
+                }],
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleStrip,
+                ..Default::default()
+            },
+            depth_stencil: None,
+            multisample: Default::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &self.shader,
+                entry_point: Some("fs"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: FORMAT,
+                    blend: Some(wgpu::BlendState {color,alpha}),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview: None,
+            cache: None,
+        });
         self.pipelines.insert(blend, pipeline);
         Ok(())
     }
@@ -213,6 +258,64 @@ impl Renderer {
             view_formats: &[],
         })
     }
+    fn sprite_texture(&mut self, sprite: &Sprite) -> io::Result<wgpu::BindGroup> {
+        let key = (sprite.size, crate::read::digest(&sprite.pixels));
+        self.sequence += 1;
+        if let Some(entry) = self.textures.get_mut(&key) {
+            entry.last_used = self.sequence;
+            return Ok(entry.bind.clone());
+        }
+        let bytes = sprite.pixels.len();
+        while self.texture_bytes + bytes > MAX_TEXTURE_BYTES {
+            let oldest = self
+                .textures
+                .iter()
+                .min_by_key(|(_, entry)| entry.last_used)
+                .map(|(key, _)| key.clone())
+                .ok_or_else(|| invalid("GPU texture exceeds cache limit"))?;
+            self.texture_bytes -= self.textures.remove(&oldest).expect("cached texture").bytes;
+        }
+        let texture = self.texture(
+            sprite.size,
+            wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        );
+        self.queue.write_texture(
+            texture.as_image_copy(),
+            &sprite.pixels,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(sprite.size[0] * 4),
+                rows_per_image: Some(sprite.size[1]),
+            },
+            extent(sprite.size),
+        );
+        let texture_view = texture.create_view(&Default::default());
+        let bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &self.layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&texture_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+            ],
+        });
+        self.textures.insert(
+            key,
+            CachedTexture {
+                bind: bind.clone(),
+                bytes,
+                last_used: self.sequence,
+            },
+        );
+        self.texture_bytes += bytes;
+        Ok(bind)
+    }
+
     fn draw(&mut self, size: [u32; 2], sprites: &[Sprite]) -> io::Result<Vec<u8>> {
         let target = self.texture(
             size,
@@ -229,35 +332,7 @@ impl Renderer {
                 return Err(invalid("GPU sprite exceeds device limit"));
             }
             self.pipeline(sprite.blend)?;
-            let texture = self.texture(
-                sprite.size,
-                wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            );
-            self.queue.write_texture(
-                texture.as_image_copy(),
-                &sprite.pixels,
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(sprite.size[0] * 4),
-                    rows_per_image: Some(sprite.size[1]),
-                },
-                extent(sprite.size),
-            );
-            let texture_view = texture.create_view(&Default::default());
-            let bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: None,
-                layout: &self.layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::TextureView(&texture_view),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::Sampler(&self.sampler),
-                    },
-                ],
-            });
+            let bind = self.sprite_texture(sprite)?;
             let vertex = self
                 .device
                 .create_buffer_init(&wgpu::util::BufferInitDescriptor {
