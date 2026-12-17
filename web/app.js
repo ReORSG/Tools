@@ -1663,15 +1663,28 @@ function updateMotionTimeline(){const holder=$('#motion-timeline');if(!holder)re
    track.onpointercancel=()=>{drag=null;updateMotionTimeline()};
    $('#motion-timeline').querySelectorAll('[data-motion-marker]').forEach(btn=>btn.onclick=()=>{const i=Number(btn.dataset.motionMarker);if(state.motion.markers[i])seekMotion(markerTick(state.motion.markers[i],calcMotionIntervals()))});
   }}
-function repairStageIndices(){const seq=state.motion.sequence;for(const marker of state.motion.markers){const idx=seq.stage_ids.indexOf(marker.when.stage_id);if(idx>=0)marker.when.stage_index=idx}seq.wait_after_ticks[seq.stages.length-1]=0;seq.movement_after[seq.stages.length-1]=null;}
+function repairStageIndices(){
+ const result=toolsPreview('motion.preview_repair',{sequence:state.motion.sequence,markers:state.motion.markers});
+ state.motion.sequence=result.sequence;state.motion.markers=result.markers;
+}
 function editStage(index,callback){changeMotion((seq,markers)=>{callback(seq,index);repairStageIndices()})}
+function editMotionStage(action,parameters,newIds=[]){
+ try{
+  const sequence=state.motion.sequence;
+  const result=toolsPreview('motion.edit',{project:{sequences:[sequence],markers:state.motion.markers,actors:[]},action,parameters:{sequence_id:sequence.id,...parameters},new_ids:newIds});
+  changeMotion(()=>{state.motion.sequence=result.sequences[0];state.motion.markers=result.markers;});
+ }catch(error){notice(error.message,true);}
+}
 function wireMotion(){
  $('[data-action=motion-switch]').onclick=()=>{if(state.dirty&&!confirm('未反映の編集内容があります。編集対象を変更しますか？'))return;const key=$('#motion-preset').value,cid=$('#motion-character').value.trim();loadMotion(key,cid)};
  $('[data-action=motion-custom]').onclick=()=>changeMotion(seq=>{seq.action='custom_sequence'});
  $('[data-action=motion-new-preset]').onclick=()=>{if(state.dirty){notice('Presetを複製する前に変更を反映してください。',true);return;}askText('複製','新しいPreset名','custom_attack',v=>attempt(async()=>{const res=await api('/api/motion/preset',{key:v,clone_from:state.motion.key});state.motion=res;state.dirty=false;drawMotion();return true}));};
- $('[data-action=motion-add-stage]').onclick=()=>{if(state.motion.sequence.stages.length>=MOTION_STAGE_LIMIT){notice(`Motion数の上限は${MOTION_STAGE_LIMIT}件です。`,true);return;}return editStage(state.motion.sequence.stages.length,(seq)=>{seq.stages.push('wait');seq.stage_ids.push('stage_'+uuid());seq.wait_after_ticks.push(0);seq.movement_after.push(null)});};
+ $('[data-action=motion-add-stage]').onclick=()=>editMotionStage('insert_stage',{index:state.motion.sequence.stages.length,motion:'wait'},['stage_'+uuid()]);
  document.querySelectorAll('[data-stage]').forEach(row=>{const i=Number(row.dataset.stage);row.querySelectorAll('[data-stage-field]').forEach(control=>{control.onchange=()=>{const key=control.dataset.stageField,value=Number(control.value),raw=control.value.trim(),seq=state.motion.sequence,move=seq.movement_after[i];const invalid=key==='wait'?(!raw||!Number.isSafeInteger(value)||value<0):key==='speed'?(!raw||!Number.isFinite(value)||value<=0||value>MOTION_SPEED_LIMIT):['target_x','target_y'].includes(key)?(!raw||!Number.isFinite(value)||Math.abs(value)>MOTION_TARGET_LIMIT):false;if(invalid){control.value=key==='wait'?seq.wait_after_ticks[i]:key==='speed'?move.speed_px_per_tick:move.target[key==='target_x'?0:1];notice(key==='wait'?'待機時間は0以上の整数で入力してください。':key==='speed'?`移動速度は0より大きく${MOTION_SPEED_LIMIT}以下で入力してください。`:`移動先座標は±${MOTION_TARGET_LIMIT}以内で入力してください。`,true);return;}return editStage(i,(seq,index)=>{const field=control.dataset.stageField;if(field==='motion')seq.stages[index]=control.value;else if(field==='wait')seq.wait_after_ticks[index]=int(control.value);else if(field==='move')seq.movement_after[index]=control.checked?{target:[0,0],speed_px_per_tick:4,start_on:'motion_end'}:null;else{const move=seq.movement_after[index];if(!move)return;if(field==='target_x')move.target[0]=num(control.value);else if(field==='target_y')move.target[1]=num(control.value);else if(field==='speed')move.speed_px_per_tick=num(control.value);else if(field==='start_on')move.start_on=control.value}});};});
- for(const action of ['stage-up','stage-down','stage-remove']){const b=row.querySelector(`[data-action=${action}]`);if(b)b.onclick=()=>{editStage(i,seq=>{const fields=['stages','stage_ids','wait_after_ticks','movement_after'];if(action==='stage-remove'){const removed=seq.stage_ids[i];if(state.motion.markers.some(x=>x.when.stage_id===removed)){notice('イベントが参照するMotionは削除前に参照先を変更してください。',true);return}fields.forEach(f=>seq[f].splice(i,1));return}const dest=i+(action==='stage-up'?-1:1);fields.forEach(f=>{const v=seq[f].splice(i,1)[0];seq[f].splice(dest,0,v)})})}}
+ for(const action of ['stage-up','stage-down','stage-remove']){
+  const b=row.querySelector(`[data-action=${action}]`);
+  if(b)b.onclick=()=>action==='stage-remove'?editMotionStage('remove_stage',{index:i}):editMotionStage('reorder_stage',{source_index:i,target_index:i+(action==='stage-up'?-1:1)});
+ }
  });
  function addEvent(type){const seq=state.motion.sequence,intervals=calcMotionIntervals();const current=intervals.find(i=>i.start<=state.motionTick&&state.motionTick<i.next)||intervals[0];if(!current)return;changeMotion((s,markers)=>{markers.push({id:'marker_'+uuid(),type,label:type,target_role:'attacker',track:type,when:{anchor:'stage_start',sequence_id:seq.id,stage_id:current.stage_id,stage_index:current.index,offset_ticks:state.motionTick-current.start},evidence_status:'unverified',approved:false,note:'',settings:type==='voice_request'||type==='se_request'?{voice_identifier:''}:type==='reaction_motion'?{motion:'damage'}:{}})})}
  $('[data-action=motion-add-damage]').onclick=()=>addEvent('damage_number');$('[data-action=motion-add-voice]').onclick=()=>addEvent('voice_request');$('[data-action=motion-add-event]').onclick=()=>modal('イベントを追加',`<div class="field"><label for="new-event-type">種類</label><select id="new-event-type">${labeledOpt(EVENTS,'hit_visual',EVENT_LABELS)}</select></div>`,async host=>{addEvent($('#new-event-type',host).value);return true},'追加');

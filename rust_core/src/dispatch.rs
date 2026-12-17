@@ -201,6 +201,10 @@ pub fn invoke(request: &Value) -> Result<Value> {
                 None => as_json(quest_random::generate_all(&config)?),
             }
         }
+        "motion.preview_repair" => {
+            crate::motion_edit::preview_repair(&v["sequence"], &v["markers"])
+        }
+        "motion.preview_layout" => crate::motion_edit::preview_layout(&v["parameters"]),
         "motion.preview_intervals" => as_json(motion::preview_intervals(
             &v["sequence"],
             &typed::<Vec<u64>>(&v["durations"])?,

@@ -8,7 +8,6 @@ from __future__ import annotations
 from engines.json_encoding import compact_json_bytes as _json_bytes
 
 import base64
-import copy
 import io
 import json
 import threading
@@ -529,22 +528,8 @@ class NativeBridge:
                                 overwrite=bool(obj.get('overwrite', False)))
         if operation == '/api/motion/layout':
             obj = _obj(data)
-            params = obj.get('parameters')
-            _require(isinstance(params, dict), 'Stage座標設定が必要です。')
-            from engines.motion.core import default_stage_parameters
-            defaults = default_stage_parameters()
-            _require(set(params) == set(defaults), 'Stage座標設定の項目を確認してください。')
-            for key in ('ally_origin', 'enemy_origin', 'basis_x', 'basis_y', 'foot_anchor', 'viewport_size'):
-                values = params[key]
-                _require(isinstance(values, list) and len(values) == 2 and
-                         all(type(v) in (int, float) and abs(v) < 100_000 for v in values),
-                         key+'は2つの有限数が必要です。')
-            _require(200 <= params['viewport_size'][0] <= 8192 and
-                     200 <= params['viewport_size'][1] <= 8192, '画面解像度が範囲外です。')
-            _require(0 < params['global_scale'] <= 10, '倍率は0より大きく10以下にしてください。')
-            self.motion_project['stage_layout'] = {'status': 'unverified',
-               'parameters': copy.deepcopy(params),
-               'note': 'プレビュー用の手動調整値。原作実測値ではありません。'}
+            from . import tools_core
+            self.motion_project['stage_layout'] = tools_core.call('motion.preview_layout', {'parameters': obj.get('parameters')})
             return self.motion_project['stage_layout']
         if operation == '/api/motion/inspect':
             obj = _obj(data)
