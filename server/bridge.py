@@ -13,8 +13,9 @@ from typing import Any
 
 from .storage import StorageError
 from .asset_dictionary import hash_file
+from .motion_authoring import new_motion_project, motion_summary, update_motion
 
-from engines.motion import core as motion_core, presets, assets as motion_assets
+from engines.motion import core as motion_core, assets as motion_assets
 from engines.motion.animation import viewer_core
 from engines.quest import quest_core
 
@@ -45,59 +46,6 @@ def parse_json(raw: bytes) -> dict:
     check(result)
     if not isinstance(result, dict): raise ValueError('JSONの最上位はオブジェクトが必要です。')
     return result
-
-
-def new_motion_project() -> dict:
-    project=motion_core.new_project()
-    presets.ensure_library(project)
-    return project
-
-
-def motion_summary(project: dict, key: str='normal_attack', character_id: str='') -> dict:
-    presets.ensure_library(project)
-    if key not in project['base_presets']:
-        key=next(iter(project['base_presets']))
-    seq,markers=presets.effective_preset(project,key,character_id or None)
-    return {'project': {'schema_version':project['schema_version'], 'kind':project['kind']},
-            'key':key, 'character_id':character_id,
-            'keys':list(project['base_presets']),
-            'character_ids':sorted(project['character_overrides']),
-            'sequence':seq, 'markers':markers,
-            'issues':presets.validate_library(project),
-            'stage_layout':project.get('stage_layout')}
-
-
-def update_motion(project: dict, key: str, character_id: str, seq: dict, markers: list[dict]) -> dict:
-    if key not in project['base_presets']:
-        raise ValueError('Presetが見つかりません。')
-    if character_id: presets.validate_character_id(character_id)
-    # Preserve ids, inspect exact permitted fields to prevent writing arbitrary data.
-    original, _=presets.effective_preset(project,key,character_id or None)
-    if seq.get('id')!=original['id']:
-        raise ValueError('Sequence IDが変更されています。')
-    if not isinstance(markers,list) or len(markers)>2000:
-        raise ValueError('イベント件数の上限を超えています。')
-    permitted=('action','start_tick','stages','stage_ids','wait_after_ticks','movement_after','loop_ends')
-    if not isinstance(seq.get('stages'),list) or len(seq['stages'])>64:
-        raise ValueError('Motion件数が不正です。')
-    if not isinstance(markers,list):raise ValueError('イベント情報が不正です。')
-    import copy
-    trial=copy.deepcopy(project)
-    presets.activate_preview(trial,key,character_id or None)
-    updated=trial['sequences'][0]
-    updated.update({k:copy.deepcopy(seq[k]) for k in permitted if k in seq})
-    updated['approved']=False
-    trial['markers']=copy.deepcopy(markers)
-    # Set authoring keys and ensure target role. No arbitrary actor-local runtime data.
-    for marker in trial['markers']:
-        marker['approved']=False
-        marker.setdefault('evidence_status','unverified')
-        marker.setdefault('target_role','attacker')
-    presets.commit_preview(trial)
-    issues=presets.validate_library(trial)
-    if issues: raise ValueError('変更内容を保存できません:\n'+'\n'.join(issues[:10]))
-    project.clear();project.update(trial)
-    return motion_summary(project,key,character_id)
 
 
 def inspect_exportjson(path: Path, root: Path) -> dict:

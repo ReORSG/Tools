@@ -218,6 +218,9 @@ pub fn invoke(request: &Value) -> Result<Value> {
         "quest.presets_change" => {
             crate::quest_presets::change(v["content"].as_str().map(str::as_bytes), &v["request"])
         }
+        "motion.summary" => {
+            crate::motion_edit::summary(&v["project"], text(v, "key")?, text(v, "character_id")?)
+        }
         "motion.new_project" => crate::motion_edit::new_project(typed(&v["new_ids"])?),
         "motion.edit" => crate::motion_edit::edit(
             &v["project"],

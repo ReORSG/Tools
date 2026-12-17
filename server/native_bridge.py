@@ -18,6 +18,7 @@ from urllib.parse import urlsplit, parse_qs
 from . import bridge, asset_dictionary, quest_index
 from engines.quest.quest_core import QuestError
 from .drafts import save_draft, load_draft, delete_draft
+from . import motion_authoring
 from .formation_csv import normalize_studio_csv
 from .paths import (FORMATION_CSV_PATH, prepare_directories, checked_path, files_for,
                     scene_material_folder, scene_preview_material_path)
@@ -495,8 +496,8 @@ class NativeBridge:
                                         obj['sequence'], obj['markers'])
         if operation == '/api/motion/preset':
             obj = _obj(data)
-            bridge.presets.add_preset(self.motion_project, obj.get('key', ''),
-                                      clone_from=obj.get('clone_from', 'normal_attack'))
+            self.motion_project = motion_authoring.add_preset(self.motion_project, obj.get('key', ''),
+                                                              obj.get('clone_from', 'normal_attack'))
             return bridge.motion_summary(self.motion_project, obj.get('key', ''))
         if operation == '/api/motion/new':
             self.motion_project = bridge.new_motion_project()
@@ -512,8 +513,8 @@ class NativeBridge:
                      and project.get('schema_version') == 1
                      and 'base_presets' in project,
                      '対応する共通Preset形式のモーションプロジェクトが必要です。')
-            bridge.presets.ensure_library(project)
-            issues = bridge.presets.validate_library(project)
+            project = motion_authoring.edit_project(project, 'ensure_library', {})
+            issues = motion_authoring.validate_library(project)
             _require(not issues, 'プロジェクトを検証できません:\n' + '\n'.join(issues[:8]))
             self.motion_project = project
             summary = bridge.motion_summary(project)
@@ -525,37 +526,14 @@ class NativeBridge:
             key, cid, note = obj.get('key', ''), obj.get('character_id', ''), obj.get('note', '')
             _require(isinstance(note, str) and len(note) <= 2000,
                      '採用根拠メモを2000文字以内で入力してください。')
-            project = copy.deepcopy(self.motion_project)
-            _require(key in project['base_presets'], 'Presetがありません。')
-            if cid:
-                bridge.presets.validate_character_id(cid)
-                bridge.presets.activate_preview(project, key, cid)
-                project['sequences'][0]['approved'] = True
-                for marker in project['markers']:
-                    marker['approved'] = True
-                    if marker.get('type') != 'annotation':
-                        marker['evidence_status'] = 'adopted'
-                bridge.presets.commit_preview(project)
-            else:
-                base = project['base_presets'][key]
-                base['approved'] = True
-                for marker in base['markers']:
-                    marker['approved'] = True
-                    if marker.get('type') != 'annotation':
-                        marker['evidence_status'] = 'adopted'
-            issues = bridge.presets.validate_library(project)
-            _require(not issues, '参照検証に失敗しました:\n' + '\n'.join(issues[:8]))
-            evidence = project.setdefault('source_evidence', {})
-            evidence.setdefault('adoption_notes', []).append({
-                'preset_key': key, 'character_id': cid, 'note': note,
-                'status': 'adopted_by_user',
-            })
+            project = motion_authoring.edit_project(self.motion_project, 'approve_library',
+                                                   {'key': key, 'character_id': cid, 'note': note})
             self.motion_project = project
             return bridge.motion_summary(project, key, cid)
         if operation == '/api/motion/save':
             obj = _obj(data)
-            project = bridge.presets.project_for_storage(self.motion_project)
-            issues = bridge.presets.validate_library(project)
+            project = motion_authoring.edit_project(self.motion_project, 'storage', {})
+            issues = motion_authoring.validate_library(project)
             _require(not issues, '保存前の検証に失敗しました:\n' + '\n'.join(issues[:8]))
             path = obj.get('path', 'out/battle_motion_project.bmtproj.json')
             _require(path.endswith('.bmtproj.json'), '保存先は.bmtproj.jsonとしてください。')
@@ -564,7 +542,7 @@ class NativeBridge:
                                 overwrite=bool(obj.get('overwrite', False)))
         if operation == '/api/motion/export':
             obj = _obj(data)
-            export = bridge.presets.export_library(self.motion_project)
+            export = motion_authoring.export_library(self.motion_project)
             path = obj.get('path', 'out/battle_motion_timing.json')
             _require(path.endswith('.json'), 'JSONとして保存してください。')
             self._checked('motion', path, writing=True)
