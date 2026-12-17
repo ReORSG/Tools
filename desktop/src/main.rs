@@ -1,4 +1,5 @@
 mod formation_view;
+mod master_view;
 mod quest_view;
 use eframe::egui;
 use std::path::PathBuf;
@@ -12,6 +13,7 @@ struct App {
     status: String,
     waves: quest_view::WaveEditor,
     formations: formation_view::FormationEditor,
+    master: master_view::MasterEditor,
 }
 
 impl App {
@@ -109,6 +111,9 @@ impl App {
                 if document.editor == Editor::Formation {
                     self.formations.show(ui, document, &mut self.status);
                 }
+                if tools_desktop::master::name(document.editor).is_some() {
+                    self.master.show(ui, document, &mut self.status);
+                }
                 if document.editor == Editor::Scene {
                     ui.label("Scene の閲覧・構造検証（素材検証の接続後に保存を有効化します）");
                 }
@@ -123,7 +128,7 @@ impl App {
                 }
                 if ui
                     .add_enabled(
-                        document.dirty() && document.editor != Editor::Scene,
+                        document.dirty() && document.editor != Editor::Scene && document.writable(),
                         egui::Button::new("保存"),
                     )
                     .clicked()
@@ -141,12 +146,13 @@ impl App {
                         .map(|_| "保存しました".into())
                         .unwrap_or_else(|error| error);
                 }
+                let editable = document.editor != Editor::Scene && document.writable();
                 egui::ScrollArea::both().show(ui, |ui| {
                     ui.add(
                         egui::TextEdit::multiline(&mut document.text)
                             .id_salt(&document.file)
                             .code_editor()
-                            .interactive(document.editor != Editor::Scene)
+                            .interactive(editable)
                             .desired_width(f32::INFINITY)
                             .desired_rows(30),
                     );
@@ -190,6 +196,7 @@ fn main() -> eframe::Result<()> {
                 status: String::new(),
                 waves: Default::default(),
                 formations: Default::default(),
+                master: Default::default(),
             }))
         }),
     )

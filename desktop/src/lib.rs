@@ -1,3 +1,4 @@
+pub mod master;
 use std::path::{Path, PathBuf};
 use tools_platform::{path, read, write};
 
@@ -6,24 +7,47 @@ pub enum Editor {
     Scene,
     Quest,
     Formation,
+    Character,
+    Skill,
+    Ability,
+    Tactics,
+    OfflineItem,
 }
 
 impl Editor {
-    pub const ALL: [Self; 3] = [Self::Scene, Self::Quest, Self::Formation];
+    pub const ALL: [Self; 8] = [
+        Self::Scene,
+        Self::Quest,
+        Self::Formation,
+        Self::Character,
+        Self::Skill,
+        Self::Ability,
+        Self::Tactics,
+        Self::OfflineItem,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
             Self::Scene => "Scene",
             Self::Quest => "Quest",
             Self::Formation => "Formation",
+            Self::Character => "Character",
+            Self::Skill => "Skill",
+            Self::Ability => "Ability",
+            Self::Tactics => "Tactics",
+            Self::OfflineItem => "Offline Item",
         }
     }
 
     pub fn files(self, root: &Path) -> Result<Vec<String>, String> {
+        if master::name(self).is_some() {
+            return master::files(root, self);
+        }
         let folder = match self {
             Self::Scene => "out/scene",
             Self::Quest => "out/quest",
             Self::Formation => "out/data/formation",
+            _ => unreachable!(),
         };
         let directory = path::resolve(root, folder, false).map_err(|e| e.to_string())?;
         if !directory.exists() {
@@ -31,7 +55,7 @@ impl Editor {
         }
         let suffix = match self {
             Self::Scene | Self::Quest => ".json",
-            Self::Formation => ".csv",
+            _ => ".csv",
         };
         let files =
             read::list(&directory, &[suffix.into()], 20_000, 0).map_err(|e| e.to_string())?;
@@ -55,10 +79,17 @@ impl Editor {
                 })
             }),
             Self::Formation => file == "out/data/formation/formation.csv",
+            _ => master::name(self).is_some_and(|kind| {
+                tools_core::tool_catalog::writable_master_path(kind, file)
+                    || (kind != "offline_item"
+                        && file
+                            .strip_prefix(&format!("assets/data/{kind}/"))
+                            .is_some_and(|name| !name.contains('/') && name.ends_with(".csv")))
+            }),
         }
     }
 
-    fn encode(self, file: &str, text: &str) -> Result<String, String> {
+    fn encode(self, root: &Path, file: &str, text: &str) -> Result<String, String> {
         match self {
             Self::Scene => {
                 let name = file
@@ -76,6 +107,7 @@ impl Editor {
                 tools_core::quest::serialize(&tools_core::quest::parse(text.as_bytes())?)
             }
             Self::Formation => tools_core::formation::normalize(text, true, true),
+            _ => master::encode(root, self, text),
         }
     }
 }
@@ -96,7 +128,15 @@ impl Document {
         }
         let bytes = read::read_at(root, file, write::MAX_WRITE).map_err(|e| e.to_string())?;
         let hash = read::digest(&bytes);
-        let text = String::from_utf8(bytes).map_err(|e| e.to_string())?;
+        let text = if master::name(editor).is_some() {
+            tools_core::csv::decode(
+                &bytes,
+                editor == Editor::Character,
+                tools_core::csv::MAX_BYTES,
+            )?
+        } else {
+            String::from_utf8(bytes).map_err(|e| e.to_string())?
+        };
         Ok(Self {
             editor,
             file: file.into(),
@@ -107,19 +147,31 @@ impl Document {
         })
     }
 
+    pub fn writable(&self) -> bool {
+        master::name(self.editor)
+            .is_none_or(|kind| tools_core::tool_catalog::writable_master_path(kind, &self.file))
+    }
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
     pub fn dirty(&self) -> bool {
         self.text != self.original
     }
 
     pub fn validate(&self) -> Result<(), String> {
-        self.editor.encode(&self.file, &self.text).map(|_| ())
+        self.editor
+            .encode(&self.root, &self.file, &self.text)
+            .map(|_| ())
     }
 
     pub fn save(&mut self, stamp: &str) -> Result<(), String> {
         if self.editor == Editor::Scene {
             return Err("Scene resource validation is not yet connected to native save".into());
         }
-        let content = self.editor.encode(&self.file, &self.text)?;
+        if !self.writable() {
+            return Err("Read-only source file".into());
+        }
+        let content = self.editor.encode(&self.root, &self.file, &self.text)?;
         let result = write::atomic_write(
             &self.root,
             &self.file,
