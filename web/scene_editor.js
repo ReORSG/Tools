@@ -3526,19 +3526,43 @@ const SceneStudio=(()=>{
   const record=e.item,group=e.group,scrollNames=Object.keys(scrollGroups());
   const doc=state.doc,baseline=JSON.stringify(doc.data);
   const refs=normalized().filter(x=>x.key!==e.key).map(x=>x.ref);
+  const originalLayers=drawnEntries(normalized());
   const rawEvents=(record.events||[]),eventNames={hide:'アセット非表示',show:'アセット追加表示（新規素材）',show_existing:'アセット追加表示（既存配置）',show_scroll_group:'グループ表示',hide_scroll_group:'グループ非表示',toggle_scroll_group:'グループ表示切替'};
   let events=clone(rawEvents);
   const transitionMarkup=group==='button'?actionInputMarkup(record.se,record.transition):
     `<div class="field"><label for="scene-action-se">SE（登録名）</label><select id="scene-action-se">${soundOptions(record.se||'')}</select></div><p class="muted">${record.group?'排他トグル：'+esc(record.group):'独立トグル'}（所属の変更は「排他トグル設定」から行います）</p>`;
   const types=group==='button'?['show_scroll_group','hide_scroll_group','toggle_scroll_group']:['hide','show','show_existing','show_scroll_group'];
-  modal('ボタンの動作：'+e.name,transitionMarkup+`<h3>イベント一覧</h3><div id="scene-action-list"></div><div class="field-row"><select id="scene-add-type" aria-label="イベントの種類">${types.map(t=>`<option value="${t}">${eventNames[t]}</option>`).join('')}</select><select id="scene-add-target" aria-label="対象アセットまたはグループ"></select><button type="button" class="btn mini secondary" id="scene-action-add">追加</button></div>${group==='toggle button'?`<p id="scene-existing-event-help" class="muted" hidden>既存配置から選択します。表示可能な登録元トグルのいずれかがONのとき表示され、すべてOFFになると非表示になります。非表示イベントとスクロールの表示制約も適用されます。</p><div id="scene-event-source" hidden>${staticSourceMarkup('scene-event-file','scene-event-asset')}</div>`:''}`,host=>{
+  const eventDraft=()=>{
+   const next=clone(doc.data);groupData(next,group)[e.name].events=clone(events);return next;
+  };
+  modal('ボタンの動作：'+e.name,transitionMarkup+`<h3>イベント一覧</h3><div id="scene-action-list"></div><div class="field-row"><select id="scene-add-type" aria-label="イベントの種類">${types.map(t=>`<option value="${t}">${eventNames[t]}</option>`).join('')}</select><select id="scene-add-target" aria-label="対象アセットまたはグループ"></select><button type="button" class="btn mini secondary" id="scene-action-add">追加</button></div>${group==='toggle button'?`<p id="scene-existing-event-help" class="muted" hidden>既存配置から選択します。表示可能な登録元トグルのいずれかがONのとき表示され、すべてOFFになると非表示になります。非表示イベントとスクロールの表示制約も適用されます。</p><div id="scene-event-source" hidden>${staticSourceMarkup('scene-event-file','scene-event-asset')}</div>`:''}`,async host=>{
    if(state.doc!==doc||JSON.stringify(doc.data)!==baseline)throw Error('編集中にシーンが変更されました。動作・イベントを開き直してください。');
    const se=host.querySelector('#scene-action-se').value;
    if(se&&!Object.hasOwn(state.doc.data.assets?.se||{},se))throw Error('SEを先に音声素材へ登録してください。');
    const action=group==='button'?readAction(host):{se,transition:null};
-   mutate(d=>{const r=groupData(d,group)[e.name];if(action.se)r.se=action.se;else delete r.se;
+   const submitted=JSON.stringify(events),actionInput=host.querySelector('#scene-action-se');
+   const current=()=>actionInput.isConnected&&state.doc===doc&&JSON.stringify(doc.data)===baseline&&JSON.stringify(events)===submitted&&actionInput.value===se;
+   let next=eventDraft();
+   if(group==='toggle button'&&JSON.stringify(rawEvents.filter(event=>event.type==='show'))!==JSON.stringify(events.filter(event=>event.type==='show'))){
+    const layers=await api('/api/scene/plan-event-layers',{
+     previous:originalLayers.map(entry=>entry.ref),draft:drawnEntries(readEntries(next)).map(entry=>entry.ref)
+    },{quiet:true});
+    if(!current())return false;
+    const removedRefs=new Set(layers.removed),removed=originalLayers.filter(entry=>entry.eventChild&&removedRefs.has(entry.ref));
+    if(removed.length||layers.added){
+     if(removed.length){next=(await planDeletion(doc.data,removed)).next;if(!current())return false;groupData(next,group)[e.name].events=clone(events);}
+     const entries=drawnEntries(readEntries(next)),byRef=new Map(entries.map(entry=>[entry.ref,entry]));
+     const ordered=layers.ordered.map(reference=>byRef.get(reference));
+     if(ordered.some(entry=>!entry))throw Error('追加表示のレイヤーを確定できませんでした。');
+     next.asset_order=ordered.filter(entry=>!entry.eventChild).map(entry=>entry.ref);
+     ordered.forEach((entry,index)=>{if(entry.eventChild)entry.eventAsset.layer=index;});
+    }
+   }
+   if(!current())return false;
+   const r=groupData(next,group)[e.name];if(action.se)r.se=action.se;else delete r.se;
     if(group==='button'){if(action.transition)r.transition=action.transition;else delete r.transition}
-    if(events.length)r.events=clone(events);else delete r.events;});return true;
+   if(!events.length)delete r.events;
+   mutate(d=>Object.assign(d,next));return true;
   },'適用');
   const host=$('#modal-host');if(group==='button')attachTransitionEditor(host,record.transition);
   const list=host.querySelector('#scene-action-list'),type=host.querySelector('#scene-add-type'),target=host.querySelector('#scene-add-target');
@@ -3567,10 +3591,12 @@ const SceneStudio=(()=>{
    try{const t=type.value,to=target.value;
    if(t==='show'){
     const source=await readEventSource();
-    if(!addEvent.isConnected||type.value!==t)return;
-    const name='popup_'+(events.length+1);
-    events.push({type:'show',asset:{group:'image',name,layer:normalized().length+events.length,
-     data:{...source,px:0,py:0,sx:1,sy:1,rotate:0},critical:false,prefetch:false}});
+    if(!addEvent.isConnected||type.value!==t||state.doc!==doc||JSON.stringify(doc.data)!==baseline)return;
+    const submitted=JSON.stringify(events);
+    const event=await api('/api/scene/plan-show-image',{references:drawnEntries(readEntries(eventDraft())).map(entry=>entry.ref),
+     previous:originalLayers.map(entry=>entry.ref),event_count:events.length,source},{quiet:true});
+    if(!addEvent.isConnected||type.value!==t||state.doc!==doc||JSON.stringify(doc.data)!==baseline||JSON.stringify(events)!==submitted)return;
+    events.push(event);
    }else if(TARGET_EVENTS.has(t)){
     if(!refs.includes(to))throw Error('対象アセットを選択してください。');
     if(t==='show_existing'&&events.some(event=>event.type===t&&event.target===to))throw Error('この既存アセットは登録済みです。');

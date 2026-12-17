@@ -30,6 +30,71 @@ pub fn insert_root(input: &str) -> Result<String, String> {
     Ok(serde_json::json!({"record": inserted.data, "asset_order": next.asset_order}).to_string())
 }
 
+pub fn plan_show_image(input: &str) -> Result<String, String> {
+    let request = scene_logic::json::parse_value(input)?;
+    let references: Vec<String> = serde_json::from_value(request["references"].clone())
+        .map_err(|_| "Invalid draft asset references")?;
+    let previous: Vec<String> = serde_json::from_value(request["previous"].clone())
+        .map_err(|_| "Invalid original asset references")?;
+    let events = request["event_count"]
+        .as_u64()
+        .ok_or("Invalid event count")?;
+    scene_logic::document::image_source(&request["source"], PathUse::Authoring, false)
+        .map_err(|error| format!("{error:?}"))?;
+    let mut source = request["source"]
+        .as_object()
+        .cloned()
+        .ok_or("Invalid image source")?;
+    let taken: BTreeSet<_> = references
+        .iter()
+        .chain(&previous)
+        .map(|reference| AssetRef::parse(reference).ok_or("Invalid draft asset reference"))
+        .collect::<Result<_, _>>()?;
+    let start = events.checked_add(1).ok_or("Event count exhausted")?;
+    let end = start
+        .checked_add(u64::try_from(taken.len()).map_err(|_| "Too many draft assets")?)
+        .ok_or("Event count exhausted")?;
+    let name = (start..=end)
+        .map(|number| format!("popup_{number}"))
+        .find(|name| {
+            AssetRef::new(Kind::Image, name).is_some_and(|reference| !taken.contains(&reference))
+        })
+        .ok_or("No available embedded image name")?;
+    for (key, value) in [("px", 0), ("py", 0), ("sx", 1), ("sy", 1), ("rotate", 0)] {
+        source.insert(key.into(), value.into());
+    }
+    Ok(serde_json::json!({"type":"show","asset":{"group":"image","name":name,"layer":references.len(),
+        "data":source,"critical":false,"prefetch":false}}).to_string())
+}
+
+pub fn plan_event_layers(input: &str) -> Result<String, String> {
+    let (previous, draft): (Vec<String>, Vec<String>) = scene_logic::json::parse(input)?;
+    let previous_refs: BTreeSet<_> = previous.iter().map(String::as_str).collect();
+    let draft_refs: BTreeSet<_> = draft.iter().map(String::as_str).collect();
+    if draft_refs.len() != draft.len() || previous_refs.len() != previous.len() {
+        return Err("追加表示のアセット名が重複しています。".into());
+    }
+    let removed: Vec<_> = previous
+        .iter()
+        .filter(|reference| !draft_refs.contains(reference.as_str()))
+        .collect();
+    let added: Vec<_> = draft
+        .iter()
+        .filter(|reference| !previous_refs.contains(reference.as_str()))
+        .collect();
+    // Changing event registration order must not move existing visual layers.
+    // New children append above the surviving layers in their draft order.
+    let ordered: Vec<_> = previous
+        .iter()
+        .filter(|reference| draft_refs.contains(reference.as_str()))
+        .chain(added.iter().copied())
+        .collect();
+    Ok(
+        serde_json::json!({"removed":removed,"added": !added.is_empty(),"ordered":ordered})
+            .to_string(),
+    )
+}
+
 pub fn edit_root_loading(input: &str) -> Result<String, String> {
     let request = scene_logic::json::parse_value(input)?;
     let mut scene = SceneDocument::from_value(request["document"].clone(), None)?;

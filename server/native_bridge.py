@@ -35,6 +35,8 @@ WRITE_OPERATIONS = frozenset({
     '/api/scene/convert-root',
     '/api/scene/duplicate-root',
     '/api/scene/insert-root',
+    '/api/scene/plan-show-image',
+    '/api/scene/plan-event-layers',
     '/api/scene/edit-root-loading',
     '/api/scene/set-toggle-initial',
     '/api/scene/edit-audio-registration',
@@ -635,6 +637,16 @@ class NativeBridge:
             obj = _obj(data)
             _require(set(obj) == {'document', 'reference', 'record'}, '追加の入力項目が不正です。')
             return scene_logic.call('insert-root', obj)
+        if operation == '/api/scene/plan-show-image':
+            from . import scene_logic
+            obj = _obj(data)
+            _require(set(obj) == {'references', 'previous', 'event_count', 'source'}, '追加表示の入力項目が不正です。')
+            return scene_logic.call('plan-show-image', obj)
+        if operation == '/api/scene/plan-event-layers':
+            from . import scene_logic
+            obj = _obj(data)
+            _require(set(obj) == {'previous', 'draft'}, '追加表示のレイヤー入力項目が不正です。')
+            return scene_logic.call('plan-event-layers', [obj['previous'], obj['draft']])
         if operation == '/api/scene/edit-root-loading':
             from . import scene_logic
             obj = _obj(data)
