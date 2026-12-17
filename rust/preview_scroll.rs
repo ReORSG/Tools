@@ -3,16 +3,10 @@ use crate::preview_geometry::{
 };
 use crate::scroll_policy::command_changes;
 use scene_logic::drawing::{ContentBounds, Rect};
-use scene_logic::geometry::SCENE_HEIGHT;
-use scene_logic::scroll::{ScrollPosition, ScrollViewport};
+use scene_logic::scroll::{ScrollPosition, ScrollViewport, last_scroll_target, wheel_delta};
 use serde_json::{Value, json};
 use std::cell::Cell;
 use std::cell::RefCell;
-
-const LINE_PIXELS: f64 = 16.0;
-const WHEEL_STEP_PIXELS: f64 = 120.0;
-const WHEEL_STEP_LIMIT: f64 = 3.0;
-const WORLD_UNITS_PER_STEP: f64 = 56.0;
 
 #[derive(Clone, Copy)]
 struct ScrollGeometry {
@@ -86,20 +80,19 @@ pub extern "C" fn scroll_pick(x: f64, y: f64) -> i32 {
         let Ok(groups) = serde_json::from_slice::<Vec<Value>>(bytes) else {
             return -1;
         };
-        // The last visible authored group that contains the pointer is picked.
-        groups
-            .iter()
-            .rposition(|group| {
-                scroll_candidate(group)
-                    .and_then(|rect| view.surface_clip(Some(rect)))
-                    .is_some_and(|clip| clip.contains([x, y]))
-            })
-            .and_then(|index| i32::try_from(index).ok())
-            .unwrap_or(-1)
+        last_scroll_target(
+            view,
+            [x, y],
+            groups.iter().enumerate().filter_map(|(index, group)| {
+                scroll_candidate(group).map(|viewport| (index, viewport))
+            }),
+        )
+        .and_then(|index| i32::try_from(index).ok())
+        .unwrap_or(-1)
     })
 }
 
-fn scroll_candidate(group: &Value) -> Option<Rect> {
+fn scroll_candidate(group: &Value) -> Option<ScrollViewport> {
     if group[0] != true {
         return None;
     }
@@ -108,38 +101,16 @@ fn scroll_candidate(group: &Value) -> Option<Rect> {
         [group[3].as_f64()?, group[4].as_f64()?],
         [false; 2],
     )
-    .map(|viewport| viewport.rect)
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn scroll_wheel(dx: f64, dy: f64, mode: u32, shift: u32, axes: u32) -> u32 {
     WHEEL.set([0.0; 2]);
-    if !dx.is_finite() || !dy.is_finite() {
+    let Some(delta) = wheel_delta([axes & 1 != 0, axes & 2 != 0], [dx, dy], mode, shift != 0)
+    else {
         return 0;
-    }
-    let vertical = axes & 2 != 0;
-    let horizontal = axes & 1 != 0 && (shift != 0 || !vertical || (dy == 0.0 && dx != 0.0));
-    if !horizontal && !vertical {
-        return 0;
-    }
-    let raw = if horizontal && dx != 0.0 { dx } else { dy };
-    let pixels_per_unit = match mode {
-        1 => LINE_PIXELS,
-        2 => SCENE_HEIGHT,
-        _ => 1.0,
     };
-    // World delta = clamp(-DOM delta in pixels / pixels per step, ±3) × world units per step.
-    let steps =
-        (-raw * pixels_per_unit / WHEEL_STEP_PIXELS).clamp(-WHEEL_STEP_LIMIT, WHEEL_STEP_LIMIT);
-    let delta = steps * WORLD_UNITS_PER_STEP;
-    if delta == 0.0 {
-        return 0;
-    }
-    WHEEL.set(if horizontal {
-        [delta, 0.0]
-    } else {
-        [0.0, delta]
-    });
+    WHEEL.set(reverse_scroll_x(delta).map(|offset| if offset == 0.0 { 0.0 } else { offset }));
     1
 }
 
@@ -157,23 +128,18 @@ pub extern "C" fn scroll_apply_wheel(x: f64, y: f64) -> u32 {
     let Some(current) = preview_scroll_position(geometry.viewport, [x, y]) else {
         return 0;
     };
-    let Some(view) = preview_viewport() else {
-        return 0;
-    };
     let delta = WHEEL.get();
     if delta == [0.0; 2] {
         return 0;
     }
-    let Some(next) = geometry
-        .viewport
-        .wheel(current, view, reverse_scroll_x(delta))
-    else {
+    let Some(next) = geometry.viewport.move_offset(
+        current,
+        reverse_scroll_x(delta),
+        geometry.content.rect().ok().flatten(),
+    ) else {
         return 0;
     };
-    let next = geometry
-        .viewport
-        .clamp(next, geometry.content.rect().ok().flatten())
-        .offset();
+    let next = next.offset();
     let next = reverse_scroll_x(next);
     if (next[0] - x).abs() + (next[1] - y).abs() < 1e-7 {
         return 0;
