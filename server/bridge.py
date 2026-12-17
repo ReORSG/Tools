@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from engines.json_encoding import compact_json_bytes
 
-import io
 import json
 from threading import RLock
 from collections import OrderedDict
@@ -148,9 +147,8 @@ def preview_motion(path: Path, root: Path, armature: str, motion: str, frame: in
         lambda part,w,h: viewer_core.sprite_pixel_to_screen(part,w,h,1.0,(0,0)))
     if image is None:
         image,_=viewer_core.render_armature(model,movement,actual_frame,width,height,1.0,(0,0),bone_draws=draws)
-    out=io.BytesIO()
-    image.save(out,'PNG')
-    return out.getvalue()
+    from .raster_bridge import encode_png
+    return encode_png(image)
 
 
 def inspect_atlas(path: Path) -> dict:
@@ -171,9 +169,8 @@ def atlas_png(path: Path) -> bytes:
         raise ValueError('画像の画素数が上限を超えています。')
     image=image.copy()
     image.thumbnail((2400,2400))
-    output=io.BytesIO()
-    image.save(output,'PNG')
-    return output.getvalue()
+    from .raster_bridge import encode_png
+    return encode_png(image)
 
 def sprite_png(path: Path, name: str, max_side: int=420) -> bytes:
     from .scene_atlas import restore_sprite
@@ -182,8 +179,8 @@ def sprite_png(path: Path, name: str, max_side: int=420) -> bytes:
     if frame is None:raise ValueError('スプライトが見つかりません。')
     image=restore_sprite(atlas.image,frame)
     image.thumbnail((max_side,max_side))
-    out=io.BytesIO();image.save(out,'PNG')
-    return out.getvalue()
+    from .raster_bridge import encode_png
+    return encode_png(image)
 
 
 def quest_serialize(document: dict) -> tuple[bytes,list[dict]]:

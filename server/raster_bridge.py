@@ -8,3 +8,21 @@ def compose(dimensions, sources, patches):
                        sources=[image.size for image in sources], patches=patches,
                        content=b''.join(image.convert('RGBA').tobytes() for image in sources))
     return Image.frombytes('RGBA', tuple(dimensions), pixels)
+
+
+def decode(content, *, metadata_only=False, particle=False):
+    metadata, pixels = invoke('image_decode', ROOT, content=content, metadata_only=metadata_only, particle=particle)
+    size = (metadata['width'], metadata['height'])
+    return size if metadata_only else Image.frombytes('RGBA', size, pixels)
+
+
+def open_image(path, *, metadata_only=False):
+    with path.open('rb') as file:
+        content = file.read(160_000_001)
+    return decode(content, metadata_only=metadata_only)
+
+
+def encode_png(image):
+    _, pixels = invoke('image_encode', ROOT, dimensions=image.size,
+                       content=image.convert('RGBA').tobytes())
+    return pixels

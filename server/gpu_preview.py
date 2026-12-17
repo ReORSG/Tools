@@ -1,7 +1,6 @@
-"""Single-worker OpenGL 3.3 preview path with deterministic CPU fallback.
+"""Single-worker Rust GPU preview path with deterministic CPU fallback.
 
-GPU renderer comes from the user-provided Cocos Studio viewer. The OpenGL context
-must never cross threads; all rendering and resource release happens on one worker.
+Sprite geometry is supplied by the editor; native GPU rendering runs on one worker.
 GPU output is read back as PNG for the HTTP-free WebView bridge. Scene v2 UI
 rendering is separate and may use a CPU renderer.
 """
@@ -11,14 +10,16 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Lock
 from typing import Callable
 from PIL import Image
-from engines.motion.animation import viewer_core
+import json
+import subprocess
+from .storage_bridge import binary_path, CREATE_FLAGS
 
 _ENGINE = ThreadPoolExecutor(max_workers=1, thread_name_prefix='motion_gl')
 _LOCK = Lock()
 _STATUS = {'mode': 'pending', 'reason': 'まだ描画していません。'}
-_RENDERER = None
 _BROKEN = False
 _CLOSED = False
+_PROCESS = None
 
 
 def _set_status(mode: str, reason: str) -> None:
@@ -31,29 +32,75 @@ def status() -> dict:
         return dict(_STATUS)
 
 
+def _stop_process():
+    global _PROCESS
+    process, _PROCESS = _PROCESS, None
+    if process is not None:
+        if process.poll() is None:
+            process.kill()
+        process.wait()
+
+
+def _native_render(width, height, metadata, pixels):
+    global _PROCESS
+    size = len(metadata) + sum(map(len, pixels))
+    if size > 100 * 1024 * 1024:
+        raise ValueError('GPU request exceeds limit')
+    if _PROCESS is None or _PROCESS.poll() is not None:
+        _PROCESS = subprocess.Popen((str(binary_path()), '--gpu-worker'), stdin=subprocess.PIPE,
+                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                    creationflags=CREATE_FLAGS)
+    process = _PROCESS
+    header = json.dumps({'dimensions': (width, height), 'metadata_size': len(metadata),
+                         'content_size': size}, separators=(',', ':')).encode('utf-8') + b'\n'
+    process.stdin.write(header)
+    process.stdin.write(metadata)
+    for data in pixels:
+        process.stdin.write(data)
+    process.stdin.flush()
+    response = process.stdout.readline(65536)
+    if not response:
+        _stop_process()
+        raise ValueError('GPU worker exited without a response')
+    reply = json.loads(response)
+    if not reply.get('ok'):
+        raise ValueError(reply.get('error', 'GPU worker failed'))
+    expected = width * height * 4
+    if reply['data']['size'] != expected:
+        _stop_process()
+        raise ValueError('Invalid GPU framebuffer size')
+    rgba = process.stdout.read(expected)
+    if len(rgba) != expected:
+        _stop_process()
+        raise ValueError('Incomplete GPU framebuffer')
+    return rgba
+
+
 def _work(items: list, width: int, height: int, transform: Callable):
-    global _RENDERER, _BROKEN
-    if _BROKEN:
+    global _BROKEN
+    if _BROKEN or _CLOSED:
         return None
-    if _RENDERER is None:
-        try:
-            _RENDERER = viewer_core.GPUArmatureRenderer(max_cache_bytes=96*1024*1024)
-        except Exception as exc:
-            _BROKEN = True
-            _set_status('cpu', f'OpenGLコンテキストを作成できません: {str(exc)[:180]}')
-            return None
     try:
-        result = _RENDERER.render(items, width, height, transform, transparent_background=True)
-        _set_status('gpu', 'OpenGLによるSprite描画（画面転送時にPNGへ変換）')
-        return result
-    except (ValueError, RuntimeError) as exc:
-        # Unsupported blend factors can vary by Sprite. Do not disable the whole
-        # GPU backend for a per-frame incompatibility.
-        _set_status('cpu', f'このフレームはCPU描画に切り替えました: {str(exc)[:180]}')
-        return None
-    except Exception as exc:
-        _BROKEN = True
-        _set_status('cpu', f'GPU描画処理を利用できません: {str(exc)[:180]}')
+        entries = []
+        pixels = []
+        for item in items:
+            if item.image is None:
+                continue
+            affine = transform(item, width, height)
+            a, b, c, d, _, _ = affine
+            if abs(a * d - b * c) < 1e-10:
+                continue
+            entries.append({'size': item.image.size, 'affine': affine,
+                            'tint': item.tint, 'blend': item.blend})
+            pixels.append(item.image.convert('RGBA').tobytes())
+        metadata = json.dumps(entries, separators=(',', ':'), allow_nan=False).encode('utf-8')
+        rgba = _native_render(width, height, metadata, pixels)
+        _set_status('gpu', 'Rust GPUによるSprite描画')
+        return Image.frombytes('RGBA', (width, height), rgba)
+    except (ValueError, OSError) as exc:
+        _set_status('cpu', f'GPU描画要求をCPUへ切り替えました: {str(exc)[:180]}')
+        if 'No compatible GPU adapter' in str(exc):
+            _BROKEN = True
         return None
 
 
@@ -63,6 +110,7 @@ def render(items: list, width: int, height: int, transform: Callable) -> Image.I
     try:
         return _ENGINE.submit(_work, items, width, height, transform).result(timeout=10.0)
     except Exception as exc:
+        _stop_process()
         _set_status('cpu', f'GPU描画要求が完了しませんでした: {str(exc)[:180]}')
         return None
 
@@ -72,13 +120,5 @@ def close() -> None:
     if _CLOSED:
         return
     _CLOSED = True
-    def release():
-        global _RENDERER
-        if _RENDERER is not None:
-            _RENDERER.close()
-            _RENDERER = None
-    try:
-        _ENGINE.submit(release).result(timeout=5)
-    except Exception:
-        pass
+    _stop_process()
     _ENGINE.shutdown(wait=False, cancel_futures=True)

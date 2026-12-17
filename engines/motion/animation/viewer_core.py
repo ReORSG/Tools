@@ -305,10 +305,8 @@ def _decode_atlas_image(value: bytes) -> Image.Image:
     if len(value) > EMBEDDED_TEXTURE_MAX_BYTES:
         raise ValueError("埋め込み画像が大きすぎます")
     value = _inflate_embedded_texture(value)
-    with Image.open(io.BytesIO(value)) as decoded:
-        if decoded.width * decoded.height > MAX_TEXTURE_PIXELS:
-            raise ValueError("埋め込み画像の画素数が上限を超えています")
-        return decoded.convert("RGBA")
+    from server.raster_bridge import decode
+    return decode(value)
 
 
 def prepare_atlas_geometry(raw_frames: Any) -> AtlasGeometry:
@@ -355,11 +353,8 @@ def load_atlas(
         texture_path = choose_atlas_texture(plist_path, metadata, image_path, image_names, runtime=runtime)
         if observed_files is not None:
             observed_files.add(texture_path)
-        with Image.open(texture_path) as source:
-            width, height = source.size
-            if width * height > MAX_TEXTURE_PIXELS:
-                raise ValueError(f"画像の画素数が上限を超えています ({MAX_TEXTURE_PIXELS:,} pixels)")
-            image = source.convert("RGBA")
+        from server.raster_bridge import open_image
+        image = open_image(texture_path)
     from server.scene_atlas import restoration_plans
 
     parsed: list[Frame] = []
@@ -588,12 +583,8 @@ def _asset_file(base: Path, value: str) -> Optional[Path]:
 
 
 def _load_limited_image(path: Path) -> Image.Image:
-    with Image.open(path) as img:
-        if img.width * img.height > MAX_TEXTURE_PIXELS:
-            raise ValueError(f"画像が大きすぎます: {path.name}")
-        return img.convert('RGBA')
-
-
+    from server.raster_bridge import open_image
+    return open_image(path)
 
 
 def decode_particle_embedded_image(encoded: str | bytes) -> Image.Image:
@@ -603,15 +594,8 @@ def decode_particle_embedded_image(encoded: str | bytes) -> Image.Image:
     try:
         compressed = base64.b64decode(encoded, validate=True) if isinstance(encoded, str) else encoded
         content = _inflate_embedded_texture(compressed)
-        with Image.open(io.BytesIO(content)) as image:
-            if image.width * image.height > MAX_TEXTURE_PIXELS:
-                raise ValueError('パーティクル画像が大きすぎます')
-            # Particle Designer and older Cocos Studio emitters may embed
-            # TIFF pixel data while declaring a .png textureFileName.
-            # Check the decoded image's actual container, not the filename.
-            if image.format not in ('PNG', 'TIFF'):
-                raise ValueError(f'未対応のパーティクル内蔵画像形式: {image.format}')
-            return image.convert('RGBA')
+        from server.raster_bridge import decode
+        return decode(content, particle=True)
     except (ValueError, OSError, TypeError,
             UnidentifiedImageError) as exc:
         raise ValueError(f'パーティクル内蔵画像を復元できません: {exc}') from exc
@@ -1710,13 +1694,20 @@ def render_armature(model: ArmatureModel, movement: MovementDef, frame: float,
     # Opaque GUI output matches the GPU framebuffer for additive sprites.
     # PNG export preserves the transparent background by default.
     bg = CANVAS_BACKGROUND + (255,) if opaque_background else (0,0,0,0)
-    output = Image.new('RGBA', (width,height), bg)
     placed = compose_pose(model, movement, frame, hidden, hair_layer, bone_draws=bone_draws)
+    output = None
+    if not opaque_background and resample == RESAMPLE_BILINEAR:
+        from server import gpu_preview
+        output = gpu_preview.render(placed, width, height,
+            lambda part, w, h: sprite_pixel_to_screen(part, w, h, scale, camera,
+                                                     flip_uv_y, flip_screen_y, flip_uv_x))
+    if output is None:
+        output = Image.new('RGBA', (width,height), bg)
+        for item in placed:
+            _draw_affine_sprite(output,item,scale,camera,
+                                flip_uv_y=flip_uv_y,flip_screen_y=flip_screen_y,
+                                flip_uv_x=flip_uv_x,resample=resample)
     polys = []
-    for item in placed:
-        _draw_affine_sprite(output,item,scale,camera,
-                            flip_uv_y=flip_uv_y,flip_screen_y=flip_screen_y,
-                            flip_uv_x=flip_uv_x,resample=resample)
     overlay = ImageDraw.Draw(output,'RGBA')
     y_direction = 1.0 if flip_screen_y else -1.0
     for item in placed:
@@ -1733,225 +1724,7 @@ def render_armature(model: ArmatureModel, movement: MovementDef, frame: float,
     return output, polys
 
 
-# ---- GPU implementation (included in this file; no sidecar .py needed) ----
-"""Integrated ModernGL renderer for the standalone viewer.
-
-The caller owns pose evaluation and the Tk window. This module draws sprite
-quadrilaterals using OpenGL, not Pillow's per-sprite affine rasterization.
-The framebuffer is read back for Tkinter display (the unavoidable CPU copy in
-this mixed Tk/GL design). The static atlas sprites are uploaded only once.
-Requires moderngl 5.8+ and a working OpenGL 3.3 context.
-"""
-
-from collections import OrderedDict
-from struct import pack
-from typing import Any, Callable, Iterable, Optional
-
-from PIL import Image
-
-# Distinct cap from Pillow atlas validation; bounds the GPU upload cache.
-MAX_GPU_CACHE_BYTES = 256 * 1024 * 1024
-MAX_GPU_VIEW_PIXELS = 12_000_000
-RGBA_COMPONENTS = 4
 CANVAS_BACKGROUND = (36, 40, 51)
-
-VERTEX_SHADER = '''#version 330
-in vec2 in_position;
-in vec2 in_uv;
-out vec2 uv;
-void main() {
-    gl_Position = vec4(in_position, 0.0, 1.0);
-    uv = in_uv;
-}
-'''
-FRAGMENT_SHADER = '''#version 330
-uniform sampler2D tex;
-uniform vec4 sprite_color;
-uniform bool premultiply_source;
-in vec2 uv;
-out vec4 output_color;
-void main() {
-    vec4 texel = texture(tex, uv) * sprite_color;
-    if (premultiply_source) {
-        texel.rgb *= texel.a;
-    }
-    output_color = texel;
-}
-'''
-
-
-def quad_vertices(affine: tuple[float, ...], width: int, height: int,
-                  viewport_width: int, viewport_height: int) -> bytes:
-    """Create OpenGL NDC vertices from Pillow-screen (x right, y down).
-
-    Sprite UV row 0 is the first PIL image row. Raw top-to-bottom PIL rows are
-    uploaded as OpenGL data; OpenGL's v=0 accesses that first supplied row.
-    """
-    a, b, c, d, tx, ty = affine
-    vertices = []
-    for px, py, u, v in (
-        (0.0, 0.0, 0.0, 0.0),
-        (float(width), 0.0, 1.0, 0.0),
-        (0.0, float(height), 0.0, 1.0),
-        (float(width), float(height), 1.0, 1.0),
-    ):
-        sx = a * px + c * py + tx
-        sy = b * px + d * py + ty
-        vertices.extend((2.0 * sx / viewport_width - 1.0,
-                         1.0 - 2.0 * sy / viewport_height, u, v))
-    return pack('16f', *vertices)
-
-
-class GPUArmatureRenderer:
-    """ModernGL off-screen renderer; all GL calls must run on one GUI thread."""
-
-    def __init__(self, max_cache_bytes: int = MAX_GPU_CACHE_BYTES) -> None:
-        try:
-            import moderngl
-        except ImportError as exc:
-            raise RuntimeError('ModernGL がありません。pip install moderngl を実行してください。') from exc
-        self.gl = moderngl
-        self.ctx = moderngl.create_standalone_context(require=330)
-        self.program = self.ctx.program(vertex_shader=VERTEX_SHADER,
-                                        fragment_shader=FRAGMENT_SHADER)
-        self.program['tex'].value = 0
-        self.program['sprite_color'].value = (1.0, 1.0, 1.0, 1.0)
-        self.program['premultiply_source'].value = False
-        self.vertex_buffer = self.ctx.buffer(reserve=16 * 4, dynamic=True)
-        self.vao = self.ctx.vertex_array(
-            self.program, [(self.vertex_buffer, '2f 2f', 'in_position', 'in_uv')]
-        )
-        self.ctx.enable(moderngl.BLEND)
-        # The blend function is reconfigured per sprite from Cocos Studio keys.
-        self.ctx.blend_func = (moderngl.SRC_ALPHA, moderngl.ONE_MINUS_SRC_ALPHA)
-        self._current_blend = BLEND_DEFAULT
-        self._gpu_textures: OrderedDict[tuple[str, int], tuple[Any, int]] = OrderedDict()
-        self._gpu_bytes = 0
-        self._cache_limit = max(4 * 1024 * 1024, int(max_cache_bytes))
-        self._render_texture: Optional[Any] = None
-        self._framebuffer: Optional[Any] = None
-        self._viewport_size = (0, 0)
-        self._closed = False
-
-    @property
-    def cached_textures(self) -> int:
-        return len(self._gpu_textures)
-
-    def clear_textures(self) -> None:
-        for texture, _size in self._gpu_textures.values():
-            texture.release()
-        self._gpu_textures.clear()
-        self._gpu_bytes = 0
-
-    def _texture_for(self, name: str, image: Image.Image) -> Any:
-        key = (name, id(image))
-        entry = self._gpu_textures.get(key)
-        if entry is not None:
-            self._gpu_textures.move_to_end(key)
-            return entry[0]
-        size_bytes = image.width * image.height * RGBA_COMPONENTS
-        if size_bytes > self._cache_limit:
-            raise ValueError(f'GPU キャッシュの制限を超える画像です: {name}')
-        while self._gpu_textures and self._gpu_bytes + size_bytes > self._cache_limit:
-            _, (expired, allocated) = self._gpu_textures.popitem(last=False)
-            expired.release()
-            self._gpu_bytes -= allocated
-        texture = self.ctx.texture((image.width, image.height), RGBA_COMPONENTS,
-                                   image.convert('RGBA').tobytes())
-        texture.filter = (self.gl.LINEAR, self.gl.LINEAR)
-        texture.repeat_x = False
-        texture.repeat_y = False
-        self._gpu_textures[key] = (texture, size_bytes)
-        self._gpu_bytes += size_bytes
-        return texture
-
-    def _resize_viewport(self, width: int, height: int) -> None:
-        if self._viewport_size == (width, height):
-            return
-        if self._framebuffer is not None:
-            self._framebuffer.release()
-            self._framebuffer = None
-        if self._render_texture is not None:
-            self._render_texture.release()
-            self._render_texture = None
-        self._render_texture = self.ctx.texture((width, height), RGBA_COMPONENTS)
-        self._render_texture.filter = (self.gl.NEAREST, self.gl.NEAREST)
-        self._framebuffer = self.ctx.framebuffer(color_attachments=[self._render_texture])
-        self._viewport_size = (width, height)
-
-    def render(self, items: Iterable[Any], width: int, height: int,
-               transform: Callable[[Any, int, int], tuple[float, ...]],
-               *, transparent_background: bool = False) -> Image.Image:
-        """Draw sprites in their supplied Z order using a CPU-defined affine.
-
-        `transform(item, w, h)` supplies the exact same sprite-pixel-to-screen
-        affine as the Pillow renderer. GPU does projection and sampling.
-        """
-        if self._closed:
-            raise RuntimeError('GPU レンダラーは解放済みです')
-        if width <= 0 or height <= 0 or width * height > MAX_GPU_VIEW_PIXELS:
-            raise ValueError('GPU 描画サイズが範囲外です')
-        self._resize_viewport(width, height)
-        framebuffer = self._framebuffer
-        framebuffer.use()
-        if transparent_background:
-            framebuffer.clear(0.0, 0.0, 0.0, 0.0)
-        else:
-            r, g, b = CANVAS_BACKGROUND
-            framebuffer.clear(r / 255.0, g / 255.0, b / 255.0, 1.0)
-        # An RGBA image displayed by Tk requires straight alpha. The GPU uses
-        # a premultiplied RGB framebuffer and unpremultiplies on readback.
-        self._current_blend = None
-        self.ctx.blend_func = (self.gl.SRC_ALPHA, self.gl.ONE_MINUS_SRC_ALPHA)
-        for item in items:
-            sprite = item.image
-            if sprite is None:
-                continue
-            affine = transform(item, width, height)
-            a, b, c, d, _, _ = affine
-            if abs(a * d - b * c) < 1e-10:
-                continue
-            pair = item.blend
-            if pair[0] == 776 or pair[1] == 776:
-                raise ValueError('ModernGL は SRC_ALPHA_SATURATE を扱えないため CPU 描画へ切り替えます')
-            if pair != self._current_blend:
-                src_factor = getattr(self.gl, BLEND_FACTOR_NAMES[pair[0]])
-                dst_factor = getattr(self.gl, BLEND_FACTOR_NAMES[pair[1]])
-                if transparent_background:
-                    # Independent alpha blending keeps coverage independent of
-                    # the source's RGB blend mode (especially for semitransparent art).
-                    self.ctx.blend_func = (src_factor, dst_factor,
-                                           self.gl.ONE, self.gl.ONE_MINUS_SRC_ALPHA)
-                else:
-                    self.ctx.blend_func = (src_factor, dst_factor)
-                self._current_blend = pair
-            self.program['sprite_color'].value = tuple(v / 255.0 for v in item.tint)
-            self.program['premultiply_source'].value = pair[0] == 1
-            texture = self._texture_for(item.image_name, sprite)
-            self.vertex_buffer.write(quad_vertices(affine, sprite.width, sprite.height,
-                                                   width, height))
-            texture.use(location=0)
-            self.vao.render(mode=self.gl.TRIANGLE_STRIP, vertices=4)
-        # Readback is required by Tk PhotoImage. OpenGL bytes begin at bottom.
-        pixels = framebuffer.read(components=RGBA_COMPONENTS, alignment=1)
-        from server.storage_bridge import ROOT, invoke
-        _, pixels = invoke('framebuffer', ROOT, content=pixels,
-                           dimensions=(width, height), transparent=transparent_background)
-        return Image.frombytes('RGBA', (width, height), pixels)
-
-    def close(self) -> None:
-        if self._closed:
-            return
-        self._closed = True
-        self.clear_textures()
-        if self._framebuffer is not None:
-            self._framebuffer.release()
-        if self._render_texture is not None:
-            self._render_texture.release()
-        self.vao.release()
-        self.vertex_buffer.release()
-        self.program.release()
-        self.ctx.release()
 
 
 # UI-family ExportJson parsing and drawing, adapted from scene_ui_editor.

@@ -1,13 +1,12 @@
 """Scene v2 preview raster extraction, based on the supplied scene_ui_editor.pyw.
 
-Pure Python, no GUI or HTTP. The source documents remain untouched. The output is
+Native raster processing with a Python host. The source documents remain untouched. The output is
 only transient RGBA pixels for the WebView canvas. The scene still stores original
 ./assets/... references, never data URLs. UI positions use Cocos Y-up coordinates.
 """
 from __future__ import annotations
 
 import base64
-import io
 import math
 from functools import lru_cache
 from pathlib import Path
@@ -57,16 +56,9 @@ def _load_source_atlas(root: Path, plist: Path, *, decoded=None, geometry=None, 
     return atlas
 
 
-def _source_dimensions(image: Image.Image) -> tuple[int, int]:
-    if image.width * image.height > MAX_SOURCE_PIXELS:
-        raise ValueError('画像の画素数が上限を超えています。')
-    return image.size
-
-
 def window_source_size(root: Path, record: dict, *, suffixes=('.png', '.jpg')) -> tuple[int, int]:
     source = _asset_path(root, record.get('file'), suffixes=suffixes)
-    with Image.open(source) as image:
-        return _source_dimensions(image)
+    return raster_bridge.open_image(source, metadata_only=True)
 
 
 def _source_image(root: Path, record: dict, *, crop: bool = True) -> Image.Image:
@@ -90,9 +82,7 @@ def _source_image(root: Path, record: dict, *, crop: bool = True) -> Image.Image
         from .scene_atlas import restore_sprite
         return restore_sprite(atlas.image, frame)
     source = _asset_path(root, record.get('file'), suffixes=('.png','.jpg','.jpeg','.webp'))
-    with Image.open(source) as decoded:
-        _source_dimensions(decoded)
-        result = decoded.convert('RGBA')
+    result = raster_bridge.open_image(source)
     uv = record.get('uv')
     if crop and uv is not None:
         # Single authoritative numeric contract, equivalent to source Scene GUI.
@@ -352,9 +342,8 @@ def scene_image(root: Path, group: str, record: object, state: str = 'normal', f
     width,height=(world_width,world_height) if group=='animation' else image.size
     if image.width*image.height>MAX_OUTPUT_PIXELS:
         raise ValueError('画像の実寸描画が上限を超えています。画質を下げずに表示を中止しました。')
-    output=io.BytesIO()
-    image.save(output,format='PNG')
-    return {'image':'data:image/png;base64,'+base64.b64encode(output.getvalue()).decode('ascii'),
+    output=raster_bridge.encode_png(image)
+    return {'image':'data:image/png;base64,'+base64.b64encode(output).decode('ascii'),
             'width':width,'height':height,'preview_width':image.width,'preview_height':image.height,
             'approximation': False,
             'bounds': list(bounds) if group=='animation' else None}
