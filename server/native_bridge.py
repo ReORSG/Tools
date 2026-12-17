@@ -35,6 +35,7 @@ WRITE_OPERATIONS = frozenset({
     '/api/scene/convert-root',
     '/api/scene/duplicate-root',
     '/api/scene/insert-root',
+    '/api/scene/set-toggle-initial',
     '/api/scene/edit-audio-registration',
     '/api/scene/insert-exclusive-toggles',
     '/api/scene/delete-assets',
@@ -826,6 +827,11 @@ class NativeBridge:
             obj = _obj(data)
             _require(set(obj) == {'toggles', 'members', 'group', 'initial'}, '排他トグル設定の入力項目が不正です。')
             return scene_logic.call('configure-toggle-group', obj)
+        if operation == '/api/scene/set-toggle-initial':
+            from . import scene_logic
+            obj = _obj(data)
+            _require(set(obj) == {'toggles', 'name', 'default'}, '初期トグル設定の入力項目が不正です。')
+            return scene_logic.call('set-toggle-initial', obj)
         if operation == '/api/scene/edit-scroll-group':
             from . import scene_logic
             obj = _obj(data)

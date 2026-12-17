@@ -14,7 +14,7 @@ const source=fs.readFileSync(path.join(__dirname,'../web/scene_editor.js'),'utf8
 const marker='return {render,reset,readEntries,';
 assert.ok(source.includes(marker));
 const instrumented=source.replace(marker,
- 'return {configureToggleGroup,applyToggleGrouping,syncTogglePreviewConfig,switchPreviewToggle,toggleIsOn,normalized,render,reset,readEntries,');
+ 'return {configureToggleGroup,planToggleInitial,applyToggleGrouping,syncTogglePreviewConfig,switchPreviewToggle,toggleIsOn,normalized,render,reset,readEntries,');
 const documentFor=()=>{
  const toggle=(defaultState,group)=>({default:defaultState,...(group?{group}:{}),
   px:12,py:25,state:{off:{file:'./assets/off.png'},on:{file:'./assets/on.png'}},
@@ -28,8 +28,9 @@ const documentFor=()=>{
 const setup=()=>{
  const doc=documentFor();
  const api=(operation,request)=>{
-  assert.equal(operation,'/api/scene/configure-toggle-group');
-  return JSON.parse(execFileSync('cargo',['run','--quiet','--offline','--locked','--','configure-toggle-group'],{
+  const command={'/api/scene/configure-toggle-group':'configure-toggle-group','/api/scene/set-toggle-initial':'set-toggle-initial'}[operation];
+  assert.ok(command);
+  return JSON.parse(execFileSync('cargo',['run','--quiet','--offline','--locked','--',command],{
    cwd:path.join(__dirname,'..'),input:JSON.stringify(request),encoding:'utf8'
   }));
  };
@@ -93,6 +94,20 @@ test('invalid configuration is atomic',async()=>{
   await assert.rejects(configure(doc,names,group,initial));
   assert.equal(JSON.stringify(doc),before);
  }
+});
+test('inspector initial selection changes only the requested group or independent toggle',async()=>{
+ const {doc,editor,items}=setup();
+ const before=withoutGrouping(doc);
+ const select=async(name,next)=>editor.applyToggleGrouping(doc,await editor.planToggleInitial(doc,name,next));
+ await select('e','on');
+ assert.equal(items.c.default,'off');assert.equal(items.d.default,'off');assert.equal(items.e.default,'on');
+ assert.equal(items.f.default,'on');assert.equal(items.a.default,'on');
+ const selected=JSON.stringify(doc);
+ await assert.rejects(select('e','off'));
+ assert.equal(JSON.stringify(doc),selected);
+ await select('d','off');assert.equal(JSON.stringify(doc),selected);
+ await select('a','off');assert.equal(items.a.default,'off');assert.equal(items.b.default,'on');
+ assert.deepEqual(withoutGrouping(doc),before);checkGroups(items);
 });
 test('preview resets affected groups on edits and undo/redo snapshots only',async()=>{
  const {doc,context,configure,click,isOn}=setup();

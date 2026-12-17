@@ -218,6 +218,7 @@ fn run() -> io::Result<()> {
                     .map_err(|error| error.to_string())
             }),
         Some("configure-toggle-group") => toggle_group::configure(&input),
+        Some("set-toggle-initial") => toggle_group::initial(&input),
         None | Some("upgrade-scene") => {
             scene_logic::migration::upgrade_document_with_limit(&input, limit)
                 .map(|(document, _)| document.to_string())

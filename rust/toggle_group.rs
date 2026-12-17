@@ -1,4 +1,5 @@
 use scene_logic::document::{SceneDocument, ToggleGrouping};
+use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
 struct ProjectedToggle<'a> {
@@ -10,16 +11,50 @@ struct ProjectedToggle<'a> {
 
 pub fn configure(input: &str) -> Result<String, String> {
     let request = scene_logic::json::parse_value(input)?;
+    configure_request(&request)
+}
+
+pub fn initial(input: &str) -> Result<String, String> {
+    let request = scene_logic::json::parse_value(input)?;
     let items = request["toggles"]
         .as_array()
         .ok_or("InvalidToggleRegistry")?;
-    let mut names = BTreeMap::new();
-    for (index, item) in items.iter().enumerate() {
-        let name = item[0].as_str().ok_or("InvalidToggleName")?;
-        if !item[1].is_object() || names.insert(name, index).is_some() {
-            return Err("InvalidToggleRegistry".into());
-        }
+    let name = request["name"].as_str().ok_or("InvalidToggleName")?;
+    let next = request["default"]
+        .as_str()
+        .filter(|value| matches!(*value, "on" | "off"))
+        .ok_or("InvalidInitial")?;
+    let names = registry_names(items)?;
+    let index = *names.get(name).ok_or("InvalidToggleName")?;
+    let record = &items[index][1];
+    let group = record["group"].as_str().unwrap_or_default();
+    if group.is_empty() || (next == "off" && record["default"] != "on") {
+        return Ok(if record["default"] == next {
+            "[]".into()
+        } else {
+            serde_json::json!([[index, "default", next]]).to_string()
+        });
     }
+    if next == "off" {
+        return Err(
+            "排他トグルでは必ず1つをONにします。別のトグルをONに切り替えてください。".into(),
+        );
+    }
+    let members: Vec<_> = items
+        .iter()
+        .filter(|item| item[1]["group"] == group)
+        .map(|item| &item[0])
+        .collect();
+    configure_request(
+        &serde_json::json!({"toggles": items, "members": members, "group": group, "initial": name}),
+    )
+}
+
+fn configure_request(request: &Value) -> Result<String, String> {
+    let items = request["toggles"]
+        .as_array()
+        .ok_or("InvalidToggleRegistry")?;
+    let names = registry_names(items)?;
     let selected = request["members"]
         .as_array()
         .ok_or("InvalidMembers")?
@@ -114,6 +149,17 @@ pub fn configure(input: &str) -> Result<String, String> {
         &survivor_counts,
         initial.is_some(),
     ))
+}
+
+fn registry_names(items: &[Value]) -> Result<BTreeMap<&str, usize>, String> {
+    let mut names = BTreeMap::new();
+    for (index, item) in items.iter().enumerate() {
+        let name = item[0].as_str().ok_or("InvalidToggleName")?;
+        if !item[1].is_object() || names.insert(name, index).is_some() {
+            return Err("InvalidToggleRegistry".into());
+        }
+    }
+    Ok(names)
 }
 
 fn projected_document(

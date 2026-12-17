@@ -2054,6 +2054,11 @@ const SceneStudio=(()=>{
    else items[name][field]=value;
   }
  }
+ async function planToggleInitial(doc,name,next){
+  const toggles=Object.entries(doc.assets.ui['toggle button']||{}).map(([name,item])=>[name,{group:item.group,default:item.default}]);
+  const changes=await api('/api/scene/set-toggle-initial',{toggles,name,default:next},{quiet:true});
+  return changes.map(([index,field,value])=>[toggles[index][0],field,value]);
+ }
  function editToggleGrouping(entries=selectedEntries()){
   const selectedToggles=entries.filter(e=>e.group==='toggle button');
   if(!selectedToggles.length||selectedToggles.length!==entries.length)return;
@@ -3153,20 +3158,17 @@ const SceneStudio=(()=>{
    }else groupData(d,e.group)[e.name][key]=x.checked;
   },{full:false}));
   const grouping=host.querySelector('[data-action=scene-toggle-grouping]');if(grouping)grouping.onclick=()=>attempt(()=>editToggleGrouping());
-  if(el('default'))el('default').onchange=x=>{
-   const next=x.target.value,group=e.item.group;
-   if(group&&next==='off'&&e.item.default==='on'){
-    notice('排他トグルでは必ず1つをONにします。別のトグルをONに切り替えてください。',true);
-    drawInspector();return;
+  if(el('default'))el('default').onchange=x=>attempt(async()=>{
+   const input=x.target,next=input.value,doc=state.doc,baseline=JSON.stringify(doc.data);
+   input.disabled=true;
+   try{
+    const changes=await planToggleInitial(doc.data,e.name,next);
+    if(!input.isConnected||state.doc!==doc||JSON.stringify(doc.data)!==baseline)return;
+    if(changes.length)mutate(d=>applyToggleGrouping(d,changes),{full:false});
+   }finally{
+    if(input.isConnected&&state.doc===doc)drawInspector();
    }
-   mutate(d=>{
-    const items=groupData(d,e.group);
-    if(group&&next==='on')for(const record of Object.values(items)){
-     if(record.group===group)record.default='off';
-    }
-    items[e.name].default=next;
-   },{full:false});
-  };
+  });
   if(el('animation-se')){
    el('animation-se').onchange=event=>mutate(d=>{const record=groupData(d,e.group)[e.name];if(event.target.value)record.se=event.target.value;else delete record.se;},{full:false});
    el('inspector-se-play').onclick=()=>playSceneSound(r.se,'se',state.doc.data);
