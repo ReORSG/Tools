@@ -6,18 +6,17 @@ color are saved. No OS-font substitution, generated asset or filesystem writes.
 from __future__ import annotations
 
 import base64
-import io
 from functools import lru_cache
 from itertools import islice
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont
 from engines.json_encoding import compact_json_bytes
 
 from . import scene_logic
 from .scene_features import iter_scene_widgets
 from .paths import checked_path
 from .storage import read_bytes
+from .storage_bridge import ROOT, invoke
 
 NON_TEXT_REGISTRIES = ('background', 'bgm', 'se')
 MAX_OWNER_TEXTS = 32
@@ -111,18 +110,18 @@ def document_text_errors(document) -> list[str]:
 
 def _load_font(root: Path, relative: str, face: int, size: int, max_bytes: int):
     checked_path(root, 'font', relative, must_exist=True)
-    raw = read_bytes(root, relative, max_bytes)
-    try:
-        return ImageFont.truetype(io.BytesIO(raw), size=size, index=face)
-    except (OSError, ValueError) as error:
-        raise ValueError('フォントファイルを読み込めません。TTF・OTF・TTCの内容を確認してください。') from error
+    return read_bytes(root, relative, max_bytes), face, size
+
+
+def _font_request(label, font, spacing, **parameters):
+    raw, face, size = font
+    return invoke('font', ROOT, content=raw, text=label['text'], face=face,
+                  font_size=size, spacing=spacing, **parameters)
 
 
 def _measure_text(label: dict, font, spacing: int):
-    with Image.new('RGBA', (1, 1)) as pixel:
-        bounds = ImageDraw.Draw(pixel).multiline_textbbox(
-            (0, 0), label['text'], font=font, spacing=spacing, align='center')
-    return bounds
+    metadata, _ = _font_request(label, font, spacing)
+    return metadata['bounds']
 
 
 RASTER_BOUNDS_ERROR = 'テキストの描画範囲が上限（8192px・16,777,216画素）を超えています。'
@@ -195,9 +194,8 @@ def text_raster(root: Path, label: dict) -> dict:
     spacing = style['spacing']
     bounds = _measure_text(label, font, spacing)
     (width, height), (x, y) = _checked_raster(scene_logic.call('text-raster-bounds', [bounds])[0])
-    image = Image.new('RGBA', (width, height))
-    ImageDraw.Draw(image).multiline_text((x, y), label['text'], fill=tuple(style['rgba']),
-                                        font=font, spacing=spacing, align='center')
-    from .raster_bridge import encode_png
-    return {'image': 'data:image/png;base64,' + base64.b64encode(encode_png(image)).decode('ascii'),
+    _, pixels = _font_request(label, font, spacing, dimensions=(width, height),
+                              origin=(x, y), color=style['rgba'])
+    _, png = invoke('image_encode', ROOT, dimensions=(width, height), content=pixels)
+    return {'image': 'data:image/png;base64,' + base64.b64encode(png).decode('ascii'),
             'width': width, 'height': height}

@@ -1601,7 +1601,7 @@ def render_armature(model: ArmatureModel, movement: MovementDef, frame: float,
             if show_bounds or selected==item.bone_name:
                 cx=sum(p[0] for p in poly)/4
                 cy=sum(p[1] for p in poly)/4
-                overlay.text((cx+4,cy+4),item.bone_name,fill=color)
+                _draw_diagnostic_text(output, (cx+4,cy+4), item.bone_name, color)
     return output, polys
 
 
@@ -1813,7 +1813,7 @@ def _ui_missing_sprite(size: tuple[int, int], name: str) -> Image.Image:
     draw.rectangle((0, 0, w - 1, h - 1), outline=(255, 113, 90, 200), width=2)
     draw.line((0, 0, w - 1, h - 1), fill=(255, 113, 90, 90), width=2)
     draw.line((0, h - 1, w - 1, 0), fill=(255, 113, 90, 90), width=2)
-    draw.text((10, 10), 'PNG missing: ' + name[:80], fill=(255, 205, 190, 255))
+    _draw_diagnostic_text(img, (10, 10), 'PNG missing: ' + name[:80], (255, 205, 190, 255))
     return img
 
 
@@ -1899,13 +1899,47 @@ def _widget_raster_track(opts: dict[str, Any], movement: UIAction) -> dict:
     }
 
 
-def _ui_font(font_size: int) -> Any:
+def _host_font_bytes(font):
+    raw = getattr(font, 'font_bytes', None)
+    if raw is None:
+        with open(font.path, 'rb') as source:
+            raw = source.read(32 * 1024 * 1024 + 1)
+    return raw, font.size
+
+
+def _draw_diagnostic_text(target, position, text, color):
+    from PIL import ImageFont
+    from server.storage_bridge import ROOT, invoke
+    from server.raster_bridge import blend
+    raw, size = _host_font_bytes(ImageFont.load_default())
+    parameters = dict(text=text, face=0, font_size=size, spacing=4, center=False)
+    metadata, _ = invoke('font', ROOT, content=raw, **parameters)
+    left, top, right, bottom = metadata['bounds']
+    x, y = position
+    x0, y0 = math.floor(x + left), math.floor(y + top)
+    x1, y1 = math.ceil(x + right), math.ceil(y + bottom)
+    width, height = max(1, x1-x0), max(1, y1-y0)
+    if isinstance(color, str):
+        from PIL import ImageColor
+        rgba = ImageColor.getcolor(color, 'RGBA')
+    else:
+        rgba = tuple(color) if len(color) == 4 else (*color, 255)
+    _, pixels = invoke('font', ROOT, content=raw, **parameters, dimensions=(width, height),
+                       origin=(x-x0, y-y0), color=rgba)
+    source = Image.frombytes('RGBA', (width, height), pixels)
+    original = target.crop((x0, y0, x0+width, y0+height))
+    target.paste(blend(original, source, BLEND_DEFAULT), (x0, y0))
+
+
+def _ui_font(font_size: int):
+    # Preserve the host's existing fallback font selection; Rust renders its bytes.
     from PIL import ImageFont
     size = max(8, min(font_size, 96))
     try:
-        return ImageFont.truetype('DejaVuSans.ttf', size)
+        font = ImageFont.truetype('DejaVuSans.ttf', size)
     except OSError:
-        return ImageFont.load_default()
+        font = ImageFont.load_default()
+    return _host_font_bytes(font)
 
 
 @dataclass
@@ -1995,12 +2029,15 @@ def _widget_raster_image(model: UIAnimationModel, node: WidgetRasterNode) -> Ima
     if not text:
         return None
     width, height = node.geometry['size']
-    image = Image.new('RGBA', (max(2, int(width)), max(2, int(height))), (0, 0, 0, 0))
+    dimensions = (max(2, int(width)), max(2, int(height)))
     color = tuple(max(0, min(255, int(_ui_value(opts.get(key), 255))))
                   for key in ('colorR', 'colorG', 'colorB')) + (255,)
     font_size = int(_ui_value(opts.get('fontSize'), 18))
-    ImageDraw.Draw(image).text((0, 0), text[:200], fill=color, font=_ui_font(font_size))
-    return image
+    from server.storage_bridge import ROOT, invoke
+    raw, size = _ui_font(font_size)
+    _, pixels = invoke('font', ROOT, content=raw, text=text[:200], face=0, font_size=size,
+                       spacing=4, center=False, dimensions=dimensions, origin=(0, 0), color=color)
+    return Image.frombytes('RGBA', dimensions, pixels)
 
 
 def render_ui_export(model: UIAnimationModel, nodes: list[WidgetRasterNode], pose: list,
