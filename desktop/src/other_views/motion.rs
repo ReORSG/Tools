@@ -8,6 +8,7 @@ pub struct MotionEditor {
     stage: usize,
     preview: super::motion_preview::MotionPreview,
     actors: super::motion_actors::ActorPanel,
+    presets: super::motion_presets::PresetPanel,
 }
 impl MotionEditor {
     pub fn show(&mut self, ui: &mut egui::Ui, doc: &mut Document, status: &mut String) {
@@ -16,6 +17,10 @@ impl MotionEditor {
         else {
             return;
         };
+        if self.presets.show(ui, doc, &mut project, status) {
+            set_text(doc, &project, status);
+            return;
+        }
         if self.actors.show(ui, doc, &mut project, status) {
             set_text(doc, &project, status);
             return;

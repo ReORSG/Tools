@@ -38,6 +38,30 @@ struct App {
 }
 
 impl App {
+    fn new() -> Self {
+        Self {
+            root: None,
+            editor: Editor::Quest,
+            files: vec![],
+            document: None,
+            status: String::new(),
+            waves: Default::default(),
+            quest_catalog: Default::default(),
+            generator: Default::default(),
+            formations: Default::default(),
+            master: Default::default(),
+            effects: Default::default(),
+            scene: Default::default(),
+            gacha: Default::default(),
+            routes: Default::default(),
+            motion: Default::default(),
+            dictionary: Default::default(),
+            atlas: Default::default(),
+            draft_due: None,
+            new_name: String::new(),
+        }
+    }
+
     fn refresh(&mut self) {
         self.files.clear();
         if let Some(root) = &self.root {
@@ -407,27 +431,7 @@ fn main() -> eframe::Result<()> {
         },
         Box::new(|creation| {
             configure_fonts(&creation.egui_ctx);
-            Ok(Box::new(App {
-                root: None,
-                editor: Editor::Quest,
-                files: vec![],
-                document: None,
-                status: String::new(),
-                waves: Default::default(),
-                quest_catalog: Default::default(),
-                generator: Default::default(),
-                formations: Default::default(),
-                master: Default::default(),
-                effects: Default::default(),
-                scene: Default::default(),
-                gacha: Default::default(),
-                routes: Default::default(),
-                motion: Default::default(),
-                dictionary: Default::default(),
-                atlas: Default::default(),
-                draft_due: None,
-                new_name: String::new(),
-            }))
+            Ok(Box::new(App::new()))
         }),
     )
 }
@@ -450,4 +454,93 @@ fn configure_fonts(ctx: &egui::Context) {
     }
     #[cfg(not(windows))]
     let _ = ctx;
+}
+
+#[cfg(test)]
+mod editor_tests {
+    use super::*;
+    use std::fs;
+    #[test]
+    fn native_editor_panels_render_without_mutating_open_documents() {
+        let root =
+            std::env::temp_dir().join(format!("tools-native-editor-panels-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        for editor in Editor::ALL {
+            let mut app = App::new();
+            app.root = Some(root.clone());
+            app.editor = editor;
+            app.document = match editor {
+                Editor::Scene
+                | Editor::Quest
+                | Editor::Gacha
+                | Editor::QuestRoutes
+                | Editor::Motion => Some(
+                    Document::new_document(
+                        &root,
+                        editor,
+                        match editor {
+                            Editor::Quest => "1",
+                            Editor::Gacha => "normal",
+                            _ => "sample",
+                        },
+                    )
+                    .unwrap(),
+                ),
+                Editor::Formation => {
+                    let text = format!(
+                        "{}\n1,Formation,,1,NONE,,,,,,,,\n",
+                        tools_core::formation::HEADERS.join(",")
+                    );
+                    Some(
+                        Document::create(&root, editor, "out/data/formation/formation.csv", text)
+                            .unwrap(),
+                    )
+                }
+                Editor::Atlas | Editor::Dictionary => None,
+                _ => {
+                    let kind = tools_desktop::master::name(editor).unwrap();
+                    let file = tools_core::tool_catalog::default_master_path(kind).unwrap();
+                    let text = tools_core::csv::encode(
+                        tools_desktop::master::columns(editor).unwrap(),
+                        &[],
+                        false,
+                        false,
+                        tools_core::csv::MAX_BYTES,
+                    )
+                    .unwrap();
+                    Some(Document::create(&root, editor, &file, text).unwrap())
+                }
+            };
+            app.refresh();
+            let previous = app.document.as_ref().map(|document| document.text.clone());
+            let context = egui::Context::default();
+            let output = context.run(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1280.0, 900.0),
+                    )),
+                    ..Default::default()
+                },
+                |ctx| {
+                    app.menu(ctx);
+                    app.files_panel(ctx);
+                    app.document_panel(ctx);
+                },
+            );
+            assert!(
+                !output.shapes.is_empty(),
+                "{} rendered no widgets",
+                editor.label()
+            );
+            assert_eq!(
+                app.document.as_ref().map(|document| document.text.clone()),
+                previous,
+                "{} changed document without input",
+                editor.label()
+            );
+            assert!(app.status.is_empty(), "{}: {}", editor.label(), app.status);
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
 }

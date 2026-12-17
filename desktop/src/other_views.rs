@@ -1,6 +1,7 @@
 mod gacha;
 mod motion;
 mod motion_actors;
+mod motion_presets;
 mod motion_preview;
 mod quest_routes;
 pub use gacha::GachaEditor;

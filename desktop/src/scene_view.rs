@@ -60,6 +60,9 @@ pub struct SceneEditor {
 
 impl SceneEditor {
     pub fn show(&mut self, ui: &mut egui::Ui, document: &mut Document, status: &mut String) {
+        if self.root != document.root() || self.file != document.file {
+            self.group_panel = Default::default();
+        }
         let Ok(mut value) =
             tools_core::json::parse(document.text.as_bytes(), tools_platform::read::MAX_READ)
         else {

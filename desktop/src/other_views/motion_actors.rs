@@ -31,7 +31,7 @@ impl ActorPanel {
         changed
     }
 }
-fn new_ids(prefix: &str, count: usize) -> Vec<String> {
+pub(super) fn new_ids(prefix: &str, count: usize) -> Vec<String> {
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
