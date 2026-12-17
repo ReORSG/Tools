@@ -54,8 +54,16 @@ pub fn validate_rows(rows: &Value, refs: References<'_>) -> Result<Vec<Vec<u32>>
     for (i, row) in rows.iter().enumerate() {
         let row = row
             .as_array()
-            .filter(|r| r.len() == COLUMNS.len())
-            .ok_or("Character CSV列数不正")?;
+            .ok_or_else(|| format!("{}行目: 期待{}列の配列", i + 2, COLUMNS.len()))?;
+        if row.len() != COLUMNS.len() {
+            return Err(format!(
+                "{}行目: 期待{}列、実際{}列。列順: {}",
+                i + 2,
+                COLUMNS.len(),
+                row.len(),
+                COLUMNS.join(",")
+            ));
+        }
         let mut values = Vec::new();
         for (j, v) in row.iter().enumerate() {
             let max = match j {
@@ -68,11 +76,17 @@ pub fn validate_rows(rows: &Value, refs: References<'_>) -> Result<Vec<Vec<u32>>
                 _ => u32::MAX,
             };
             let n = if let Some(s) = v.as_str() {
-                unsigned(s.trim(), 0, max as u64)?
+                unsigned(s.trim(), 0, max as u64).map_err(|error| {
+                    format!("{}行目の{}: {error}。実際: {s:?}", i + 2, COLUMNS[j])
+                })?
             } else {
-                v.as_u64()
-                    .filter(|n| *n <= max as u64)
-                    .ok_or_else(|| format!("{}行目 {}: 整数範囲不正", i + 2, COLUMNS[j]))?
+                v.as_u64().filter(|n| *n <= max as u64).ok_or_else(|| {
+                    format!(
+                        "{}行目の{}: 期待0～{max}の整数、実際 {v}",
+                        i + 2,
+                        COLUMNS[j]
+                    )
+                })?
             };
             values.push(n as u32);
         }
@@ -84,19 +98,27 @@ pub fn validate_rows(rows: &Value, refs: References<'_>) -> Result<Vec<Vec<u32>>
             return Err("SkillとUFの非ゼロIDが重複しています".into());
         }
         if refs.require_skill && refs.skill_ids.is_none() {
-            return Err("Skill Master参照不足".into());
+            return Err("保存前にout/data/skill/skill_master.csvを配置してください。".into());
         }
-        for v in &values[7..9] {
+        for (column, v) in COLUMNS[7..9].iter().zip(&values[7..9]) {
             if *v != 0 && refs.skill_ids.is_some_and(|s| !s.contains(v)) {
-                return Err(format!("Skill ID {v} がありません"));
+                return Err(format!(
+                    "{}行目: {column} ID {v}はSkill Masterに存在しません。",
+                    i + 2
+                ));
             }
         }
-        for v in &values[9..11] {
-            if *v != 0
-                && ((refs.require_tactics && refs.tactics_ids.is_none())
-                    || refs.tactics_ids.is_some_and(|s| !s.contains(v)))
-            {
-                return Err(format!("Tactics ID {v} がありません"));
+        for (column, v) in COLUMNS[9..11].iter().zip(&values[9..11]) {
+            if *v != 0 && refs.require_tactics && refs.tactics_ids.is_none() {
+                return Err(
+                    "保存前にout/data/tactics/tactics_master.csvを配置してください。".into(),
+                );
+            }
+            if *v != 0 && refs.tactics_ids.is_some_and(|s| !s.contains(v)) {
+                return Err(format!(
+                    "{}行目: {column} ID {v}はTactics Masterに存在しません。",
+                    i + 2
+                ));
             }
         }
         out.push(values);

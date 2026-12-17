@@ -12,7 +12,7 @@ from unittest.mock import patch
 from server import master_effect_dictionary as dictionary
 from server import quest_random_presets as presets
 from server import formation_csv
-from server import gacha_tables, quest_index, tools_core
+from server import character_master, extra_masters, gacha_tables, quest_index, tools_core
 
 
 class EffectDictionaryIntegration(unittest.TestCase):
@@ -170,6 +170,63 @@ class GachaIntegration(unittest.TestCase):
             target.write_bytes(b'{"R":[],"R":[],"SR":[],"SSR":[],"UR":[]}')
             with self.assertRaisesRegex(ValueError, '重複'):
                 gacha_tables.read_table(root, 'rare')
+
+
+class SourceMasterIntegration(unittest.TestCase):
+    def test_all_master_editors_preserve_csv_and_metadata(self):
+        examples = {
+            'skill': ['11', 'name,skill', 'line\r\nend', 'RND_3', 'SELF_BUFF_ATK', '1', '7', '5'],
+            'ability': ['21', 'name', 'description', 'SELF_BUFF_ATK', 'ALWAYS', '1', ''],
+            'tactics': ['31', 'name', 'description', '4', 'PARTY_ALL', 'Time', '5', 'BUFF_ATK', '5', '0'],
+            'offline_item': ['5', 'name', 'line\rtext'],
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for kind, row in examples.items():
+                with self.subTest(kind=kind):
+                    metadata = extra_masters.metadata(kind, root=root)
+                    expected = io.StringIO(newline='')
+                    writer = csv.writer(expected, lineterminator='\r\n')
+                    writer.writerow(metadata['columns'])
+                    header = expected.getvalue()[:-2] + '\n'
+                    expected.seek(0)
+                    expected.truncate(0)
+                    writer.writerow(row)
+                    original = (header + expected.getvalue()[:-2] + '\n').encode('utf-8')
+                    self.assertEqual(extra_masters.csv_bytes(kind, [row], root=root), original)
+                    saved = extra_masters.save_master(root, kind, {'path': metadata['default_path'],
+                                                                  'rows': [row], 'expected_sha256': None})
+                    self.assertEqual((root / saved['path']).read_bytes(), original)
+                    self.assertEqual(extra_masters.open_master(root, kind, saved['path'])['rows'], [row])
+                    self.assertEqual(extra_masters.parse_csv(kind, b'\xef\xbb\xbf' + original), [row])
+                    with self.assertRaisesRegex(ValueError, '重複'):
+                        extra_masters.validate_rows(kind, [row, row], root=root)
+
+
+class CharacterMasterIntegration(unittest.TestCase):
+    def test_reference_checks_and_repairable_input(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            skill_path = root / extra_masters.DEFAULTS['skill']
+            skill_path.parent.mkdir(parents=True)
+            skill_path.write_text(','.join(extra_masters.SKILL_COLUMNS) + '\n11,,,ENEMY_ONE_ATTACK,,1,,\n', encoding='utf-8')
+            tactics_path = root / extra_masters.DEFAULTS['tactics']
+            tactics_path.parent.mkdir(parents=True)
+            tactics_path.write_text(','.join(extra_masters.TACTICS_COLUMNS) + '\n1,,,1,PARTY_ALL,,0,BUFF_ATK,1,0\n', encoding='utf-8')
+            row = [1001, 0, 1, 100, 10, 10, 1, 11, 0, 1, 0, 0, 0, 0]
+            self.assertTrue(character_master.inspect(root, [row])['valid'])
+            relative = character_master.DEFAULT_PATH
+            saved = character_master.save_master(root, {'path': relative, 'rows': [row], 'expected_sha256': None})
+            self.assertEqual(character_master.open_master(root, relative)['rows'], [row])
+            bad = [*row[:7], 99, *row[8:]]
+            with self.assertRaisesRegex(ValueError, 'Skill Masterに存在しません'):
+                character_master.save_master(root, {'path': relative, 'rows': [bad], 'expected_sha256': saved['sha256']})
+            self.assertEqual(character_master.parse_csv((root / relative).read_bytes()), [row])
+            broken = (root / relative).read_bytes().replace(b',100,', b',invalid,')
+            (root / relative).write_bytes(broken)
+            opened = character_master.open_master(root, relative)
+            self.assertEqual(opened['rows'][0][3], 'invalid')
+            self.assertTrue(opened['issues'])
 
 
 if __name__ == '__main__':
