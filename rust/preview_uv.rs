@@ -174,6 +174,16 @@ pub extern "C" fn preview_uv_drag_update(x: u32, y: u32) -> bool {
     let Some(drag) = UV_DRAG.get() else {
         return false;
     };
+    let Some(rect) = edited_rect(drag, x, y) else {
+        return false;
+    };
+    let [x, y] = rect.origin();
+    let [w, h] = rect.size();
+    UV_DRAG_RESULT.set([x, y, w, h]);
+    true
+}
+
+fn edited_rect(drag: UvDrag, x: u32, y: u32) -> Option<PixelRect> {
     let [width, height] = drag.texture.extent().map(|value| value as u32);
     let [x, y] = [x.min(width), y.min(height)];
     let [sx, sy] = drag.start;
@@ -214,13 +224,57 @@ pub extern "C" fn preview_uv_drag_update(x: u32, y: u32) -> bool {
             bottom = y.max(top + 1);
         }
     }
-    let Some(rect) = PixelRect::new([left, top], [right - left, bottom - top], drag.texture) else {
+    PixelRect::new([left, top], [right - left, bottom - top], drag.texture)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn preview_uv_nudge(
+    width: u32,
+    height: u32,
+    field: usize,
+    direction: i32,
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+) -> bool {
+    let Some(texture) = TextureSize::new(width, height) else {
         return false;
     };
+    let Some(rect) = pixel_rect(texture, [x, y, w, h]) else {
+        return false;
+    };
+    if !matches!(direction, -1 | 1) {
+        return false;
+    }
     let [x, y] = rect.origin();
     let [w, h] = rect.size();
-    UV_DRAG_RESULT.set([x, y, w, h]);
-    true
+    // Field order: x, y, w, h, u0, v0, u1, v1. Each wheel step is one pixel.
+    let (mode, start, axis) = match field {
+        0 => (MOVE, [x, y], 0),
+        1 => (MOVE, [x, y], 1),
+        2 | 6 => (3, [x + w, y], 0),
+        3 | 7 => (5, [x, y + h], 1),
+        4 => (7, [x, y], 0),
+        5 => (1, [x, y], 1),
+        _ => return false,
+    };
+    let mut target = start;
+    // Nudge the selected edge or origin, then reuse the same clipping as pointer editing.
+    target[axis] = start[axis].saturating_add_signed(direction);
+    let Some(rect) = edited_rect(
+        UvDrag {
+            texture,
+            rect,
+            start,
+            mode,
+        },
+        target[0],
+        target[1],
+    ) else {
+        return false;
+    };
+    store_uv_result(rect, texture) != 0
 }
 
 #[unsafe(no_mangle)]
@@ -255,6 +309,10 @@ pub extern "C" fn preview_uv_convert(
     let Some(rect) = rect else {
         return 0;
     };
+    store_uv_result(rect, texture)
+}
+
+fn store_uv_result(rect: PixelRect, texture: TextureSize) -> u32 {
     let Some(uv) = rect.authored_uv(texture) else {
         return 0;
     };

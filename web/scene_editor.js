@@ -2973,15 +2973,9 @@ const SceneStudio=(()=>{
   async function nudge(fieldName,direction){
    if(!info)return;
    if(!(await applyCurrentFields()))return;
-   const r={...info.rect},iw=info.width,ih=info.height;
-   switch(fieldName){
-    case 'x':r.x=Math.max(0,Math.min(iw-r.w,r.x+direction));break;
-    case 'y':r.y=Math.max(0,Math.min(ih-r.h,r.y+direction));break;
-    case 'w':case 'u1':r.w=Math.max(1,Math.min(iw-r.x,r.w+direction));break;
-    case 'h':case 'v1':r.h=Math.max(1,Math.min(ih-r.y,r.h+direction));break;
-    case 'u0':{const right=r.x+r.w;r.x=Math.max(0,Math.min(right-1,r.x+direction));r.w=right-r.x;break;}
-    case 'v0':{const bottom=r.y+r.h;r.y=Math.max(0,Math.min(bottom-1,r.y+direction));r.h=bottom-r.y;break;}
-   }
+   const core=clock(),field=[...rectKeys,...uvKeys].indexOf(fieldName);
+   if(!core.preview_uv_nudge(info.width,info.height,field,direction,...rectKeys.map(key=>info.rect[key])))return;
+   const r=Object.fromEntries(rectKeys.map((key,index)=>[key,core.preview_uv_value(index)]));
    lastInput='pixel';await updateRect('from_pixels',r);
   }
   for(const k of [...rectKeys,...uvKeys]){

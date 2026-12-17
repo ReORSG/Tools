@@ -144,6 +144,26 @@ test('UV handle selection and dragging preserve bounded pixel crops',()=>{
  assert.equal(core.preview_uv_convert(100,80,1,...result()),1);
  assert.equal(core.preview_uv_value(4),0.2);
  assert.equal(core.preview_uv_value(6),0.21);
+ const nudge=(field,direction,crop=rect)=>{
+  assert.equal(core.preview_uv_nudge(100,80,field,direction,...crop),1);
+  return Array.from({length:4},(_,index)=>core.preview_uv_value(index));
+ };
+ assert.deepEqual(nudge(0,1),[21,20,40,30]);
+ assert.deepEqual(nudge(1,-1),[20,19,40,30]);
+ assert.deepEqual(nudge(2,1),[20,20,41,30]);
+ assert.deepEqual(nudge(3,-1),[20,20,40,29]);
+ assert.deepEqual(nudge(4,1),[21,20,39,30]);
+ assert.deepEqual(nudge(5,-1),[20,19,40,31]);
+ assert.deepEqual(nudge(6,1),[20,20,41,30]);
+ assert.deepEqual(nudge(7,-1),[20,20,40,29]);
+ assert.deepEqual(nudge(0,-1,[0,0,1,1]),[0,0,1,1]);
+ assert.deepEqual(nudge(4,1,[0,0,1,1]),[0,0,1,1]);
+ assert.deepEqual(nudge(7,1,[99,79,1,1]),[99,79,1,1]);
+ assert.deepEqual(nudge(0,1,[60,50,40,30]),[60,50,40,30]);
+ assert.equal(core.preview_uv_nudge(100,80,8,1,...rect),0);
+ assert.equal(core.preview_uv_nudge(100,80,0,1,99,79,2,1),0);
+ assert.equal(core.preview_uv_drag_update(70,35),1);
+ assert.deepEqual(result(),[20,20,50,30]);
  core.preview_uv_drag_end();
  assert.equal(core.preview_uv_drag_update(1,1),0);
 });
