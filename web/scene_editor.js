@@ -130,9 +130,8 @@ const SceneStudio=(()=>{
    return 0;
   }
   if(info.pending||pausedAnimations.has(entry.key))return 0;
-  const count=Math.min(0xffffffff,Math.max(1,Number(info.duration)||1));
-  const ticks=Math.max(0,animationFrame-(animationEpoch.get(entry.key)||0));
-  return clock().clip_frame(ticks,Number(info.fps)||60,count,Number(Boolean(info.loop)));
+  return clock().preview_placement_frame(animationFrame,animationEpoch.get(entry.key)||0,Number(info.fps)||60,
+   Number(info.duration),Number(Boolean(info.loop)));
  }
  function stopSceneAnimation(){
   if(previewAnimationTimer!==null)clearInterval(previewAnimationTimer);
@@ -447,13 +446,13 @@ const SceneStudio=(()=>{
   const stableKey=JSON.stringify([e.key,e.item.file,e.item.key]);
   // Keep the first non-looping motion at frame zero while its sheet is prepared.
   // Otherwise it can finish playing before its first pixels reach the preview.
-  const frame=forcedFrame===null&&!lastAnimationImage.has(stableKey)?0:(forcedFrame??current);
-  const total=Math.min(0xffffffff,Math.max(1,Number(info.duration)||1));
+  const firstFrameReady=lastAnimationImage.has(stableKey),core=clock();
+  const frame=forcedFrame===null&&!firstFrameReady?0:(forcedFrame??current);
+  const total=core.preview_clip_duration(Number(info.duration))>>>0;
   // First frame is a separate one-frame request. Waiting for the full
   // 12-frame PNG previously delayed *all* animation feedback.
-  const firstFrameReady=lastAnimationImage.has(stableKey);
   const requestedFrame=firstFrameReady?frame:0;
-  const core=clock(),start=core.preview_sheet_start(requestedFrame)>>>0;
+  const start=core.preview_sheet_start(requestedFrame)>>>0;
   const count=core.preview_sheet_count(start,total);
   const key=JSON.stringify([e.item.file,e.item.key,start,count]);
   let data=animationSheets.get(key);
@@ -500,12 +499,10 @@ const SceneStudio=(()=>{
    fetchSheet();
   }
   if(data.status==='ready'){
-   const page=data.pages.find(part=>frame>=part.start&&frame<part.start+part.count);
+   const page=data.pages.find(part=>core.preview_sheet_crop(frame,part.start,part.count,part.columns,part.tileWidth,part.tileHeight));
    if(!page)return null;
-   const n=frame-page.start;
    const out={status:'ready',image:page.image,width:data.width,height:data.height,bounds:data.bounds,
-    crop:[n%page.columns*page.tileWidth,Math.floor(n/page.columns)*page.tileHeight,
-     page.tileWidth,page.tileHeight]};
+    crop:Array.from({length:4},(_,index)=>core.preview_sheet_crop_value(index)>>>0)};
    if(!firstFrameReady)animationEpoch.set(e.key,animationFrame);
    lastAnimationImage.set(stableKey,out);
    return out;

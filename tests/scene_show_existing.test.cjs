@@ -360,8 +360,11 @@ test('embedded preview animation advances and each placement starts at its first
   setInterval(callback){tick=callback;return 1;},clearInterval(){},
   requestAnimationFrame(callback){paint=callback;redraws++;},
   async api(route,request){
-   if(route==='/api/scene/animation-sheet')return {start:request.start,count:request.count,
-    columns:request.count,tile_width:1,tile_height:1,width:1,height:1,image:'test-sheet'};
+   if(route==='/api/scene/animation-sheet'){
+    const {start,count}=request;
+    const page=(start,count,columns)=>({start,count,columns,tile_width:10,tile_height:20,image:'test-sheet'});
+    return {start,count,width:10,height:20,pages:count>4?[page(start,4,2),page(start+4,count-4,3)]:[page(start,count,count)]};
+   }
    requests.push(request.entry.file);
    assert.equal(route,'/api/scene/animation-info');
    return {movements:[{name:'idle',fps:60,duration:30,loop:true}]};
@@ -386,6 +389,16 @@ test('embedded preview animation advances and each placement starts at its first
   assert.equal(editor.sceneAnimationFrame(second).status,'ready');
   assert.equal(editor.frameFor(second),0);
   assert.ok(editor.frameFor(entry)>0);
+  assert.deepEqual(Array.from(editor.sceneAnimationFrame(entry,4).crop),[10,20,10,20]);
+  assert.deepEqual(Array.from(editor.sceneAnimationFrame(entry,5).crop),[0,0,10,20]);
+  assert.deepEqual(Array.from(editor.sceneAnimationFrame(entry,8).crop),[0,20,10,20]);
+  const core=editor.clock();
+  assert.equal(core.preview_sheet_crop(5,1,4,2,10,20),0);
+  assert.equal(core.preview_sheet_crop(1,1,4,0,10,20),0);
+  assert.equal(core.preview_sheet_crop(2,1,4,2,0xffffffff,20),0);
+  assert.equal(core.preview_placement_frame(1,2,60,30,1),0);
+  assert.equal(core.preview_placement_frame(90,0,60,30,0),29);
+  assert.equal(core.preview_placement_frame(91,0,60,30,1),1);
  }finally{editor.stopSceneAnimation();}
 });
 test('clearing a preview press releases browser capture once',()=>{
