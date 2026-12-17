@@ -138,9 +138,12 @@ def _collect_matches(folder, fragment, root, directory_cache, paths):
 
 
 def read_exportjson_document(path: Path, size: int | None = None, *,
-                             limit: int = JSON_SIZE_LIMIT):
+                             limit: int = JSON_SIZE_LIMIT, expected_digest: str | None = None):
     from server.scene_logic import call
-    return call('read-exportjson', _read_exportjson(path, size, limit=min(limit, JSON_SIZE_LIMIT)))
+    source = _read_exportjson(path, size, limit=min(limit, JSON_SIZE_LIMIT))
+    if expected_digest is not None and sha256(source).hexdigest() != expected_digest:
+        raise ValueError('読み込み中に ExportJson が変更されました。')
+    return call('read-exportjson', source)
 
 
 def read_classified_exportjson(path: Path, *, expected_digest: str | None = None):
