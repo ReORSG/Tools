@@ -64,7 +64,7 @@ pub fn render(request: &Value, mut input: impl Read) -> io::Result<(Value, Vec<u
         serde_json::from_value(request["sources"].clone()).map_err(io::Error::other)?;
     let patches: Vec<Patch> =
         serde_json::from_value(request["patches"].clone()).map_err(io::Error::other)?;
-    if sizes.len() > 9 || patches.len() > 9 {
+    if sizes.len() > 12 || patches.len() > 12 {
         return Err(invalid("Too many raster patches"));
     }
     let mut output = vec![0; byte_count(target, MAX_OUTPUT_PIXELS)?];

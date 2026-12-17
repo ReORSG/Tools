@@ -34,3 +34,21 @@ def blend(destination, source, factors, tint=(255, 255, 255, 255)):
     _, pixels = invoke('blend', ROOT, dimensions=source.size, blend=factors, tint=tint,
                        content=destination.convert('RGBA').tobytes() + source.convert('RGBA').tobytes())
     return Image.frombytes('RGBA', source.size, pixels)
+
+
+def resize(image, dimensions, *, cubic=False, thumbnail=False):
+    metadata, pixels = invoke('resize', ROOT, source=image.size, dimensions=dimensions,
+                       cubic=cubic, thumbnail=thumbnail, content=image.convert('RGBA').tobytes())
+    return Image.frombytes('RGBA', (metadata['width'], metadata['height']), pixels)
+
+
+def validate_image(content):
+    metadata, _ = invoke('image_decode', ROOT, content=content, validate_only=True)
+    return metadata
+
+
+def affine(image, dimensions, coefficients, method):
+    _, pixels = invoke('affine', ROOT, source=image.size, dimensions=dimensions,
+                       coefficients=coefficients, method=int(method),
+                       content=image.convert('RGBA').tobytes())
+    return Image.frombytes('RGBA', dimensions, pixels)

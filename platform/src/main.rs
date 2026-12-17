@@ -1,3 +1,4 @@
+mod affine;
 mod audio;
 mod blend;
 mod codec;
@@ -6,6 +7,7 @@ mod gpu;
 mod path;
 mod raster;
 mod read;
+mod resize;
 mod write;
 
 use serde_json::{Value, json};
@@ -31,6 +33,8 @@ fn invoke(request: &Value, input: impl Read) -> io::Result<(Value, Vec<u8>)> {
     let result = match text(request, "operation")? {
         "gpu" => return gpu::render(request, input),
         "framebuffer" => return framebuffer::readback(request, input),
+        "affine" => return affine::transform(request, input),
+        "resize" => return resize::resize(request, input),
         "blend" => return blend::blend(request, input),
         "image_decode" => return codec::decode(request, input),
         "image_encode" => return codec::encode(request, input),
