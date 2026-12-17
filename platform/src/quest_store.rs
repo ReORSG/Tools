@@ -44,6 +44,10 @@ impl Index {
 }
 
 fn locks(root: &Path, create: bool) -> io::Result<Vec<File>> {
+    let mut locks = Vec::new();
+    if let Some(lock) = write::quest_root_lock(root, create)? {
+        locks.push(lock);
+    }
     let mut folders = BTreeSet::new();
     for anchor in [
         format!("{QUEST_FOLDER}/.anchor"),
@@ -56,18 +60,25 @@ fn locks(root: &Path, create: bool) -> io::Result<Vec<File>> {
             .parent()
             .ok_or_else(|| invalid("Invalid Quest directory"))?
             .to_owned();
-        if create {
-            fs::create_dir_all(&folder)?;
-            resolve(root, &anchor, false)?;
-        }
         if folder.is_dir() {
             folders.insert(folder);
         }
     }
-    folders
-        .iter()
-        .map(|folder| write::lock_directory(folder))
-        .collect()
+    for folder in folders {
+        locks.push(write::lock_directory(&folder)?);
+    }
+    Ok(locks)
+}
+
+fn create_parent(root: &Path, path: &str) -> io::Result<()> {
+    let target = resolve(root, path, false)?;
+    fs::create_dir_all(
+        target
+            .parent()
+            .ok_or_else(|| invalid("Invalid Quest parent"))?,
+    )?;
+    resolve(root, path, false)?;
+    Ok(())
 }
 
 fn scan(root: &Path) -> io::Result<Index> {
@@ -145,6 +156,7 @@ pub fn title(root: &Path, request: &Value) -> io::Result<Value> {
         crate::text(request, "revision")?,
     )
     .map_err(io::Error::other)?;
+    create_parent(root, TITLE_FILE)?;
     let before = data.title_hash;
     write::replace_checked(
         root,
@@ -373,6 +385,7 @@ pub fn reorder(root: &Path, request: &Value) -> io::Result<Value> {
     let folder = resolve(root, &backup, false)?;
     fs::create_dir_all(folder.parent().expect("backup parent"))?;
     fs::create_dir(&folder)?;
+    create_parent(root, TITLE_FILE)?;
     let changes = prepare_changes(root, &data, &plan, &backup)?;
     #[cfg(unix)]
     File::open(&folder)?.sync_all()?;
@@ -414,6 +427,7 @@ pub fn create(root: &Path, request: &Value, mut input: impl Read) -> io::Result<
     if records.is_empty() || records.len() > 100 {
         return Err(invalid("Invalid Quest generation batch size"));
     }
+    create_parent(&root, &format!("{QUEST_FOLDER}/.anchor"))?;
     let folder = resolve(&root, &format!("{QUEST_FOLDER}/.anchor"), false)?;
     let mut seen = BTreeSet::new();
     let mut staged = Vec::new();

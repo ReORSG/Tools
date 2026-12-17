@@ -55,6 +55,36 @@ pub(crate) fn lock_directory(parent: &Path) -> io::Result<File> {
     Ok(lock)
 }
 
+/// Coordinate Quest batches with single-file Quest, route and draft writes even
+/// when a destination subdirectory has not been created yet.
+pub(crate) fn quest_root_lock(root: &Path, create: bool) -> io::Result<Option<File>> {
+    let anchor = resolve(root, "out/.anchor", false)?;
+    let folder = anchor.parent().expect("out directory");
+    if create {
+        fs::create_dir_all(folder)?;
+        resolve(root, "out/.anchor", false)?;
+    }
+    if folder.is_dir() {
+        lock_directory(folder).map(Some)
+    } else {
+        Ok(None)
+    }
+}
+
+fn quest_scope_lock(root: &Path, path: &str) -> io::Result<Option<File>> {
+    if path.starts_with("out/quest/")
+        || path == "out/data/quest/quest_routes.json"
+        || path == "out/.development_tool_suite/quest_titles.json"
+        || path.starts_with("out/.development_tool_suite/drafts/quest_")
+    {
+        quest_root_lock(root, true)
+    } else if path.starts_with(".development_tool_suite/drafts/quest_") {
+        lock_directory(root).map(Some)
+    } else {
+        Ok(None)
+    }
+}
+
 pub(crate) fn existing(root: &Path, path: &str) -> io::Result<Option<Vec<u8>>> {
     let target = resolve(root, path, false)?;
     match fs::symlink_metadata(target) {
@@ -151,6 +181,7 @@ pub fn atomic_write(
         return Err(invalid("Content exceeds write limit"));
     }
     let root = root.canonicalize()?;
+    let _quest_lock = quest_scope_lock(&root, path)?;
     let target = resolve(&root, path, false)?;
     let parent = target
         .parent()
@@ -215,6 +246,7 @@ pub fn atomic_write(
 }
 
 pub fn remove_recovery(root: &Path, path: &str) -> io::Result<()> {
+    let _quest_lock = quest_scope_lock(root, path)?;
     let target = resolve(root, path, false)?;
     let parent = target
         .parent()
