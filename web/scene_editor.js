@@ -2547,35 +2547,14 @@ const SceneStudio=(()=>{
    return replacements;
   }
   function buttonCandidate(replacements){
-   const candidate=clone(e.item);
-   const width=Number(node('source-button-width').value),scale=Number(node('source-button-scale').value)/100;
-   delete candidate.repeat_width;delete candidate.press_scale;
-   if(repeatEnabled){
-    if(!Number.isSafeInteger(width)||width<1||width>BUTTON_MAX_WIDTH)throw Error('基本幅は1〜8192の整数で指定してください。');
-    candidate.repeat_width=width;
-   }
-   if(scaleEnabled){
-    if(Number.isNaN(clock().button_press_scale(scale)))throw Error('押下倍率は2〜100%で指定してください。');
-    candidate.press_scale=Object.hasOwn(e.item,'press_scale')&&Number(node('source-button-scale').value)===initialScalePercent?e.item.press_scale:scale;
-   }
-   for(const v of scaleEnabled?['idle']:baseVariants){
-    const target=candidate.state[v]||{};
-    for(const k of ['file','uv','source','repeat','edge_layout'])delete target[k];
-    Object.assign(target,replacements[v]);
-    if(repeatEnabled){
-     target.repeat=replacements[v+BUTTON_REPEAT_SUFFIX];
-     const layout=edgeLayouts.get(v);
-     if(layout.mode==='both'){
-      const {left,right}=layout;
-      if(![left,right].every(n=>Number.isSafeInteger(n)&&n>=1&&n<=BUTTON_MAX_WIDTH))throw Error(`${STATE_LABELS[v]}：左右の端幅は1〜8192の整数で指定してください。`);
-      target.edge_layout={mode:'both',left,right};
-     }else if(layout.mode==='right')target.edge_layout={mode:'right'};
-     else if(layout.mode==='separate')target.edge_layout={mode:'separate',right:replacements[v+BUTTON_RIGHT_SUFFIX]};
-    }
-    candidate.state[v]=target;
-   }
-   if(scaleEnabled){const target=candidate.state['on push']||{};for(const k of ['file','uv','source','repeat','edge_layout'])delete target[k];Object.assign(target,clone(Object.fromEntries(Object.entries(candidate.state.idle).filter(([k])=>['file','uv','source','repeat','edge_layout'].includes(k)))));candidate.state['on push']=target;}
-   return candidate;
+   const core=clock();
+   writePreviewLayoutInput(core,JSON.stringify({original:e.item,replacements,layouts:Object.fromEntries(edgeLayouts),
+    repeat_enabled:repeatEnabled,scale_enabled:scaleEnabled,width:Number(node('source-button-width').value),
+    percent:Number(node('source-button-scale').value),initial_percent:initialScalePercent}));
+   const length=core.preview_button_edit();
+   const result=JSON.parse(new TextDecoder().decode(new Uint8Array(core.memory.buffer,core.preview_button_edit_bytes(),length)));
+   if(!result.ok)throw Error(result.error);
+   return result.value;
   }
   async function renderButtonCandidate(candidate){
    // Validate BOTH state references, even when press_scale currently ignores one.
@@ -2920,8 +2899,9 @@ const SceneStudio=(()=>{
       const revision=appearancePreviewRevision;
       const image=await api('/api/scene/image',{group:'image',entry},{quiet:true});
       if(!control.isConnected||revision!==appearancePreviewRevision||layout.mode!=='both')return;
-      if(image.width<2)throw Error('左右に分けるには端画像の幅が2px以上必要です。');
-      layout.left=Math.floor(image.width/2);layout.right=image.width-layout.left;
+      const core=clock();
+      if(!core.preview_button_split(image.width))throw Error('左右に分けるには端画像の幅が2px以上必要です。');
+      layout.left=core.preview_button_split_value(0);layout.right=core.preview_button_split_value(1);
       syncEdgeControls(v,i);invalidatePreview();clearError();
      }catch(error){if(control.isConnected)showError(error.message);}finally{if(control.isConnected)control.disabled=false;}
     };

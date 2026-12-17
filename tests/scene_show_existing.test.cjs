@@ -148,6 +148,36 @@ test('UV handle selection and dragging preserve bounded pixel crops',()=>{
  assert.equal(core.preview_uv_drag_update(1,1),0);
 });
 
+test('button editing assembles both states through the shared appearance contract',()=>{
+ const {editor}=setup(root({})),core=editor.clock();
+ const source=name=>({file:`./assets/${name}.png`,uv:{u0:0,v0:0,u1:1,v1:1}});
+ const original={px:12,py:34,press_scale:0.8999999999999999,se:'tap',state:{idle:source('old_idle'),'on push':source('old_pressed')}};
+ const replacements={idle:source('left'),'idle:repeat':source('middle'),'idle:right':source('right'),'on push':source('pressed')};
+ const request={original,replacements,layouts:{idle:{mode:'separate'},'on push':{mode:'left'}},repeat_enabled:true,scale_enabled:true,width:240,percent:90,initial_percent:90};
+ const edit=overrides=>{
+  const bytes=new TextEncoder().encode(JSON.stringify({...request,...overrides}));
+  const ptr=core.preview_layout_buffer(bytes.length);
+  new Uint8Array(core.memory.buffer,ptr,bytes.length).set(bytes);
+  const length=core.preview_button_edit();
+  return JSON.parse(new TextDecoder().decode(new Uint8Array(core.memory.buffer,core.preview_button_edit_bytes(),length)));
+ };
+ const repeated=edit();assert.equal(repeated.ok,true,repeated.error);
+ assert.deepEqual(repeated.value.state.idle,{...source('left'),repeat:source('middle'),edge_layout:{mode:'separate',right:source('right')}});
+ assert.deepEqual(repeated.value.state['on push'],repeated.value.state.idle);
+ assert.equal(repeated.value.press_scale,original.press_scale);assert.equal(repeated.value.repeat_width,240);
+ assert.equal(repeated.value.se,'tap');assert.equal(repeated.value.px,12);
+ const single=edit({original:repeated.value,repeat_enabled:false,scale_enabled:false});
+ assert.equal(single.ok,true,single.error);
+ assert.deepEqual(single.value.state,{idle:source('left'),'on push':source('pressed')});
+ assert.equal(Object.hasOwn(single.value,'repeat_width'),false);assert.equal(Object.hasOwn(single.value,'press_scale'),false);
+ assert.equal(edit({width:0}).ok,false);assert.equal(edit({percent:1}).ok,false);
+ assert.equal(edit({layouts:{idle:{mode:'both',left:0,right:1}}}).ok,false);
+ assert.equal(edit({replacements:{idle:source('left'),'idle:repeat':source('middle')}}).ok,false);
+ assert.equal(core.preview_button_split(5),1);
+ assert.deepEqual([core.preview_button_split_value(0),core.preview_button_split_value(1)],[2,3]);
+ assert.equal(core.preview_button_split(1),0);
+});
+
 test('preview drawing and coalesced pointer input respect the same scroll clip',()=>{
  const doc=root({},['a']);
  doc.assets.ui.button={};
