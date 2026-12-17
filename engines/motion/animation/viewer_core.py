@@ -18,7 +18,6 @@ import sys
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
-from graphlib import TopologicalSorter
 from pathlib import Path
 from typing import Any, Mapping, Optional, Sequence
 
@@ -1321,14 +1320,12 @@ def armature_bone_draws(model: ArmatureModel, movement: MovementDef,
     from server import scene_logic
 
     bones = {bone.name: bone for bone in model.bones}
-    parents = {name: (bone.parent,) if bone.parent in bones else ()
-               for name, bone in bones.items()}
-    names = list(TopologicalSorter(parents).static_order())
+    names = list(bones)
     indices = {name: index for index, name in enumerate(names)}
     unique_frames = list(dict.fromkeys(frames))
     tracks = armature_raster_tracks(model, [bones[name] for name in names], movement)
     draws = scene_logic.call('animation-bone-draws', {
-        'parents': [indices[parents[name][0]] if parents[name] else None for name in names],
+        'parents': [indices.get(bones[name].parent) for name in names],
         'tracks': tracks,
         'frames': unique_frames,
     })

@@ -309,6 +309,38 @@ pub fn raster_frames(input: &str) -> Result<String, String> {
 // lets the rasterizer defer validation errors until a sprite uses the key.
 const INVALID_BONE_BLEND: [u16; 2] = [u16::MAX; 2];
 
+fn bone_layout(parents: &[serde_json::Value]) -> Result<Vec<(usize, Option<usize>)>, String> {
+    let records = parents
+        .iter()
+        .enumerate()
+        .map(|(index, parent)| {
+            let parent = if parent.is_null() {
+                String::new()
+            } else {
+                let parent = parent
+                    .as_u64()
+                    .and_then(|value| usize::try_from(value).ok())
+                    .filter(|&value| value < parents.len())
+                    .ok_or("Invalid bone parent")?;
+                parent.to_string()
+            };
+            Ok(serde_json::json!({"name":index.to_string(), "parent":parent}))
+        })
+        .collect::<Result<Vec<_>, &str>>()?;
+    let document = ExportDocument::from_value(serde_json::json!({
+        "armature_data":[{"name":"preview", "bone_data":records}]
+    }))
+    .map_err(|error| format!("{error:?}"))?;
+    let skeleton = document
+        .skeleton("preview")
+        .map_err(|error| format!("{error:?}"))?;
+    Ok(skeleton
+        .bones
+        .iter()
+        .map(|bone| (bone.source_index, bone.parent))
+        .collect())
+}
+
 pub fn bone_draws(input: &str) -> Result<String, String> {
     let request = scene_logic::json::parse_value(input)?;
     let parents = request["parents"]
@@ -330,26 +362,16 @@ pub fn bone_draws(input: &str) -> Result<String, String> {
         .iter()
         .map(bone_keys)
         .collect::<Result<Vec<_>, _>>()?;
-    let bones = parents
+    let layout = bone_layout(parents)?;
+    let bones = layout
         .iter()
-        .zip(tracks)
-        .zip(&keys)
-        .map(|((parent, track), keys)| {
-            let parent = if parent.is_null() {
-                None
-            } else {
-                Some(
-                    parent
-                        .as_u64()
-                        .and_then(|index| usize::try_from(index).ok())
-                        .ok_or("Invalid bone parent")?,
-                )
-            };
+        .map(|&(source, parent)| {
+            let track = &tracks[source];
             Ok(Bone {
                 parent,
                 rest: bone_transform(&track["rest"])?,
                 display: bone_display(track)?,
-                timeline: Timeline::from_legacy_export(keys)
+                timeline: Timeline::from_legacy_export(&keys[source])
                     .map_err(|error| format!("{error:?}"))?,
             })
         })
@@ -363,12 +385,13 @@ pub fn bone_draws(input: &str) -> Result<String, String> {
                 .ok_or("Invalid bone frame")?;
             let evaluated =
                 pose_at(&bones, authored_frame).map_err(|error| format!("{error:?}"))?;
-            evaluated
+            let mut draws = evaluated
                 .into_iter()
                 .zip(&bones)
-                .zip(tracks)
-                .zip(&particles)
-                .map(|(((bone, input), track), particles)| {
+                .zip(&layout)
+                .map(|((bone, input), &(source, _))| {
+                    let track = &tracks[source];
+                    let particles = &particles[source];
                     if bone.matrix.0.iter().any(|value| !value.is_finite()) {
                         return Err("Non-finite bone matrix".to_owned());
                     }
@@ -400,16 +423,22 @@ pub fn bone_draws(input: &str) -> Result<String, String> {
                         .transpose()?
                         .unwrap_or_default();
                     Ok((
-                        bone.matrix.0,
-                        color,
-                        bone.display,
-                        bone.draw.z,
-                        blend,
-                        sprite,
-                        particles,
+                        source,
+                        (
+                            bone.matrix.0,
+                            color,
+                            bone.display,
+                            bone.draw.z,
+                            blend,
+                            sprite,
+                            particles,
+                        ),
                     ))
                 })
-                .collect::<Result<Vec<_>, _>>()
+                .collect::<Result<Vec<_>, String>>()?;
+            // The caller binds draws to its original bone registry order.
+            draws.sort_by_key(|(source, _)| *source);
+            Ok(draws.into_iter().map(|(_, draw)| draw).collect::<Vec<_>>())
         })
         .collect::<Result<Vec<_>, String>>()?;
     serde_json::to_string(&draws).map_err(|error| error.to_string())
