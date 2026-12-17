@@ -52,7 +52,7 @@ WRITE_OPERATIONS = frozenset({
     '/api/draft/save', '/api/draft/remove', '/api/motion/edit',
     '/api/motion/preset', '/api/motion/new', '/api/motion/load', '/api/motion/layout',
     '/api/motion/approve', '/api/motion/save', '/api/motion/export', '/api/viewer/export',
-    '/api/gacha/master', '/api/gacha/open', '/api/gacha/validate', '/api/gacha/save', '/api/character-master/open', '/api/character-master/validate', '/api/character-master/save', '/api/character-master/preview', '/api/master-csv/schema', '/api/master-csv/files', '/api/master-csv/open', '/api/master-csv/validate', '/api/master-csv/save', '/api/master-csv/description-preview', '/api/master-effects/open', '/api/master-effects/save',
+    '/api/gacha/master', '/api/gacha/open', '/api/gacha/validate', '/api/gacha/save', '/api/character-master/open', '/api/character-master/validate', '/api/character-master/save', '/api/character-master/preview', '/api/character-master/statistics', '/api/character-master/apply-id', '/api/master-csv/schema', '/api/master-csv/files', '/api/master-csv/open', '/api/master-csv/validate', '/api/master-csv/save', '/api/master-csv/description-preview', '/api/master-effects/open', '/api/master-effects/save',
     '/api/scene/source-migration', '/api/scene/rename-references', '/api/scene/rename-asset', '/api/scene/delete-plan', '/api/scene/configure-toggle-group', '/api/scene/scroll-event-plan', '/api/scene/image', '/api/scene/text', '/api/scene/animation-sheet', '/api/scene/uv', '/api/scene/animation-info', '/api/quest/drop-batch', '/api/quest/references', '/api/motion/inspect',
     '/api/motion/asset', '/api/atlas/open', '/api/quest/reorder', '/api/quest/title', '/api/quest/random/preview', '/api/quest/random/create', '/api/quest/random/presets/change',
 })
@@ -240,6 +240,12 @@ class NativeBridge:
                 return character_master.inspect(root, obj.get('rows'))
             if operation == '/api/character-master/save':
                 return character_master.save_master(root, obj)
+            if operation == '/api/character-master/statistics':
+                from . import tools_core
+                return tools_core.call('character.statistics', {'rows': obj.get('rows')})
+            if operation == '/api/character-master/apply-id':
+                from . import tools_core
+                return {'rows': tools_core.call('character.apply_id', obj)}
             if operation == '/api/character-master/preview':
                 return character_master.preview(root, obj.get('id'))
         if operation.startswith('/api/gacha/'):

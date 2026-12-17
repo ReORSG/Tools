@@ -8,37 +8,10 @@ const CharacterMasterStudio = (() => {
  const STATS_FIELDS=Object.freeze([{key:'HP',index:3,max:0xffffffff},{key:'攻撃',index:4,max:65535},{key:'防御',index:5,max:65535},{key:'速度',index:6,max:32}]);
  let rows=[],path='',hash=null,selected=-1,query='',page=0,files=[],names={},revision=0,session=0,previewRevision=0,loading=false,statsVisible=false,statsMetric=0;
 
- // The table intentionally covers every editing row, not just the search results.
- // A row with an incomplete/out-of-range metric is skipped as a whole so that
- // all four statistics in a BP group use an identical sample population.
  function asStatInteger(value, limit){
   if(typeof value!=='number' && (typeof value!=='string'||!/^[0-9]+$/.test(value.trim())))return null;
   const number=Number(value);
   return Number.isSafeInteger(number)&&number>=0&&number<=limit?number:null;
- }
- function calculateStatistics(inputRows){
-  const grouped=new Map();let excluded=0;
-  for(const row of inputRows){
-   if(!Array.isArray(row)||row.length!==COLS.length){excluded++;continue;}
-   const bp=asStatInteger(row[2],99);
-   const values=STATS_FIELDS.map(field=>asStatInteger(row[field.index],field.max));
-   if(bp===null||values.some(value=>value===null)){excluded++;continue;}
-   if(!grouped.has(bp))grouped.set(bp,STATS_FIELDS.map(()=>[]));
-   const group=grouped.get(bp);
-   values.forEach((value,index)=>group[index].push(value));
-  }
-  const groups=[...grouped].sort(([a],[b])=>a-b).map(([bp,lists])=>({
-   bp,count:lists[0].length,
-   fields:lists.map(list=>{
-    list.sort((a,b)=>a-b);
-    const count=list.length,mid=Math.floor(count/2);
-    // Values are <= uint32 and rows <= 20,000, so totals fit in JS's exact integer range.
-    return {mean:list.reduce((sum,n)=>sum+n,0)/count,
-            median:count%2?list[mid]:(list[mid-1]+list[mid])/2,
-            max:list[count-1],min:list[0]};
-   })
-  }));
-  return {groups,excluded,included:inputRows.length-excluded};
  }
  // Display one metric at a time. BP and sample counts remain visible, so the
  // statistics can be read without a 18-column horizontal table.
@@ -63,13 +36,22 @@ const CharacterMasterStudio = (() => {
    button.classList.toggle('active',active);
   });
  }
- function refreshStatistics(){
+ let statisticsTicket=0;
+ async function refreshStatistics(){
+  const ticket=++statisticsTicket;
   const panel=$('#character-master-statistics');if(!panel)return;
   panel.hidden=!statsVisible;
   const toggle=$('[data-action=character-statistics]');
   if(toggle){toggle.textContent=statsVisible?'BP別統計を閉じる':'BP別統計を表示';toggle.setAttribute('aria-expanded',String(statsVisible));}
   if(!statsVisible)return;
-  const {groups,excluded,included}=calculateStatistics(rows);
+  const currentSession=session;
+  const status=$('#character-master-statistics-status');
+  status.textContent='集計中です。';
+  let result;
+  try{result=await api('/api/character-master/statistics',{rows});}
+  catch(error){if(ticket===statisticsTicket&&panel.isConnected)status.textContent=error.message;return;}
+  if(ticket!==statisticsTicket||currentSession!==session||!panel.isConnected||!statsVisible)return;
+  const {groups,excluded,included}=result;
   $('#character-master-statistics-status').textContent=`${groups.length} BP区分 / 集計対象 ${included}件 / 除外 ${excluded}件`;
   const content=$('#character-master-statistics-table');
   if(!groups.length){content.innerHTML='<p class="muted">集計可能なキャラクターがありません。</p>';selectStatisticsMetric(statsMetric);return;}
@@ -128,13 +110,16 @@ const CharacterMasterStudio = (() => {
     if(column===0||column===2)host.querySelector('#character-id-hint').textContent=idHint(item);
     if(column===0){host.querySelector('h2').textContent=`CharacterID: ${raw}`;renderList();drawPreview(idx);}
   });
-  host.querySelector('#character-id-apply').onclick=()=>{
+  host.querySelector('#character-id-apply').onclick=async()=>{
    const variant=asStatInteger(host.querySelector('#character-id-variant').value,99),flag=asStatInteger(host.querySelector('#character-id-flag').value,2),base=asStatInteger(host.querySelector('#character-id-base').value,9999);
    if(variant===null||flag===null||base===null||base<1000){notice('合成IDの各項目を確認してください。',true);return;}
-   const candidate=variant*BP_RADIX+flag*BASE_RADIX+base;
-   if(rows.some((row,i)=>i!==idx&&Number(row[0])===candidate)){notice('同じCharacterIDが既に登録されています。',true);return;}
-   item[0]=candidate;if(variant!==0)item[2]=variant;
-   setDirty();renderList();renderDetail();refreshStatistics();
+   const currentSession=session,currentRevision=revision;
+   try{
+    const result=await api('/api/character-master/apply-id',{rows,index:idx,variant,flag,base});
+    if(currentSession!==session||currentRevision!==revision||selected!==idx||!host.isConnected)return;
+    rows=result.rows;
+    setDirty();renderList();renderDetail();refreshStatistics();
+   }catch(error){if(currentSession===session&&currentRevision===revision)notice(error.message,true);}
   };
   $('[data-action=character-delete]').onclick=()=>{
     if(!confirm(`CharacterID ${item[0]} を削除しますか？`))return;
