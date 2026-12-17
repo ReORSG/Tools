@@ -77,6 +77,13 @@ def hash_file_at(root: Path, relative: str) -> str:
     return _native('hash', root, path=relative)
 
 
+def _hash_batch(root: Path, paths: list[str]) -> dict[str, str]:
+    values = _native('hash_batch', root, paths=paths)
+    if len(values) != len(paths):
+        raise StorageError('Tools storage returned incomplete hash data')
+    return dict(zip(paths, values))
+
+
 def hash_files_at(root: Path, relatives: list[str]) -> dict[str, str]:
     from engines.json_encoding import compact_json_bytes
     hashes = {}
@@ -85,10 +92,10 @@ def hash_files_at(root: Path, relatives: list[str]) -> dict[str, str]:
     for path in relatives:
         length = len(compact_json_bytes(path)) + 1
         if batch and size + length > 32 * 1024:
-            hashes.update(zip(batch, _native('hash_batch', root, paths=batch), strict=True))
+            hashes.update(_hash_batch(root, batch))
             batch, size = [], 0
         batch.append(path)
         size += length
     if batch:
-        hashes.update(zip(batch, _native('hash_batch', root, paths=batch), strict=True))
+        hashes.update(_hash_batch(root, batch))
     return hashes
