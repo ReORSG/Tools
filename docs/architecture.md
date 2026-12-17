@@ -24,6 +24,8 @@ Rust `platform` (`image`, `wgpu`) でPNG/JPEG/WebP/TIFFのデコード、PNG出�
 
 FreeTypeとrustybuzzを使用し、Sceneの付属テキスト、UIラベル、診断ラベルの文字幅計測・組版・文字のRGBA描画をRustで行います。TTF・OTF・TTCのフォントデータを使用し、ホストはUI用の既存デフォルトフォント選択と描画結果の転送を担当します。
 
+WebView2のHTML読み込み上限に合わせ、SceneとToolsのWASMは起動時にネイティブブリッジ経由で192 KiBずつ取得します。HTTPサーバーは使用しません。
+
 ## セキュリティ
 
 WebViewの画面はメモリ内のHTMLで、`connect-src 'none'`のCSPによりネットワークへの要求を抑止します。外部コードの実行、任意のパス参照、未知の保存先を許可しません。共通ストレージは `.git` 管理領域への直接アクセスを拒否します。画像と音声はローカルPython処理で読み込み、データURIで表示します。

@@ -1715,10 +1715,25 @@ window.addEventListener('keydown',e=>{
   e.preventDefault();seekMotionManual(state.motionTick+(e.key==='ArrowRight'?1:-1)*(e.shiftKey?10:1));
  }
 });
+async function loadRuntimeModule(name){
+ const chunks=[];
+ let offset=0,total=null;
+ do{
+  const result=await api('/api/runtime/module?name='+name+'&offset='+offset,undefined,{quiet:true});
+  if(!result||typeof result.base64!=='string'||!Number.isSafeInteger(result.next)||!Number.isSafeInteger(result.total)||
+     result.next<=offset||result.next>result.total||(total!==null&&result.total!==total))throw Error('Runtime module transfer failed');
+  total=result.total;offset=result.next;chunks.push(result.base64);
+ }while(offset<total);
+ return chunks.join('');
+}
 async function startDesktop(){
- if(!window.pywebview?.api){
-  await new Promise(resolve=>window.addEventListener('pywebviewready',resolve,{once:true}));
- }
- await init();
+ document.body.inert=true;
+ try{
+  if(!window.pywebview?.api){
+   await new Promise(resolve=>window.addEventListener('pywebviewready',resolve,{once:true}));
+  }
+  [window.__SCENE_PREVIEW_WASM_B64__,window.__TOOLS_PREVIEW_WASM_B64__]=await Promise.all([loadRuntimeModule('scene'),loadRuntimeModule('tools')]);
+  await init();
+ }finally{document.body.inert=false;}
 }
 startDesktop().catch(error=>notice(error.message,true));

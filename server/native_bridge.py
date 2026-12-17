@@ -23,7 +23,7 @@ from .paths import (FORMATION_CSV_PATH, prepare_directories, checked_path, files
 from .storage import StorageError, MAX_READ, atomic_write, read_bytes, safe_relative, sha256, replace_recovery
 
 READ_OPERATIONS = frozenset({
-    '/api/quest-routes/open', '/api/health', '/api/renderer/status', '/api/files', '/api/scene/folder', '/api/viewer/folder', '/api/draft', '/api/motion',
+    '/api/runtime/module', '/api/quest-routes/open', '/api/health', '/api/renderer/status', '/api/files', '/api/scene/folder', '/api/viewer/folder', '/api/draft', '/api/motion',
     '/api/motion/frame', '/api/motion/preview', '/api/atlas/sprite', '/api/atlas/texture', '/api/viewer/details', '/api/viewer/frame', '/api/image',
     '/api/quest/sprite', '/api/quest/enemies', '/api/quest/speed-codes', '/api/quest/index', '/api/quest/item-master', '/api/quest/item-master-files', '/api/quest/random/presets', '/api/audio/preview',
     '/api/demo/quest', '/api/demo/motion', '/api/gacha/list', '/api/gacha/master-files', '/api/character-master/files',
@@ -191,6 +191,9 @@ class NativeBridge:
 
     def _dispatch(self, operation: str, query: dict[str, list[str]], data: object) -> object:
         root = self.base_dir
+        if operation == '/api/runtime/module':
+            from .preview_wasm import module_chunk
+            return module_chunk(_q(query, 'name'), _integer(_q(query, 'offset'), 'offset', 0))
         if operation == '/api/renderer/status':
             from . import gpu_preview
             return gpu_preview.status()

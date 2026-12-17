@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 import json
+import base64
 from pathlib import Path
 import subprocess
 
@@ -43,3 +44,18 @@ def tools_wasm_bytes() -> bytes:
     bundled = MANIFEST.parent / TOOLS_MODULE_PATH
     manifest = MANIFEST.parent / 'rust_core' / 'Cargo.toml'
     return (bundled if bundled.is_file() else build_preview_wasm(TOOLS_TARGET, manifest)).read_bytes()
+
+
+MODULE_CHUNK_BYTES = 192 * 1024
+
+
+def module_chunk(name: str, offset: int) -> dict:
+    loaders = {'scene': preview_wasm_bytes, 'tools': tools_wasm_bytes}
+    if name not in loaders or offset < 0 or offset % MODULE_CHUNK_BYTES:
+        raise ValueError('Invalid runtime module request')
+    data = loaders[name]()
+    if offset >= len(data):
+        raise ValueError('Invalid runtime module offset')
+    end = min(offset + MODULE_CHUNK_BYTES, len(data))
+    return {'base64': base64.b64encode(data[offset:end]).decode('ascii'),
+            'next': end, 'total': len(data)}
