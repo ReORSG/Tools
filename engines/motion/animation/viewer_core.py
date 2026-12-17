@@ -389,7 +389,7 @@ def extract_sprite(image: Image.Image, frame: Frame, packed_rotation: str = "cw"
 # Cocos Studio 1.x ExportJson armature viewer
 # ---------------------------------------------------------------------------
 import bisect
-from PIL import ImageDraw, ImageChops
+from PIL import ImageDraw
 
 ARMATURE_BONE_LIMIT = 2048
 MOVEMENT_FRAME_LIMIT = 50000
@@ -1565,72 +1565,10 @@ def sprite_pixel_to_screen(item: PlacedSprite, width: int, height: int,
     return _screen(matrix_mul(item.matrix, to_bone), width, height,
                    scale, camera, flip_screen_y)
 
-def _tint_image(image: Image.Image, color: tuple[int, int, int, int]) -> Image.Image:
-    """Modulate straight RGBA channels; the source image is never mutated."""
-    if color == COLOR_WHITE:
-        return image
-    channels = image.split()
-    return Image.merge('RGBA', tuple(
-        ch.point([int((i * factor + 127) // 255) for i in range(256)])
-        if factor != 255 else ch
-        for ch, factor in zip(channels, color)))
-
-
-def _cpu_blend_factor(code: int, channel: int,
-                      src: tuple[Image.Image, ...],
-                      dst: tuple[Image.Image, ...]) -> Image.Image:
-    """8-bit representation of OpenGL's per-channel blend factors."""
-    from PIL import ImageChops
-    if code == 0:
-        return Image.new('L', src[0].size, 0)
-    if code == 1:
-        return Image.new('L', src[0].size, 255)
-    if code in (768, 769):
-        v = src[channel]
-        return ImageChops.invert(v) if code == 769 else v
-    if code in (774, 775):
-        v = dst[channel]
-        return ImageChops.invert(v) if code == 775 else v
-    if code in (770, 771):
-        v = src[3]
-        return ImageChops.invert(v) if code == 771 else v
-    if code in (772, 773):
-        v = dst[3]
-        return ImageChops.invert(v) if code == 773 else v
-    if code == 776 and channel != 3:
-        return ImageChops.darker(src[3], ImageChops.invert(dst[3]))
-    if code == 776 and channel == 3:
-        return Image.new('L', src[0].size, 255)
-    raise ValueError(f'ブレンド係数が不正です: {code}')
-
-
 def blend_rgba_region(destination: Image.Image, source: Image.Image,
                       blend: tuple[int, int]) -> Image.Image:
-    """Compose a sprite crop with GL_FUNC_ADD factor rules, using Pillow only.
-
-    Source ONE denotes premultiplied input, so premultiply the straight PIL
-    pixels in the CPU path (the GPU shader does exactly the same).
-    """
-    if destination.size != source.size:
-        raise ValueError('ブレンド画像の寸法が異なります')
-    if blend == BLEND_DEFAULT or blend == (1, 771):
-        # Correct straight-alpha source-over for a transparent PNG surface.
-        out = destination.copy()
-        out.alpha_composite(source)
-        return out
-    ss = source.split()
-    dd = destination.split()
-    if blend[0] == 1:
-        ss = tuple(ImageChops.multiply(ss[i], ss[3]) if i < 3 else ss[i]
-                   for i in range(4))
-    out = []
-    for channel in range(4):
-        sf = _cpu_blend_factor(blend[0], channel, ss, dd)
-        df = _cpu_blend_factor(blend[1], channel, ss, dd)
-        sc = ImageChops.multiply(ss[channel], sf)
-        dc = ImageChops.multiply(dd[channel], df)
-        out.append(ImageChops.add(sc, dc))
-    return Image.merge('RGBA', tuple(out))
+    from server.raster_bridge import blend as native_blend
+    return native_blend(destination, source, blend)
 
 
 def _draw_affine_sprite(target: Image.Image, item: PlacedSprite,
@@ -1663,13 +1601,12 @@ def _draw_affine_sprite(target: Image.Image, item: PlacedSprite,
             dd,ee,-dd*tx-ee*ty+dd*x0+ee*y0)
     small = src.transform((x1-x0,y1-y0), IMAGE_TRANSFORM_AFFINE,
                           coeffs, resample=resample)
-    small = _tint_image(small, item.tint)
+    from server.raster_bridge import blend as native_blend
+    old = target.crop((x0, y0, x1, y1))
+    result = native_blend(old, small, item.blend, item.tint)
     if item.blend == BLEND_DEFAULT or item.blend == (1, 771):
-        target.alpha_composite(small, (x0, y0))
+        target.paste(result, (x0, y0))
     else:
-        from PIL import ImageDraw
-        old = target.crop((x0, y0, x1, y1))
-        result = blend_rgba_region(old, small, item.blend)
         # Outside the transformed sprite quad must remain untouched even for
         # blend functions whose destination factor is zero.
         mask = Image.new('L', old.size, 0)

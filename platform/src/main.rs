@@ -1,4 +1,5 @@
 mod audio;
+mod blend;
 mod codec;
 mod framebuffer;
 mod gpu;
@@ -30,6 +31,7 @@ fn invoke(request: &Value, input: impl Read) -> io::Result<(Value, Vec<u8>)> {
     let result = match text(request, "operation")? {
         "gpu" => return gpu::render(request, input),
         "framebuffer" => return framebuffer::readback(request, input),
+        "blend" => return blend::blend(request, input),
         "image_decode" => return codec::decode(request, input),
         "image_encode" => return codec::encode(request, input),
         "atlas" => return raster::restore_atlas(request, input),

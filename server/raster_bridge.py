@@ -26,3 +26,11 @@ def encode_png(image):
     _, pixels = invoke('image_encode', ROOT, dimensions=image.size,
                        content=image.convert('RGBA').tobytes())
     return pixels
+
+
+def blend(destination, source, factors, tint=(255, 255, 255, 255)):
+    if destination.size != source.size:
+        raise ValueError('Blend image dimensions differ')
+    _, pixels = invoke('blend', ROOT, dimensions=source.size, blend=factors, tint=tint,
+                       content=destination.convert('RGBA').tobytes() + source.convert('RGBA').tobytes())
+    return Image.frombytes('RGBA', source.size, pixels)
