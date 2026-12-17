@@ -38,19 +38,25 @@ fn invoke(request: &Value, input: impl Read) -> io::Result<(Value, Vec<u8>)> {
             )?)
         }
         "hash" => json!(read::hash_at(root, text(request, "path")?)?),
-        "write" => {
+        "write" | "replace" => {
             let mut content = Vec::new();
             input
                 .take(write::MAX_WRITE as u64 + 1)
                 .read_to_end(&mut content)?;
-            write::atomic_write(
-                root,
-                text(request, "path")?,
-                &content,
-                request["expected_hash"].as_str(),
-                request["overwrite"].as_bool().unwrap_or(false),
-                text(request, "stamp")?,
-            )?
+            let policy = if request["operation"] == "write" {
+                write::WritePolicy::Authored {
+                    expected: request["expected_hash"].as_str(),
+                    overwrite: request["overwrite"].as_bool().unwrap_or(false),
+                    stamp: text(request, "stamp")?,
+                }
+            } else {
+                write::WritePolicy::Recovery
+            };
+            write::atomic_write(root, text(request, "path")?, &content, policy)?
+        }
+        "delete_recovery" => {
+            write::remove_recovery(root, text(request, "path")?)?;
+            json!({"removed":true})
         }
         _ => return Err(path::invalid("Unsupported storage operation")),
     };

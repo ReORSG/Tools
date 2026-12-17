@@ -93,13 +93,20 @@ fn backup(parent: &Path, target: &Path, stamp: &str, content: &[u8]) -> io::Resu
     Err(invalid("Could not allocate backup filename"))
 }
 
+pub enum WritePolicy<'a> {
+    Authored {
+        expected: Option<&'a str>,
+        overwrite: bool,
+        stamp: &'a str,
+    },
+    Recovery,
+}
+
 pub fn atomic_write(
     root: &Path,
     path: &str,
     content: &[u8],
-    expected: Option<&str>,
-    overwrite: bool,
-    stamp: &str,
+    policy: WritePolicy<'_>,
 ) -> io::Result<Value> {
     if content.len() > MAX_WRITE {
         return Err(invalid("Content exceeds write limit"));
@@ -114,21 +121,28 @@ pub fn atomic_write(
     // The OS releases the file lock when the process exits, including after a crash.
     let _lock = lock_directory(parent)?;
     let old = existing(&root, path)?;
-    match &old {
-        Some(_) if !overwrite => {
-            return Err(invalid("既存ファイルがあります。上書き確認が必要です。"));
+    if let WritePolicy::Authored {
+        expected,
+        overwrite,
+        ..
+    } = &policy
+    {
+        match &old {
+            Some(_) if !*overwrite => {
+                return Err(invalid("既存ファイルがあります。上書き確認が必要です。"));
+            }
+            Some(bytes) if *expected != Some(digest(bytes).as_str()) => {
+                return Err(invalid(
+                    "外部で変更されたファイルです。再読込後に保存してください。",
+                ));
+            }
+            None if expected.is_some() => {
+                return Err(invalid(
+                    "元ファイルが見つかりません。保存先を確認してください。",
+                ));
+            }
+            _ => {}
         }
-        Some(bytes) if expected != Some(digest(bytes).as_str()) => {
-            return Err(invalid(
-                "外部で変更されたファイルです。再読込後に保存してください。",
-            ));
-        }
-        None if expected.is_some() => {
-            return Err(invalid(
-                "元ファイルが見つかりません。保存先を確認してください。",
-            ));
-        }
-        _ => {}
     }
     let temporary = create_temp(parent, content)?;
     if existing(&root, path)? != old {
@@ -136,10 +150,13 @@ pub fn atomic_write(
             "外部で変更されたファイルです。再読込後に保存してください。",
         ));
     }
-    let backup_path = old
-        .as_ref()
-        .map(|bytes| backup(parent, &target, stamp, bytes))
-        .transpose()?;
+    let backup_path = match policy {
+        WritePolicy::Authored { stamp, .. } => old
+            .as_ref()
+            .map(|bytes| backup(parent, &target, stamp, bytes))
+            .transpose()?,
+        WritePolicy::Recovery => None,
+    };
     if existing(&root, path)? != old {
         return Err(invalid(
             "外部で変更されたファイルです。再読込後に保存してください。",
@@ -156,4 +173,25 @@ pub fn atomic_write(
     Ok(
         json!({"path":path,"sha256":digest(content),"backup":backup_path.map(|path| relative(&root,&path)).transpose()?}),
     )
+}
+
+pub fn remove_recovery(root: &Path, path: &str) -> io::Result<()> {
+    let target = resolve(root, path, false)?;
+    let parent = target
+        .parent()
+        .ok_or_else(|| invalid("Invalid destination"))?;
+    if !parent.is_dir() {
+        return Ok(());
+    }
+    let _lock = lock_directory(parent)?;
+    let target = resolve(root, path, false)?;
+    match fs::remove_file(target) {
+        Ok(()) => {
+            #[cfg(unix)]
+            File::open(parent)?.sync_all()?;
+            Ok(())
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
+    }
 }
