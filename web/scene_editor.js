@@ -43,8 +43,7 @@ const SceneStudio=(()=>{
  const POSITION_LIMIT=1000000;
  const ARROW_DIRECTIONS={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,1],ArrowDown:[0,-1]};
  let nudgeSession=null,selectionInitialized=false,renderedDoc=null,layerSelectionAnchor=null;
- const SCROLL_HANDLE_HEIGHT=22, SCROLL_HANDLE_MAX_WIDTH=220,
-       SCROLL_HANDLE_FONT=12, SCROLL_HANDLE_PADDING=6, SCROLL_BORDER_HIT=5, SCROLL_DRAG_THRESHOLD=3;
+ const SCROLL_HANDLE_FONT=12, SCROLL_HANDLE_PADDING=6;
  let scrollDrag=null,scrollMoveEnabled=false;
  function endNudge(){nudgeSession=null;}
  const AUDIO_PAGE_SIZE=50;
@@ -888,16 +887,13 @@ const SceneStudio=(()=>{
  }
  function scrollHandle(ctx,name,frame){
   const rect=el('edit')?.getBoundingClientRect();if(!rect?.width)return null;
-  const unit=W/(rect.width*zoom),height=SCROLL_HANDLE_HEIGHT*unit,padding=SCROLL_HANDLE_PADDING*unit;
+  const unit=W/(rect.width*zoom),padding=SCROLL_HANDLE_PADDING*unit;
   const core=setupEditorCamera(true);
-  core.editor_pointer(0,0);
-  const left=core.editor_pointer_value(0),top=core.editor_pointer_value(1);
-  core.editor_pointer(W,H);
-  const right=core.editor_pointer_value(0),bottom=core.editor_pointer_value(1);
-  if(frame.x>right||frame.x+frame.w<left||frame.y>bottom||frame.y+frame.h<top)return null;
   const label='移動: '+name,font=`${SCROLL_HANDLE_FONT*unit}px sans-serif`;
-  ctx.save();ctx.font=font;const width=Math.min(right-left,SCROLL_HANDLE_MAX_WIDTH*unit,ctx.measureText(label).width+padding*2);ctx.restore();
-  return {x:Math.max(left,Math.min(right-width,frame.x)),y:Math.max(top,Math.min(bottom-height,frame.y-height)),w:width,h:height,padding,font,label};
+  ctx.save();ctx.font=font;const measured=ctx.measureText(label).width+padding*2;ctx.restore();
+  if(!core.editor_scroll_handle(frame.x,frame.y,frame.w,frame.h,unit,measured))return null;
+  const [x,y,w,h]=Array.from({length:4},(_,index)=>core.editor_scroll_handle_value(index));
+  return {x,y,w,h,padding,font,label};
  }
  function scrollGroupHit(event,handlesOnly=false){
   if(!scrollMoveEnabled)return null;
@@ -906,14 +902,13 @@ const SceneStudio=(()=>{
   for(const [name,g] of Object.entries(scrollGroups()).reverse()){
    const frame=scrollFrame(g);if(!frame)continue;
    const handle=scrollHandle(ctx,name,frame);
-   if(handle&&p.x>=handle.x&&p.x<=handle.x+handle.w&&p.y>=handle.y&&p.y<=handle.y+handle.h)return name;
+   if(handle&&clock().editor_scroll_handle_hit(p.x,p.y))return name;
    candidates.push([name,frame]);
   }
   if(handlesOnly)return null;
-  const radius=SCROLL_BORDER_HIT*W/(canvas.getBoundingClientRect().width*zoom);
+  const unit=W/(canvas.getBoundingClientRect().width*zoom),core=clock();
   for(const [name,{x,y,w,h}] of candidates){
-   if(p.x<x-radius||p.x>x+w+radius||p.y<y-radius||p.y>y+h+radius)continue;
-   if(Math.min(Math.abs(p.x-x),Math.abs(p.x-x-w),Math.abs(p.y-y),Math.abs(p.y-y-h))<=radius)return name;
+   if(core.editor_scroll_border_hit(x,y,w,h,p.x,p.y,unit))return name;
   }
   return null;
  }
@@ -943,11 +938,12 @@ const SceneStudio=(()=>{
  function moveScrollDrag(e){
   const d=scrollDrag;if(!d||d.id!==e.pointerId)return;
   if(d.data!==state.doc?.data||scrollGroups()[d.name]!==d.record){cancelScrollDrag();return;}
-  d.moved ||= Math.hypot(e.clientX-d.clientX,e.clientY-d.clientY)>=SCROLL_DRAG_THRESHOLD;
+  const core=clock();
+  d.moved ||= !!core.editor_scroll_drag_moved(e.clientX-d.clientX,e.clientY-d.clientY);
   if(!d.moved)return;
-  const p=toCanvas(e),limit=n=>Math.max(-POSITION_LIMIT,Math.min(POSITION_LIMIT,n));
-  const position=(origin,delta)=>limit(Math.abs(delta)<1e-7?origin:snap?Math.round((origin+delta)/snapStep)*snapStep:origin+delta);
-  d.px=position(d.record.px,p.wx-d.start.wx);d.py=position(d.record.py,p.wy-d.start.wy);
+  const p=toCanvas(e);
+  d.px=core.editor_scroll_drag_position(d.record.px,p.wx-d.start.wx,snap,snapStep);
+  d.py=core.editor_scroll_drag_position(d.record.py,p.wy-d.start.wy,snap,snapStep);
   if(el('cursor'))el('cursor').textContent=`スクロール枠 ${d.name}：X ${d.px.toFixed(1)} / Y ${d.py.toFixed(1)}`;
   drawSoon();
  }

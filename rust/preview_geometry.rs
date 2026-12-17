@@ -98,6 +98,14 @@ pub extern "C" fn editor_camera_value(index: usize) -> f64 {
     CAMERA.get().0[index]
 }
 
+pub(crate) fn editor_canvas_bounds() -> Option<[[f64; 2]; 2]> {
+    let camera = CAMERA.get();
+    Some([
+        camera.unproject([0.0; 2])?,
+        camera.unproject([SCENE_WIDTH, SCENE_HEIGHT])?,
+    ])
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn editor_pointer(x: f64, y: f64) {
     let [x, y] = CAMERA.get().unproject([x, y]).unwrap_or([f64::NAN; 2]);

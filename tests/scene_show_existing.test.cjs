@@ -635,6 +635,29 @@ test('transform handles use projected corners and preserve hit priority at zoom 
  assert.deepEqual(Array.from(collapsed.rotation),[652,368]);
  assert.equal(core.editor_handle_hit(...collapsed.rotation,1),4);
 });
+test('scroll editor handles and drag positions respect camera and grid bounds',()=>{
+ const {editor}=setup(root({})),core=editor.clock();
+ core.editor_camera(2,0,0);
+ const handle=()=>Array.from({length:4},(_,index)=>core.editor_scroll_handle_value(index));
+ assert.equal(core.editor_scroll_handle(950,185,40,30,0.5,200),1);
+ assert.deepEqual(handle(),[850,180,110,11]);
+ assert.equal(core.editor_scroll_handle_hit(960,191),1);
+ assert.equal(core.editor_scroll_handle_hit(960.01,191),0);
+ assert.equal(core.editor_scroll_handle(961,185,40,30,0.5,200),0);
+ assert.equal(core.editor_scroll_handle_hit(960,191),0);
+ assert.equal(core.editor_scroll_handle(300,300,30,40,0.5,30),1);
+ assert.deepEqual(handle(),[320,289,30,11]);
+ assert.equal(core.editor_scroll_border_hit(100,200,100,80,97.5,240,0.5),1);
+ assert.equal(core.editor_scroll_border_hit(100,200,100,80,97.49,240,0.5),0);
+ assert.equal(core.editor_scroll_border_hit(100,200,100,80,150,240,0.5),0);
+ assert.equal(core.editor_scroll_drag_moved(0,2.99),0);
+ assert.equal(core.editor_scroll_drag_moved(0,3),1);
+ assert.equal(core.editor_scroll_drag_position(12.3,0.00000001,1,10),12.3);
+ assert.equal(core.editor_scroll_drag_position(-20,5,1,10),-10);
+ assert.equal(core.editor_scroll_drag_position(12.3,2.5,0,10),14.8);
+ assert.equal(core.editor_scroll_drag_position(999999,10,0,1),1000000);
+});
+
 test('keyboard movement preserves a shared displacement and rejects invalid batches',()=>{
  const {editor}=setup(root({}));
  const iso={x:0,y:0,z:0,tile_width:128,tile_height:64,snap:true};

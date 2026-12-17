@@ -1,5 +1,6 @@
 use crate::preview_geometry::{
-    WORLD_TO_CANVAS, preview_viewport, sprite_local_bounds, sprite_placement_matrix,
+    WORLD_TO_CANVAS, editor_canvas_bounds, preview_viewport, round_editor, sprite_local_bounds,
+    sprite_placement_matrix,
 };
 use crate::scroll_policy::command_changes;
 use scene_logic::drawing::{ContentBounds, Rect};
@@ -7,6 +8,13 @@ use scene_logic::scroll::{ScrollPosition, ScrollViewport, last_scroll_target, wh
 use serde_json::{Value, json};
 use std::cell::Cell;
 use std::cell::RefCell;
+
+const HANDLE_HEIGHT: f64 = 22.0;
+const HANDLE_MAX_WIDTH: f64 = 220.0;
+const BORDER_HIT_RADIUS: f64 = 5.0;
+const DRAG_THRESHOLD: f64 = 3.0;
+const POSITION_LIMIT: f64 = 1_000_000.0;
+const DELTA_TOLERANCE: f64 = 1e-7;
 
 #[derive(Clone, Copy)]
 struct ScrollGeometry {
@@ -36,6 +44,122 @@ thread_local! {
     static WHEEL: Cell<[f64; 2]> = const { Cell::new([0.0; 2]) };
     static WHEEL_POSITION: Cell<[f64; 2]> = const { Cell::new([0.0; 2]) };
     static GROUP_OVERRIDES: RefCell<Vec<i32>> = const { RefCell::new(Vec::new()) };
+    static EDITOR_HANDLE: Cell<Option<Rect>> = const { Cell::new(None) };
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn editor_scroll_handle(
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+    unit: f64,
+    padded_text_width: f64,
+) -> bool {
+    EDITOR_HANDLE.set(None);
+    let Some([[left, top], [right, bottom]]) = editor_canvas_bounds() else {
+        return false;
+    };
+    if ![
+        x,
+        y,
+        w,
+        h,
+        unit,
+        padded_text_width,
+        left,
+        top,
+        right,
+        bottom,
+    ]
+    .into_iter()
+    .all(f64::is_finite)
+        || unit <= 0.0
+        || w <= 0.0
+        || h <= 0.0
+        || padded_text_width < 0.0
+        || x > right
+        || x + w < left
+        || y > bottom
+        || y + h < top
+    {
+        return false;
+    }
+    // Handle extent = measured label plus padding, capped to the visible canvas and CSS limit.
+    let width = (right - left)
+        .min(HANDLE_MAX_WIDTH * unit)
+        .min(padded_text_width);
+    let height = HANDLE_HEIGHT * unit;
+    let rect = Rect {
+        origin: [
+            x.min(right - width).max(left),
+            (y - height).min(bottom - height).max(top),
+        ],
+        size: [width, height],
+    };
+    EDITOR_HANDLE.set(Some(rect));
+    true
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn editor_scroll_handle_value(index: usize) -> f64 {
+    EDITOR_HANDLE.get().map_or(0.0, |rect| {
+        [rect.origin[0], rect.origin[1], rect.size[0], rect.size[1]][index]
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn editor_scroll_handle_hit(x: f64, y: f64) -> bool {
+    EDITOR_HANDLE
+        .get()
+        .is_some_and(|rect| rect.contains([x, y]))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn editor_scroll_border_hit(
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+    px: f64,
+    py: f64,
+    unit: f64,
+) -> bool {
+    // Border tolerance in logical coordinates = CSS hit radius × logical units per CSS pixel.
+    let radius = BORDER_HIT_RADIUS * unit;
+    (x - radius..=x + w + radius).contains(&px)
+        && (y - radius..=y + h + radius).contains(&py)
+        && [
+            (px - x).abs(),
+            (px - x - w).abs(),
+            (py - y).abs(),
+            (py - y - h).abs(),
+        ]
+        .into_iter()
+        .any(|distance| distance <= radius)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn editor_scroll_drag_moved(dx: f64, dy: f64) -> bool {
+    dx.hypot(dy) >= DRAG_THRESHOLD
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn editor_scroll_drag_position(
+    origin: f64,
+    delta: f64,
+    snap: bool,
+    step: f64,
+) -> f64 {
+    // Destination = original + pointer displacement, optionally rounded to the authored grid.
+    let position = if delta.abs() < DELTA_TOLERANCE {
+        origin
+    } else if snap {
+        round_editor((origin + delta) / step) * step
+    } else {
+        origin + delta
+    };
+    position.clamp(-POSITION_LIMIT, POSITION_LIMIT)
 }
 
 #[unsafe(no_mangle)]
