@@ -43,8 +43,10 @@ mod preview_toggle;
 mod preview_transition;
 #[cfg(target_arch = "wasm32")]
 mod preview_uv;
+#[cfg(target_arch = "wasm32")]
 mod preview_window;
 
+#[cfg(target_arch = "wasm32")]
 mod window_raster;
 
 #[cfg(target_arch = "wasm32")]
