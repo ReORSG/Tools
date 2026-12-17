@@ -40,7 +40,7 @@ const SceneStudio=(()=>{
    catch(error){if(error.name!=='NotFoundError')throw error;}
   }
  }
- const NUDGE_STEP=1, NUDGE_LARGE_STEP=10, POSITION_LIMIT=1000000;
+ const POSITION_LIMIT=1000000;
  const ARROW_DIRECTIONS={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,1],ArrowDown:[0,-1]};
  let nudgeSession=null,selectionInitialized=false,renderedDoc=null,layerSelectionAnchor=null;
  const SCROLL_HANDLE_HEIGHT=22, SCROLL_HANDLE_MAX_WIDTH=220,
@@ -1685,6 +1685,16 @@ const SceneStudio=(()=>{
   if(entry.group==='window'&&el('window-display-size'))el('window-display-size').textContent=`表示サイズ：${windowDimensions(entry.item).join(' × ')} px（四隅と枠の厚さは原寸）`;
   for(const key of ['x','y','z']){const input=el('iso-'+key);if(input&&entry.item.isometric)input.value=String(entry.item.isometric[key]);}
  }
+ function nudgePositions(entries,dx,dy,large,typed=null){
+  const rows=entries.map(entry=>{
+   const iso=entry.item.isometric;
+   return {px:value(entry,'px'),py:value(entry,'py'),iso:iso?[Number(iso.x),Number(iso.y),Number(iso.z),Number(iso.tile_width),Number(iso.tile_height),!!iso.snap]:null};
+  });
+  const core=clock();
+  writePreviewLayoutInput(core,JSON.stringify({rows,typed}));
+  const length=core.editor_nudge(dx,dy,large);
+  return length?JSON.parse(new TextDecoder().decode(new Uint8Array(core.memory.buffer,core.editor_nudge_bytes(),length))):null;
+ }
  function nudge(event,entries,dx,dy,field=null){
   event.preventDefault();
   if(!entries.length||drag||marquee||panDrag){endNudge();return true;}
@@ -1693,28 +1703,17 @@ const SceneStudio=(()=>{
   const continuing=previous?.doc===doc&&previous.data===doc.data&&previous.original===doc.original&&previous.key===event.key&&previous.target===target&&previous.selection===selection&&state.history.at(-1)===previous.snapshot&&!state.future.length;
   // A repeat must never begin a new gesture after a focus/selection change.
   if(event.repeat&&!continuing){endNudge();return true;}
-  const step=event.shiftKey?NUDGE_LARGE_STEP:NUDGE_STEP;
-  // Snapped isometric objects move along their world-axis lattice. A shared
-  // displacement preserves the relative positions of a multi-selection.
-  const grid=entries.find(e=>e.item.isometric?.snap)?.item.isometric;
-  const moveX=dx*step*(grid?.tile_width??1),moveY=dy*step*(grid?.tile_height??1);
-  const updates=[];
-  for(const entry of entries){
-   const next={px:value(entry,'px'),py:value(entry,'py')};
-   if(entry.item.isometric)next.isometric={...entry.item.isometric};
-   if(field){
-    const typed=Number(event.target.value);
-    if(!event.target.value.trim()||!Number.isFinite(typed)||Math.abs(typed)>POSITION_LIMIT){endNudge();return true;}
-    if(!syncIsoFromWorld(next,field==='px'?typed:next.px,field==='py'?typed:next.py)){endNudge();return true;}
-   }
-   const desiredX=next.px+moveX,desiredY=next.py+moveY;
-   if(!syncIsoFromWorld(next,desiredX,desiredY)||
-      !Number.isFinite(next.px)||!Number.isFinite(next.py)||Math.abs(next.px)>POSITION_LIMIT||Math.abs(next.py)>POSITION_LIMIT||
-      Math.abs(next.px-desiredX)>1e-6||Math.abs(next.py-desiredY)>1e-6){
-    endNudge();if(!event.repeat)notice('座標範囲または等角座標の吸着間隔により、この方向へ一括移動できません。',true);return true;
-   }
-   if(next.px!==value(entry,'px')||next.py!==value(entry,'py'))updates.push([entry,next]);
+  const typed=field?[field==='px'?0:1,Number(event.target.value)]:null;
+  if(field&&(!event.target.value.trim()||!Number.isFinite(typed[1])||Math.abs(typed[1])>POSITION_LIMIT)){endNudge();return true;}
+  const positions=nudgePositions(entries,dx,dy,!!event.shiftKey,typed);
+  if(!positions){
+   endNudge();if(!event.repeat)notice('座標範囲または等角座標の吸着間隔により、この方向へ一括移動できません。',true);return true;
   }
+  const updates=positions.map(([position,grid],index)=>{
+   const entry=entries[index],next={px:position[0],py:position[1]};
+   if(grid)next.isometric={...entry.item.isometric,x:grid[0],y:grid[1],z:grid[2]};
+   return [entry,next];
+  }).filter(([entry,next])=>next.px!==value(entry,'px')||next.py!==value(entry,'py'));
   if(!updates.length)return true;
   const coalesce=event.repeat&&continuing?previous.snapshot:null;
   const snapshot=changeDoc(d=>{for(const [entry,next] of updates)Object.assign(groupData(d,entry.group)[entry.name],next);},{coalesceWith:coalesce});

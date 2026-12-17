@@ -14,7 +14,7 @@ const source=fs.readFileSync(path.join(__dirname,'../web/scene_editor.js'),'utf8
 const marker='return {render,reset,readEntries,';
 assert.ok(source.includes(marker));
 const instrumented=source.replace(marker,
- 'return {clock,windowRaster,windowGeometryError,drawCanvas,previewHit,groupOffsets,imageFor,beginSceneAnimation,stopSceneAnimation,sceneAnimationFrame,frameFor,editSceneAudioRegistration,audioPreviewData,playSceneSound,playSelectedPreviewBgm,pruneSceneAudio,copyAsset,pasteAsset,updateSelection,updateIsometric,previewSnapshot,switchPreviewToggle,applyInteraction,returnToEditedPreview,rewriteAssetReferences,rewriteTargetEvents,renameDocument,planDeletion,planDuplicate,planRootOrder,rewriteScrollEventReferences,normalized,render,reset,readEntries,clearPreviewPress,setPreviewPress:press=>{previewPress=press;},');
+ 'return {clock,windowRaster,windowGeometryError,drawCanvas,previewHit,groupOffsets,imageFor,beginSceneAnimation,stopSceneAnimation,sceneAnimationFrame,frameFor,editSceneAudioRegistration,audioPreviewData,playSceneSound,playSelectedPreviewBgm,pruneSceneAudio,copyAsset,pasteAsset,updateSelection,updateIsometric,nudgePositions,previewSnapshot,switchPreviewToggle,applyInteraction,returnToEditedPreview,rewriteAssetReferences,rewriteTargetEvents,renameDocument,planDeletion,planDuplicate,planRootOrder,rewriteScrollEventReferences,normalized,render,reset,readEntries,clearPreviewPress,setPreviewPress:press=>{previewPress=press;},');
 const show=target=>({type:'show_existing',target});
 const hide=target=>({type:'hide',target});
 const image=name=>({file:'./assets/'+name+'.png',px:12,py:34,sx:1,sy:1,rotate:0});
@@ -595,6 +595,19 @@ test('isometric edits apply the projected state only when valid',()=>{
  assert.deepEqual(record,{px:13,py:29,isometric:iso});
  assert.equal(editor.updateIsometric(record,iso,false),true);
  assert.deepEqual([record.isometric.x,record.isometric.y,record.px,record.py],[-2,8,-640,-64]);
+});
+test('keyboard movement preserves a shared displacement and rejects invalid batches',()=>{
+ const {editor}=setup(root({}));
+ const iso={x:0,y:0,z:0,tile_width:128,tile_height:64,snap:true};
+ const rows=[{item:{px:0,py:0,isometric:iso}},{item:{px:10,py:20}}];
+ const move=(entries,dx,dy,large=false,typed=null)=>JSON.parse(JSON.stringify(editor.nudgePositions(entries,dx,dy,large,typed)));
+ assert.deepEqual(move(rows,1,0),[[[128,0],[1,-1,0]],[[138,20],null]]);
+ assert.deepEqual(move(rows,0,-1,true),[[[0,-640],[10,10,0]],[[10,-620],null]]);
+ assert.deepEqual(move([rows[1]],0,1,false,[1,30]),[[[10,31],null]]);
+ assert.equal(move([...rows,{item:{px:999999,py:0}}],1,0),null);
+ assert.equal(move([...rows,{item:{px:0,py:0,isometric:{...iso,tile_width:256}}}],1,0),null);
+ assert.equal(move([rows[1]],1,0,false,[0,NaN]),null);
+ assert.deepEqual(rows[0].item,{px:0,py:0,isometric:iso});
 });
 test('button preview resolves conditions and loads only the preview Scene',async()=>{
  const doc=root({});
