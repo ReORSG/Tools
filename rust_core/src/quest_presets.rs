@@ -88,7 +88,7 @@ pub fn change(raw: Option<&[u8]>, req: &Value) -> Result<Value> {
     }
     let current = load(raw)?;
     if current["sha256"] != req["expected_sha256"] {
-        return Err("プリセットが変更されました".into());
+        return Err("プリセットが外部で変更されました。再読込してください。".into());
     }
     let n = name(&req["name"])?;
     let new = req

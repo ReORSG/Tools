@@ -7,6 +7,7 @@ import tempfile
 import unittest
 
 from server import master_effect_dictionary as dictionary
+from server import quest_random_presets as presets
 
 
 class EffectDictionaryIntegration(unittest.TestCase):
@@ -32,6 +33,32 @@ class EffectDictionaryIntegration(unittest.TestCase):
             self.assertEqual((root / updated['backup']).read_bytes(), original)
             self.assertEqual(dictionary.inspect(root, 'ability')['rules'], [])
             self.assertEqual(json.loads(original)['rules']['ability'], [rule])
+
+
+class QuestPresetIntegration(unittest.TestCase):
+    def test_add_update_delete_and_conflict(self):
+        fixture = Path(__file__).resolve().parents[1] / 'rust_core/tests/fixtures/phase2b_baseline.json'
+        request = json.loads(fixture.read_text(encoding='utf-8'))['presets']['request']
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.assertEqual(presets.load(root), {'presets': [], 'sha256': None})
+            saved = presets.change(root, request)
+            self.assertEqual(presets.load(root)['presets'], saved['presets'])
+            original = (root / presets.FILE).read_bytes()
+            with self.assertRaisesRegex(ValueError, '変更'):
+                presets.change(root, request)
+            invalid = {**request, 'name': 'invalid', 'expected_sha256': saved['sha256'],
+                       'conditions': {**request['conditions'], 'item_master_path': 'out/../outside.csv'}}
+            with self.assertRaises(ValueError):
+                presets.change(root, invalid)
+            self.assertEqual((root / presets.FILE).read_bytes(), original)
+            updated = presets.change(root, {**request, 'action': 'update', 'new_name': '更新',
+                                             'expected_sha256': saved['sha256']})
+            self.assertEqual(updated['presets'][0]['name'], '更新')
+            self.assertEqual((root / updated['backup']).read_bytes(), original)
+            removed = presets.change(root, {'action': 'delete', 'name': '更新',
+                                              'expected_sha256': updated['sha256']})
+            self.assertEqual(removed['presets'], [])
 
 
 if __name__ == '__main__':
