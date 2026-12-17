@@ -3,6 +3,7 @@ mod motion;
 mod motion_actors;
 mod motion_presets;
 mod motion_preview;
+pub(crate) use motion_preview::MotionPreview;
 mod quest_routes;
 pub use gacha::GachaEditor;
 pub use motion::MotionEditor;

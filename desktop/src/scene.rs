@@ -490,3 +490,18 @@ fn validate_scene_ids(root: &Path, name: &str, original: &str) -> Result<(), Str
     .map(|_| ())
     .map_err(|e| format!("Scene ID validation: {e:?}"))
 }
+
+pub fn move_asset(record: &mut Value, position: [f64; 2]) -> Result<(), String> {
+    if let Some(binding) =
+        scene_logic::document::IsometricBinding::parse(record).map_err(|e| format!("{e:?}"))?
+    {
+        binding
+            .move_to(position)
+            .and_then(|next| next.write(record))
+            .map_err(|e| format!("{e:?}"))?;
+    } else {
+        record["px"] = json!(position[0]);
+        record["py"] = json!(position[1]);
+    }
+    Ok(())
+}

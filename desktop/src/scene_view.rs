@@ -339,7 +339,7 @@ impl SceneEditor {
                 &mut self.gpu,
                 &mut self.gpu_texture,
             ) {
-                Ok(()) => {}
+                Ok(_) => {}
                 Err(error) => *status = error,
             }
         } else {
@@ -580,11 +580,25 @@ impl SceneEditor {
             {
                 let delta = response.drag_delta();
                 // Scene Y is upward; convert pointer displacement by the shared viewport scale.
-                record["px"] = serde_json::json!(origin[0] + f64::from(delta.x) / view.scale);
-                record["py"] = serde_json::json!(origin[1] - f64::from(delta.y) / view.scale);
-                changed = true;
+                match scene::move_asset(
+                    record,
+                    [
+                        origin[0] + f64::from(delta.x) / view.scale,
+                        origin[1] - f64::from(delta.y) / view.scale,
+                    ],
+                ) {
+                    Ok(()) => changed = true,
+                    Err(error) => *status = error,
+                }
             }
-            changed |= inspector::inspector(ui, record);
+            changed |= inspector::inspector(
+                ui,
+                record,
+                self.selected
+                    .as_ref()
+                    .is_some_and(|reference| reference.parts().0 == scene_logic::edit::Kind::Image),
+                status,
+            );
             ui.collapsing("Asset properties", |ui| {
                 changed |=
                     crate::json_editor::show(ui, record, ui.id().with("asset-property-tree"));

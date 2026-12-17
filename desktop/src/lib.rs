@@ -65,15 +65,20 @@ impl Editor {
             if !folder.exists() {
                 return Ok(Vec::new());
             }
-            return read::list(&folder, &[".plist".into()], 250_000, 64)
-                .map(|files| {
-                    files
-                        .iter()
-                        .filter_map(|file| file["path"].as_str())
-                        .map(|file| format!("assets/{file}"))
-                        .collect()
-                })
-                .map_err(|e| e.to_string());
+            return read::list(
+                &folder,
+                &[".plist".into(), ".exportjson".into()],
+                250_000,
+                64,
+            )
+            .map(|files| {
+                files
+                    .iter()
+                    .filter_map(|file| file["path"].as_str())
+                    .map(|file| format!("assets/{file}"))
+                    .collect()
+            })
+            .map_err(|e| e.to_string());
         }
         if self == Self::Dictionary {
             return Ok(Vec::new());

@@ -10,7 +10,7 @@ pub(crate) fn render_gpu(
     pixels: &BTreeMap<u32, &scene::Pixels>,
     renderer: &mut Option<tools_platform::gpu::Renderer>,
     texture: &mut Option<egui::TextureHandle>,
-) -> Result<(), String> {
+) -> Result<scene::Pixels, String> {
     let digests: BTreeMap<_, _> = pixels
         .iter()
         .map(|(id, pixels)| (*id, tools_platform::read::digest(&pixels.rgba)))
@@ -64,5 +64,8 @@ pub(crate) fn render_gpu(
         egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
         egui::Color32::WHITE,
     );
-    Ok(())
+    Ok(scene::Pixels {
+        size: surface.framebuffer,
+        rgba,
+    })
 }

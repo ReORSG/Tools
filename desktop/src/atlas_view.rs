@@ -13,16 +13,55 @@ pub struct AtlasView {
     selected: String,
     pixels: Option<scene::Pixels>,
     texture: Option<egui::TextureHandle>,
+    motions: Vec<(String, String)>,
+    animation: crate::other_views::MotionPreview,
+    selected_motion: usize,
 }
 impl AtlasView {
     pub fn open(&mut self, root: &Path, file: &str) -> Result<(), String> {
         let source = format!("./{file}");
         AssetPath::new(&source, PathUse::Authoring).map_err(|e| format!("{e:?}"))?;
         let bytes = read::read_at(root, file, read::MAX_READ).map_err(|e| e.to_string())?;
-        self.frames = scene_logic::atlas::plist_frame_geometry(plist::parse(&bytes)?.as_ref())
-            .map_err(|e| format!("{e:?}"))?
-            .into_keys()
-            .collect();
+        self.motions.clear();
+        self.frames.clear();
+        self.selected_motion = 0;
+        self.animation = Default::default();
+        if file.to_ascii_lowercase().ends_with(".exportjson") {
+            let document = tools_desktop::parse_export(&bytes, read::MAX_READ)?;
+            if document.kind() == scene_logic::export::Kind::Widget {
+                for key in document
+                    .widget_actions()
+                    .map_err(|e| format!("{e:?}"))?
+                    .keys()
+                {
+                    self.motions.push((String::new(), (*key).to_owned()));
+                }
+            } else {
+                for animation in document.raw()["animation_data"]
+                    .as_array()
+                    .ok_or("Missing animations")?
+                {
+                    let owner = animation["name"].as_str().ok_or("Missing armature name")?;
+                    for movement in animation["mov_data"]
+                        .as_array()
+                        .ok_or("Missing movements")?
+                    {
+                        self.motions.push((
+                            owner.into(),
+                            movement["name"]
+                                .as_str()
+                                .ok_or("Missing movement name")?
+                                .into(),
+                        ));
+                    }
+                }
+            }
+        } else {
+            self.frames = scene_logic::atlas::plist_frame_geometry(plist::parse(&bytes)?.as_ref())
+                .map_err(|e| format!("{e:?}"))?
+                .into_keys()
+                .collect();
+        }
         self.root = root.into();
         self.file = file.into();
         self.selected.clear();
@@ -36,6 +75,10 @@ impl AtlasView {
             return;
         }
         ui.heading(&self.file);
+        if self.file.to_ascii_lowercase().ends_with(".exportjson") {
+            self.show_motion(ui, root, status);
+            return;
+        }
         ui.text_edit_singleline(&mut self.filter);
         let mut chosen = None;
         egui::ScrollArea::vertical()
@@ -91,6 +134,32 @@ impl AtlasView {
             if ui.button("Export PNG").clicked() {
                 *status = export(root, &self.selected, pixels).unwrap_or_else(|error| error);
             }
+        }
+    }
+}
+impl AtlasView {
+    fn show_motion(&mut self, ui: &mut egui::Ui, root: &Path, status: &mut String) {
+        if self.motions.is_empty() {
+            ui.label("No motions");
+            return;
+        }
+        egui::ComboBox::from_id_salt("viewer-motion")
+            .selected_text(&self.motions[self.selected_motion].1)
+            .show_ui(ui, |ui| {
+                for (index, (owner, key)) in self.motions.iter().enumerate() {
+                    ui.selectable_value(&mut self.selected_motion, index, format!("{owner} {key}"));
+                }
+            });
+        let (owner, key) = &self.motions[self.selected_motion];
+        let source = serde_json::json!({"file":format!("./{}",self.file),"key":key,"armature_name":if owner.is_empty(){None}else{Some(owner)}});
+        if let Err(error) = self.animation.show_asset(ui, root, source) {
+            *status = error;
+            return;
+        }
+        if ui.button("Export frame PNG").clicked()
+            && let Some(pixels) = &self.animation.pixels
+        {
+            *status = export(root, key, pixels).unwrap_or_else(|e| e);
         }
     }
 }
