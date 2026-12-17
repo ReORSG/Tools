@@ -147,6 +147,7 @@ fn run() -> io::Result<()> {
         Some("delete-scene-assets") => edit::delete_scene_assets(&input),
         Some("reorder-roots") => edit::reorder_roots(&input),
         Some("insert-root") => edit::insert_root(&input),
+        Some("edit-audio-registration") => audio::edit_registration(&input),
         Some("insert-exclusive-toggles") => edit::insert_exclusive_toggles(&input),
         Some("duplicate-root") => edit::duplicate_root(&input),
         Some("paste-roots") => edit::paste_roots(&input),

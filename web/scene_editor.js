@@ -3826,15 +3826,17 @@ const SceneStudio=(()=>{
    if(!file||((oldName===null||file!==oldPath)&&!fileSet.has(file)))throw Error('一覧から音源を選択してください。');
    const critical=get('scene-audio-critical').checked,prefetch=get('scene-audio-prefetch').checked;
    const kind=type,baseline=JSON.stringify(doc.data);
-   const edited=oldName!==null&&oldName!==name?await editSceneAudioRegistration(doc.data,kind,oldName,name):null;
+   const plan=await api('/api/scene/edit-audio-registration',{
+    document:{...sceneEditProjection(doc.data),scene:'draft'},kind,name,previous:oldName,
+    file:oldName===null||file!==oldPath?'./'+file:null,critical,prefetch
+   },{quiet:true});
    if(!active()||type!==kind||selectedName!==oldName||JSON.stringify(doc.data)!==baseline)return;
    if(nameInput.value.trim()!==name||draftFile!==file||get('scene-audio-critical').checked!==critical||get('scene-audio-prefetch').checked!==prefetch)return;
    stopTrial();stopSceneAudio(type);audioCache.clear();
+   const edited=preserveSceneRegistryOrder(doc.data,plan,{kind,previous:oldName,replacement:name});
    mutate(d=>{
-    if(edited)Object.assign(d,edited);
-    if(oldName===null||file!==oldPath)d.assets[type]={...(d.assets[type]||{}),[name]:{file:'./'+file}};
-    const ref=type+'.'+name;
-    for(const [key,enabled] of [['critical',critical],['prefetch',prefetch]]){const refs=new Set(d[key]||[]);enabled?refs.add(ref):refs.delete(ref);d[key]=[...refs];}
+    for(const key of ['assets','asset_order','critical','prefetch'])d[key]=edited[key];
+    if(Object.hasOwn(d,'scroll_groups'))d.scroll_groups=edited.scroll_groups;
    },{full:false});
    if(type==='bgm'&&previewBgmName===oldName)previewBgmName=name;
    updateAudioControls();selectRegistration(name);dialog.querySelector('.dialog-error').hidden=true;dismissNotice();status.textContent=`${type}.${name} を反映しました。シーンの保存で確定します。`;
