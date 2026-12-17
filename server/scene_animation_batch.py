@@ -68,10 +68,9 @@ def _disk_path(key: tuple) -> Path:
             dependencies[relative] = digest
     if source_digest is None:
         raise ValueError("Missing animation source digest")
-    parameters = json.dumps([motion, start, count], ensure_ascii=False, separators=(',', ':'))
     preimage = scene_logic.call('pose-cache-preimage', {
         'version': CACHE_FORMAT_VERSION, 'source': source_digest,
-        'dependencies': dependencies, 'parameters': parameters,
+        'dependencies': dependencies, 'parameters': [motion, start, count],
     })
     digest = hashlib.sha256(bytes.fromhex(preimage)).hexdigest()
     return _cache_directory() / (digest + '.json')

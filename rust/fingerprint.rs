@@ -27,16 +27,18 @@ pub fn pose_preimage(input: &str) -> Result<String, String> {
         .as_u64()
         .and_then(|value| u32::try_from(value).ok())
         .ok_or("Invalid pose algorithm version")?;
-    let parameters = request["parameters"]
-        .as_str()
-        .ok_or("Missing pose parameters")?;
+    let parameters = request.get("parameters").ok_or("Missing pose parameters")?;
+    serde_json::from_value::<(String, u64, u64)>(parameters.clone())
+        .map_err(|_| "Invalid pose parameters")?;
+    let parameters = scene_logic::json::canonical_bytes(parameters.clone())
+        .map_err(|error| error.to_string())?;
     let mut hex = String::new();
     DerivedInput {
         kind: DerivedKind::Pose,
         algorithm_version,
         source,
         dependencies: &dependencies,
-        parameters: parameters.as_bytes(),
+        parameters: &parameters,
     }
     .write_preimage(|chunk| {
         for byte in chunk {
