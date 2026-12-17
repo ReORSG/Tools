@@ -6,15 +6,12 @@ names; UI-08 has not yet defined any other extraction convention.
 """
 from __future__ import annotations
 
-import csv
 from collections.abc import Sequence
-import io
 import re
 from pathlib import Path
 
-from engines.json_encoding import compact_json_bytes
 from engines.quest.quest_core import QuestError, parse_json_bytes, serialize_quest
-from . import scene_logic
+from . import scene_logic, tools_core
 from .storage import MAX_READ, StorageError, atomic_write, read_bytes, safe_relative, sha256
 
 ROUTE_PATH = 'out/data/quest/quest_routes.json'
@@ -23,87 +20,26 @@ MAX_ID = 2**32 - 1
 MAX_ROWS = 50_000
 MAX_BYTES = 5 * 1024 * 1024
 ID_PATTERN = re.compile(r'0|[1-9][0-9]{0,9}')
-CSV_HEADER = ['button_key', 'quest_id']
-STORY_RANGES = (
-    ('オルタンシア伝', 1, 111, 122, 0),
-    ('オルタンシア伝', 2, 123, 134, 0),
-    ('オルタンシア伝', 3, 135, 150, 0),
-    ('オルタンシア伝', 3, 195, 197, 0),
-    ('外伝', 1, 251, 262, 0),
-    ('外伝', 2, 263, 273, 0),
-    ('外伝', 3, 274, 289, 0),
-    ('ゼロ', 1, 0, 15, 110000),
-    ('リローデッド', 1, 16, 26, 110000),
-)
-
 
 def classify(ident: int) -> dict | None:
     """Arithmetic candidate only, not evidence that an episode exists."""
-    for kind, part, low, high, offset in STORY_RANGES:
-        incremental, episode = divmod(ident - offset, 100)
-        if low <= incremental <= high:
-            return {'kind': kind, 'part': part, 'incremental': f'{incremental:02d}' if offset else str(incremental),
-                    'episode': episode}
-    return None
-
-
-def _id(text: str) -> int:
-    if not isinstance(text, str) or not ID_PATTERN.fullmatch(text) or int(text) > MAX_ID:
-        raise StorageError(f'QuestIDは正規10進表記のu32整数が必要です: {text!r}')
-    return int(text)
+    return tools_core.call('quest.route_classify', {'id': ident})
 
 
 def mapping(rows: object) -> dict[str, int]:
-    if type(rows) is not list or len(rows) > MAX_ROWS:
-        raise StorageError(f'辞書は最大{MAX_ROWS}件の配列で指定してください。')
-    result = {}
-    for i, row in enumerate(rows, 1):
-        if type(row) is not list or len(row) != 2:
-            raise StorageError(f'{i}件目: ボタンキーとQuestIDの2項目が必要です。')
-        key, ident = row
-        if type(key) is not str or not key or not key.strip():
-            raise StorageError(f'{i}件目: 空のボタンキーは使用できません。')
-        if key in result:
-            raise StorageError(f'{i}件目: ボタンキーが重複しています: {key!r}')
-        if type(ident) is not int or not 0 <= ident <= MAX_ID:
-            raise StorageError(f'{i}件目: QuestIDはu32整数が必要です: {ident!r}')
-        result[key] = ident
-    # UTF-8 encodability and storage bound are checked before any write.
-    if len(compact_json_bytes(result)) > MAX_BYTES:
-        raise StorageError('辞書の保存容量が上限を超えています。')
-    return result
+    return tools_core.call('quest.route_mapping', {'rows': rows})
 
 
 def parse(raw: bytes) -> dict[str, int]:
-    obj = parse_json_bytes(raw)
-    if type(obj) is not dict:
-        raise StorageError('Quest遷移辞書はJSON Objectで指定してください。')
-    return mapping([[key, value] for key, value in obj.items()])
+    try:
+        content = raw.decode('utf-8')
+    except UnicodeDecodeError as exc:
+        raise StorageError('Quest遷移辞書のUTF-8形式が不正です。') from exc
+    return tools_core.call('quest.route_parse', {'content': content})
 
 
 def import_rows(text: object, fmt: object) -> list[list]:
-    if type(text) is not str or len(text.encode('utf-8')) > MAX_BYTES:
-        raise StorageError('取込内容が大きすぎます。')
-    if fmt == 'json':
-        return [[key, ident] for key, ident in parse(text.encode('utf-8')).items()]
-    if fmt not in ('csv', 'tsv'):
-        raise StorageError('取込形式が不正です。')
-    reader = csv.reader(io.StringIO(text.removeprefix('\ufeff'), newline=''),
-                        delimiter=',' if fmt == 'csv' else '\t', strict=True)
-    try:
-        if next(reader, None) != CSV_HEADER:
-            raise StorageError('先頭行に button_key,quest_id の2列が必要です。')
-        rows = []
-        for row in reader:
-            if len(row) != 2:
-                raise StorageError(f'{reader.line_num}行目: 2列が必要です。')
-            rows.append([row[0], _id(row[1])])
-            if len(rows) > MAX_ROWS:
-                raise StorageError('取込件数が上限を超えています。')
-    except csv.Error as exc:
-        raise StorageError(f'CSV/TSVの形式が不正です: {exc}') from exc
-    return [[key, ident] for key, ident in mapping(rows).items()]
-
+    return tools_core.call('quest.route_import', {'content': text, 'format': fmt})
 
 def scene_buttons(raw: bytes) -> tuple[list[str], list[str]]:
     """Collect exact names, including event-added buttons; never guess actions."""
@@ -148,7 +84,7 @@ def open_editor(root: Path) -> dict:
     return {'rows': [[key, ident] for key, ident in routes.items()],
             'sha256': sha256(raw) if raw is not None else None,
             'scene_sha256': scene_hash, 'buttons': buttons, 'ambiguous': ambiguous,
-            'quests': [{'id': ident, 'story': classify(ident)} for ident in _quest_ids(root)],
+            'quests': tools_core.call('quest.route_classify_batch', {'ids': _quest_ids(root)}),
             'path': ROUTE_PATH}
 
 
@@ -201,5 +137,5 @@ def save(root: Path, data: dict) -> dict:
     if set(data) != {'rows', 'expected_sha256', 'scene_sha256', 'confirmed'} or data['confirmed'] is not True:
         raise StorageError('正式なボタンキー・実在Questの対応を確認してください。')
     validate(root, data['rows'], data['scene_sha256'])
-    content = compact_json_bytes(mapping(data['rows']))
+    content = tools_core.call('quest.route_encode', {'rows': data['rows']}).encode('utf-8')
     return atomic_write(root, ROUTE_PATH, content, expected_hash=data['expected_sha256'], overwrite=data['expected_sha256'] is not None)

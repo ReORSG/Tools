@@ -28,6 +28,19 @@ pub fn classify(id: u32) -> Option<Value> {
     }
     None
 }
+pub fn classify_batch(ids: &[u32]) -> Result<Value> {
+    if ids.len() > MAX_ROWS {
+        return Err("Quest件数が上限を超えています。".into());
+    }
+    Ok(json!(ids
+        .iter()
+        .map(|id| json!({"id":id,"story":classify(*id)}))
+        .collect::<Vec<_>>()))
+}
+
+pub fn encode(rows: &Value) -> Result<String> {
+    serde_json::to_string(&mapping(rows)?).map_err(|error| error.to_string())
+}
 pub fn mapping(rows: &Value) -> Result<Value> {
     let rows = rows
         .as_array()

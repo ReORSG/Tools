@@ -323,7 +323,11 @@ pub fn invoke(request: &Value) -> Result<Value> {
             text(v, "to")?,
         ),
         "quest.route_classify" => as_json(crate::quest_routes::classify(typed(&v["id"])?)),
+        "quest.route_classify_batch" => {
+            crate::quest_routes::classify_batch(&typed::<Vec<u32>>(&v["ids"])?)
+        }
         "quest.route_mapping" => crate::quest_routes::mapping(&v["rows"]),
+        "quest.route_encode" => as_json(crate::quest_routes::encode(&v["rows"])?),
         "quest.route_parse" => crate::quest_routes::parse(text(v, "content")?.as_bytes()),
         "quest.route_import" => {
             crate::quest_routes::import_rows(text(v, "content")?, text(v, "format")?)

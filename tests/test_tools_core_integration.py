@@ -12,7 +12,7 @@ from unittest.mock import patch
 from server import master_effect_dictionary as dictionary
 from server import quest_random_presets as presets
 from server import formation_csv
-from server import character_master, extra_masters, gacha_tables, quest_index, tools_core
+from server import character_master, extra_masters, gacha_tables, quest_index, quest_routes, tools_core
 
 
 class EffectDictionaryIntegration(unittest.TestCase):
@@ -243,6 +243,34 @@ class CharacterMasterIntegration(unittest.TestCase):
             opened = character_master.open_master(root, relative)
             self.assertEqual(opened['rows'][0][3], 'invalid')
             self.assertTrue(opened['issues'])
+
+
+class QuestRoutesIntegration(unittest.TestCase):
+    def test_rust_catalog_import_and_scene_verified_save(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            scene = root / quest_routes.SCENE_PATH
+            scene.parent.mkdir(parents=True)
+            scene.write_text(json.dumps({'version': 2, 'scene': 'quest_select',
+                                         'assets': {'ui': {'button': {'route': {}}}}}), encoding='utf-8')
+            folder = root / 'out/quest'
+            folder.mkdir(parents=True)
+            quest = {'clear_rewards': [], 'enemy_status': {'5': {'objecttype': 0, 'animationeffect': 0,
+                     'attribute': 0, 'hp': 10, 'attack': 1, 'defense': 1, 'speed': 0, 'skill1': 0,
+                     'skill2': 0, 'gold': 0}}, 'wave1': {'placement': {'mode': 'fixed', 'slots': {
+                     '1': {'bosstype': 0, 'id': 5, 'multi': [], 'drop': {}}}}}}
+            (folder / '11101.json').write_text(json.dumps(quest), encoding='utf-8')
+            catalog = quest_routes.open_editor(root)
+            self.assertEqual(catalog['quests'], [{'id': 11101, 'story': {'kind': 'オルタンシア伝', 'part': 1,
+                                                                      'incremental': '111', 'episode': 1}}])
+            rows = quest_routes.import_rows('button_key,quest_id\nroute,11101\n', 'csv')
+            request = {'rows': rows, 'expected_sha256': None, 'scene_sha256': catalog['scene_sha256'], 'confirmed': True}
+            saved = quest_routes.save(root, request)
+            self.assertEqual((root / saved['path']).read_bytes(), b'{"route":11101}')
+            self.assertEqual(quest_routes.open_editor(root)['rows'], rows)
+            with self.assertRaises(ValueError):
+                quest_routes.save(root, {**request, 'expected_sha256': saved['sha256'], 'rows': [['missing', 11101]]})
+            self.assertEqual((root / saved['path']).read_bytes(), b'{"route":11101}')
 
 
 if __name__ == '__main__':
