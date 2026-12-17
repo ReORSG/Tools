@@ -1,4 +1,5 @@
 mod audio;
+mod framebuffer;
 mod path;
 mod raster;
 mod read;
@@ -25,6 +26,7 @@ fn number(value: &Value, key: &str) -> io::Result<usize> {
 fn invoke(request: &Value, input: impl Read) -> io::Result<(Value, Vec<u8>)> {
     let root = Path::new(text(request, "root")?);
     let result = match text(request, "operation")? {
+        "framebuffer" => return framebuffer::readback(request, input),
         "raster" => return raster::render(request, input),
         "audio" => {
             return audio::preview(

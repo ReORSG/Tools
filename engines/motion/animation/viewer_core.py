@@ -1934,23 +1934,10 @@ class GPUArmatureRenderer:
             self.vao.render(mode=self.gl.TRIANGLE_STRIP, vertices=4)
         # Readback is required by Tk PhotoImage. OpenGL bytes begin at bottom.
         pixels = framebuffer.read(components=RGBA_COMPONENTS, alignment=1)
-        transpose = getattr(Image, 'Transpose', Image)
-        image = Image.frombytes('RGBA', (width, height), pixels).transpose(transpose.FLIP_TOP_BOTTOM)
-        if transparent_background:
-            # This copy only converts framebuffer pixels for Tk's straight-alpha
-            # PhotoImage; all sprites were transformed/blended on the GPU.
-            import numpy as np
-            rgba = np.array(image, dtype=np.uint8, copy=True)
-            alpha = rgba[:, :, 3].astype(np.uint16)
-            nonzero = alpha > 0
-            # Do not divide by zero or leak RGB from fully transparent pixels.
-            for channel in range(3):
-                value = rgba[:, :, channel].astype(np.uint32)
-                rgba[:, :, channel] = np.where(
-                    nonzero, np.minimum(255, (value * 255 + alpha // 2) // np.maximum(1, alpha)), 0
-                ).astype(np.uint8)
-            image = Image.fromarray(rgba, mode='RGBA')
-        return image
+        from server.storage_bridge import ROOT, invoke
+        _, pixels = invoke('framebuffer', ROOT, content=pixels,
+                           dimensions=(width, height), transparent=transparent_background)
+        return Image.frombytes('RGBA', (width, height), pixels)
 
     def close(self) -> None:
         if self._closed:
