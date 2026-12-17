@@ -1,11 +1,9 @@
 """Separate crash-recovery drafts. Never replace an authored source file."""
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
-from .storage import read_bytes, safe_relative
-from engines.motion import core as motion_core
+from .storage import read_bytes, safe_relative, replace_recovery, delete_recovery
 from . import tools_core
 
 MAX_DRAFT_BYTES = 12 * 1024 * 1024
@@ -23,7 +21,7 @@ def save_draft(root: Path, tool: str, relative: str, data: dict,
         'saved_at': datetime.datetime.now(datetime.timezone.utc).isoformat(),
     })
     name = plan['name']
-    motion_core.atomic_json_save(json.loads(plan['content']), safe_relative(root, name))
+    replace_recovery(root, name, plan['content'].encode('utf-8'))
     return name
 
 
@@ -36,4 +34,4 @@ def load_draft(root: Path, tool: str, relative: str) -> dict | None:
 
 
 def delete_draft(root: Path, tool: str, relative: str) -> None:
-    safe_relative(root,draft_name(tool,relative)).unlink(missing_ok=True)
+    delete_recovery(root, draft_name(tool, relative))

@@ -11,12 +11,11 @@ from engines.quest.quest_core import QuestError
 import hashlib
 import os
 import re
-import tempfile
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .storage import StorageError, read_bytes, safe_relative
+from .storage import StorageError, read_bytes, safe_relative, replace_recovery
 from . import tools_core
 
 QUEST_FOLDER = 'out/quest'
@@ -30,19 +29,9 @@ MAX_TITLE_FILE_BYTES = 5 * 1024 * 1024
 
 
 def _atomic_bytes(target: Path, content: bytes) -> None:
+    # The caller has already validated the root and maintains the transaction backups.
     target.parent.mkdir(parents=True, exist_ok=True)
-    temporary = None
-    try:
-        with tempfile.NamedTemporaryFile('wb', dir=target.parent, prefix='.' + target.name + '.', suffix='.tmp', delete=False) as f:
-            temporary = Path(f.name)
-            f.write(content)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(temporary, target)
-        temporary = None
-    finally:
-        if temporary is not None:
-            temporary.unlink(missing_ok=True)
+    replace_recovery(target.parent, target.name, content)
 
 
 def _title_path(root: Path) -> Path:
@@ -200,7 +189,7 @@ def reorder_quests(root: Path, *, ordered_paths: list[str], revision: str) -> di
                     old_title.unlink(missing_ok=True)
                 else:
                     _atomic_bytes(old_title, old_title_bytes)
-            except OSError:
+            except (OSError, StorageError):
                 raise StorageError(f'保存が中断されました。バックアップから復元してください: {backup_dir}') from exc
         raise
     result = quest_index(root)

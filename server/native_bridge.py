@@ -21,7 +21,7 @@ from . import motion_authoring
 from .formation_csv import normalize_studio_csv
 from .paths import (FORMATION_CSV_PATH, prepare_directories, checked_path, files_for,
                     scene_material_folder, scene_preview_material_path)
-from .storage import StorageError, MAX_READ, atomic_write, read_bytes, safe_relative, sha256
+from .storage import StorageError, MAX_READ, atomic_write, read_bytes, safe_relative, sha256, replace_recovery
 
 READ_OPERATIONS = frozenset({
     '/api/quest-routes/open', '/api/health', '/api/renderer/status', '/api/files', '/api/scene/folder', '/api/viewer/folder', '/api/draft', '/api/motion',
@@ -111,7 +111,6 @@ class NativeBridge:
             return json.loads(read_bytes(self.base_dir, location, max_bytes)) if key == 'last_tool' else {
                 'state': json.loads(read_bytes(self.base_dir, location, max_bytes))
             }
-        from engines.motion import core as motion_core
         obj = _obj(data)
         if key == 'last_tool':
             allowed_tools = ('home', 'motion', 'formation', 'atlas', 'quest', 'quest_routes', 'scene', 'dictionary', 'gacha', 'character', 'skillmaster', 'abilitymaster', 'tacticsmaster', 'offline_itemmaster')
@@ -137,8 +136,7 @@ class NativeBridge:
                      '編成の自動保存データが不正です。')
             saved = obj
         _require(len(_json_bytes(saved)) <= max_bytes, '自動保存容量が上限を超えています。')
-        target.parent.mkdir(parents=True, exist_ok=True)
-        motion_core.atomic_json_save(saved, target)
+        replace_recovery(self.base_dir, location, _json_bytes(saved))
         return {'saved': True}
 
     def request(self, path: str, data: object = None) -> dict:
