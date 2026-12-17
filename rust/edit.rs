@@ -1,10 +1,31 @@
 use scene_logic::asset::PathUse;
 use scene_logic::document::{DocumentEditError, ImageState, SceneDocument, WindowBinding};
 use scene_logic::edit::{Asset, AssetRef, Document, EditError, Kind};
+use scene_logic::layout::LoadingFlags;
 use scene_logic::transition::SceneName;
 use scene_logic::uv::TextureSize;
 use scene_logic::window::OutputLimits;
 use std::collections::{BTreeMap, BTreeSet};
+
+pub fn insert_root(input: &str) -> Result<String, String> {
+    let request = scene_logic::json::parse_value(input)?;
+    let reference = request["reference"]
+        .as_str()
+        .and_then(AssetRef::parse)
+        .ok_or("Invalid insertion reference")?;
+    let raw = &request["document"];
+    let scene = SceneDocument::from_value(raw.clone(), None)?;
+    let next = scene
+        .insert_root(
+            &reference,
+            request["record"].clone(),
+            LoadingFlags::default(),
+        )
+        .map_err(|error| format!("{error:?}"))?;
+    let layout = next.layout().map_err(|error| format!("{error:?}"))?;
+    let inserted = layout.nodes.get(&reference).ok_or("Missing insertion")?;
+    Ok(serde_json::json!({"record": inserted.data, "asset_order": next.asset_order}).to_string())
+}
 
 pub fn convert_root(input: &str) -> Result<String, String> {
     let request = scene_logic::json::parse_value(input)?;

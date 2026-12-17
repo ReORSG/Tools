@@ -146,6 +146,7 @@ fn run() -> io::Result<()> {
         Some("delete-plan") => edit::delete_plan(&input),
         Some("delete-scene-assets") => edit::delete_scene_assets(&input),
         Some("reorder-roots") => edit::reorder_roots(&input),
+        Some("insert-root") => edit::insert_root(&input),
         Some("duplicate-root") => edit::duplicate_root(&input),
         Some("paste-roots") => edit::paste_roots(&input),
         Some("convert-root") => edit::convert_root(&input),

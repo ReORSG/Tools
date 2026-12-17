@@ -1948,6 +1948,7 @@ const SceneStudio=(()=>{
  }
  function createAsset(groupOverride=null,spawn=null,sourceMode='default'){
   const group=typeof groupOverride==='string'&&groups.includes(groupOverride)?groupOverride:el('new-group').value;
+  const doc=state.doc,baseline=JSON.stringify(doc.data);
   attempt(async()=>{
    const supportsPlist=PLIST_GROUPS.has(group);
    // Directory navigation is authoritative, even when only plist files exist.
@@ -1957,9 +1958,14 @@ const SceneStudio=(()=>{
                        py:Math.max(-H/2,Math.min(H/2,Math.round(spawn.wy/(snap?snapStep:1))*(snap?snapStep:1)))}:{px:0,py:0};
    const positionInfo=(spawn?`<p class="scene-add-position">配置位置：X ${coord.px} / Y ${coord.py}</p>`:'')+(sourceMode==='uv'&&supportsPlist?'<p class="muted">通常画像は配置後にUVを指定します。plistはスプライトキーを選択して直接配置します。</p>':'');
    modal('要素を追加',positionInfo+field('new-name','名前',nameDefault)+`<div class="field"><label>${supportsPlist?'素材（画像・plist）':'素材（ディレクトリ別）'}</label>${supportsPlist?staticSourceMarkup('new-file','new-asset'):folderSelectorMarkup('new-file')}</div>`+(group==='animation'?`<div class="field"><label>Motion（素材から取得）</label><select id="new-motion"><option value="">読み込み中...</option></select><small id="new-motion-status" class="muted"></small></div>${sceneImagePreviewMarkup('new-animation')}`:supportsPlist?'':sceneImagePreviewMarkup('new-asset')),async host=>{
-    const name=$('#new-name',host).value.trim(),file=$('#new-file',host).value;
+    const nameInput=$('#new-name',host),fileInput=$('#new-file',host);
+    const name=nameInput.value.trim(),file=fileInput.value;
+    const current=()=>state.doc===doc&&JSON.stringify(doc.data)===baseline&&nameInput.isConnected&&
+     nameInput.value.trim()===name&&fileInput.value===file;
+    if(!current())return false;
     if(!file){notice('配置する素材ファイルを選択してください。',true);return false;}
-    if(!/^[\p{L}\p{N}_.-]{1,128}$/u.test(name)||Object.hasOwn(groupData(state.doc.data,group),name)){
+    const registry=group==='animation'?doc.data.assets.animation:doc.data.assets.ui?.[group];
+    if(!/^[\p{L}\p{N}_.-]{1,128}$/u.test(name)||Object.hasOwn(registry??{},name)){
      notice('名前の形式または重複を確認してください。',true);return false;
     }
     let entry={px:coord.px,py:coord.py,sx:1,sy:1,rotate:0};const reference='./'+file;
@@ -1979,7 +1985,16 @@ const SceneStudio=(()=>{
     }
     else Object.assign(entry,source||{file:reference});
     if(group==='image'&&sourceMode==='isometric')entry.isometric=createIsoAtWorld(coord.px,coord.py);
-    mutate(d=>{groupData(d,group)[name]=entry;d.asset_order=(d.asset_order||[]).concat((group==='animation'?'animation.':'ui.'+group+'.')+name)});
+    if(!current())return false;
+    const plan=await api('/api/scene/insert-root',{
+     document:{...sceneEditProjection(doc.data),scene:'draft'},
+     reference:(group==='animation'?'animation.':'ui.'+group+'.')+name,record:entry
+    },{quiet:true});
+    if(!current())return false;
+    mutate(d=>{
+     Object.defineProperty(groupData(d,group),name,{value:plan.record,enumerable:true,configurable:true,writable:true});
+     d.asset_order=plan.asset_order;
+    });
     focusSelection(group+'/'+name);
     if(sourceMode==='uv'&&group!=='animation'&&!source?.source)setTimeout(()=>attempt(openSourceEditor),0);
     return true;
