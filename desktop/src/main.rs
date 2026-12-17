@@ -6,6 +6,8 @@ mod formation_view;
 mod json_editor;
 mod master_view;
 mod other_views;
+mod quest_catalog;
+mod quest_generator_view;
 mod quest_view;
 mod scene_view;
 use eframe::egui;
@@ -19,6 +21,8 @@ struct App {
     document: Option<Document>,
     status: String,
     waves: quest_view::WaveEditor,
+    quest_catalog: quest_catalog::QuestCatalog,
+    generator: quest_generator_view::Generator,
     formations: formation_view::FormationEditor,
     master: master_view::MasterEditor,
     effects: effects_view::EffectsEditor,
@@ -98,6 +102,21 @@ impl App {
     fn files_panel(&mut self, ctx: &egui::Context) {
         egui::SidePanel::left("files").show(ctx, |ui| {
             ui.heading("ファイル");
+            let clean = !self.dirty();
+            if self.editor == Editor::Quest
+                && let Some(root) = &self.root
+                && self.generator.show(ui, root, &mut self.status, clean)
+            {
+                self.quest_catalog = Default::default();
+                self.refresh();
+            }
+            if self.editor == Editor::Quest
+                && let Some(root) = &self.root
+                && self.quest_catalog.show(ui, root, &mut self.status, clean)
+            {
+                self.document = None;
+                self.refresh();
+            }
             if matches!(
                 self.editor,
                 Editor::Scene
@@ -394,6 +413,8 @@ fn main() -> eframe::Result<()> {
                 document: None,
                 status: String::new(),
                 waves: Default::default(),
+                quest_catalog: Default::default(),
+                generator: Default::default(),
                 formations: Default::default(),
                 master: Default::default(),
                 effects: Default::default(),

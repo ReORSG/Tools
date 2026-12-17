@@ -2,6 +2,7 @@ pub mod dictionary;
 pub mod master;
 pub mod other_documents;
 pub mod plist;
+pub mod quest_generation;
 pub mod scene;
 use std::path::{Path, PathBuf};
 use tools_platform::{path, read, write};
