@@ -262,7 +262,7 @@ fn prepare_inner(
         (1..=9).collect()
     };
     if slots.is_empty() || (mode == "fixed" && count.1 > slots.len() as u64) {
-        return Err("選択マス数不正".into());
+        return Err("配置マス数不正".into());
     }
     let attributes = selection(&raw["attributes"], 0, 3, 4)?;
     if attributes.is_empty() {
@@ -307,11 +307,11 @@ fn prepare_inner(
         skill_pools[0].retain(|x| *x != second);
     }
     if verify && skill_pools[0].is_empty() {
-        return Err("有効なSkill組合せなし".into());
+        return Err("有効なSkill組み合わせがありません".into());
     }
     let (a, b) = (ranges["skill1"], ranges["skill2"]);
     if !legacy && a.0 == a.1 && a == b && a.0 != 0 {
-        return Err("有効なSkill組合せなし".into());
+        return Err("有効なSkill組み合わせがありません".into());
     }
     let enemies: Vec<u32> = if raw["enemy_ids"].is_null() {
         enemy_ids.iter().copied().collect()
@@ -329,7 +329,7 @@ fn prepare_inner(
     let objecttype = if !verify && raw["objecttype"].is_null() {
         0
     } else {
-        n(&raw["objecttype"], 0, 2)? as u32
+        n(&raw["objecttype"], 0, 2).map_err(|error| format!("objecttype: {error}"))? as u32
     };
     let animationeffect = if let Some(v) = raw.get("animationeffect") {
         v.as_i64()
@@ -375,7 +375,7 @@ fn prepare_inner(
             u32::MAX as u64,
         )? as u32;
         if !seen.insert(item) || (verify && !item_ids.contains(&item)) {
-            return Err("ItemID参照不正または重複".into());
+            return Err("アイテムCSVに存在しないItem IDまたは重複".into());
         }
         let a = rule["probability_percent"]
             .as_array()
@@ -486,7 +486,7 @@ pub fn generate(config: &Config, index: u32) -> Result<Value> {
                 .filter(|x| *x == 0 || *x != a)
                 .collect::<Vec<_>>();
             if b.is_empty() {
-                return Err("有効なSkill組合せなし".into());
+                return Err("有効なSkill組み合わせがありません".into());
             }
             s.insert("skill1".into(), json!(a));
             s.insert("skill2".into(), json!(rng.choice(&b)));
