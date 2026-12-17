@@ -3276,38 +3276,17 @@ const SceneStudio=(()=>{
  function snapPosition(entry,x,y){
   snapGuides=[];
   if(!snap)return {x,y};
-  if(snapStep>1){x=Math.round(x/snapStep)*snapStep;y=Math.round(y/snapStep)*snapStep}
-  else if(snap){x=Math.round(x);y=Math.round(y)}
-  if(!snapAlign&&!snapGap)return {x,y};
-  const other=normalized().filter(a=>a.key!==entry.key&&!visible.has(a.key)),image=imageFor(entry);
-  const bounds=sourceBounds(entry,image);
-  const halfX=(bounds[2]-bounds[0])*Math.abs(drawScale(entry,'sx'))/2,
-        halfY=(bounds[3]-bounds[1])*Math.abs(drawScale(entry,'sy'))/2;
-  const targets={x:[-W/2,0,W/2],y:[-H/2,0,H/2]};
-  const peerCenters={x:[],y:[]};
-  for(const a of other){
-   const im=imageFor(a),b=sourceBounds(a,im),hX=(b[2]-b[0])*Math.abs(drawScale(a,'sx'))/2,
-                         hY=(b[3]-b[1])*Math.abs(drawScale(a,'sy'))/2;
-   const xx=value(a,'px'),yy=value(a,'py');
-   targets.x.push(xx-hX,xx,xx+hX);targets.y.push(yy-hY,yy,yy+hY);
-   peerCenters.x.push(xx);peerCenters.y.push(yy);
+  const core=clock();
+  if(snapAlign||snapGap){
+   const extent=entry=>[sourceBounds(entry,imageFor(entry)),[drawScale(entry,'sx'),drawScale(entry,'sy')]];
+   const peers=normalized().filter(a=>a.key!==entry.key&&!visible.has(a.key)).map(a=>[[value(a,'px'),value(a,'py')],extent(a)]);
+   writePreviewLayoutInput(core,JSON.stringify([extent(entry),peers]));
   }
-  const applyAxis=(axis,pos,half)=>{
-   const tolerance=10/Math.max(zoom,.2);let best={distance:tolerance+1,offset:0,value:null};
-   if(snapAlign)for(const point of [pos-half,pos,pos+half])for(const target of targets[axis]){
-    const diff=target-point;if(Math.abs(diff)<best.distance){best={distance:Math.abs(diff),offset:diff,value:target}}
-   }
-   if(snapGap&&peerCenters[axis].length>=2){
-    const sorted=[...peerCenters[axis]].sort((a,b)=>a-b);
-    for(let i=0;i<sorted.length-1;i++){
-     const midpoint=(sorted[i]+sorted[i+1])/2,diff=midpoint-pos;
-     if(Math.abs(diff)<best.distance)best={distance:Math.abs(diff),offset:diff,value:midpoint};
-    }
-   }
-   if(best.value!==null){snapGuides.push({axis,value:best.value});return pos+best.offset}
-   return pos;
-  };
-  return {x:applyAxis('x',x,halfX),y:applyAxis('y',y,halfY)};
+  if(!core.editor_snap(x,y,snapStep,zoom,snapAlign,snapGap))return {x,y};
+  const [nextX,nextY,guideX,guideY]=Array.from({length:4},(_,index)=>core.editor_snap_value(index));
+  if(Number.isFinite(guideX))snapGuides.push({axis:'x',value:guideX});
+  if(Number.isFinite(guideY))snapGuides.push({axis:'y',value:guideY});
+  return {x:nextX,y:nextY};
  }
  function pointerMove(e){
   if(scrollDrag){moveScrollDrag(e);return;}

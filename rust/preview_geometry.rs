@@ -9,6 +9,15 @@ pub const WORLD_TO_CANVAS: Affine =
     Affine([1.0, 0.0, 0.0, -1.0, SCENE_WIDTH / 2.0, SCENE_HEIGHT / 2.0]);
 pub const RASTER_TO_LOCAL: Affine = Affine([1.0, 0.0, 0.0, -1.0, 0.0, 0.0]);
 
+pub(crate) fn round_editor(value: f64) -> f64 {
+    // Match Math.round: negative half-integers round toward positive infinity.
+    if value.fract() == -0.5 {
+        value.ceil()
+    } else {
+        value.round()
+    }
+}
+
 pub(crate) fn preview_viewport() -> Option<Viewport> {
     Viewport::show_all([SCENE_WIDTH, SCENE_HEIGHT], [0.0; 4])
 }

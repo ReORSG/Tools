@@ -77,14 +77,7 @@ pub extern "C" fn editor_transform_rotate(wx: f64, wy: f64, snap: bool) -> f64 {
     }
     let rotation = drag.rotation + delta;
     if snap {
-        let steps = rotation / ROTATION_STEP;
-        // Match Math.round: negative half-integers round toward positive infinity.
-        let rounded = if steps.fract() == -0.5 {
-            steps.ceil()
-        } else {
-            steps.round()
-        };
-        rounded * ROTATION_STEP
+        super::preview_geometry::round_editor(rotation / ROTATION_STEP) * ROTATION_STEP
     } else {
         rotation
     }

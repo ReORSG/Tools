@@ -24,6 +24,9 @@ mod preview_layout;
 
 #[cfg(target_arch = "wasm32")]
 mod preview_scroll;
+
+#[cfg(target_arch = "wasm32")]
+mod preview_snap;
 #[cfg(target_arch = "wasm32")]
 mod scroll_policy;
 
