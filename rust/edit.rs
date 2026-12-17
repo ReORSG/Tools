@@ -1,6 +1,9 @@
 use scene_logic::asset::PathUse;
-use scene_logic::document::{DocumentEditError, ImageState, SceneDocument, WindowBinding};
+use scene_logic::document::{
+    DocumentEditError, ImageState, SceneDocument, ToggleGrouping, WindowBinding,
+};
 use scene_logic::edit::{Asset, AssetRef, Document, EditError, Kind};
+use scene_logic::geometry::{SCENE_HEIGHT, SCENE_WIDTH};
 use scene_logic::layout::LoadingFlags;
 use scene_logic::transition::SceneName;
 use scene_logic::uv::TextureSize;
@@ -25,6 +28,82 @@ pub fn insert_root(input: &str) -> Result<String, String> {
     let layout = next.layout().map_err(|error| format!("{error:?}"))?;
     let inserted = layout.nodes.get(&reference).ok_or("Missing insertion")?;
     Ok(serde_json::json!({"record": inserted.data, "asset_order": next.asset_order}).to_string())
+}
+
+pub fn insert_exclusive_toggles(input: &str) -> Result<String, String> {
+    const MAX_TOGGLES: u64 = 12;
+    const SPACING: f64 = 144.0;
+    let request = scene_logic::json::parse_value(input)?;
+    let mut scene = SceneDocument::from_value(request["document"].clone(), None)?;
+    let group = request["group"].as_str().ok_or("Invalid toggle group")?;
+    let prefix = request["prefix"].as_str().ok_or("Invalid toggle prefix")?;
+    let count = request["count"]
+        .as_u64()
+        .filter(|count| (2..=MAX_TOGGLES).contains(count))
+        .ok_or("Invalid toggle count")?;
+    let initial = request["initial"]
+        .as_u64()
+        .filter(|initial| (1..=count).contains(initial))
+        .ok_or("Invalid initial toggle")?;
+    let [px, py]: [f64; 2] = serde_json::from_value(request["position"].clone())
+        .map_err(|_| "Invalid toggle position")?;
+    let source = &request["source"];
+    if !source.is_object() || prefix.is_empty() || group.is_empty() {
+        return Err("Invalid toggle creation input".into());
+    }
+    if scene
+        .assets
+        .ui
+        .toggle
+        .values()
+        .any(|record| record["group"] == group)
+    {
+        return Err("Toggle group already exists".into());
+    }
+    let names: Vec<_> = (1..=count)
+        .map(|number| format!("{prefix}_{number}"))
+        .collect();
+    // Center the row on the requested position: x = px + (i - (count - 1) / 2) * spacing.
+    for (index, name) in names.iter().enumerate() {
+        let reference = AssetRef::new(Kind::Toggle, name).ok_or("Invalid toggle name")?;
+        let x = px + (index as f64 - (count as f64 - 1.0) / 2.0) * SPACING;
+        let record = serde_json::json!({
+            "px": round_editor_coordinate(x, SCENE_WIDTH),
+            "py": round_editor_coordinate(py, SCENE_HEIGHT),
+            "sx": 1, "sy": 1, "rotate": 0, "default": "off",
+            "state": {"off": source, "on": source},
+        });
+        scene = scene
+            .insert_root(&reference, record, LoadingFlags::default())
+            .map_err(|error| format!("{error:?}"))?;
+    }
+    let selected = &names[(initial - 1) as usize];
+    let next = scene
+        .configure_toggle_group(
+            &names.iter().map(String::as_str).collect(),
+            ToggleGrouping::Exclusive {
+                group,
+                initial: selected,
+            },
+            &BTreeMap::new(),
+        )
+        .map_err(|error| format!("{error:?}"))?;
+    let records: Vec<_> = names
+        .iter()
+        .map(|name| (name, &next.assets.ui.toggle[name]))
+        .collect();
+    Ok(serde_json::json!({"records": records, "asset_order": next.asset_order, "initial": selected}).to_string())
+}
+
+fn round_editor_coordinate(value: f64, extent: f64) -> i64 {
+    let clamped = value.clamp(-extent / 2.0, extent / 2.0);
+    // Math.round rounds negative half-integers toward positive infinity.
+    let rounded = if clamped.fract() == -0.5 {
+        clamped.ceil()
+    } else {
+        clamped.round()
+    };
+    rounded as i64
 }
 
 pub fn convert_root(input: &str) -> Result<String, String> {

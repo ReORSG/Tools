@@ -35,6 +35,7 @@ WRITE_OPERATIONS = frozenset({
     '/api/scene/convert-root',
     '/api/scene/duplicate-root',
     '/api/scene/insert-root',
+    '/api/scene/insert-exclusive-toggles',
     '/api/scene/delete-assets',
     '/api/scene/edit-scroll-group',
     '/api/scene/paste-roots',
@@ -631,6 +632,12 @@ class NativeBridge:
             obj = _obj(data)
             _require(set(obj) == {'document', 'reference', 'record'}, '追加の入力項目が不正です。')
             return scene_logic.call('insert-root', obj)
+        if operation == '/api/scene/insert-exclusive-toggles':
+            from . import scene_logic
+            obj = _obj(data)
+            _require(set(obj) == {'document', 'group', 'prefix', 'count', 'initial', 'position', 'source'},
+                     '排他トグル追加の入力項目が不正です。')
+            return scene_logic.call('insert-exclusive-toggles', obj)
         if operation == '/api/scene/duplicate-root':
             from . import scene_logic
             return scene_logic.call('duplicate-root', _obj(data))

@@ -2121,42 +2121,42 @@ const SceneStudio=(()=>{
   resetMembers();
  }
  function createExclusiveToggleGroup(spawn){
+  const doc=state.doc,baseline=JSON.stringify(doc.data);
   attempt(async()=>{
    let readSource=null;
-   const existing=groupData(state.doc.data,'toggle button');
+   const existing=doc.data.assets.ui?.['toggle button']??{};
    let initial=1;while(Object.values(existing).some(item=>item.group==='switch_'+initial))initial++;
    const groupDefault='switch_'+initial;
    modal('排他トグルを配置',
     `<div class="scene-fields">${field('exclusive-group','グループ名',groupDefault)}${field('exclusive-name','要素名の接頭辞','switch')}
     ${field('exclusive-count','個数',2,'number','min="2" max="12" step="1"')}${field('exclusive-initial','初期ON番号（1始まり）',1,'number','min="1" max="12" step="1"')}</div>
     <div class="field"><label>素材（各状態の画像は配置後に編集可能）</label>${staticSourceMarkup('exclusive-file','exclusive-asset')}</div>`,async host=>{
-     const group=$('#exclusive-group',host).value.trim(),prefix=$('#exclusive-name',host).value.trim();
-     const count=Number($('#exclusive-count',host).value),on=Number($('#exclusive-initial',host).value);
+     const inputs=['exclusive-group','exclusive-name','exclusive-count','exclusive-initial','exclusive-file'].map(id=>$('#'+id,host));
+     const values=inputs.map(input=>input.value);
+     const current=()=>state.doc===doc&&JSON.stringify(doc.data)===baseline&&
+      inputs.every((input,index)=>input.isConnected&&input.value===values[index]);
+     if(!current())return false;
+     const group=values[0].trim(),prefix=values[1].trim();
+     const count=Number(values[2]),on=Number(values[3]);
      if(!/^[\p{L}\p{N}_.-]{1,128}$/u.test(group)||!/^[\p{L}\p{N}_.-]{1,112}$/u.test(prefix)){
       notice('グループ名・要素名の形式を確認してください。',true);return false;
      }
      if(!Number.isSafeInteger(count)||count<2||count>12||!Number.isSafeInteger(on)||on<1||on>count){
       notice('個数は2～12、初期ON番号はその範囲で入力してください。',true);return false;
      }
-     if(Object.values(existing).some(item=>item.group===group)){
-      notice('同名のグループが存在します。',true);return false;
-     }
-     const names=Array.from({length:count},(_,i)=>prefix+'_'+(i+1));
-     if(names.some(name=>Object.hasOwn(existing,name))){notice('同名の要素が存在します。',true);return false;}
-     const px=spawn?spawn.wx:0,py=spawn?spawn.wy:0,step=144;
      const source=await readSource();
+     if(!current())return false;
+     const plan=await api('/api/scene/insert-exclusive-toggles',{
+      document:{...sceneEditProjection(doc.data),scene:'draft'},group,prefix,count,initial:on,
+      position:spawn?[spawn.wx,spawn.wy]:[0,0],source:stateSource(source)
+     },{quiet:true});
+     if(!current())return false;
      mutate(d=>{
       const toggles=groupData(d,'toggle button');
-      d.asset_order??=[];
-      names.forEach((name,i)=>{
-       toggles[name]={px:Math.round(Math.max(-W/2,Math.min(W/2,px+(i-(count-1)/2)*step))),
-        py:Math.round(Math.max(-H/2,Math.min(H/2,py))),sx:1,sy:1,rotate:0,
-        default:i===on-1?'on':'off',group,
-        state:{off:stateSource(source),on:stateSource(source)}};
-       d.asset_order.push('ui.toggle button.'+name);
-      });
+      for(const [name,record] of plan.records)Object.defineProperty(toggles,name,{value:record,enumerable:true,configurable:true,writable:true});
+      d.asset_order=plan.asset_order;
      });
-     focusSelection('toggle button/'+names[on-1]);return true;
+     focusSelection('toggle button/'+plan.initial);return true;
     },'配置');
    readSource=attachStaticSourcePicker($('#modal-host'),'exclusive-file','exclusive-asset');
    attachFolderSelector($('#modal-host'),'exclusive-file','scene_image');
