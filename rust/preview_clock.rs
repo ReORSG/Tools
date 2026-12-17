@@ -2,6 +2,9 @@
 mod preview_audio;
 
 #[cfg(target_arch = "wasm32")]
+mod animation_sheet;
+
+#[cfg(target_arch = "wasm32")]
 mod preview_button_edit;
 
 #[cfg(target_arch = "wasm32")]
@@ -191,20 +194,13 @@ mod browser {
         let Some(index) = frame.checked_sub(start) else {
             return false;
         };
-        if index >= count || columns == 0 || width == 0 || height == 0 {
+        if index >= count {
             return false;
         }
-        // Sheet crop origin = column index × tile width, row index × tile height.
-        let Some(x) = (index % columns).checked_mul(width) else {
+        let Some(crop) = super::animation_sheet::tile_crop(index, columns, width, height) else {
             return false;
         };
-        let Some(y) = (index / columns).checked_mul(height) else {
-            return false;
-        };
-        if x.checked_add(width).is_none() || y.checked_add(height).is_none() {
-            return false;
-        }
-        SHEET_CROP.set([x, y, width, height]);
+        SHEET_CROP.set(crop);
         true
     }
 

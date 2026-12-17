@@ -401,6 +401,31 @@ test('embedded preview animation advances and each placement starts at its first
   assert.equal(core.preview_placement_frame(91,0,60,30,1),1);
  }finally{editor.stopSceneAnimation();}
 });
+
+test('native sheet pages and WASM crops agree within the padded pixel budget',()=>{
+ const {editor}=setup(root({})),core=editor.clock();
+ const plan=(width,height,start,count)=>JSON.parse(execFileSync('cargo',
+  ['run','--quiet','--offline','--locked','--','animation-sheet-plan'],
+  {cwd:path.join(__dirname,'..'),input:JSON.stringify({width,height,start,count}),encoding:'utf8'}));
+ for(const [width,height,start,count] of [[513,385,1,11],[6000,2000,0,12],[2000,1300,20,6]]){
+  const pages=plan(width,height,start,count);
+  let frame=start;
+  for(const page of pages){
+   assert.equal(page.start,frame);
+   assert.ok(page.size[0]<=8192&&page.size[1]<=8192&&page.size[0]*page.size[1]<=16777216);
+   assert.equal(page.offsets.length,page.count);
+   for(const offset of page.offsets){
+    assert.equal(core.preview_sheet_crop(frame++,page.start,page.count,page.columns,width,height),1);
+    const crop=Array.from({length:4},(_,index)=>core.preview_sheet_crop_value(index)>>>0);
+    assert.deepEqual(crop,[...offset,width,height]);
+    assert.ok(crop[0]+width<=page.size[0]&&crop[1]+height<=page.size[1]);
+   }
+  }
+  assert.equal(frame,start+count);
+ }
+ assert.deepEqual(plan(2000,1300,20,6).map(page=>page.count),[4,2]);
+ assert.throws(()=>plan(6000,4000,0,12),/シート画素数/);
+});
 test('clearing a preview press releases browser capture once',()=>{
  const released=[];
  const canvas={hasPointerCapture:id=>id===7,releasePointerCapture:id=>released.push(id)};

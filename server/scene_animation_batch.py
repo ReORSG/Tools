@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import base64
 import io
-import math
 import hashlib
 import json
 import os
@@ -28,16 +27,14 @@ from .scene_render import (_asset_path, animation_raster_frames, prepare_animati
                            render_animation_raster, animation_source_signature)
 
 BATCH_FRAMES = 12
-MAX_SHEET_SIDE = 8192
 MAX_SHEETS = 12
 MAX_PENDING = 3
 MAX_CACHE_BYTES = 192 * 1024 * 1024
 # Persistent, bounded cache: same source + same motion + same native pixels.
 # Version is bumped whenever raster semantics or the sheet layout change.
-CACHE_FORMAT_VERSION = 13
+CACHE_FORMAT_VERSION = 14
 MAX_DISK_CACHE_BYTES = 512 * 1024 * 1024
 MAX_DISK_ENTRY_BYTES = 96 * 1024 * 1024
-_MAX_SHEET_PIXELS = 16_777_216
 _EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix='scene_animation_cache')
 _LOCK = RLock()
 _PENDING: dict[tuple, Future] = {}
@@ -174,33 +171,28 @@ def _collect_finished() -> None:
             _READY_BYTES += size
 
 
+def _sheet_plan(width: int, height: int, start: int, count: int) -> list[dict]:
+    return scene_logic.call('animation-sheet-plan', {
+        'width': width, 'height': height, 'start': start, 'count': count,
+    })
+
+
 def _page_layout(width: int, height: int, remaining: int) -> tuple[int, int]:
     """Return (frames on page, columns) without changing source resolution."""
-    if width <= 0 or height <= 0 or width > MAX_SHEET_SIDE or height > MAX_SHEET_SIDE:
-        raise ValueError('アニメーションの実寸画像がシート上限を超えています。')
-    pixels = width * height
-    if pixels > _MAX_SHEET_PIXELS:
-        raise ValueError('アニメーションの実寸画像がシート画素数の上限を超えています。')
-    columns = min(4, remaining, MAX_SHEET_SIDE // width)
-    capacity = min(remaining, _MAX_SHEET_PIXELS // pixels, columns * (MAX_SHEET_SIDE // height))
-    # Fill complete rows when possible to avoid padding large empty tiles.
-    count = max(1, capacity)
-    columns = min(columns, count)
-    return count, columns
+    first = _sheet_plan(width, height, 0, remaining)[0]
+    return first['count'], first['columns']
 
 
-def _encode_page(cells: list[Image.Image], width: int, height: int,
-                 start: int, columns: int) -> dict:
-    rows = math.ceil(len(cells) / columns)
-    page = Image.new('RGBA', (width * columns, height * rows))
+def _encode_page(cells: list[Image.Image], width: int, height: int, layout: dict) -> dict:
+    page = Image.new('RGBA', tuple(layout['size']))
     try:
-        for index, cell in enumerate(cells):
-            page.paste(cell, ((index % columns) * width, (index // columns) * height))
+        for cell, offset in zip(cells, layout['offsets']):
+            page.paste(cell, tuple(offset))
         stream = io.BytesIO()
         page.save(stream, format='PNG', optimize=False, compress_level=1)
         return {'image': 'data:image/png;base64,' + base64.b64encode(stream.getvalue()).decode('ascii'),
-                'tile_width': width, 'tile_height': height, 'columns': columns,
-                'start': start, 'count': len(cells)}
+                'tile_width': width, 'tile_height': height, 'columns': layout['columns'],
+                'start': layout['start'], 'count': layout['count']}
     finally:
         page.close()
 
@@ -213,31 +205,31 @@ def _raster_sheet(root: Path, entry: dict, start: int, count: int) -> dict:
     width = height = 0
     world_width = world_height = 0.0
     bounds = None
-    page_count = columns = 0
     try:
         prepared = prepare_animation_raster(root, entry)
         width, height = prepared['raster_width'], prepared['raster_height']
         world_width, world_height = prepared['width'], prepared['height']
         bounds = list(prepared['bounds'])
-        for frame, actual in enumerate(animation_raster_frames(prepared, start, count), start):
-            # Avoid PNG encode/base64/decode and source-model lookup per frame.
-            cell = render_animation_raster(prepared, actual)
-            if cell.mode != 'RGBA' or cell.size != (width, height):
-                converted = cell.convert('RGBA')
-                cell.close()
-                cell = converted
-            if cell.size != (width, height):
-                cell.close()
-                raise ValueError('アニメーションのフレーム寸法が一致しません。')
-            if not pending:
-                page_count, columns = _page_layout(width, height, start + count - frame)
-            pending.append(cell)
-            if len(pending) == page_count:
-                pages.append(_encode_page(pending, width, height, frame + 1 - page_count, columns))
-                for item in pending: item.close()
-                pending.clear()
-        if pending:
-            pages.append(_encode_page(pending, width, height, start + count - len(pending), columns))
+        layouts = _sheet_plan(width, height, start, count)
+        frames = animation_raster_frames(prepared, start, count)
+        if len(frames) != count:
+            raise ValueError('アニメーションのフレーム数が一致しません。')
+        for layout in layouts:
+            offset = layout['start'] - start
+            for actual in frames[offset:offset + layout['count']]:
+                # Avoid PNG encode/base64/decode and source-model lookup per frame.
+                cell = render_animation_raster(prepared, actual)
+                if cell.mode != 'RGBA' or cell.size != (width, height):
+                    converted = cell.convert('RGBA')
+                    cell.close()
+                    cell = converted
+                if cell.size != (width, height):
+                    cell.close()
+                    raise ValueError('アニメーションのフレーム寸法が一致しません。')
+                pending.append(cell)
+            pages.append(_encode_page(pending, width, height, layout))
+            for item in pending: item.close()
+            pending.clear()
         result = {'width': world_width, 'height': world_height, 'bounds': bounds,
                   'start': start, 'count': count}
         if len(pages) == 1:

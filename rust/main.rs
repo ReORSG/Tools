@@ -3,6 +3,7 @@ use std::process::ExitCode;
 
 mod animation;
 mod animation_particles;
+mod animation_sheet;
 mod atlas;
 mod audio;
 mod audio_policy;
@@ -186,6 +187,7 @@ fn run() -> io::Result<()> {
         Some("select-generated-sources") => migration::select_generated_sources(&input),
         Some("animation-raster-frames") => animation::raster_frames(&input),
         Some("animation-movement-layouts") => animation::movement_layouts(&input),
+        Some("animation-sheet-plan") => animation_sheet::plan(&input),
         Some("ambiguous-animation-sprites") => animation::ambiguous_sprites(&input),
         Some("armature-companion-names") => animation::armature_companion_names(&input),
         Some("classify-exportjson") => animation::classify_exportjson(&input),
