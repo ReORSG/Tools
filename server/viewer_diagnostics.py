@@ -69,9 +69,8 @@ def render_pose(path: Path, root: Path, armature: str, motion: str, frame: int,
     from . import gpu_preview
     draws = viewer_core.armature_bone_draws(model, movement, [frame])[frame]
     pose=viewer_core.compose_pose(model,movement,frame,hidden=frozenset(hidden),hair_layer=hair_layer,bone_draws=draws)
-    image=gpu_preview.render(pose,620,520,
-        lambda part,w,h: viewer_core.sprite_pixel_to_screen(part,w,h,1.0,(0,0),
-            flip_uv_x=flip_uv_x,flip_uv_y=flip_uv_y,flip_screen_y=flip_screen_y))
+    image=gpu_preview.render(pose,620,520,flip_uv_x=flip_uv_x,flip_uv_y=flip_uv_y,
+                             flip_screen_y=flip_screen_y)
     # Overlays are drawn from the same pose without editing the asset model.
     # The CPU diagnostic path paints Bone labels on the source-independent copy.
     if image is None or bounds:

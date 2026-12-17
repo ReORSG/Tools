@@ -143,8 +143,7 @@ def preview_motion(path: Path, root: Path, armature: str, motion: str, frame: in
     from . import gpu_preview
     draws = viewer_core.armature_bone_draws(model, movement, [actual_frame])[actual_frame]
     items=viewer_core.compose_pose(model,movement,actual_frame,bone_draws=draws)
-    image=gpu_preview.render(items,width,height,
-        lambda part,w,h: viewer_core.sprite_pixel_to_screen(part,w,h,1.0,(0,0)))
+    image=gpu_preview.render(items,width,height)
     if image is None:
         image,_=viewer_core.render_armature(model,movement,actual_frame,width,height,1.0,(0,0),bone_draws=draws)
     from .raster_bridge import encode_png

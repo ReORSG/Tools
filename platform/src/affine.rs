@@ -111,13 +111,58 @@ pub fn transform(request: &Value, mut input: impl Read) -> io::Result<(Value, Ve
     Ok((json!({"size":output.len()}), output))
 }
 
+pub fn screen_matrix(request: &Value, source: Size, viewport: Size) -> io::Result<[f64; 6]> {
+    let [a, b, c, d, tx, ty]: [f64; 6] =
+        serde_json::from_value(request["matrix"].clone()).map_err(io::Error::other)?;
+    let [px, py]: [f64; 2] =
+        serde_json::from_value(request["pivot"].clone()).map_err(io::Error::other)?;
+    let [w, h] = source.map(|n| n as f64);
+    let view = &request["view"];
+    let scale = view["scale"]
+        .as_f64()
+        .ok_or_else(|| invalid("Invalid view scale"))?;
+    let [cx, cy]: [f64; 2] =
+        serde_json::from_value(view["camera"].clone()).map_err(io::Error::other)?;
+    let flip_x = view["flip_x"].as_bool().unwrap_or(false);
+    let flip_y = view["flip_y"].as_bool().unwrap_or(false);
+    let direction = if view["flip_screen_y"].as_bool().unwrap_or(false) {
+        1.
+    } else {
+        -1.
+    };
+    // Texture pixel to bone: offset by pivot and reverse the requested texture axes.
+    let (sx, ox) = if flip_x {
+        (-1., (1. - px) * w)
+    } else {
+        (1., -px * w)
+    };
+    let (sy, oy) = if flip_y {
+        (1., -py * h)
+    } else {
+        (-1., (1. - py) * h)
+    };
+    // Screen = viewport center + view scale * (bone matrix * pixel - camera).
+    let [x, y] = [a * ox + c * oy + tx, b * ox + d * oy + ty];
+    Ok([
+        scale * (a * sx),
+        direction * scale * (b * sx),
+        scale * (c * sy),
+        direction * scale * (d * sy),
+        viewport[0] as f64 / 2. + scale * (x - cx),
+        viewport[1] as f64 / 2. + direction * scale * (y - cy),
+    ])
+}
+
 pub fn sprite(request: &Value, input: impl Read) -> io::Result<(Value, Vec<u8>)> {
     let source: Size =
         serde_json::from_value(request["source"].clone()).map_err(io::Error::other)?;
     let viewport: Size =
         serde_json::from_value(request["viewport"].clone()).map_err(io::Error::other)?;
-    let [a, b, c, d, tx, ty]: [f64; 6] =
-        serde_json::from_value(request["matrix"].clone()).map_err(io::Error::other)?;
+    let [a, b, c, d, tx, ty]: [f64; 6] = if request["view"].is_object() {
+        screen_matrix(request, source, viewport)?
+    } else {
+        serde_json::from_value(request["matrix"].clone()).map_err(io::Error::other)?
+    };
     count(source)?;
     count(viewport)?;
     // Inverse of the 2x2 affine linear part is (d,-c,-b,a)/det, det=a*d-b*c.

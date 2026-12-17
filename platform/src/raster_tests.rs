@@ -69,6 +69,14 @@ fn sprite_clipping_and_inverse_transform_use_viewport_coordinates() {
 }
 
 #[test]
+fn camera_pivot_and_axis_flips_are_shared_by_cpu_and_gpu() {
+    let request = json!({"matrix":[1,0,0,1,4,6],"pivot":[0.25,0.75],"view":{"scale":2,"camera":[3,1],"flip_x":true,"flip_y":false,"flip_screen_y":false}});
+    let matrix = affine::screen_matrix(&request, [8, 4], [100, 80]).unwrap();
+    // The mirrored texture X origin is 6, Y origin is 1; camera shifts the bone position by (-3,-1).
+    assert_eq!(matrix, [-2., 0., 0., 2., 64., 28.]);
+}
+
+#[test]
 fn blend_and_framebuffer_conversion_match_integer_contract() {
     let (_, result) = blend::blend(
         &json!({"dimensions":[1,1],"blend":[770,771],"tint":[255,255,255,255]}),

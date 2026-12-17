@@ -1524,47 +1524,6 @@ def pose_bounds(model: ArmatureModel, movement: MovementDef) -> tuple[float,floa
     return (x0-CANVAS_PADDING,y0-CANVAS_PADDING,x1+CANVAS_PADDING,y1+CANVAS_PADDING)
 
 
-def _screen(m: tuple[float,...], w: int, h: int, scale: float,
-            camera: tuple[float,float], flip_screen_y: bool = False) -> tuple[float,...]:
-    """Map armature coordinates to Pillow's Y-down screen coordinates.
-
-    Normal Cocos Y-up mode negates the entire Y row. The alternate
-    flip_screen_y mode reverses that output Y direction, including all
-    sprite positions and polygon overlays, independently from texture UVs.
-    """
-    a,b,c,d,x,y=m
-    y_direction = 1.0 if flip_screen_y else -1.0
-    return (scale*a, y_direction*scale*b, scale*c, y_direction*scale*d,
-            (w/2 + scale*(x-camera[0])),
-            (h/2 + y_direction*scale*(y-camera[1])))
-
-
-
-def sprite_pixel_to_screen(item: PlacedSprite, width: int, height: int,
-                           scale: float, camera: tuple[float, float],
-                           flip_uv_y: bool = False, flip_screen_y: bool = False,
-                           flip_uv_x: bool = False) -> tuple[float, ...]:
-    """One canonical pixel-to-screen matrix, shared by CPU and GPU renderers."""
-    if item.image is None:
-        raise ValueError('スプライト画像がありません')
-    src = item.image
-    tex = item.texture
-    render_width, render_height = sprite_size(item)
-    u = render_width / src.width
-    v = render_height / src.height
-    texture_scale_x = -u if flip_uv_x else u
-    texture_origin_x = (1.0 - tex.pivot_x) * render_width if flip_uv_x else -tex.pivot_x * render_width
-    if flip_uv_y:
-        texture_scale_y = v
-        texture_origin_y = -tex.pivot_y * render_height
-    else:
-        texture_scale_y = -v
-        texture_origin_y = (1.0 - tex.pivot_y) * render_height
-    to_bone = (texture_scale_x, 0.0, 0.0, texture_scale_y,
-               texture_origin_x, texture_origin_y)
-    return _screen(matrix_mul(item.matrix, to_bone), width, height,
-                   scale, camera, flip_screen_y)
-
 def blend_rgba_region(destination: Image.Image, source: Image.Image,
                       blend: tuple[int, int]) -> Image.Image:
     from server.raster_bridge import blend as native_blend
@@ -1581,10 +1540,9 @@ def _draw_affine_sprite(target: Image.Image, item: PlacedSprite,
         return
     tw, th = target.size
     src = item.image
-    matrix = sprite_pixel_to_screen(item, tw, th, scale, camera,
-                                    flip_uv_y, flip_screen_y, flip_uv_x)
-    from server.raster_bridge import sprite_raster, blend as native_blend
-    raster = sprite_raster(src, (tw, th), matrix, resample)
+    from server.raster_bridge import sprite_raster, view_parameters, blend as native_blend
+    view = view_parameters(scale, camera, flip_uv_y, flip_screen_y, flip_uv_x)
+    raster = sprite_raster(src, (tw, th), item.matrix, (item.texture.pivot_x, item.texture.pivot_y), view, resample)
     if raster is None:
         return
     small, (x0, y0), polygon = raster
@@ -1622,9 +1580,8 @@ def render_armature(model: ArmatureModel, movement: MovementDef, frame: float,
     output = None
     if not opaque_background and resample == RESAMPLE_BILINEAR:
         from server import gpu_preview
-        output = gpu_preview.render(placed, width, height,
-            lambda part, w, h: sprite_pixel_to_screen(part, w, h, scale, camera,
-                                                     flip_uv_y, flip_screen_y, flip_uv_x))
+        output = gpu_preview.render(placed, width, height, scale=scale, camera=camera,
+                                    flip_uv_y=flip_uv_y, flip_screen_y=flip_screen_y, flip_uv_x=flip_uv_x)
     if output is None:
         output = Image.new('RGBA', (width,height), bg)
         for item in placed:

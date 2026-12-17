@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from threading import Lock
-from typing import Callable
 from PIL import Image
 import json
 import subprocess
@@ -76,7 +75,7 @@ def _native_render(width, height, metadata, pixels):
     return rgba
 
 
-def _work(items: list, width: int, height: int, transform: Callable):
+def _work(items: list, width: int, height: int, view: dict):
     global _BROKEN
     if _BROKEN or _CLOSED:
         return None
@@ -86,11 +85,8 @@ def _work(items: list, width: int, height: int, transform: Callable):
         for item in items:
             if item.image is None:
                 continue
-            affine = transform(item, width, height)
-            a, b, c, d, _, _ = affine
-            if abs(a * d - b * c) < 1e-10:
-                continue
-            entries.append({'size': item.image.size, 'affine': affine,
+            entries.append({'size': item.image.size, 'matrix': item.matrix,
+                            'pivot': (item.texture.pivot_x, item.texture.pivot_y), 'view': view,
                             'tint': item.tint, 'blend': item.blend})
             pixels.append(item.image.convert('RGBA').tobytes())
         metadata = json.dumps(entries, separators=(',', ':'), allow_nan=False).encode('utf-8')
@@ -104,11 +100,14 @@ def _work(items: list, width: int, height: int, transform: Callable):
         return None
 
 
-def render(items: list, width: int, height: int, transform: Callable) -> Image.Image | None:
+def render(items: list, width: int, height: int, *, scale=1.0, camera=(0, 0),
+           flip_uv_y=False, flip_screen_y=False, flip_uv_x=False) -> Image.Image | None:
     if _CLOSED:
         return None
+    from .raster_bridge import view_parameters
+    view = view_parameters(scale, camera, flip_uv_y, flip_screen_y, flip_uv_x)
     try:
-        return _ENGINE.submit(_work, items, width, height, transform).result(timeout=10.0)
+        return _ENGINE.submit(_work, items, width, height, view).result(timeout=10.0)
     except Exception as exc:
         _stop_process()
         _set_status('cpu', f'GPU描画要求が完了しませんでした: {str(exc)[:180]}')

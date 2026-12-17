@@ -54,9 +54,14 @@ def affine(image, dimensions, coefficients, method):
     return Image.frombytes('RGBA', dimensions, pixels)
 
 
-def sprite_raster(image, viewport, matrix, method):
+def view_parameters(scale, camera, flip_uv_y=False, flip_screen_y=False, flip_uv_x=False):
+    return {'scale': scale, 'camera': camera, 'flip_y': flip_uv_y,
+            'flip_screen_y': flip_screen_y, 'flip_x': flip_uv_x}
+
+
+def sprite_raster(image, viewport, matrix, pivot, view, method):
     metadata, pixels = invoke('sprite_raster', ROOT, source=image.size, viewport=viewport,
-                              matrix=matrix, method=int(method), content=image.convert('RGBA').tobytes())
+                              matrix=matrix, pivot=pivot, view=view, method=int(method), content=image.convert('RGBA').tobytes())
     if not pixels:
         return None
     return (Image.frombytes('RGBA', tuple(metadata['dimensions']), pixels),

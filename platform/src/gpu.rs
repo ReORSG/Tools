@@ -30,7 +30,11 @@ struct Sprite {
     pixels: Vec<u8>,
 }
 
-fn parse_sprites(request: &Value, mut input: impl Read) -> io::Result<Vec<Sprite>> {
+fn parse_sprites(
+    request: &Value,
+    viewport: [u32; 2],
+    mut input: impl Read,
+) -> io::Result<Vec<Sprite>> {
     let size = crate::number(request, "metadata_size")?;
     if size > 4 * 1024 * 1024 {
         return Err(invalid("GPU metadata exceeds limit"));
@@ -55,10 +59,23 @@ fn parse_sprites(request: &Value, mut input: impl Read) -> io::Result<Vec<Sprite
         }
         let mut pixels = vec![0; count as usize];
         input.read_exact(&mut pixels)?;
+        let affine = if item["view"].is_object() {
+            crate::affine::screen_matrix(
+                &item,
+                size.map(|n| n as usize),
+                viewport.map(|n| n as usize),
+            )?
+        } else {
+            serde_json::from_value(item["affine"].clone()).map_err(io::Error::other)?
+        };
+        let [a, b, c, d, _, _] = affine;
+        if (a * d - b * c).abs() < 1e-10 {
+            continue;
+        }
         sprites.push(Sprite {
             size,
             pixels,
-            affine: serde_json::from_value(item["affine"].clone()).map_err(io::Error::other)?,
+            affine,
             tint: serde_json::from_value(item["tint"].clone()).map_err(io::Error::other)?,
             blend: serde_json::from_value(item["blend"].clone()).map_err(io::Error::other)?,
         });
@@ -438,7 +455,7 @@ pub fn render_with(
     if size.contains(&0) || u64::from(size[0]) * u64::from(size[1]) > MAX_PIXELS {
         return Err(invalid("Invalid GPU framebuffer dimensions"));
     }
-    let sprites = parse_sprites(request, input)?;
+    let sprites = parse_sprites(request, size, input)?;
     if size
         .iter()
         .any(|&n| n > renderer.device.limits().max_texture_dimension_2d)
