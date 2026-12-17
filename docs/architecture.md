@@ -1,5 +1,26 @@
 # 実装構成
 
+## RustネイティブGUI（工程5）
+
+Toolsディレクトリから次のコマンドで起動できます。
+
+```powershell
+cargo run --locked --manifest-path desktop/Cargo.toml
+```
+
+作業フォルダーを選択すると、そのフォルダーの `assets/` と `out/` を使用します。
+
+- `desktop/src/scene_view/`：素材の登録、レイヤー選択、位置・倍率・回転・UV・スライス編集、スクロールグループ、トグル設定、入力プレビュー。
+- `desktop/src/scene.rs` と `animation_view.rs`：画像・plist・フォント・アニメーションを解決し、SceneLogic のフレーム計画を描画します。特殊なBlendは `platform/src/gpu.rs` のGPU描画を使用します。
+- `desktop/src/master.rs`、`master_view.rs`、`effects_view.rs`：各Master CSVと効果辞書の編集・参照検証。
+- `desktop/src/quest_*`、`formation_view.rs`、`other_views/`：Questの編集・再採番・一括生成、編成、ガチャ、Quest遷移辞書、モーション編集。
+- `desktop/src/atlas_view.rs`、`dictionary_view.rs`：plistスプライト閲覧・PNG出力、辞書生成。
+- `desktop/src/lib.rs`：保存、競合検出、Undo/Redo、Scene・Quest・Motionの復旧用下書き管理。
+
+ネイティブ版の画面・保存・GPU描画の検証には合成データを使用しています。BGM・SEのネイティブ再生出力と、実素材を含む全既存画面の操作・描画の比較は引き続き対応が必要です。
+
+## WebView版の実装構成
+
 - `launch.py`：起動時に`server.native_html.build_html()`でHTML・CSS・JavaScriptをメモリ内に結合し、`pywebview.create_window(html=..., js_api=NativeBridge(...))`へ渡します。HTTPサーバーは起動しません。
 - `server/native_bridge.py`：固定操作だけを公開するJS–Python直接ブリッジ。ファイルパス、入力サイズ、保存先を検証します。
 - `server/storage.py`、`server/paths.py`：アセット参照を`./assets/`、書き出しを`./out/`に制限。出力リポジトリは `./out/` 自体で、旧 `./out/assets/` は作成しません。Quest／Sceneは `out/quest/`・`out/scene/` に固定。原子的保存・SHA-256・バックアップ。
