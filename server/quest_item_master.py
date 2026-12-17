@@ -3,7 +3,8 @@ from __future__ import annotations
 from pathlib import Path
 from .master_paths import OFFLINE_ITEM_PATH
 from .storage import read_bytes, safe_relative
-from .extra_masters import parse_csv, validate_rows, MAX_BYTES
+from .extra_masters import _decode, MAX_BYTES
+from . import tools_core
 
 ITEM_MASTER_PATH = OFFLINE_ITEM_PATH
 
@@ -26,6 +27,5 @@ def load_item_master(root: Path, selected_path: str | None = None) -> dict:
         if selected_path is not None:
             raise ValueError(f'Offline Item CSVが見つかりません: {location}')
         return {'found': False, 'path': location, 'items': {}}
-    rows = parse_csv('offline_item', read_bytes(root, location, MAX_BYTES))
-    validate_rows('offline_item', rows)
-    return {'found': True, 'path': location, 'items': {row[0]: row[1] if row[1].strip() else f'Item #{row[0]}' for row in rows}}
+    content = _decode(read_bytes(root, location, MAX_BYTES))
+    return tools_core.call('quest.item_catalog', {'csv': content, 'selected_path': location})

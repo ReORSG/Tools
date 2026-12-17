@@ -5,37 +5,27 @@ required or consulted. Source folders are fixed and symlinks are refused.
 """
 from __future__ import annotations
 
-import re
 from pathlib import Path
 
 from . import tools_core
 from .storage import safe_relative
 from .quest_item_master import load_item_master
-from engines.quest.speed import speed_entries
 
 ENEMY_DIRECTORY = 'assets/image/character/sprite'
-ENEMY_FILE_RE = re.compile(r'mini_(0|[1-9][0-9]{0,9})_l\.ExportJson\Z', re.IGNORECASE)
 MAX_ENEMIES = 20000
 
 
 def enemy_assets(root: Path) -> dict:
     folder = safe_relative(root, ENEMY_DIRECTORY + '/.anchor').parent
-    entries = []
-    if folder.is_dir():
-        for file in sorted(folder.iterdir(), key=lambda path: path.name.casefold()):
-            if file.is_symlink():
+    found = folder.is_dir()
+    files = []
+    if found:
+        for file in folder.iterdir():
+            if file.is_symlink() or not file.is_file():
                 continue
-            match = ENEMY_FILE_RE.fullmatch(file.name)
-            if not match or not file.is_file() or file.stat().st_size > 32 * 1024 * 1024:
-                continue
-            identifier = int(match[1])
-            if identifier > 4294967295:
-                continue
-            entries.append({'id': identifier, 'name': file.name, 'path': f'{ENEMY_DIRECTORY}/{file.name}'})
-            if len(entries) > MAX_ENEMIES:
-                raise ValueError('敵素材のファイル数が上限を超えています。')
-    entries.sort(key=lambda item: (item['id'], item['path']))
-    return {'directory': ENEMY_DIRECTORY, 'found': folder.is_dir(), 'entries': entries}
+            files.append({'name': file.name, 'size': file.stat().st_size,
+                          'is_file': True, 'is_symlink': False})
+    return tools_core.call('quest.enemy_catalog', {'files': files, 'found': found})
 
 
 def speed_codes(root: Path) -> dict:
@@ -44,11 +34,7 @@ def speed_codes(root: Path) -> dict:
     Runtime availability does not depend on copying a Markdown file to a game
     asset directory; the enum is bundled in the application code.
     """
-    binary = tools_core.selected_binary()
-    if binary is not None:
-        entries = tools_core.call('quest.speed', {}, binary)
-    else:
-        entries = speed_entries()
+    entries = tools_core.call('quest.speed', {})
     return {'found': True, 'path': 'built-in:character.md', 'entries': entries}
 
 
