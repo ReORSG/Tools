@@ -76,7 +76,9 @@ fn level(s: &str, max: u64) -> Result<()> {
         }
         return Ok(());
     }
-    unsigned(s, 0, max).map(|_| ())
+    unsigned(s, 0, max)
+        .map(|_| ())
+        .map_err(|_| format!("段階値は0～{max}または対応する変数です。"))
 }
 fn kind_of(s: &str) -> Result<tactics::EffectKind> {
     match s {
@@ -98,7 +100,7 @@ pub fn validate_rules(kind: Kind, rules: &[Rule]) -> Result<Vec<Rule>> {
         let phrase = field(&rule.phrase, 400)?;
         let normalized = normalize(&phrase);
         if phrase.is_empty() || normalized.chars().count() > 400 || !seen.insert(normalized) {
-            return Err("説明文が空・上限超過・重複しています".into());
+            return Err("効果説明文が空・上限超過・重複しています".into());
         }
         let mut literal = phrase.clone();
         for token in TOKENS {
@@ -265,11 +267,16 @@ pub fn load(raw: Option<&[u8]>) -> Result<serde_json::Value> {
             }
         }
     }
+    let mut ordered = serde_json::Map::new();
     for (name, kind) in KINDS {
         let r: Vec<Rule> =
             serde_json::from_value(doc["rules"][name].clone()).map_err(|e| e.to_string())?;
-        doc["rules"][name] = ordered_rules(kind, &validate_rules(kind, &r)?)?;
+        ordered.insert(
+            name.into(),
+            ordered_rules(kind, &validate_rules(kind, &r)?)?,
+        );
     }
+    doc["rules"] = serde_json::Value::Object(ordered);
     doc["sha256"] = json!(crate::resource::sha256(raw));
     Ok(doc)
 }
@@ -282,7 +289,7 @@ pub fn change(
     use serde_json::json;
     let mut doc = load(raw)?;
     if &doc["sha256"] != expected {
-        return Err("効果辞書が変更されました".into());
+        return Err("辞書が外部で更新されています。再読込してください。".into());
     }
     let name = KINDS
         .iter()
