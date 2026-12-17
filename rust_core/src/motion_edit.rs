@@ -253,7 +253,7 @@ fn motion_edit(p: &mut Value, op: &str, v: &Value, ids: &mut Ids) -> Result<()> 
             let team = v["team"].as_str().unwrap_or("ally");
             let role = v["role"].as_str().unwrap_or("attacker");
             if !["ally", "enemy"].contains(&team)
-                || !p["assets"][asset]["armatures"].get(arm).is_some()
+                || p["assets"][asset]["armatures"].get(arm).is_none()
             {
                 return Err("Actorの素材または陣営不正".into());
             }
@@ -731,9 +731,9 @@ fn validate_effective(s: &Value, events: &Value, ctx: &str, export: bool) -> Vec
                 || !allowed(&w["anchor"], &["stage_start", "stage_end"])
                 || w["sequence_id"] != s["id"]
                 || !ids.is_some_and(|a| a.contains(&w["stage_id"]))
-                || !w["offset_ticks"]
+                || w["offset_ticks"]
                     .as_i64()
-                    .is_some_and(|n| n.unsigned_abs() <= motion::MAX_TICKS)
+                    .is_none_or(|n| n.unsigned_abs() > motion::MAX_TICKS)
             {
                 add("イベントの参照Motion/Offset不正");
             }
@@ -942,9 +942,9 @@ pub fn validate_project(
     if let Some(actors) = p["actors"].as_array() {
         for a in actors {
             let id = a["id"].as_str().unwrap_or("");
-            if !a["source_ref"]
+            if a["source_ref"]
                 .as_str()
-                .is_some_and(|k| p["assets"].get(k).is_some())
+                .is_none_or(|k| p["assets"].get(k).is_none())
             {
                 out.push(issue("ACTOR_ASSET", id, "Actor素材参照不正", false));
             }
@@ -998,7 +998,7 @@ pub fn validate_project(
             match s["wait_after_ticks"].as_array() {
                 Some(a) if a.len() == n => {
                     if a.iter()
-                        .any(|v| !v.as_u64().is_some_and(|n| n <= motion::MAX_TICKS))
+                        .any(|v| v.as_u64().is_none_or(|n| n > motion::MAX_TICKS))
                         || a.last().is_some_and(|x| x != &json!(0))
                     {
                         out.push(issue("STAGE_WAIT", id, "待機時間不正", false));
@@ -1015,9 +1015,9 @@ pub fn validate_project(
             {
                 out.push(issue("MOVE_INVALID", id, "移動設定不正", false));
             }
-            if !s["actor_id"]
+            if s["actor_id"]
                 .as_str()
-                .is_some_and(|id| find_index(&p["actors"], id).is_ok())
+                .is_none_or(|id| find_index(&p["actors"], id).is_err())
             {
                 out.push(issue("SEQUENCE_ACTOR", id, "Actor参照不正", false));
             }
@@ -1032,9 +1032,9 @@ pub fn validate_project(
             out.push(issue("EVENT_TYPE", id, "未対応Marker種類", false));
         }
         if !m["actor_id"].is_null()
-            && !m["actor_id"]
+            && m["actor_id"]
                 .as_str()
-                .is_some_and(|id| find_index(&p["actors"], id).is_ok())
+                .is_none_or(|id| find_index(&p["actors"], id).is_err())
         {
             out.push(issue("MARKER_ACTOR", id, "Marker Actor参照不正", false));
         }

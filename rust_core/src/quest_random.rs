@@ -366,7 +366,7 @@ fn prepare_inner(
     let mut seen = BTreeSet::new();
     let mut drop_rules = vec![];
     for rule in rules {
-        if !rule.as_object().is_some_and(|o| o.len() == 3) {
+        if rule.as_object().is_none_or(|o| o.len() != 3) {
             return Err("Drop候補形式不正".into());
         }
         let item = n(
@@ -400,7 +400,7 @@ fn prepare_inner(
         .unwrap_or_else(|| json!([]));
     for row in clear_rewards.as_array().ok_or("clear_rewards形式不正")? {
         let item = n(&row["item_id"], 1, u32::MAX as u64)? as u32;
-        if !row.as_object().is_some_and(|o| o.len() == 2) || (verify && !item_ids.contains(&item)) {
+        if row.as_object().is_none_or(|o| o.len() != 2) || (verify && !item_ids.contains(&item)) {
             return Err("初回報酬のItemID不正".into());
         }
         n(&row["count"], 1, MAX_SAFE_COUNT)?;

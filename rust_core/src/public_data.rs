@@ -39,12 +39,12 @@ fn compact(v: &Value) -> Result<Vec<u8>> {
     serde_json::to_vec(v).map_err(|e| e.to_string())
 }
 fn display(doc: &Value, group: &str, fields: &[&str], ids: &BTreeSet<u32>) -> Result<()> {
-    if !doc.as_object().is_some_and(|o| o.len() == 2) || doc["schema_version"].as_u64() != Some(1) {
+    if doc.as_object().is_none_or(|o| o.len() != 2) || doc["schema_version"].as_u64() != Some(1) {
         return Err("表示用JSON形式不正".into());
     }
     for (id, row) in doc[group].as_object().ok_or("表示用JSON辞書不正")? {
         let id = crate::canonical(id, 0, u32::MAX as u64)? as u32;
-        if !ids.contains(&id) || !row.as_object().is_some_and(|o| o.len() == fields.len()) {
+        if !ids.contains(&id) || row.as_object().is_none_or(|o| o.len() != fields.len()) {
             return Err("表示用JSONのIDまたは項目不正".into());
         }
         for f in fields {

@@ -54,7 +54,7 @@ pub fn load(raw: Option<&[u8]>) -> Result<Value> {
         return Ok(json!({"presets":[],"sha256":null}));
     };
     let d = crate::json::parse(raw, MAX_BYTES)?;
-    if !d.as_object().is_some_and(|o| o.len() == 2) || d["version"].as_u64() != Some(1) {
+    if d.as_object().is_none_or(|o| o.len() != 2) || d["version"].as_u64() != Some(1) {
         return Err("プリセット形式不正".into());
     }
     let rows = d["presets"]
@@ -64,7 +64,7 @@ pub fn load(raw: Option<&[u8]>) -> Result<Value> {
     let mut names = BTreeSet::new();
     for r in rows {
         let n = name(&r["name"])?;
-        if !r.as_object().is_some_and(|o| o.len() == 2) || r["name"] != n || !names.insert(n) {
+        if r.as_object().is_none_or(|o| o.len() != 2) || r["name"] != n || !names.insert(n) {
             return Err("プリセット名重複または形式不正".into());
         }
         conditions(&r["conditions"], true)?;
@@ -79,9 +79,9 @@ pub fn change(raw: Option<&[u8]>, req: &Value) -> Result<Value> {
     let o = req.as_object().ok_or("操作形式不正")?;
     if !o.contains_key("expected_sha256")
         || o.keys().any(|k| {
-            !["action", "name", "expected_sha256"].contains(&k.as_str())
-                && !(k == "conditions" && action != "delete")
-                && !(k == "new_name" && action == "update")
+            !(["action", "name", "expected_sha256"].contains(&k.as_str())
+                || k == "conditions" && action != "delete"
+                || k == "new_name" && action == "update")
         })
     {
         return Err("操作項目不正".into());

@@ -252,9 +252,9 @@ pub fn load(raw: Option<&[u8]>) -> Result<serde_json::Value> {
         );
     };
     let mut doc = crate::json::parse(raw, MAX_FILE)?;
-    if !doc.as_object().is_some_and(|o| o.len() == 2)
+    if doc.as_object().is_none_or(|o| o.len() != 2)
         || doc["version"].as_u64() != Some(1)
-        || !doc["rules"].as_object().is_some_and(|o| o.len() == 3)
+        || doc["rules"].as_object().is_none_or(|o| o.len() != 3)
     {
         return Err("効果辞書形式不正".into());
     }
