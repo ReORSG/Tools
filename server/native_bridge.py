@@ -35,6 +35,7 @@ WRITE_OPERATIONS = frozenset({
     '/api/scene/convert-root',
     '/api/scene/duplicate-root',
     '/api/scene/insert-root',
+    '/api/scene/edit-root-loading',
     '/api/scene/set-toggle-initial',
     '/api/scene/edit-audio-registration',
     '/api/scene/insert-exclusive-toggles',
@@ -634,6 +635,11 @@ class NativeBridge:
             obj = _obj(data)
             _require(set(obj) == {'document', 'reference', 'record'}, '追加の入力項目が不正です。')
             return scene_logic.call('insert-root', obj)
+        if operation == '/api/scene/edit-root-loading':
+            from . import scene_logic
+            obj = _obj(data)
+            _require(set(obj) == {'document', 'reference', 'flag', 'enabled'}, '読み込み設定の入力項目が不正です。')
+            return scene_logic.call('edit-root-loading', obj)
         if operation == '/api/scene/edit-audio-registration':
             from . import scene_logic
             obj = _obj(data)

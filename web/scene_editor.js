@@ -3152,11 +3152,23 @@ const SceneStudio=(()=>{
    }else next[k==='degrees'?'rotate':k]=k==='degrees'?n*Math.PI/180:n;
    endNudge();changeDoc(d=>Object.assign(groupData(d,e.group)[e.name],next));refreshTransformFields();updateToolbar();drawSoon();
   }});
-  host.querySelectorAll('[data-check]').forEach(x=>x.onchange=()=>mutate(d=>{
-   const key=x.dataset.check;if(key==='critical'||key==='prefetch'){
-    const list=new Set(d[key]||[]);x.checked?list.add(ref):list.delete(ref);d[key]=[...list];
-   }else groupData(d,e.group)[e.name][key]=x.checked;
-  },{full:false}));
+  host.querySelectorAll('[data-check]').forEach(x=>x.onchange=()=>attempt(async()=>{
+   const key=x.dataset.check;
+   if(key!=='critical'&&key!=='prefetch'){
+    mutate(d=>{groupData(d,e.group)[e.name][key]=x.checked;},{full:false});return;
+   }
+   const doc=state.doc,baseline=JSON.stringify(doc.data),enabled=x.checked;
+   for(const input of host.querySelectorAll('[data-check="critical"],[data-check="prefetch"]'))input.disabled=true;
+   try{
+    const flags=await api('/api/scene/edit-root-loading',{
+     document:{...sceneEditProjection(doc.data),scene:'draft'},reference:ref,flag:key,enabled
+    },{quiet:true});
+    if(!x.isConnected||state.doc!==doc||JSON.stringify(doc.data)!==baseline)return;
+    mutate(d=>{d.critical=flags.critical;d.prefetch=flags.prefetch;},{full:false});
+   }finally{
+    if(x.isConnected&&state.doc===doc)drawInspector();
+   }
+  }));
   const grouping=host.querySelector('[data-action=scene-toggle-grouping]');if(grouping)grouping.onclick=()=>attempt(()=>editToggleGrouping());
   if(el('default'))el('default').onchange=x=>attempt(async()=>{
    const input=x.target,next=input.value,doc=state.doc,baseline=JSON.stringify(doc.data);

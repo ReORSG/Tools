@@ -30,6 +30,53 @@ pub fn insert_root(input: &str) -> Result<String, String> {
     Ok(serde_json::json!({"record": inserted.data, "asset_order": next.asset_order}).to_string())
 }
 
+pub fn edit_root_loading(input: &str) -> Result<String, String> {
+    let request = scene_logic::json::parse_value(input)?;
+    let mut scene = SceneDocument::from_value(request["document"].clone(), None)?;
+    let reference = request["reference"]
+        .as_str()
+        .and_then(AssetRef::parse)
+        .ok_or("Invalid loading reference")?;
+    let enabled = request["enabled"].as_bool().ok_or("Invalid loading flag")?;
+    let mut flags = LoadingFlags {
+        critical: scene.critical.iter().any(|item| item == reference.as_str()),
+        prefetch: scene.prefetch.iter().any(|item| item == reference.as_str()),
+    };
+    match request["flag"].as_str() {
+        Some("critical") => flags.critical = enabled,
+        Some("prefetch") => flags.prefetch = enabled,
+        _ => return Err("Invalid loading flag".into()),
+    }
+    set_root_loading(&mut scene, &reference, flags)?;
+    Ok(serde_json::json!({"critical": scene.critical, "prefetch": scene.prefetch}).to_string())
+}
+
+pub(crate) fn set_root_loading(
+    scene: &mut SceneDocument,
+    reference: &AssetRef,
+    flags: LoadingFlags,
+) -> Result<(), String> {
+    for (refs, enabled) in [
+        (&mut scene.critical, flags.critical),
+        (&mut scene.prefetch, flags.prefetch),
+    ] {
+        if enabled && !refs.iter().any(|item| item == reference.as_str()) {
+            refs.push(reference.as_str().to_owned());
+        } else if !enabled {
+            refs.retain(|item| item != reference.as_str());
+        }
+    }
+    let layout = scene.layout().map_err(|error| format!("{error:?}"))?;
+    if layout
+        .nodes
+        .get(reference)
+        .is_none_or(|node| node.owner.is_some())
+    {
+        return Err("Invalid root loading reference".into());
+    }
+    Ok(())
+}
+
 pub fn insert_exclusive_toggles(input: &str) -> Result<String, String> {
     const MAX_TOGGLES: u64 = 12;
     const SPACING: f64 = 144.0;

@@ -57,17 +57,7 @@ pub fn edit_registration(input: &str) -> Result<String, String> {
             };
             registry.insert(name.to_owned(), record);
         }
-        for (refs, enabled) in [
-            (&mut scene.critical, flags.critical),
-            (&mut scene.prefetch, flags.prefetch),
-        ] {
-            if enabled && !refs.iter().any(|item| item == reference.as_str()) {
-                refs.push(reference.as_str().to_owned());
-            } else if !enabled {
-                refs.retain(|item| item != reference.as_str());
-            }
-        }
-        scene.layout().map_err(|error| format!("{error:?}"))?;
+        super::edit::set_root_loading(&mut scene, &reference, flags)?;
     }
     super::edit::asset_edit_response(raw, Ok(scene))
 }
