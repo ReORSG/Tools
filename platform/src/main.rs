@@ -2,6 +2,9 @@ mod affine;
 mod audio;
 mod blend;
 mod codec;
+mod font;
+#[cfg(test)]
+mod font_tests;
 mod framebuffer;
 mod gpu;
 mod path;
@@ -33,6 +36,7 @@ fn number(value: &Value, key: &str) -> io::Result<usize> {
 fn invoke(request: &Value, input: impl Read) -> io::Result<(Value, Vec<u8>)> {
     let root = Path::new(text(request, "root")?);
     let result = match text(request, "operation")? {
+        "font" => return font::render(request, input),
         "gpu" => return gpu::render(request, input),
         "framebuffer" => return framebuffer::readback(request, input),
         "sprite_raster" => return affine::sprite(request, input),
