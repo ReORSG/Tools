@@ -7,7 +7,7 @@
 - `server/scene_buttons.py`：通常ボタンの可変長・押下縮小の追加契約、端画像の片側反転・旧横並び切り出し・別UV／独立右端の解決、反復寸法検証、原寸RGBA合成、イベント追加ボタンの走査。`server/scene_render.py`でプレビュー画像を生成し、`web/scene_editor.js`で押下縮小を一時描画変換として適用します。`server/bridge.py`・`server/scene_uv.py`で構造と実素材を保存前に検証します。
 - `server/scene_render.py`、`server/scene_uv.py`、`server/scene_features.py`：Sceneの画像・直接編集用UV数値変換・スライス画像・Cocos UIアニメーション、イベント・スクロール定義の検証。
 - `server/viewer_diagnostics.py`：Bone・Spriteの位置と色・Blend診断、UV/Y／髪表示補正。すべてプレビュー専用。
-- `server/gpu_preview.py`：元Viewerの`GPUArmatureRenderer`を単一Worker Threadへ閉じ込めて呼ぶオフスクリーンGPU合成。失敗時はCPUへ切り替え。WebViewへ渡すためGPU framebufferのPNG化が必要です。
+- `server/gpu_preview.py`：Rust `platform` のwgpuレンダラーへ描画要求を送信。GPUデバイスとテクスチャを再利用し、失敗時はRustのCPU画像処理に切り替えます。
 - `engines/quest/`：Questの構造検証・敵定義と配置に統合した分類/表示フィールドの検証・正確なDecimal Drop一括編集。独立した分類/表示JSONの読込・書込・結合APIは廃止。Quest全項目でnullを拒否し、表示値の未解決は0とする。
 - `server/asset_dictionary.py`：拡張子別辞書生成とファイル保護。
 - `server/quest_routes.py` / `web/quest_route_editor.js`：Quest遷移辞書の編集・分類候補・実Scene/Quest参照検証。`/api/quest-routes/open`（読込）、`import`（JSON/CSV/TSV解析）、`validate`、`save`（明示確認・固定パス・SHA-256）。`server/public_data.py` のQuest出力に連携し、`server/quest_index.py` で参照保護の再採番禁止を行います。
@@ -20,7 +20,7 @@
 
 ## GPUの範囲
 
-OpenGL 3.3対応環境では`moderngl`によって骨格アニメーションのスプライト四角形を合成します。姿勢評価はPythonの元Viewerと同じロジックです。WebViewへ画面を渡す必要があるため、GPU描画後に画像のreadback/PNG変換があります。GPU初期化に失敗した場合のCPU移行は確認しましたが、実GPUの正確性・性能は未検証です。
+Rust `platform` (`image`, `wgpu`) でPNG/JPEG/WebP/TIFFのデコード、PNG出力、補間、RGBA合成、GPU描画を処理します。画像はWebViewへ転送します。GPU描画とCPU画像処理はRustのテストで検証しました。
 
 ## セキュリティ
 

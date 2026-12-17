@@ -2,6 +2,3 @@
 pywebview>=5.0,<7
 Pillow>=10,<13
 
-# GPU sprite compositor (CPU fallback when OpenGL context unavailable)
-moderngl>=5.8,<6
-numpy>=1.24,<3
