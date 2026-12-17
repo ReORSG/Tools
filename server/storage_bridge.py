@@ -3,11 +3,10 @@ from __future__ import annotations
 
 from functools import lru_cache
 import json
-import os
 from pathlib import Path
 import subprocess
 
-from .scene_logic import bundled_path
+from .scene_logic import resolve_native_binary
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / 'platform' / 'Cargo.toml'
@@ -17,24 +16,7 @@ CREATE_FLAGS = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
 
 @lru_cache(maxsize=1)
 def binary_path() -> Path:
-    override = os.environ.get('TOOLS_STORAGE_BINARY')
-    if override:
-        return Path(override).expanduser().resolve(strict=True)
-    bundled = ROOT / bundled_path(BINARY)
-    if bundled.is_file():
-        return bundled
-    result = subprocess.run(('cargo', 'build', '--offline', '--locked', '--manifest-path', str(MANIFEST),
-                             '--bin', BINARY, '--message-format=json-render-diagnostics'),
-                            cwd=ROOT, capture_output=True, check=False, creationflags=CREATE_FLAGS)
-    if result.returncode:
-        raise ValueError('Tools storage build failed: ' + result.stderr.decode('utf-8', errors='replace'))
-    for line in result.stdout.splitlines():
-        message = json.loads(line)
-        if message.get('reason') == 'compiler-artifact' and message.get('target', {}).get('name') == BINARY:
-            executable = message.get('executable')
-            if executable:
-                return Path(executable)
-    raise ValueError('Tools storage binary was not produced')
+    return resolve_native_binary(BINARY, MANIFEST, 'TOOLS_STORAGE_BINARY', ROOT)
 
 
 def invoke(operation: str, root: Path, *, content: bytes = b'', **parameters):

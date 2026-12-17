@@ -38,6 +38,13 @@ def _stop_process():
         if process.poll() is None:
             process.kill()
         process.wait()
+        try:
+            process.stdin.close()
+        except BrokenPipeError:
+            # The child has already exited; there is no pending request to flush.
+            pass
+        finally:
+            process.stdout.close()
 
 
 def _native_render(width, height, metadata, pixels):
@@ -46,6 +53,7 @@ def _native_render(width, height, metadata, pixels):
     if size > 100 * 1024 * 1024:
         raise ValueError('GPU request exceeds limit')
     if _PROCESS is None or _PROCESS.poll() is not None:
+        _stop_process()
         _PROCESS = subprocess.Popen((str(binary_path()), '--gpu-worker'), stdin=subprocess.PIPE,
                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                     creationflags=CREATE_FLAGS)
