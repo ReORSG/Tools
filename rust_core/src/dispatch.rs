@@ -113,6 +113,11 @@ pub fn invoke(request: &Value) -> Result<Value> {
             1,
             crate::MAX_SAFE_COUNT,
         )?),
+        "quest.editor_status_value" => {
+            quest::editor_status_value(text(v, "kind")?, text(v, "raw")?)
+        }
+        "quest.editor_percent" => quest::editor_percent(text(v, "raw")?),
+        "quest.editor_drop_tsv" => quest::editor_drop_tsv(text(v, "text")?),
         "quest.editor_skill_id" => as_json(quest::public_skill_id(&v["value"]).ok()),
         "quest.editor_open" => quest::editor_open(text(v, "content")?.as_bytes()),
         "quest.editor_json_check" => quest::editor_json_check(text(v, "content")?.as_bytes()),

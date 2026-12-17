@@ -914,35 +914,8 @@ function parseQuestRewardCount(raw){
  return toolsPreview('quest.editor_reward_count',{text:String(raw)});
 }
 function parseQuestStatusValue(key,kind,raw){
- const value=kind==='identifier'?raw:raw.trim();
- if(kind==='animationeffect'||kind==='bosstype'||kind==='objecttype'){
-  if(value===''&&kind!=='objecttype')return 0;
-  const [min,max]=kind==='animationeffect'?[-2147483648,2147483647]:[0,kind==='bosstype'?3:2];
-  if(!/^-?(0|[1-9][0-9]*)$/.test(value)||!Number.isSafeInteger(Number(value))||Number(value)<min||Number(value)>max)throw Error(`${key}は${min}～${max}の整数（必須）です。`);
-  return Number(value);
- }
- if(!value.trim())throw Error(`${key}は必須です。未入力の項目を入力してください。`);
- if(kind==='attribute'){
-  if(!/^[0-3]$/.test(value))throw Error('属性は斬・突・打・遠から選択してください。');
-  return Number(value);
- }
- if(kind==='speed'){
-  if(!/^(0|[1-9]\d*)$/.test(value)||Number(value)>4294967295)throw Error('速度の内部値が不正です。');
-  const known=state.questSpeedCodes.entries||[];
-  if(known.length&&!known.some(code=>code.value===Number(value)))throw Error('速度はSS9(0)～F-(32)の33段階から選択してください。');
-  return Number(value);
- }
- if(kind==='gold'){
-  if(!/^(0|[1-9]\d*)$/.test(value)||Number(value)>4294967295)throw Error('Goldは0～4294967295の整数を指定してください。');
-  return Number(value);
- }
- if(kind==='number'){
-  const parsed=Number(value);
-  if(!Number.isFinite(parsed)||parsed<0||!Number.isFinite(Math.fround(parsed)))throw Error(`${key}は0以上の有限数値を指定してください。`);
-  return parsed;
- }
- const id=questSkillIdForComparison(value);
- return id===null?value:id;
+ try{return toolsPreview('quest.editor_status_value',{kind,raw:String(raw)});}
+ catch(error){throw Error(`${key}: ${error.message}`);}
 }
 function questSkillIdForComparison(value){
  return toolsPreview('quest.editor_skill_id',{value:String(value)});
@@ -1481,16 +1454,7 @@ async function openQuestBulkDrop(){
 }
 function openQuestPasteDrops(mode,key){
  modal('DropのTSV貼り付け',`<p class="muted">1行：Item ID、重み（×100）、個数。タブ区切りで入力してください。</p><div class="field"><textarea id="quest-paste-text" rows="8" placeholder="301\t50\t1"></textarea></div><div class="scene-checks"><label><input id="quest-paste-replace" type="checkbox"> 現在のDropを置き換える</label></div>`,host=>{
-  const lines=host.querySelector('#quest-paste-text').value.trim().split(/\r?\n/);
-  if(!lines.length||lines.length>1000)throw Error('1〜1000行で指定してください。');
-  const parsed={},seen=new Set();
-  for(const [i,line] of lines.entries()){
-   const cols=line.split(/\t/).map(x=>x.trim());if(cols.length!==3||!/^[1-9]\d*$/.test(cols[0])||Number(cols[0])>4294967295)throw Error(`${i+1}行目: Item IDの形式が不正です。`);
-   if(seen.has(cols[0]))throw Error(`${i+1}行目: Item IDが重複しています。`);
-   seen.add(cols[0]);const rate=Number(cols[1]),count=parseQuestRewardCount(cols[2]);
-   if(!Number.isFinite(rate)||rate<0||rate>100||!Number.isSafeInteger(count)||count<1)throw Error(`${i+1}行目: 重みまたは個数の形式が不正です。`);
-   parsed[cols[0]]={probability:rate/100,count};
-  }
+  const parsed=toolsPreview('quest.editor_drop_tsv',{text:host.querySelector('#quest-paste-text').value});
   changeDoc(doc=>{const p=doc[state.questWave].placement,enemy=mode==='fixed'?p.slots[key]:p.candidates[Number(key)];
    enemy.drop=host.querySelector('#quest-paste-replace').checked?parsed:{...enemy.drop,...parsed};});
   renderQuest();return true;
@@ -1550,7 +1514,7 @@ function renderQuestEnemy(mode,enemy){const target=$('#quest-enemy-editor');if(!
  });renderQuest()});
  $('[data-action=quest-remove-enemy]').onclick=()=>askConfirm('敵の削除','選択した敵をWaveから削除します。',()=>{changeDoc(doc=>{const p=doc[state.questWave].placement;if(mode==='fixed')delete p.slots[key];else p.candidates.splice(Number(key),1)});state.questEnemyKey=null;renderQuest()});
  target.querySelectorAll('[data-drop]').forEach(row=>{
-  row.querySelectorAll('[data-drop-field]').forEach(i=>i.onchange=()=>{let count;try{if(i.dataset.dropField==='count')count=parseQuestRewardCount(i.value)}catch(error){notice(error.message,true);i.value=String(enemy.drop[row.dataset.drop].count);return}mutateEnemy(v=>{const drop=v.drop[row.dataset.drop];if(i.dataset.dropField==='probability')drop.probability=num(i.value)/100;else drop.count=count});renderQuest()});
+  row.querySelectorAll('[data-drop-field]').forEach(i=>i.onchange=()=>{let value;const field=i.dataset.dropField;try{value=field==='count'?parseQuestRewardCount(i.value):toolsPreview('quest.editor_percent',{raw:i.value})}catch(error){notice(error.message,true);renderQuest();return}mutateEnemy(v=>{v.drop[row.dataset.drop][field]=value});renderQuest()});
   row.querySelector('[data-action=remove-drop]').onclick=()=>{mutateEnemy(v=>delete v.drop[row.dataset.drop]);renderQuest()}
  });
  $('[data-action=quest-add-drop]').onclick=()=>askText('Dropを追加','Item ID（追加後に名前を表示）','301',value=>{if(!/^[1-9]\d*$/.test(value)||Number(value)>4294967295)return notice('Item IDは1～4294967295の整数を指定してください。',true),false;if(enemy.drop[value])return notice('同じItem IDが登録されています。',true),false;mutateEnemy(v=>v.drop[value]={probability:.5,count:1});renderQuest();return true});
