@@ -1,6 +1,7 @@
 mod animation_view;
 mod atlas_view;
 mod dictionary_view;
+mod effects_view;
 mod formation_view;
 mod json_editor;
 mod master_view;
@@ -20,6 +21,7 @@ struct App {
     waves: quest_view::WaveEditor,
     formations: formation_view::FormationEditor,
     master: master_view::MasterEditor,
+    effects: effects_view::EffectsEditor,
     scene: scene_view::SceneEditor,
     gacha: other_views::GachaEditor,
     routes: other_views::RouteEditor,
@@ -42,7 +44,7 @@ impl App {
     }
 
     fn dirty(&self) -> bool {
-        self.document.as_ref().is_some_and(Document::dirty)
+        self.document.as_ref().is_some_and(Document::dirty) || self.effects.dirty()
     }
 
     fn allow_leave(&self) -> bool {
@@ -65,6 +67,7 @@ impl App {
                     && let Some(root) = rfd::FileDialog::new().pick_folder()
                 {
                     self.root = Some(root);
+                    self.effects = Default::default();
                     self.draft_due = None;
                     self.document = None;
                     self.refresh();
@@ -82,6 +85,7 @@ impl App {
                         && self.allow_leave()
                     {
                         self.editor = editor;
+                        self.effects = Default::default();
                         self.draft_due = None;
                         self.document = None;
                         self.refresh();
@@ -160,6 +164,7 @@ impl App {
                         match Document::open(self.root.as_ref().unwrap(), self.editor, file) {
                             Ok(document) => {
                                 self.document = Some(document);
+                                self.effects = Default::default();
                                 self.draft_due = None;
                                 self.status.clear();
                             }
@@ -187,6 +192,27 @@ impl App {
             }
             if let Some(document) = &mut self.document {
                 ui.heading(&document.file);
+                if !document.writable()
+                    && ui.button("Copy Master to editable output").clicked()
+                    && let Some(kind) = tools_desktop::master::name(document.editor)
+                {
+                    let result =
+                        tools_core::tool_catalog::default_master_path(kind).and_then(|file| {
+                            Document::create(
+                                document.root(),
+                                document.editor,
+                                &file,
+                                document.text.clone(),
+                            )
+                        });
+                    match result {
+                        Ok(next) => {
+                            *document = next;
+                            self.status.clear();
+                        }
+                        Err(error) => self.status = error,
+                    }
+                }
                 ui.horizontal(|ui| {
                     if ui
                         .add_enabled(document.can_undo(), egui::Button::new("Undo"))
@@ -233,6 +259,7 @@ impl App {
                 }
                 if tools_desktop::master::name(document.editor).is_some() {
                     self.master.show(ui, document, &mut self.status);
+                    self.effects.show(ui, document, &mut self.status);
                 }
                 if document.editor == Editor::Gacha {
                     self.gacha.show(ui, document, &mut self.status);
@@ -369,6 +396,7 @@ fn main() -> eframe::Result<()> {
                 waves: Default::default(),
                 formations: Default::default(),
                 master: Default::default(),
+                effects: Default::default(),
                 scene: Default::default(),
                 gacha: Default::default(),
                 routes: Default::default(),
