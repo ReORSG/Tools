@@ -1,5 +1,5 @@
 use scene_logic::button::{ButtonVisual, pressed_transform};
-use scene_logic::drawing::{Placement, Rect, frontmost_hit_path};
+use scene_logic::drawing::{ContentBounds, Placement, Rect, frontmost_hit_path};
 use scene_logic::geometry::{Affine, SCENE_HEIGHT, SCENE_WIDTH, Viewport};
 use scene_logic::scroll::ScrollViewport;
 use scene_logic::uv::{TextureSize, UvRect};
@@ -53,6 +53,7 @@ thread_local! {
     static CAMERA: Cell<Affine> = const { Cell::new(Affine::IDENTITY) };
     static POINTER: Cell<[f64; 4]> = const { Cell::new([0.0; 4]) };
     static RASTER_KEY: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+    static MARQUEE: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
 }
 
 #[unsafe(no_mangle)]
@@ -263,6 +264,50 @@ pub extern "C" fn preview_sprite_pick_path() -> i32 {
             .and_then(|hit| i32::try_from(hit).ok())
             .unwrap_or(-1)
     })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn editor_marquee_pick() -> i32 {
+    MARQUEE.with_borrow_mut(Vec::clear);
+    super::preview_layout::with_input(|bytes| {
+        let Ok((start, end, nodes)) =
+            serde_json::from_slice::<([f64; 2], [f64; 2], Vec<serde_json::Value>)>(bytes)
+        else {
+            return -1;
+        };
+        let near: [f64; 2] = std::array::from_fn(|axis| start[axis].min(end[axis]));
+        let far: [f64; 2] = std::array::from_fn(|axis| start[axis].max(end[axis]));
+        let picked: Vec<_> = nodes
+            .into_iter()
+            .enumerate()
+            .filter_map(|(index, node)| {
+                let placement = sprite_placement(serde_json::from_value(node).ok()?)?;
+                let mut bounds = ContentBounds::default();
+                bounds
+                    .include_transformed(
+                        placement.local_bounds,
+                        WORLD_TO_CANVAS.compose(placement.draw),
+                    )
+                    .ok()?;
+                let rect = bounds.rect().ok()??;
+                // Editor marquee selection includes edge contact and degenerate selection rectangles.
+                (0..2)
+                    .all(|axis| {
+                        rect.origin[axis] <= far[axis]
+                            && rect.origin[axis] + rect.size[axis] >= near[axis]
+                    })
+                    .then_some(index)
+            })
+            .collect();
+        let count = i32::try_from(picked.len()).unwrap_or(-1);
+        MARQUEE.replace(picked);
+        count
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn editor_marquee_index(index: usize) -> usize {
+    MARQUEE.with_borrow(|picked| picked[index])
 }
 
 fn sprite_placement(

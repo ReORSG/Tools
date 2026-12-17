@@ -3288,6 +3288,12 @@ const SceneStudio=(()=>{
   if(Number.isFinite(guideY))snapGuides.push({axis:'y',value:guideY});
   return {x:nextX,y:nextY};
  }
+ function translateSelection(ctx,x,y){
+  const core=clock();
+  writePreviewLayoutInput(core,JSON.stringify(ctx.origins.map(origin=>[origin.px,origin.py])));
+  if(!core.editor_translate_selection(ctx.px,ctx.py,x,y))return null;
+  return ctx.origins.map((_,index)=>[core.editor_translated_value(index,0),core.editor_translated_value(index,1)]);
+ }
  function pointerMove(e){
   if(scrollDrag){moveScrollDrag(e);return;}
   if(marquee&&marquee.id===e.pointerId){
@@ -3316,10 +3322,13 @@ const SceneStudio=(()=>{
   }else{
    const dx=p.wx-ctx.start.wx,dy=p.wy-ctx.start.wy;
    const aligned=snapPosition(item,ctx.px+dx,ctx.py+dy);
-   const moveX=aligned.x-ctx.px,moveY=aligned.y-ctx.py;
-   for(const origin of ctx.origins){
-    const target=normalized().find(e=>e.key===origin.key);
-    if(target){target.item.px=origin.px+moveX;target.item.py=origin.py+moveY;}
+   const positions=translateSelection(ctx,aligned.x,aligned.y);
+   if(positions){
+    const entries=new Map(normalized().map(entry=>[entry.key,entry]));
+    ctx.origins.forEach((origin,index)=>{
+     const target=entries.get(origin.key);
+     if(target){[target.item.px,target.item.py]=positions[index];}
+    });
    }
   }
   drawSoon();const coord=el('cursor');if(coord)coord.textContent=ctx.mode==='rotate'
@@ -3331,13 +3340,14 @@ const SceneStudio=(()=>{
   if(scrollDrag){if(scrollDrag.id===e.pointerId)void attempt(()=>finishScrollDrag(e));return;}
   if(marquee&&marquee.id===e.pointerId){
    const box=marquee;marquee=null;
-   const x0=Math.min(box.start.x,box.end.x),x1=Math.max(box.start.x,box.end.x),
-    y0=Math.min(box.start.y,box.end.y),y1=Math.max(box.start.y,box.end.y);
-   const picked=readEntries().filter(entry=>{
-    if(visible.has(entry.key))return false;
-    const poly=entryCorners(entry),xs=poly.map(p=>p[0]),ys=poly.map(p=>p[1]);
-    return Math.min(...xs)<=x1&&Math.max(...xs)>=x0&&Math.min(...ys)<=y1&&Math.max(...ys)>=y0;
+   const entries=readEntries().filter(entry=>!visible.has(entry.key)),core=clock();
+   const nodes=entries.map(entry=>{
+    const g=spritePlacement(entry);
+    return [[g.px,g.py,g.sx,g.sy,g.r],[g.flipX,g.flipY],sourceBounds(entry,imageFor(entry)),null];
    });
+   writePreviewLayoutInput(core,JSON.stringify([[box.start.x,box.start.y],[box.end.x,box.end.y],nodes]));
+   const count=core.editor_marquee_pick();
+   const picked=count<0?[]:Array.from({length:count},(_,index)=>entries[core.editor_marquee_index(index)]);
    selectedKeys=box.previous;
    for(const entry of picked)selectedKeys.add(entry.key);
    selected=picked.at(-1)?.key||[...selectedKeys].at(-1)||'';
@@ -3350,18 +3360,22 @@ const SceneStudio=(()=>{
   const result={px:value(item,'px'),py:value(item,'py'),sx:value(item,'sx',1),sy:value(item,'sy',1),rotate:value(item,'rotate')};
   // All selected transforms are a single undoable transaction.
   const moved=ctx.mode==='move'&&ctx.origins.length>0;
-  const deltas=moved?{x:result.px-ctx.px,y:result.py-ctx.py}:null;
+  const positions=moved?translateSelection(ctx,result.px,result.py):null;
   for(const key of Object.keys(result))item.item[key]=ctx[key];
-  if(moved)for(const origin of ctx.origins){
-   const target=normalized().find(e=>e.key===origin.key);
-   if(target){target.item.px=origin.px;target.item.py=origin.py;}
+  if(moved){
+   const entries=new Map(normalized().map(entry=>[entry.key,entry]));
+   for(const origin of ctx.origins){
+    const target=entries.get(origin.key);
+    if(target){target.item.px=origin.px;target.item.py=origin.py;}
+   }
   }
   if(ctx.moved&&Object.keys(result).some(key=>Math.abs(result[key]-ctx[key])>1e-7)){
    const updates=[];
-   if(moved)for(const origin of ctx.origins){
+   if(moved&&!positions){snapGuides=[];drawSoon();drawInspector();return;}
+   if(moved)for(const [index,origin] of ctx.origins.entries()){
     const raw=groupData(state.doc.data,origin.group)[origin.name];
     const next={isometric:raw.isometric};
-    if(!syncIsoFromWorld(next,origin.px+deltas.x,origin.py+deltas.y)){
+    if(!syncIsoFromWorld(next,...positions[index])){
      notice('等角座標の範囲外です。',true);snapGuides=[];drawSoon();drawInspector();return;
     }
     if(!next.isometric)delete next.isometric;
