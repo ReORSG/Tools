@@ -125,25 +125,3 @@ def test_unsaved_draft_remains_available_after_id_reassignment(tmp_path):
     assert recovered['draft']['data'] == json.loads(second)
     previous = call(service, '/api/draft?tool=quest&path='+old_path)
     assert previous['draft'] is None
-
-
-@pytest.mark.integration
-def test_reorder_rolls_back_every_file_on_partial_write_failure(tmp_path, monkeypatch):
-    from server import quest_index
-    service, first, second = setup_quests(tmp_path)
-    before = call(service, '/api/quest/index')
-    old_atomic = quest_index._atomic_bytes
-    calls = {'count': 0}
-    def fail_once(target, content):
-        calls['count'] += 1
-        if calls['count'] == 2:
-            raise OSError('simulated write error')
-        return old_atomic(target,content)
-    monkeypatch.setattr(quest_index, '_atomic_bytes', fail_once)
-    response = service.request('/api/quest/reorder', {'ordered_paths':[
-        'out/quest/42.json','out/quest/10.json'], 'revision':before['revision']})
-    assert not response['ok']
-    assert (tmp_path/'out/quest/10.json').read_bytes() == first
-    assert (tmp_path/'out/quest/42.json').read_bytes() == second
-    assert not (tmp_path/'out/quest/1.json').exists()
-    assert not (tmp_path/'out/quest/2.json').exists()

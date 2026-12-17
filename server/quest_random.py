@@ -4,14 +4,13 @@ The existing Quest schema is the output contract. Skill IDs are selected from th
 """
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 from . import tools_core
 from .quest_assets import enemy_assets
 from .quest_item_master import ITEM_MASTER_PATH, load_item_master
 from .quest_index import MAX_FILE_SIZE, QUEST_FOLDER, quest_index
-from .storage import StorageError, safe_relative
+from .storage import StorageError, safe_relative, _native
 
 
 def serialize_quest(document: dict) -> bytes:
@@ -83,22 +82,7 @@ def create(root: Path, raw: object, revision: object, pool_revision: object) -> 
         path = safe_relative(root, f'{QUEST_FOLDER}/{ident}.json')
         if path.exists() or path.is_symlink():
             raise StorageError(f'{path.name}は既に存在します。生成結果を再確認してください。')
-        prepared.append((path, payload))
-    folder = safe_relative(root, QUEST_FOLDER + '/.anchor').parent
-    folder.mkdir(parents=True, exist_ok=True)
-    created = []
-    try:
-        for path, payload in prepared:
-            # Exclusive creation prevents overwriting files created externally
-            # after the preview, even if the directory changes concurrently.
-            with path.open('xb') as output:
-                created.append(path)
-                output.write(payload)
-                output.flush()
-                os.fsync(output.fileno())
-    except OSError:
-        for path in reversed(created):
-            path.unlink(missing_ok=True)
-        raise
-    return {'created': [f'{QUEST_FOLDER}/{ident}.json' for ident in ids],
-            'count': len(created), 'index': quest_index(root)}
+        prepared.append((ident, payload))
+    return _native('quest_create', root, revision=revision,
+                   files=[(ident, len(payload)) for ident, payload in prepared],
+                   content=b''.join(payload for _, payload in prepared))

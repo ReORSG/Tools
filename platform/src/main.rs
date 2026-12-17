@@ -8,6 +8,7 @@ mod font_tests;
 mod framebuffer;
 mod gpu;
 mod path;
+mod quest_store;
 mod raster;
 #[cfg(test)]
 mod raster_tests;
@@ -36,6 +37,18 @@ fn number(value: &Value, key: &str) -> io::Result<usize> {
 fn invoke(request: &Value, input: impl Read) -> io::Result<(Value, Vec<u8>)> {
     let root = Path::new(text(request, "root")?);
     let result = match text(request, "operation")? {
+        "quest_index" => quest_store::index(root)?,
+        "quest_create" => quest_store::create(root, request, input)?,
+        "quest_title" => quest_store::title(root, request)?,
+        "quest_reorder" => {
+            let mut body = Vec::new();
+            input.take(16 * 1024 * 1024 + 1).read_to_end(&mut body)?;
+            if body.len() > 16 * 1024 * 1024 {
+                return Err(path::invalid("Quest reorder request exceeds limit"));
+            }
+            let request = serde_json::from_slice(&body).map_err(io::Error::other)?;
+            quest_store::reorder(root, &request)?
+        }
         "font" => return font::render(request, input),
         "gpu" => return gpu::render(request, input),
         "framebuffer" => return framebuffer::readback(request, input),

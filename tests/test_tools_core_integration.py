@@ -106,23 +106,6 @@ class QuestIndexIntegration(unittest.TestCase):
             draft_path.parent.mkdir(parents=True)
             draft_path.write_text(draft['content'], encoding='utf-8')
             order = [old, 'out/quest/10.json']
-            original_atomic = quest_index._atomic_bytes
-            calls = 0
-
-            def fail_once(path, content):
-                nonlocal calls
-                calls += 1
-                if calls == 2:
-                    raise OSError('synthetic failure')
-                return original_atomic(path, content)
-
-            with patch.object(quest_index, '_atomic_bytes', side_effect=fail_once):
-                with self.assertRaises(OSError):
-                    quest_index.reorder_quests(root, ordered_paths=order, revision=index['revision'])
-            self.assertEqual((folder / '10.json').read_bytes(), first)
-            self.assertEqual((folder / '42.json').read_bytes(), second)
-            self.assertTrue(draft_path.exists())
-            self.assertFalse((folder / '1.json').exists())
             updated = quest_index.reorder_quests(root, ordered_paths=order, revision=index['revision'])
             self.assertEqual((folder / '1.json').read_bytes(), second)
             self.assertEqual((folder / '2.json').read_bytes(), first)

@@ -9,14 +9,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 pub const MAX_WRITE: usize = 12 * 1024 * 1024;
 static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
 
-struct Temporary(PathBuf);
+pub(crate) struct Temporary(pub(crate) PathBuf);
 impl Drop for Temporary {
     fn drop(&mut self) {
         let _ = fs::remove_file(&self.0);
     }
 }
 
-fn create_temp(parent: &Path, content: &[u8]) -> io::Result<Temporary> {
+pub(crate) fn create_temp(parent: &Path, content: &[u8]) -> io::Result<Temporary> {
     for _ in 0..100 {
         let path = parent.join(format!(
             ".tools-{}-{}.tmp",
@@ -40,7 +40,7 @@ fn create_temp(parent: &Path, content: &[u8]) -> io::Result<Temporary> {
     Err(invalid("Could not create temporary file"))
 }
 
-fn lock_directory(parent: &Path) -> io::Result<File> {
+pub(crate) fn lock_directory(parent: &Path) -> io::Result<File> {
     let path = parent.join(".tools-storage.lock");
     if fs::symlink_metadata(&path).is_ok_and(|metadata| is_link(&metadata) || !metadata.is_file()) {
         return Err(invalid("Invalid storage lock"));
@@ -55,7 +55,7 @@ fn lock_directory(parent: &Path) -> io::Result<File> {
     Ok(lock)
 }
 
-fn existing(root: &Path, path: &str) -> io::Result<Option<Vec<u8>>> {
+pub(crate) fn existing(root: &Path, path: &str) -> io::Result<Option<Vec<u8>>> {
     let target = resolve(root, path, false)?;
     match fs::symlink_metadata(target) {
         Ok(metadata) if metadata.is_file() => read_at(root, path, MAX_READ).map(Some),
@@ -100,6 +100,45 @@ pub enum WritePolicy<'a> {
         stamp: &'a str,
     },
     Recovery,
+}
+
+/// Caller holds the destination directory lock for the whole transaction.
+pub(crate) fn replace_checked(
+    root: &Path,
+    path: &str,
+    content: Option<&[u8]>,
+    expected: Option<&str>,
+) -> io::Result<()> {
+    let target = resolve(root, path, false)?;
+    let parent = target
+        .parent()
+        .ok_or_else(|| invalid("Invalid destination"))?;
+    let check = || -> io::Result<()> {
+        if existing(root, path)?.as_deref().map(digest).as_deref() != expected {
+            return Err(invalid("File changed during Quest transaction"));
+        }
+        Ok(())
+    };
+    check()?;
+    match content {
+        Some(bytes) => {
+            if bytes.len() > MAX_WRITE {
+                return Err(invalid("Content exceeds write limit"));
+            }
+            let temporary = create_temp(parent, bytes)?;
+            check()?;
+            if expected.is_some() {
+                fs::rename(&temporary.0, &target)?;
+            } else {
+                fs::hard_link(&temporary.0, &target)?;
+            }
+        }
+        None if expected.is_some() => {
+            fs::remove_file(&target)?;
+        }
+        None => {}
+    }
+    Ok(())
 }
 
 pub fn atomic_write(

@@ -42,7 +42,8 @@ def invoke(operation: str, root: Path, *, content: bytes = b'', **parameters):
                         ensure_ascii=False, allow_nan=False, separators=(',', ':')).encode('utf-8') + b'\n'
     try:
         result = subprocess.run((str(binary_path()),), input=header + content,
-                                capture_output=True, check=False, timeout=120,
+                                capture_output=True, check=False,
+                                timeout=None if operation in ('quest_index', 'quest_title', 'quest_reorder', 'quest_create') else 120,
                                 creationflags=CREATE_FLAGS)
     except subprocess.TimeoutExpired as error:
         raise ValueError(f'Tools storage timed out: {operation}') from error
