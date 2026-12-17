@@ -72,7 +72,12 @@ def exercise_scene(page):
 
 class AudioGuiTests(unittest.TestCase):
     def test_scene_editor_plays_real_pcm_in_browser(self):
-        from playwright.sync_api import sync_playwright
+        try:
+            from playwright.sync_api import sync_playwright
+        except ModuleNotFoundError as error:
+            if error.name != 'playwright':
+                raise
+            self.skipTest('Playwright is unavailable')
 
         executable = chromium_path()
         if executable is None:
@@ -95,7 +100,8 @@ class AudioGuiTests(unittest.TestCase):
                 browser.close()
                 bridge._close()
 
-    @unittest.skipUnless(os.environ.get('TOOLS_TEST_WEBVIEW2') == '1', 'explicit Windows GUI smoke test')
+    @unittest.skipUnless(os.name == 'nt' and os.environ.get('TOOLS_TEST_WEBVIEW2') == '1',
+                         'explicit Windows GUI smoke test')
     def test_scene_editor_in_native_webview2(self):
         import webview
         from playwright.sync_api import sync_playwright
