@@ -320,11 +320,8 @@ input:focus-visible,select:focus-visible,button:focus-visible,textarea:focus-vis
   // IDs are always one-based, contiguous, and derived from the displayed order.
   // The object reference preserves selection when its ID changes after reordering.
   function renumberFormations(selected = getActive()) {
-    if (formations.length > CONFIG.MAX_FORMATION_ID) {
-      throw new Error('編成数がIDの上限を超えています。');
-    }
-    formations.forEach((formation, index) => { formation.id = index + 1; });
-    activeId = selected ? selected.id : null;
+    const result=window.parent.toolsPreview('formation.editor_renumber',{formations,selection:selected?formations.indexOf(selected):null});
+    formations=result.formations;activeId=result.active_id;
   }
   function moveFormation(id, direction) {
     if (searchTerm.trim()) return;
@@ -747,18 +744,13 @@ input:focus-visible,select:focus-visible,button:focus-visible,textarea:focus-vis
   function moveSelectedPosition(targetGrid, sourceGrid = selectedGrid) {
     const formation = getActive();
     if (!formation || !validGrid(targetGrid) || !validGrid(sourceGrid) || targetGrid === sourceGrid) return false;
-    const source = formation.positions.find((entry) => entry.grid === sourceGrid);
-    if (!source) return false;
-    const destination = formation.positions.find((entry) => entry.grid === targetGrid);
-    const fromGrid = source.grid;
-    const changed = commit(() => {
-      // Move the whole position, including its correction settings; swapping keeps both effects.
-      if (destination) destination.grid = fromGrid;
-      source.grid = targetGrid;
-      formation.positions.sort((a, b) => a.grid - b.grid);
-      selectedGrid = targetGrid;
+    if (!formation.positions.some(entry=>entry.grid===sourceGrid)) return false;
+    let swapped=false;
+    const changed=commit(()=>{
+      const result=window.parent.toolsPreview('formation.editor_move',{formation,source:sourceGrid,target:targetGrid});
+      formations[formations.indexOf(formation)]=result.formation;swapped=result.swapped;selectedGrid=targetGrid;
     });
-    if (changed) notify(destination ? '配置を入れ替えました。' : '配置を移動しました。');
+    if(changed)notify(swapped?'配置を入れ替えました。':'配置を移動しました。');
     return changed;
   }
   function clearBoardDrag() {
@@ -778,19 +770,11 @@ input:focus-visible,select:focus-visible,button:focus-visible,textarea:focus-vis
   function applyEffectChange(key, input, finalCommit) {
     const position = getActive()?.positions.find((entry) => entry.grid === selectedGrid);
     if (!position || !position.enabled || !NUMERIC_EFFECT_KEYS.includes(key)) return;
-    const raw = input.value.trim();
-    const amount = raw === '' ? NaN : Number(raw);
-    if (!Number.isInteger(amount) || amount < 0 || amount > CONFIG.MAX_EFFECT_AMOUNT) {
-      if (finalCommit) {
-        input.value = String(Math.abs(position[key]));
-        notify('効果量は0～10の整数を指定してください。', true);
-      }
-      return;
-    }
-    const stat = STAT_CODES.find((entry) => entry.key === key);
-    const direction = stat.allowDown ? $('inspector').querySelector(`[data-direction="${key}"]`)?.value : 'UP';
-    if (direction !== 'UP' && direction !== 'DOWN') return;
-    const signedAmount = amount === 0 ? 0 : (direction === 'UP' ? amount : -amount);
+    const stat=STAT_CODES.find(entry=>entry.key===key);
+    const direction=stat.allowDown?$('inspector').querySelector(`[data-direction="${key}"]`)?.value:'UP';
+    let signedAmount;
+    try{signedAmount=window.parent.toolsPreview('formation.editor_amount',{raw:input.value,direction});}
+    catch(error){if(finalCommit){input.value=String(Math.abs(position[key]));notify(error.message,true);}return;}
     if (position[key] === signedAmount) return;
     position[key] = signedAmount;
     updateEffectCodeDisplay(position);

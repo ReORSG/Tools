@@ -343,3 +343,57 @@ pub fn editor_import(text: &str) -> Result<Vec<EditorFormation>> {
     }
     Ok(formations)
 }
+
+pub fn editor_renumber(
+    mut values: Vec<EditorFormation>,
+    selection: Option<usize>,
+) -> Result<serde_json::Value> {
+    if values.len() > u32::MAX as usize {
+        return Err("Formation ID range exceeded".into());
+    }
+    for (index, value) in values.iter_mut().enumerate() {
+        value.id = (index + 1) as u32;
+    }
+    let active = selection
+        .and_then(|index| values.get(index))
+        .map(|value| value.id);
+    Ok(serde_json::json!({"formations":values,"active_id":active}))
+}
+
+pub fn editor_move(
+    mut value: EditorFormation,
+    source: u8,
+    target: u8,
+) -> Result<serde_json::Value> {
+    if !(1..=9).contains(&source) || !(1..=9).contains(&target) || source == target {
+        return Err("Invalid grid movement".into());
+    }
+    let from = value
+        .positions
+        .iter()
+        .position(|p| p.grid == source)
+        .ok_or("Source grid is empty")?;
+    let to = value.positions.iter().position(|p| p.grid == target);
+    if let Some(index) = to {
+        value.positions[index].grid = source;
+    }
+    value.positions[from].grid = target;
+    value.normalize(false)?;
+    Ok(serde_json::json!({"formation":value,"swapped":to.is_some()}))
+}
+
+pub fn editor_effect_amount(raw: &str, direction: &str) -> Result<i32> {
+    let amount = raw
+        .trim()
+        .parse::<f64>()
+        .map_err(|_| "Invalid effect amount")?;
+    if !(0.0..=10.0).contains(&amount) || amount.fract() != 0.0 {
+        return Err("Effect amount must be between 0 and 10".into());
+    }
+    let amount = amount as i32;
+    match direction {
+        "UP" => Ok(amount),
+        "DOWN" => Ok(-amount),
+        _ => Err("Invalid effect direction".into()),
+    }
+}

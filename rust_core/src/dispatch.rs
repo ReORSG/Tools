@@ -34,6 +34,22 @@ pub fn invoke(request: &Value) -> Result<Value> {
         .filter(|v| v.is_object())
         .ok_or("inputはオブジェクトです")?;
     match op {
+        "formation.editor_renumber" => formation::editor_renumber(
+            typed(&v["formations"])?,
+            v.get("selection")
+                .filter(|x| !x.is_null())
+                .map(typed)
+                .transpose()?,
+        ),
+        "formation.editor_move" => formation::editor_move(
+            typed(&v["formation"])?,
+            typed(&v["source"])?,
+            typed(&v["target"])?,
+        ),
+        "formation.editor_amount" => as_json(formation::editor_effect_amount(
+            text(v, "raw")?,
+            text(v, "direction")?,
+        )?),
         "formation.editor_effect" => {
             as_json(typed::<formation::EditorEffect>(&v["position"])?.encode()?)
         }
