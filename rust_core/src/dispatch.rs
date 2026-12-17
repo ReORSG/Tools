@@ -390,6 +390,19 @@ pub fn invoke(request: &Value) -> Result<Value> {
             typed(&v["base"])?,
         ),
         "character.preview_path" => as_json(character::preview_path(&v["record"])?),
+        "character.collection_groups" => {
+            as_json(character::collection_groups(&typed::<Vec<u32>>(&v["ids"])?))
+        }
+        "character.id_parts" => {
+            let (variant, flag, base) = character::character_id(
+                typed(&v["id"])?,
+                v.get("bp")
+                    .filter(|x| !x.is_null())
+                    .map(typed)
+                    .transpose()?,
+            )?;
+            Ok(json!({"variant":variant,"flag":flag,"base":base}))
+        }
         "character.display_names" => Ok(character::display_names(
             &typed::<Vec<u32>>(&v["ids"])?,
             &v["collections"],

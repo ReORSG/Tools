@@ -30,15 +30,9 @@ MAX_CHARACTER_ID = 9_929_999
 
 
 def validate_character_id(identifier: int, bp: int | None = None) -> tuple[int, int, int]:
-    if type(identifier) is not int or not 0 <= identifier <= MAX_CHARACTER_ID:
-        raise ValueError('CharacterID: 有効な合成IDの整数（最大9929999）が必要です。')
-    variant, remainder = divmod(identifier, BP_RADIX)
-    flag, base = divmod(remainder, BASE_RADIX)
-    if flag not in (0, 1, 2) or not 1000 <= base <= 9999:
-        raise ValueError(f'CharacterID {identifier}: 種別0～2・基礎ID1000～9999が必要です。')
-    if bp is not None and variant and variant != bp:
-        raise ValueError(f'CharacterID {identifier}: BP違い識別 {variant} とBP {bp} が一致しません。')
-    return variant, flag, base
+    result = tools_core.call('character.id_parts', {'id': identifier, 'bp': bp})
+    return result['variant'], result['flag'], result['base']
+
 
 def _gacha_path(kind: object, gacha_id: object) -> str:
     if kind not in KIND_FILE or type(gacha_id) is not int or gacha_id != 0:
@@ -141,33 +135,13 @@ def display_names(root: Path, ids: list[int]) -> dict[str, str]:
     Never infer rarity or alter a Character Master record based on these files.
     Missing/invalid user assets are a presentation fallback, not a validation error.
     """
-    source = {1: 'CUT', 2: 'STICK', 3: 'HIT', 4: 'SHOOT'}
-    selected: dict[int, list[tuple[int, int]]] = {prefix: [] for prefix in source}
-    for identifier in ids:
-        try:
-            _, _, base = validate_character_id(identifier)
-        except ValueError:
-            continue
-        if 1000 <= base <= 4999:
-            prefix, tail = divmod(base, 1000)
-            if prefix in source and 1 <= tail <= 999:
-                selected[prefix].append((identifier, tail - 1))
-    names: dict[str, str] = {}
-    for prefix, entries in selected.items():
-        if not entries:
-            continue
-        relative = 'assets/memorial/json/collection/' + source[prefix] + '.json'
+    groups = tools_core.call('character.collection_groups', {'ids': [i for i in ids if type(i) is int and 0 <= i <= 0xffffffff]})
+    names = {}
+    for group, selected in groups.items():
+        relative = f'assets/memorial/json/collection/{group}.json'
         try:
             data = json.loads(read_bytes(root, relative, MAX_CHARACTER_MASTER_BYTES).decode('utf-8'))
-            records = data.get('unitList') if isinstance(data, dict) else None
-            if not isinstance(records, list):
-                continue
-            for identifier, index in entries:
-                if index >= len(records) or not isinstance(records[index], dict):
-                    continue
-                name = records[index].get('charaName')
-                if isinstance(name, str) and name:
-                    names[str(identifier)] = name
+            names.update(tools_core.call('character.display_names', {'ids': selected, 'collections': {group: data}}))
         except (OSError, StorageError, ValueError, UnicodeError, json.JSONDecodeError):
             continue
     return names

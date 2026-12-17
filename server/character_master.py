@@ -19,9 +19,7 @@ MAX_ROWS = 20_000
 U32 = 0xFFFFFFFF
 U16 = 0xFFFF
 ASCII_INTEGER = re.compile(r'[0-9]+\Z')
-SPRITE_FOLDER = 'assets/image/character/sprite'
 COLLECTION_FOLDER = 'assets/memorial/json/collection'
-MAX_SPRITE_FILENAME_BYTES = 255
 DEFAULT_PATH = default_master_path('character')
 SKILL_MASTER_PATHS = (default_master_path('skill'),
                       f'{MASTER_ROOT}/skill_master.csv',
@@ -173,17 +171,12 @@ def preview(root: Path, character_id: object) -> dict:
         return {'kind': 'missing', 'path': collection,
                 'message': f'collection JSONを読み込めません: ./{collection} ({exc})'}
 
-    # Only numeric filename components are permitted. Preserve digit strings as
-    # supplied, including any zero padding; bool and float are not identifiers.
-    value = record.get('charaNo') if isinstance(record, dict) else None
-    if type(value) is int and value >= 0:
-        value = str(value)
-    if (not isinstance(value, str) or not ASCII_INTEGER.fullmatch(value) or
-            len(value) > MAX_SPRITE_FILENAME_BYTES - len('mini__r.ExportJson')):
+    try:
+        relative = tools_core.call('character.preview_path', {'record': record})
+    except ValueError:
         return {'kind': 'missing', 'path': collection,
                 'message': f'collection JSONのcharaNoが未設定または不正です: ./{collection}'}
-
-    relative = f'{SPRITE_FOLDER}/mini_{value}_r.ExportJson'
+    value = Path(relative).name.removeprefix('mini_').removesuffix('_r.ExportJson')
     source = safe_relative(root, relative)
     if not source.is_file():
         return {'kind': 'missing', 'path': relative,

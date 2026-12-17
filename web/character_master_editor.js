@@ -78,12 +78,9 @@ const CharacterMasterStudio = (() => {
   $('#character-master-next').disabled=page>=total-1;
  }
  function selectRow(index){selected=index;renderList();renderDetail();}
- const BASE_RADIX=10000,BP_RADIX=100000,MAX_CHARACTER_ID=9929999;
  function idParts(value){
-  const id=asStatInteger(value,MAX_CHARACTER_ID);
-  if(id===null)return null;
-  const variant=Math.floor(id/BP_RADIX),flag=Math.floor(id/BASE_RADIX)%10,base=id%BASE_RADIX;
-  return flag<=2&&base>=1000?{variant,flag,base}:null;
+  const id=asStatInteger(value,9929999);if(id===null)return null;
+  try{return toolsPreview('character.id_parts',{id});}catch{return null;}
  }
  function idHint(item){
   const parts=idParts(item[0]);
