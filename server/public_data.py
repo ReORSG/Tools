@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
 
-from engines.quest.quest_core import parse_json_bytes, QuestError
+from engines.quest.quest_core import QuestError
 from . import character_master, extra_masters, formation_csv, gacha_tables, asset_dictionary, quest_routes, tools_core
 from .master_paths import default_master_path
 from .storage import read_bytes, safe_relative, sha256
@@ -74,7 +74,7 @@ def collect(root: Path, *, include_quests=False, include_gacha=False, include_di
         for kind, name in gacha_tables.KIND_FILE.items():
             path = 'assets/gacha/'+name
             raw = read(path, gacha_tables.MAX_GACHA_BYTES)
-            gacha_tables.validate_table(parse_json_bytes(raw), masters['character'])
+            tools_core.call('public.gacha', {'content': raw.decode('utf-8-sig'), 'ids': sorted(masters['character'])})
             add('gacha/'+name, raw, 'gacha_json')
     if include_quests:
         folder = safe_relative(root, 'out/quest/.anchor').parent

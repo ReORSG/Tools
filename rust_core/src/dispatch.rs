@@ -387,6 +387,10 @@ pub fn invoke(request: &Value) -> Result<Value> {
             text(v, "kind")?,
             typed(&v["id"])?,
         ),
+        "public.gacha" => {
+            let table = quest::parse(text(v, "content")?.as_bytes())?;
+            gacha::validate_table(&table, &typed(&v["ids"])?)
+        }
         "public.display" => {
             crate::public_data::validate_display(
                 text(v, "content")?.as_bytes(),
