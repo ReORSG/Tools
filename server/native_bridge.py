@@ -677,7 +677,7 @@ class NativeBridge:
         if operation == '/api/quest/references':
             obj = _obj(data)
             document = obj.get('document')
-            _require(isinstance(document, dict), 'Quest document required')
+            _require(isinstance(document, dict), 'Questデータが必要です。')
             import re
             match = re.search(r'/([0-9]+)\.json$', str(obj.get('path', '')))
             quest_id = int(match.group(1)) if match else 0
@@ -687,7 +687,7 @@ class NativeBridge:
             from . import tools_core
             obj = _obj(data)
             document = obj.get('document')
-            _require(isinstance(document, dict), 'Quest document required')
+            _require(isinstance(document, dict), 'Questデータが必要です。')
             return tools_core.call('quest.editor_drop_batch', {
                 'document': document, 'scope': obj.get('scope', 'wave'),
                 'current_wave': obj.get('wave', ''), 'item_text': str(obj.get('item_id', '')),

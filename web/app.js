@@ -1350,8 +1350,8 @@ function renderQuest(){const d=state.doc?.data;if(!d)return;const waves=toolsPre
   const buttonNode=$(`[data-action=${action}]`);buttonNode.disabled=waves.indexOf(state.questWave)+delta<0||waves.indexOf(state.questWave)+delta>=waves.length;
   buttonNode.onclick=()=>editWave(delta<0?'up':'down');
  }
- $('[data-action=quest-delete-wave]').onclick=()=>askConfirm('Wave\u3092\u524a\u9664',`${state.questWave}\u3092\u524a\u9664\u3057\u307e\u3059\u3002`,()=>editWave('delete'));
- $('#quest-mode').onchange=e=>{const next=e.target.value;e.target.value=mode;askConfirm('\u914d\u7f6e\u65b9\u6cd5\u3092\u5909\u66f4','\u914d\u7f6e\u65b9\u5f0f\u3092\u5207\u308a\u66ff\u3048\u308b\u3068\u3001\u73fe\u5728\u306eWave\u306e\u6575\u8a2d\u5b9a\u304c\u521d\u671f\u5316\u3055\u308c\u307e\u3059\u3002',()=>editWave('mode',next))};
+ $('[data-action=quest-delete-wave]').onclick=()=>askConfirm('Waveを削除',`${state.questWave}を削除します。`,()=>editWave('delete'));
+ $('#quest-mode').onchange=e=>{const next=e.target.value;e.target.value=mode;askConfirm('配置方法を変更','配置方式を切り替えると、現在のWaveの敵設定が初期化されます。',()=>editWave('mode',next))};
  if(mode==='fixed'){$('#quest-grid').querySelectorAll('[data-quest-slot]').forEach(b=>b.onclick=()=>{const key=b.dataset.questSlot;const owner=occupied[key];if(owner!==undefined){state.questEnemyKey=owner;renderQuest();return}openQuestEnemySelection('fixed',key,true)})}
  else{
   $('#auto-min').onchange=e=>{changeDoc(doc=>doc[state.questWave].placement.min_count=int(e.target.value,1));renderQuest()};
