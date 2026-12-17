@@ -1,11 +1,11 @@
 use scene_logic::document::{TransitionBinding, TransitionBindingError};
-use scene_logic::transition::{Controller, Identity, RouteError, SceneName, valid_condition_name};
+use scene_logic::transition::{Controller, Identity, RouteError, SceneName};
 use serde_json::Value;
-use std::cell::RefCell;
-use std::collections::BTreeSet;
+use std::cell::{Cell, RefCell};
 
 thread_local! {
     static DESTINATION: RefCell<String> = const { RefCell::new(String::new()) };
+    static ISSUE_ROW: Cell<i32> = const { Cell::new(0) };
     static NAVIGATION: RefCell<Controller> = RefCell::new(Controller::default());
 }
 
@@ -117,36 +117,53 @@ pub extern "C" fn preview_transition_destination() -> *const u8 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn preview_conditions_validate() -> i32 {
-    super::preview_layout::with_input(|bytes| {
-        let Some(conditions) =
-            preview_json(bytes).and_then(|value| serde_json::from_value::<Vec<String>>(value).ok())
-        else {
-            return i32::MIN;
-        };
-        let mut seen = BTreeSet::new();
-        for (index, condition) in (1..).zip(conditions) {
-            if !valid_condition_name(&condition) {
-                return index;
-            }
-            if !seen.insert(condition) {
-                return -index;
-            }
-        }
-        0
-    })
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn preview_transition_validate() -> u32 {
+    ISSUE_ROW.set(0);
     super::preview_layout::with_input(|bytes| {
         let Some(value) = preview_json(bytes) else {
             return 1;
         };
-        TransitionBinding::parse(&value)
-            .err()
-            .map_or(0, |error| validation_code(error) as u32)
+        match TransitionBinding::parse(&value) {
+            Ok(_) => 0,
+            Err(error) => {
+                ISSUE_ROW.set(validation_row(&value, &error));
+                validation_code(error) as u32
+            }
+        }
     })
+}
+
+/// One-based row for a conditional issue, negative for a duplicate condition.
+#[unsafe(no_mangle)]
+pub extern "C" fn preview_transition_issue_row() -> i32 {
+    ISSUE_ROW.get()
+}
+
+fn validation_row(value: &Value, error: &TransitionBindingError<'_>) -> i32 {
+    let Some(routes) = value["routes"].as_array() else {
+        return 0;
+    };
+    let index = match error {
+        TransitionBindingError::Scene => routes
+            .iter()
+            .position(|route| route["scene"].as_str().and_then(SceneName::new).is_none()),
+        TransitionBindingError::Condition => routes
+            .iter()
+            .position(|route| !route["condition"].is_string()),
+        TransitionBindingError::Routes(RouteError::InvalidCondition(name)) => {
+            routes.iter().position(|route| route["condition"] == *name)
+        }
+        TransitionBindingError::Routes(RouteError::DuplicateCondition(name)) => {
+            let duplicate = routes
+                .iter()
+                .enumerate()
+                .filter(|(_, route)| route["condition"] == *name)
+                .nth(1);
+            return duplicate.map_or(0, |(index, _)| -i32::try_from(index + 1).unwrap_or(0));
+        }
+        _ => None,
+    };
+    index.map_or(0, |index| i32::try_from(index + 1).unwrap_or(0))
 }
 
 fn validation_code(error: TransitionBindingError<'_>) -> i32 {

@@ -3467,26 +3467,29 @@ const SceneStudio=(()=>{
  function readTransition(host){
   const mode=host.querySelector('#scene-action-mode').value;
   if(mode==='none')return null;
+  let transition;
   if(mode==='normal'){
-   const scene=host.querySelector('#scene-action-target').value.trim();
-   if(!validateSceneName(scene))throw Error(`遷移先シーン名は${SCENE_NAME_FORMAT}で指定してください。`);
-   return {mode,scene};
-  }
-  if(mode!=='conditional')throw Error('遷移方式を確認してください。');
-  const rows=[...host.querySelectorAll('.scene-transition-route')];
-  if(!rows.length||rows.length>MAX_SCENE_ROUTES)throw Error(`条件付き遷移は1〜${MAX_SCENE_ROUTES}件指定してください。`);
-  const routes=rows.map(row=>({condition:row.querySelector('[data-condition]').value.trim(),
-   scene:row.querySelector('[data-destination]').value.trim()}));
+   transition={mode,scene:host.querySelector('#scene-action-target').value.trim()};
+  }else if(mode==='conditional'){
+   transition={mode,routes:[...host.querySelectorAll('.scene-transition-route')].map(row=>({
+    condition:row.querySelector('[data-condition]').value.trim(),scene:row.querySelector('[data-destination]').value.trim()
+   }))};
+  }else throw Error('遷移方式を確認してください。');
   const core=clock();
-  writePreviewLayoutInput(core,JSON.stringify(routes.map(route=>route.condition)));
-  const issue=core.preview_conditions_validate();
-  if(issue===-2147483648)throw Error('条件一覧を検証できませんでした。');
-  routes.forEach(({scene},i)=>{
-   if(issue===i+1)throw Error(`条件 ${i+1}：条件名は英字と _ のみ（1〜128文字）で指定してください。`);
-   if(issue===-(i+1))throw Error(`条件 ${i+1}：条件名が重複しています。`);
-   if(!validateSceneName(scene))throw Error(`条件 ${i+1}：遷移先シーン名を確認してください。`);
-  });
-  return {mode,routes};
+  writePreviewLayoutInput(core,JSON.stringify(transition));
+  const issue=core.preview_transition_validate(),row=core.preview_transition_issue_row();
+  if(issue===4)throw Error(`条件付き遷移は1〜${MAX_SCENE_ROUTES}件指定してください。`);
+  if(issue===3&&row<0)throw Error(`条件 ${-row}：条件名が重複しています。`);
+  if(issue===3&&row>0)throw Error(`条件 ${row}：条件名は英字と _ のみ（1〜128文字）で指定してください。`);
+  if(issue===2&&row>0)throw Error(`条件 ${row}：遷移先シーン名を確認してください。`);
+  if(issue===2&&mode==='normal')throw Error(`遷移先シーン名は${SCENE_NAME_FORMAT}で指定してください。`);
+  if(issue)throw Error('シーン遷移を検証できませんでした。');
+  if(mode==='normal'&&SCENE_RESERVED.test(transition.scene))throw Error(`遷移先シーン名は${SCENE_NAME_FORMAT}で指定してください。`);
+  if(mode==='conditional'){
+   const reserved=transition.routes.findIndex(route=>SCENE_RESERVED.test(route.scene));
+   if(reserved>=0)throw Error(`条件 ${reserved+1}：遷移先シーン名を確認してください。`);
+  }
+  return transition;
  }
  function actionInputMarkup(se,transition){
   return `<div class="field"><label for="scene-action-se">SE（登録名）</label><select id="scene-action-se">${soundOptions(se||'')}</select></div>${transitionInputMarkup(transition)}`;
