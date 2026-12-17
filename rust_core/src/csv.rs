@@ -95,8 +95,21 @@ pub fn parse_delimited(
 }
 pub fn columns(mut row: Vec<String>, header: &[&str], line: usize) -> Result<Vec<String>> {
     if row.len() < header.len() || row[header.len()..].iter().any(|s| !s.trim().is_empty()) {
+        let detail = if row.len() < header.len() {
+            format!("不足列: {}", header[row.len()..].join(", "))
+        } else {
+            let cells: Vec<_> = row
+                .iter()
+                .enumerate()
+                .skip(header.len())
+                .filter(|(_, value)| !value.trim().is_empty())
+                .take(5)
+                .map(|(index, value)| format!("{}列目={}", index + 1, diagnostic_value(value)))
+                .collect();
+            format!("仕様外の列に値があります: {}", cells.join(", "))
+        };
         return Err(format!(
-            "{line}行目: 期待{}列、実際{}列。列順: {}",
+            "{line}行目: 期待{}列、実際{}列。{detail}。列順: {}",
             header.len(),
             row.len(),
             header.join(",")
@@ -104,6 +117,18 @@ pub fn columns(mut row: Vec<String>, header: &[&str], line: usize) -> Result<Vec
     }
     row.truncate(header.len());
     Ok(row)
+}
+
+fn diagnostic_value(value: &str) -> String {
+    let escaped = value
+        .replace('\r', "\\r")
+        .replace('\n', "\\n")
+        .replace('\t', "\\t");
+    let mut short: String = escaped.chars().take(90).collect();
+    if short.len() < escaped.len() {
+        short.push('…');
+    }
+    format!("「{short}」")
 }
 pub fn records(
     text: &str,
@@ -115,12 +140,21 @@ pub fn records(
     let rows = parse(text, limit, max_rows.saturating_add(1))?;
     let mut it = rows.into_iter();
     let h = columns(it.next().ok_or("CSVは空です")?, header, 1)?;
-    if !h
-        .iter()
-        .map(|s| if trim_header { s.trim() } else { s.as_str() })
-        .eq(header.iter().copied())
-    {
-        return Err(format!("CSVヘッダー不一致: 期待 {}", header.join(",")));
+    for (index, (actual, expected)) in h.iter().zip(header).enumerate() {
+        let actual = if trim_header {
+            actual.trim()
+        } else {
+            actual.as_str()
+        };
+        if actual != *expected {
+            return Err(format!(
+                "CSVヘッダー不一致: {}列目 期待{}、実際{}。期待する列順: {}",
+                index + 1,
+                diagnostic_value(expected),
+                diagnostic_value(actual),
+                header.join(",")
+            ));
+        }
     }
     it.enumerate()
         .map(|(i, row)| columns(row, header, i + 2))

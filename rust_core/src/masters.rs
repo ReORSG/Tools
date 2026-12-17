@@ -92,6 +92,32 @@ pub fn parse_csv(kind: Kind, raw: &[u8]) -> Result<Vec<Vec<String>>> {
         false,
     )
 }
+
+pub fn reference_ids(kind: Kind, text: &str) -> Result<BTreeSet<u32>> {
+    let maximum = match kind {
+        Kind::Skill => u32::MAX - 1,
+        Kind::Tactics => u16::MAX as u32,
+        _ => return Err("参照マスター種別不正".into()),
+    };
+    // Reference loading validates ID columns without requiring complete effect definitions.
+    let (limit, max_rows) = if kind == Kind::Skill {
+        (csv::MAX_BYTES, usize::MAX)
+    } else {
+        (MAX_BYTES, MAX_ROWS)
+    };
+    let rows = csv::records(text, kind.columns(), limit, max_rows, kind == Kind::Skill)?;
+    let mut ids = BTreeSet::new();
+    for (index, row) in rows.iter().enumerate() {
+        let id = unsigned(row[0].trim(), 1, u64::from(maximum))? as u32;
+        if !ids.insert(id) {
+            return Err(format!(
+                "Master CSV {}行目のIDが重複しています。",
+                index + 2
+            ));
+        }
+    }
+    Ok(ids)
+}
 pub fn validate_rows(kind: Kind, rows: &[Vec<String>], ext: &Extensions) -> Result<Validated> {
     if rows.len() > MAX_ROWS {
         return Err("Master CSV行数上限超過".into());
@@ -121,8 +147,10 @@ pub fn validate_rows(kind: Kind, rows: &[Vec<String>], ext: &Extensions) -> Resu
                     4 => Some("騎士メダル"),
                     _ => None,
                 };
-                if official.is_some_and(|name| name != row[1]) {
-                    return Err(format!("{line}行目: 固定Item名不一致"));
+                if let Some(name) = official.filter(|name| *name != row[1]) {
+                    return Err(format!(
+                        "{line}行目のName: ID {id} の正式名称は {name} です。"
+                    ));
                 }
             }
             Kind::Skill => {
