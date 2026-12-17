@@ -37,6 +37,15 @@ fn invoke(request: &Value, input: impl Read) -> io::Result<(Value, Vec<u8>)> {
                 number(request, "depth")?
             )?)
         }
+        "hash_batch" => {
+            let paths: Vec<String> =
+                serde_json::from_value(request["paths"].clone()).map_err(io::Error::other)?;
+            let hashes = paths
+                .iter()
+                .map(|path| read::hash_at(root, path))
+                .collect::<io::Result<Vec<_>>>()?;
+            json!(hashes)
+        }
         "hash" => json!(read::hash_at(root, text(request, "path")?)?),
         "write" | "replace" => {
             let mut content = Vec::new();

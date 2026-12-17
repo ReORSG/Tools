@@ -362,27 +362,15 @@ class SceneAnimationStartupTests(unittest.TestCase):
 
     def test_animation_dependency_rejects_a_file_changed_during_hashing(self):
         tmp_path = self.tmp_path
-        from server import asset_dictionary, bridge
+        from server import bridge
+        from server.storage import StorageError, sha256
 
         texture = tmp_path / 'texture.png'
         texture.write_bytes(b'initial contents')
-        original_sha256 = asset_dictionary.hashlib.sha256
-
-        class ChangingDigest:
-            def __init__(self):
-                self.digest = original_sha256()
-
-            def update(self, block):
-                self.digest.update(block)
-                texture.write_bytes(b'changed')
-
-            def hexdigest(self):
-                return self.digest.hexdigest()
-
-        with patch.object(asset_dictionary.hashlib, 'sha256', ChangingDigest):
-            with self.assertRaisesRegex(ValueError, 'ハッシュ計算中に素材が変更されました'):
+        with patch('server.bridge.hash_file', side_effect=StorageError('native hash conflict')):
+            with self.assertRaisesRegex(ValueError, 'native hash conflict'):
                 bridge.animation_dependency_signature((texture,))
-        assert bridge.animation_dependency_signature((texture,))[0][2] == original_sha256(b'changed').hexdigest()
+        assert bridge.animation_dependency_signature((texture,))[0][2] == sha256(b'initial contents')
 
 
     def test_disk_sheet_identity_uses_content_and_relative_dependency_paths(self):

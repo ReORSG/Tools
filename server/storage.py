@@ -71,3 +71,24 @@ def replace_recovery(root: Path, relative: str, content: bytes) -> dict:
 
 def delete_recovery(root: Path, relative: str) -> None:
     _native('delete_recovery', root, path=relative)
+
+
+def hash_file_at(root: Path, relative: str) -> str:
+    return _native('hash', root, path=relative)
+
+
+def hash_files_at(root: Path, relatives: list[str]) -> dict[str, str]:
+    from engines.json_encoding import compact_json_bytes
+    hashes = {}
+    batch = []
+    size = 0
+    for path in relatives:
+        length = len(compact_json_bytes(path)) + 1
+        if batch and size + length > 32 * 1024:
+            hashes.update(zip(batch, _native('hash_batch', root, paths=batch)))
+            batch, size = [], 0
+        batch.append(path)
+        size += length
+    if batch:
+        hashes.update(zip(batch, _native('hash_batch', root, paths=batch)))
+    return hashes

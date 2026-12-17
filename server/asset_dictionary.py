@@ -9,14 +9,13 @@ from __future__ import annotations
 from engines.json_encoding import compact_json_bytes
 
 from collections import defaultdict
-import hashlib
 import os
 import re
 from pathlib import Path
 from typing import Any
 
 from . import tools_core
-from .storage import MAX_WRITE, StorageError, safe_relative, sha256, atomic_write
+from .storage import MAX_WRITE, StorageError, safe_relative, sha256, atomic_write, hash_file_at, hash_files_at
 
 EXTENSIONS: tuple[str, ...] = (
     '.css', '.exportjson', '.hca', '.html', '.jpg', '.js', '.json',
@@ -36,25 +35,11 @@ def validate_asset_path(relative: str) -> None:
 
 OUTPUT_NAME = 'assets_dict.json'
 OUTPUT_ROOT = 'out/dict'
-READ_CHUNK = 1024 * 1024
 MAX_FILES = 250_000
 
 
-def _file_revision(stat: os.stat_result) -> tuple[int, ...]:
-    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
-
-
 def hash_file(path: Path, *, stable: bool = False) -> str:
-    digest = hashlib.sha256()
-    with path.open('rb') as source:
-        if stable:
-            revision = _file_revision(os.fstat(source.fileno()))
-        for block in iter(lambda: source.read(READ_CHUNK), b''):
-            digest.update(block)
-        if stable and (revision != _file_revision(os.fstat(source.fileno()))
-                       or revision != _file_revision(path.stat())):
-            raise ValueError(f'ハッシュ計算中に素材が変更されました: {path.name}')
-    return digest.hexdigest()
+    return hash_file_at(path.parent, path.name)
 
 
 def collect(root: Path) -> tuple[dict[str, dict[str, dict[str, Any]]], dict[str, Any]]:
@@ -96,6 +81,10 @@ def collect(root: Path) -> tuple[dict[str, dict[str, dict[str, Any]]], dict[str,
                 raise StorageError(f'アセットが多すぎます（上限 {MAX_FILES:,} ファイル）。')
             grouped[ext][name].append(path)
 
+    duplicate_paths = [path.relative_to(assets).as_posix()
+                       for group in grouped.values() for paths in group.values() if len(paths) > 1
+                       for path in paths]
+    hashes = hash_files_at(assets, duplicate_paths)
     dictionaries: dict[str, dict[str, dict[str, Any]]] = {}
     stats: list[dict[str, Any]] = []
     for ext in EXTENSIONS:
@@ -105,7 +94,7 @@ def collect(root: Path) -> tuple[dict[str, dict[str, dict[str, Any]]], dict[str,
         for paths in grouped[ext].values():
             for path in paths:
                 entries.append([path.relative_to(assets).as_posix(),
-                                hash_file(path) if len(paths) > 1 else None])
+                                hashes.get(path.relative_to(assets).as_posix())])
         relative = f'{OUTPUT_ROOT}/{ext[1:]}/{OUTPUT_NAME}'
         if entries:
             result = tools_core.call('resource.dictionary_compact', {'files': entries})

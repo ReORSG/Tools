@@ -28,7 +28,37 @@ pub fn digest(content: &[u8]) -> String {
     format!("{:x}", Sha256::digest(content))
 }
 
+fn same_revision(a: &fs::Metadata, b: &fs::Metadata) -> io::Result<bool> {
+    let unchanged = a.len() == b.len() && a.modified()? == b.modified()?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        Ok(unchanged
+            && a.dev() == b.dev()
+            && a.ino() == b.ino()
+            && a.ctime() == b.ctime()
+            && a.ctime_nsec() == b.ctime_nsec())
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        Ok(unchanged
+            && a.creation_time() == b.creation_time()
+            && a.file_attributes() == b.file_attributes())
+    }
+    #[cfg(not(any(unix, windows)))]
+    Ok(unchanged)
+}
+
 pub fn hash_at(root: &Path, path: &str) -> io::Result<String> {
+    hash_observed(root, path, || Ok(()))
+}
+
+fn hash_observed(
+    root: &Path,
+    path: &str,
+    after_read: impl FnOnce() -> io::Result<()>,
+) -> io::Result<String> {
     let target = resolve(root, path, true)?;
     let mut file = File::open(&target)?;
     let before = file.metadata()?;
@@ -41,14 +71,13 @@ pub fn hash_at(root: &Path, path: &str) -> io::Result<String> {
         }
         hasher.update(&buffer[..length]);
     }
+    after_read()?;
     let after = file.metadata()?;
     let current = fs::metadata(resolve(root, path, true)?)?;
-    if before.len() != after.len()
-        || before.modified()? != after.modified()?
-        || before.len() != current.len()
-        || before.modified()? != current.modified()?
-    {
-        return Err(invalid("File changed while hashing"));
+    if !same_revision(&before, &after)? || !same_revision(&before, &current)? {
+        return Err(invalid(
+            "\u{30cf}\u{30c3}\u{30b7}\u{30e5}\u{8a08}\u{7b97}\u{4e2d}\u{306b}\u{7d20}\u{6750}\u{304c}\u{5909}\u{66f4}\u{3055}\u{308c}\u{307e}\u{3057}\u{305f}",
+        ));
     }
     Ok(format!("{:x}", hasher.finalize()))
 }
@@ -122,4 +151,21 @@ fn visit(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn rejects_content_changed_during_hash() {
+        let root = std::env::temp_dir().join(format!("tools-hash-test-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let path = root.join("synthetic.bin");
+        fs::write(&path, b"original contents").unwrap();
+        let result = hash_observed(&root, "synthetic.bin", || fs::write(&path, b"changed"));
+        assert!(result.is_err());
+        assert_eq!(hash_at(&root, "synthetic.bin").unwrap(), digest(b"changed"));
+        fs::remove_file(path).unwrap();
+        fs::remove_dir(root).unwrap();
+    }
 }
