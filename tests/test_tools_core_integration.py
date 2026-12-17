@@ -354,5 +354,43 @@ class Phase3HostIntegration(unittest.TestCase):
             self.assertFalse((root / 'out/dict').exists())
 
 
+class StoragePlatformIntegration(unittest.TestCase):
+    def test_native_conflict_backup_and_bounded_read(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from server.storage import StorageError, atomic_write, read_bytes, list_files, replace_recovery, delete_recovery
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            relative = 'out/data.json'
+            original = b'\x00\xff\noriginal'
+            revision = atomic_write(root, relative, original)['sha256']
+
+            def save(content):
+                try:
+                    return atomic_write(root, relative, content, expected_hash=revision, overwrite=True)
+                except StorageError:
+                    return None
+
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                results = list(executor.map(save, [b'first', b'second']))
+            succeeded = [result for result in results if result is not None]
+            self.assertEqual(len(succeeded), 1)
+            self.assertEqual((root / succeeded[0]['backup']).read_bytes(), original)
+            self.assertIn(read_bytes(root, relative), (b'first', b'second'))
+            with self.assertRaises(StorageError):
+                read_bytes(root, relative, 1)
+            for invalid in ('../out/data.json', 'out/.git/config', 'out/.tools-storage.lock'):
+                with self.assertRaises(StorageError):
+                    read_bytes(root, invalid)
+            self.assertEqual(list_files(root, frozenset({'.json'})), [{'path': relative, 'size': len(read_bytes(root, relative))}])
+            recovery = 'out/.development_tool_suite/draft.json'
+            replace_recovery(root, recovery, b'one')
+            replace_recovery(root, recovery, b'two')
+            self.assertEqual(read_bytes(root, recovery), b'two')
+            self.assertEqual(list((root / recovery).parent.glob('*.bak')), [])
+            delete_recovery(root, recovery)
+            delete_recovery(root, recovery)
+            self.assertFalse((root / recovery).exists())
+
+
 if __name__ == '__main__':
     unittest.main()
