@@ -79,23 +79,23 @@ const SceneStudio=(()=>{
  const isPlist=path=>/\.plist$/i.test(path);
  const id=key=>'scene-'+key;
  const el=key=>document.getElementById(id(key));
- let previewRootInput='',previewRootOrder=[];
+ let previewRootInput='',previewRootEntries=[];
  function readEntries(d=state.doc?.data||{},useDraftOrder=true){
   const raw=d.assets||{},ui=raw.ui||{},anim=raw.animation||{};
-  const all=groups.flatMap(group=>Object.entries((group==='animation'?anim:ui[group])||{})
-    .filter(([name,item])=>item&&typeof item==='object'&&!Array.isArray(item))
-    .map(([name,item])=>({name,item,group,key:group+'/'+name,ref:(group==='animation'?'animation.':'ui.'+group+'.')+name})));
-  if(!useDraftOrder)return all;
-  const input=JSON.stringify([all.map(entry=>entry.ref),Array.isArray(d.asset_order)?d.asset_order:[]]);
+  const registries=groups.map(group=>Object.entries((group==='animation'?anim:ui[group])||{}));
+  const input=JSON.stringify([registries.map(registry=>registry.map(([name,item])=>[name,!!item&&typeof item==='object'&&!Array.isArray(item)])),
+   Array.isArray(d.asset_order)?d.asset_order:[],useDraftOrder]);
   if(input!==previewRootInput){
    const core=clock();
    writePreviewLayoutInput(core,input);
-   const count=core.preview_roots_read();
-   if(count<0)throw Error('Invalid Scene preview root order');
-   previewRootOrder=Array.from({length:count},(_,index)=>core.preview_root_at(index));
+   const length=core.preview_root_registry();
+   if(!length)throw Error('Invalid Scene preview root registry');
+   previewRootEntries=JSON.parse(new TextDecoder().decode(new Uint8Array(core.memory.buffer,core.preview_root_registry_bytes(),length)));
    previewRootInput=input;
   }
-  return previewRootOrder.map(index=>all[index]);
+  return previewRootEntries.map(([groupIndex,index,ref,key])=>{
+   const [name,item]=registries[groupIndex][index];return {name,item,group:groups[groupIndex],key,ref};
+  });
  }
  function clock(){
   if(!previewClock){
@@ -809,22 +809,22 @@ const SceneStudio=(()=>{
  function drawnEntries(entries,nativeLayers){
   const core=clock();
   const tree=JSON.stringify(entries.map(entry=>entry.group==='toggle button'?entry.item.events:null),
-   ['type','asset','group','data','events']);
+   ['type','asset','group','name','data','events']);
   if(tree!==previewEventTree){
    writePreviewLayoutInput(core,tree);
-   const count=core.preview_events_read();
-   if(count<0)throw Error('Invalid Scene preview event tree');
-   previewEventChildren=Array.from({length:count},(_,i)=>[core.preview_event_child(i,0),core.preview_event_child(i,1)]);
+   const length=core.preview_event_registry();
+   if(!length)throw Error('Invalid Scene preview event tree');
+   previewEventChildren=JSON.parse(new TextDecoder().decode(new Uint8Array(core.memory.buffer,core.preview_event_registry_bytes(),length)));
    previewEventTree=tree;
   }
   const all=[...entries];
-  for(const [ownerIndex,index] of previewEventChildren){
+  for(const [ownerIndex,index,ref] of previewEventChildren){
    const owner=all[ownerIndex],asset=owner.item.events[index].asset;
    all.push({group:asset.group,item:asset.data,name:asset.name||'追加表示',
      key:owner.key+':show:'+index,
      // Scene v2 scroll_groups.members stores the child's canonical asset ref,
      // not its event-tree location. Match the original Tk editor's full_key.
-     ref:(asset.group==='animation'?'animation.':'ui.'+asset.group+'.')+asset.name,
+     ref:ref??(asset.group==='animation'?'animation.':'ui.'+asset.group+'.')+asset.name,
      eventChild:true,ownerKey:owner.key,layer:Number(asset.layer),eventAsset:asset});
   }
   if(nativeLayers!==undefined){

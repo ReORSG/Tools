@@ -751,6 +751,15 @@ test('draft root order retains unlisted registries in source order',()=>{
  assert.deepEqual(Array.from(editor.readEntries(),entry=>entry.ref),[
   ref('alpha'),ref('zebra'),ref('middle'),ref('action','button'),'animation.effect',
  ]);
+ doc.assets.ui.image.invalid=null;
+ doc.assets.ui.image['']=image('unnamed');
+ const entries=editor.readEntries(doc,false);
+ assert.deepEqual(Array.from(entries,entry=>entry.ref),[
+  ref('zebra'),ref('alpha'),ref('middle'),'ui.image.',ref('action','button'),'animation.effect',
+ ]);
+ assert.equal(entries[0].item,doc.assets.ui.image.zebra);
+ const replacement=image('replacement');doc.assets.ui.image.zebra=replacement;
+ assert.equal(editor.readEntries(doc,false)[0].item,replacement);
 });
 test('root layer moves retain absolute slots for nested embedded layers',async()=>{
  const nested={group:'image',name:'nested',layer:3,data:image('nested')};
