@@ -12,6 +12,7 @@ mod publication_view;
 mod quest_catalog;
 mod quest_generator_view;
 mod quest_view;
+mod scene_files;
 mod scene_view;
 mod workspace;
 use eframe::egui;
@@ -49,6 +50,7 @@ struct App {
     master: master_view::MasterEditor,
     effects: effects_view::EffectsEditor,
     scene: scene_view::SceneEditor,
+    scene_files: scene_files::SceneFiles,
     gacha: other_views::GachaEditor,
     routes: other_views::RouteEditor,
     motion: other_views::MotionEditor,
@@ -84,6 +86,7 @@ impl App {
             master: Default::default(),
             effects: Default::default(),
             scene: Default::default(),
+            scene_files: Default::default(),
             gacha: Default::default(),
             routes: Default::default(),
             motion: Default::default(),
@@ -351,13 +354,30 @@ impl App {
                 if refresh {
                     self.refresh();
                 }
+                if self.editor == Editor::Scene {
+                    self.scene_files.select_folder(ui, &self.files);
+                }
                 if matches!(self.editor, Editor::Scene | Editor::Quest | Editor::Motion) {
+                    if self.editor == Editor::Scene {
+                        ui.label("シーン名（フォルダー/名前も指定可能）");
+                    }
                     ui.text_edit_singleline(&mut self.new_name);
-                    if ui.button("New document").clicked()
+                    if ui
+                        .button(if self.editor == Editor::Scene {
+                            "新規シーン"
+                        } else {
+                            "New document"
+                        })
+                        .clicked()
                         && self.allow_leave()
                         && let Some(root) = &self.root
                     {
-                        match Document::new_document(root, self.editor, &self.new_name) {
+                        let name = if self.editor == Editor::Scene {
+                            self.scene_files.new_name(&self.new_name)
+                        } else {
+                            self.new_name.clone()
+                        };
+                        match Document::new_document(root, self.editor, &name) {
                             Ok(document) => {
                                 self.document = Some(document);
                                 self.status.clear();
@@ -445,6 +465,7 @@ impl App {
                 let files = self
                     .files
                     .iter()
+                    .filter(|file| self.editor != Editor::Scene || self.scene_files.includes(file))
                     .filter(|file| file.to_lowercase().contains(&search))
                     .cloned()
                     .collect::<Vec<_>>();
@@ -481,7 +502,11 @@ impl App {
                     for index in range {
                         let file = &files[index];
                         let selected = self.document.as_ref().is_some_and(|d| d.file == *file);
-                        let name = file.rsplit('/').next().unwrap_or(file);
+                        let name = if self.editor == Editor::Scene {
+                            file.strip_prefix("out/scene/").unwrap_or(file)
+                        } else {
+                            file.rsplit('/').next().unwrap_or(file)
+                        };
                         let response = ui
                             .add_sized(
                                 [ui.available_width(), 28.0],
@@ -539,6 +564,14 @@ impl App {
                 ui.horizontal(|ui| {
                     ui.heading(document.file.rsplit('/').next().unwrap_or(&document.file))
                         .on_hover_text(&document.file);
+                    if document.editor == Editor::Scene
+                        && self
+                            .scene_files
+                            .rename(ui, document, &self.files, &mut self.status)
+                    {
+                        refresh = true;
+                        self.draft_due = None;
+                    }
                     if document.dirty() {
                         ui.colored_label(egui::Color32::from_rgb(255, 187, 102), "未保存");
                     }
@@ -571,7 +604,8 @@ impl App {
                     || self.shortcut_help
                     || self.source_open
                     || self.publication_open
-                    || document.editor == Editor::Scene && self.scene.modal_open();
+                    || document.editor == Editor::Scene
+                        && (self.scene.modal_open() || self.scene_files.modal_open());
                 let text_focused = ctx.wants_keyboard_input()
                     && !(document.editor == Editor::Scene && self.scene.workspace_focused(ctx));
                 let redo = !modal_open

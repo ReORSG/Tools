@@ -105,6 +105,33 @@ impl PublicationPanel {
                         *status = "公開ZIPを検証・作成中です。".into();
                         ui.ctx().request_repaint_after(Duration::from_millis(100));
                     }
+                    if ui
+                        .add_enabled(
+                            root.is_some() && clean && self.pending.is_none(),
+                            egui::Button::new("Sceneを配布用ZIPへ出力"),
+                        )
+                        .clicked()
+                        && let Some(root) = root
+                    {
+                        let destination = match export_destination(root, self.filename.trim()) {
+                            Ok(destination) => destination,
+                            Err(error) => {
+                                *status = error;
+                                return;
+                            }
+                        };
+                        let root = root.to_owned();
+                        let (sender, receiver) = mpsc::channel();
+                        std::thread::spawn(move || {
+                            let _ = sender.send(tools_desktop::publication::export_scenes(
+                                &root,
+                                &destination,
+                            ));
+                        });
+                        self.pending = Some(receiver);
+                        *status = "Scene ZIPを検証・作成中です。".into();
+                        ui.ctx().request_repaint_after(Duration::from_millis(100));
+                    }
                 });
             });
     }
