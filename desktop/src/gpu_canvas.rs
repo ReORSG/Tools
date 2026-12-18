@@ -13,7 +13,7 @@ pub(crate) fn render_gpu(
 ) -> Result<scene::Pixels, String> {
     let digests: BTreeMap<_, _> = pixels
         .iter()
-        .map(|(id, pixels)| (*id, tools_platform::read::digest(&pixels.rgba)))
+        .map(|(id, pixels)| (*id, pixels.digest()))
         .collect();
     let mut quads = Vec::new();
     for (_, plan) in plans {
@@ -31,7 +31,7 @@ pub(crate) fn render_gpu(
             quads.push(tools_platform::gpu::SceneQuad {
                 size: data.size,
                 pixels: &data.rgba,
-                digest: &digests[&quad.texture],
+                digest: digests[&quad.texture],
                 vertices: quad.vertices,
                 tint: quad.tint,
                 blend: quad.blend,
@@ -64,8 +64,5 @@ pub(crate) fn render_gpu(
         egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
         egui::Color32::WHITE,
     );
-    Ok(scene::Pixels {
-        size: surface.framebuffer,
-        rgba,
-    })
+    Ok(scene::Pixels::new(surface.framebuffer, rgba))
 }

@@ -7,7 +7,14 @@ use scene_logic::{
     window::OutputLimits,
 };
 use serde_json::{Value, json};
-use std::path::Path;
+use std::{
+    cell::RefCell,
+    collections::{BTreeMap, VecDeque},
+    path::{Path, PathBuf},
+    rc::Rc,
+    sync::{Arc, Mutex, OnceLock},
+    time::SystemTime,
+};
 use tools_platform::{invoke, path, read};
 
 pub const LIMITS: OutputLimits = OutputLimits {
@@ -15,21 +22,99 @@ pub const LIMITS: OutputLimits = OutputLimits {
     max_pixels: 16_777_216,
 };
 
+#[derive(Clone)]
 pub struct Pixels {
     pub size: [u32; 2],
-    pub rgba: Vec<u8>,
+    pub rgba: Arc<Vec<u8>>,
+    digest: Arc<OnceLock<String>>,
+}
+
+impl Pixels {
+    pub fn new(size: [u32; 2], rgba: Vec<u8>) -> Self {
+        Self {
+            size,
+            rgba: Arc::new(rgba),
+            digest: Arc::new(OnceLock::new()),
+        }
+    }
+
+    pub fn digest(&self) -> &str {
+        self.digest.get_or_init(|| read::digest(&self.rgba))
+    }
 }
 
 pub fn decode(root: &Path, bytes: &[u8]) -> Result<Pixels, String> {
     let (meta, rgba) = invoke(&json!({"root":root,"operation":"image_decode"}), bytes)
         .map_err(|e| e.to_string())?;
     let size = ["width", "height"].map(|key| meta[key].as_u64().unwrap_or_default() as u32);
-    Ok(Pixels { size, rgba })
+    Ok(Pixels::new(size, rgba))
 }
 
 fn asset_bytes(root: &Path, relative: &str) -> Result<Vec<u8>, String> {
     let file = format!("assets/{relative}");
     read::read_at(root, &file, read::MAX_READ).map_err(|e| format!("{file}: {e}"))
+}
+
+// Keep decoded pixels shared across scene changes, with a bounded LRU cache.
+const IMAGE_CACHE_BYTES: usize = 128 * 1024 * 1024;
+struct CachedImage {
+    path: PathBuf,
+    revision: (u64, SystemTime),
+    pixels: Pixels,
+}
+static IMAGE_CACHE: Mutex<VecDeque<CachedImage>> = Mutex::new(VecDeque::new());
+
+pub fn clear_image_cache() {
+    IMAGE_CACHE.lock().unwrap().clear();
+    ATLAS_CACHE.with_borrow_mut(VecDeque::clear);
+}
+
+fn file_image(root: &Path, relative: &str) -> Result<Pixels, String> {
+    cached_image(root, relative, || {
+        decode(root, &asset_bytes(root, relative)?)
+    })
+}
+
+fn cached_image(
+    root: &Path,
+    relative: &str,
+    load: impl FnOnce() -> Result<Pixels, String>,
+) -> Result<Pixels, String> {
+    let file = format!("assets/{relative}");
+    let path = path::resolve(root, &file, true).map_err(|e| format!("{file}: {e}"))?;
+    let metadata = path.metadata().map_err(|e| e.to_string())?;
+    let revision = (
+        metadata.len(),
+        metadata.modified().map_err(|e| e.to_string())?,
+    );
+    let mut cache = IMAGE_CACHE.lock().unwrap();
+    if let Some(index) = cache.iter().position(|entry| entry.path == path) {
+        let entry = cache.remove(index).unwrap();
+        if entry.revision == revision {
+            let pixels = entry.pixels.clone();
+            cache.push_back(entry);
+            return Ok(pixels);
+        }
+    }
+    let pixels = load()?;
+    let bytes = pixels.rgba.len();
+    if bytes < IMAGE_CACHE_BYTES {
+        while cache
+            .iter()
+            .map(|entry| entry.pixels.rgba.len())
+            .sum::<usize>()
+            + bytes
+            > IMAGE_CACHE_BYTES
+        {
+            cache.pop_front();
+        }
+        cache.push_back(CachedImage {
+            path,
+            revision,
+            pixels: pixels.clone(),
+        });
+    }
+    Ok(pixels)
 }
 
 fn crop_pixels(image: &Pixels, origin: [u32; 2], size: [u32; 2]) -> Vec<u8> {
@@ -42,19 +127,73 @@ fn crop_pixels(image: &Pixels, origin: [u32; 2], size: [u32; 2]) -> Vec<u8> {
     output
 }
 
+struct ParsedAtlas {
+    plist: Rc<scene_logic::plist::Value>,
+    frames: BTreeMap<String, scene_logic::atlas::FrameGeometry>,
+}
+
+type AtlasEntry = (PathBuf, (u64, SystemTime), Rc<ParsedAtlas>);
+thread_local! {
+    static ATLAS_CACHE: RefCell<VecDeque<AtlasEntry>> = const { RefCell::new(VecDeque::new()) };
+}
+
+fn parsed_atlas(root: &Path, relative: &str) -> Result<Rc<ParsedAtlas>, String> {
+    let file = format!("assets/{relative}");
+    let path = path::resolve(root, &file, true).map_err(|e| format!("{file}: {e}"))?;
+    let metadata = path.metadata().map_err(|e| e.to_string())?;
+    let revision = (
+        metadata.len(),
+        metadata.modified().map_err(|e| e.to_string())?,
+    );
+    ATLAS_CACHE.with_borrow_mut(|cache| {
+        if let Some(index) = cache.iter().position(|entry| entry.0 == path) {
+            let entry = cache.remove(index).unwrap();
+            if entry.1 == revision {
+                let atlas = entry.2.clone();
+                cache.push_back(entry);
+                return Ok(atlas);
+            }
+        }
+        let raw = asset_bytes(root, relative)?;
+        let plist = crate::plist::parse(&raw).map_err(|e| format!("{file}: {e}"))?;
+        let frames =
+            scene_logic::atlas::plist_frame_geometry(&plist).map_err(|e| format!("{e:?}"))?;
+        let atlas = Rc::new(ParsedAtlas { plist, frames });
+        const ATLAS_CACHE_BYTES: u64 = 32 * 1024 * 1024;
+        if revision.0 < ATLAS_CACHE_BYTES {
+            while cache.iter().map(|entry| entry.1.0).sum::<u64>() + revision.0 > ATLAS_CACHE_BYTES
+                || cache.len() >= 32
+            {
+                cache.pop_front();
+            }
+            cache.push_back((path, revision, atlas.clone()));
+        }
+        Ok(atlas)
+    })
+}
+
+pub fn atlas_frame_names(root: &Path, relative: &str) -> Result<Vec<String>, String> {
+    Ok(parsed_atlas(root, relative)?
+        .frames
+        .keys()
+        .cloned()
+        .collect())
+}
+
 fn atlas(
     root: &Path,
     source: AssetPath<'_>,
     sprite: &str,
     storage: Option<scene_logic::asset::TextureStorage>,
 ) -> Result<Pixels, String> {
-    use scene_logic::atlas::{AtlasTexture, plist_frame_geometry, plist_texture};
-    let raw = asset_bytes(root, source.relative())?;
-    let plist = crate::plist::parse(&raw).map_err(|e| format!("{}: {e}", source.relative()))?;
+    use scene_logic::atlas::{AtlasTexture, plist_texture};
+    let atlas = parsed_atlas(root, source.relative())?;
     let texture =
-        plist_texture(&plist, source, storage, None, None).map_err(|e| format!("{e:?}"))?;
+        plist_texture(&atlas.plist, source, storage, None, None).map_err(|e| format!("{e:?}"))?;
     let image = match texture {
-        AtlasTexture::Embedded(bytes) => decode(root, &bytes)?,
+        AtlasTexture::Embedded(bytes) => {
+            cached_image(root, source.relative(), || decode(root, &bytes))?
+        }
         AtlasTexture::External(paths) => {
             let selected = paths
                 .select(|candidate| {
@@ -68,12 +207,12 @@ fn atlas(
                         })
                 })
                 .map_err(|e| format!("{e:?}"))?;
-            decode(root, &asset_bytes(root, &selected)?)?
+            file_image(root, &selected)?
         }
     };
     let texture_size = TextureSize::new(image.size[0], image.size[1]).ok_or("Invalid texture")?;
-    let frames = plist_frame_geometry(&plist).map_err(|e| format!("{e:?}"))?;
-    let frame = frames
+    let frame = atlas
+        .frames
         .get(sprite)
         .ok_or("Missing atlas sprite")?
         .bind(texture_size)
@@ -84,16 +223,13 @@ fn atlas(
     let copy = plan.copy.ok_or("Empty atlas sprite")?;
     let cropped = crop_pixels(&image, copy.packed.origin(), copy.packed.size());
     let (_, rgba) = invoke(&json!({"root":root,"operation":"atlas","dimensions":plan.output,"source":copy.packed.size(),"origin":copy.origin,"turns":copy.rotation.upright_quarter_turns()}),cropped.as_slice()).map_err(|e| e.to_string())?;
-    Ok(Pixels {
-        size: plan.output,
-        rgba,
-    })
+    Ok(Pixels::new(plan.output, rgba))
 }
 
 pub fn image(root: &Path, source: ImageSource<'_>) -> Result<(Pixels, UvRect), String> {
     match source {
         ImageSource::File { path, uv } => Ok((
-            decode(root, &asset_bytes(root, path.relative())?)?,
+            file_image(root, path.relative())?,
             uv.unwrap_or(UvRect::FULL),
         )),
         ImageSource::PlistSprite {
@@ -126,7 +262,7 @@ pub fn resolve_visual(
     if kind == Kind::Window {
         let binding = scene_logic::document::WindowBinding::parse(value, PathUse::Runtime, LIMITS)
             .map_err(|e| format!("{e:?}"))?;
-        let pixels = decode(root, &asset_bytes(root, binding.path.relative())?)?;
+        let pixels = file_image(root, binding.path.relative())?;
         let size =
             TextureSize::new(pixels.size[0], pixels.size[1]).ok_or("Invalid window texture")?;
         let geometry = binding
@@ -159,13 +295,7 @@ pub fn resolve_visual(
             data.extend(rgba);
         }
         let (_,rgba)=invoke(&json!({"root":root,"operation":"raster","dimensions":geometry.size,"sources":sources,"patches":patches}),data.as_slice()).map_err(|e|e.to_string())?;
-        return Ok(Some(full_image(
-            Pixels {
-                size: geometry.size,
-                rgba,
-            },
-            texture,
-        )));
+        return Ok(Some(full_image(Pixels::new(geometry.size, rgba), texture)));
     }
     if kind == Kind::Button {
         let appearance = scene_logic::document::button_appearance(value, PathUse::Runtime)
@@ -291,13 +421,7 @@ pub fn raster_label(
     request["origin"] = json!(raster.draw_origin);
     request["color"] = json!(label.rgba());
     let (_, rgba) = invoke(&request, raw.as_slice()).map_err(|e| e.to_string())?;
-    Ok((
-        raster,
-        Pixels {
-            size: raster.size,
-            rgba,
-        },
-    ))
+    Ok((raster, Pixels::new(raster.size, rgba)))
 }
 
 fn full_image(pixels: Pixels, texture: u32) -> AssetImage {
@@ -367,16 +491,10 @@ fn button_image(
         }
         let bytes: Vec<_> = images
             .into_iter()
-            .flat_map(|(pixels, _)| pixels.rgba)
+            .flat_map(|(pixels, _)| pixels.rgba.as_ref().clone())
             .collect();
         let (_,rgba)=invoke(&json!({"root":root,"operation":"raster","dimensions":geometry.size,"sources":sizes,"patches":patches}),bytes.as_slice()).map_err(|e|e.to_string())?;
-        return Ok(full_image(
-            Pixels {
-                size: geometry.size,
-                rgba,
-            },
-            texture,
-        ));
+        return Ok(full_image(Pixels::new(geometry.size, rgba), texture));
     }
     let (pixels, uv) = images.pop().ok_or("Missing button image")?;
     let size = TextureSize::new(pixels.size[0], pixels.size[1]).ok_or("Invalid button texture")?;
