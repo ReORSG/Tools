@@ -129,7 +129,7 @@ fn crop_pixels(image: &Pixels, origin: [u32; 2], size: [u32; 2]) -> Vec<u8> {
 
 struct ParsedAtlas {
     plist: Rc<scene_logic::plist::Value>,
-    frames: BTreeMap<String, scene_logic::atlas::FrameGeometry>,
+    frames: Option<BTreeMap<String, scene_logic::atlas::FrameGeometry>>,
 }
 
 type AtlasEntry = (PathBuf, (u64, SystemTime), Rc<ParsedAtlas>);
@@ -156,8 +156,18 @@ fn parsed_atlas(root: &Path, relative: &str) -> Result<Rc<ParsedAtlas>, String> 
         }
         let raw = asset_bytes(root, relative)?;
         let plist = crate::plist::parse(&raw).map_err(|e| format!("{file}: {e}"))?;
-        let frames =
-            scene_logic::atlas::plist_frame_geometry(&plist).map_err(|e| format!("{e:?}"))?;
+        let frames = match crate::plist::kind(&plist) {
+            crate::plist::Kind::Atlas => Some(
+                scene_logic::atlas::plist_frame_geometry(&plist)
+                    .map_err(|e| format!("{file}: {e:?}"))?,
+            ),
+            crate::plist::Kind::Particle => None,
+            crate::plist::Kind::Unsupported => {
+                return Err(format!(
+                    "{file}: unsupported plist structure (MissingFrames)"
+                ));
+            }
+        };
         let atlas = Rc::new(ParsedAtlas { plist, frames });
         const ATLAS_CACHE_BYTES: u64 = 32 * 1024 * 1024;
         if revision.0 < ATLAS_CACHE_BYTES {
@@ -172,12 +182,13 @@ fn parsed_atlas(root: &Path, relative: &str) -> Result<Rc<ParsedAtlas>, String> 
     })
 }
 
-pub fn atlas_frame_names(root: &Path, relative: &str) -> Result<Vec<String>, String> {
+// ExportJson config_file_path may contain both sprite atlases and particle
+// emitters. Only valid atlases contribute frames to the sprite index.
+pub fn atlas_frame_names(root: &Path, relative: &str) -> Result<Option<Vec<String>>, String> {
     Ok(parsed_atlas(root, relative)?
         .frames
-        .keys()
-        .cloned()
-        .collect())
+        .as_ref()
+        .map(|frames| frames.keys().cloned().collect()))
 }
 
 fn atlas(
@@ -188,6 +199,10 @@ fn atlas(
 ) -> Result<Pixels, String> {
     use scene_logic::atlas::{AtlasTexture, plist_texture};
     let atlas = parsed_atlas(root, source.relative())?;
+    let frames = atlas
+        .frames
+        .as_ref()
+        .ok_or_else(|| format!("{}: particle plist has no sprite frames", source.relative()))?;
     let texture =
         plist_texture(&atlas.plist, source, storage, None, None).map_err(|e| format!("{e:?}"))?;
     let image = match texture {
@@ -211,8 +226,7 @@ fn atlas(
         }
     };
     let texture_size = TextureSize::new(image.size[0], image.size[1]).ok_or("Invalid texture")?;
-    let frame = atlas
-        .frames
+    let frame = frames
         .get(sprite)
         .ok_or("Missing atlas sprite")?
         .bind(texture_size)

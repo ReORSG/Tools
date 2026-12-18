@@ -152,9 +152,17 @@ impl Animation {
             .cloned()
             .collect();
         let mut frames = Vec::new();
-        for dependency in dependencies.atlases {
-            if let Some(atlas) = dependency.path {
-                for name in scene::atlas_frame_names(root, atlas.relative())? {
+        let mut seen = BTreeSet::new();
+        for atlas in dependencies
+            .atlases
+            .iter()
+            .filter_map(|dependency| dependency.path)
+        {
+            if !seen.insert(atlas.key().into_owned()) {
+                continue;
+            }
+            if let Some(names) = scene::atlas_frame_names(root, atlas.relative())? {
+                for name in names {
                     frames.push((format!("./assets/{}", atlas.relative()), name));
                 }
             }
@@ -392,4 +400,71 @@ fn resolve_texture<'a>(
         textures.insert(key.clone(), upload(ctx, &key, pixels, next)?);
     }
     Ok(&textures[&key])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use std::fs;
+
+    #[test]
+    fn animation_loads_atlas_and_particle_dependencies_from_the_same_config_list() {
+        let root =
+            std::env::temp_dir().join(format!("tools-mixed-animation-{}", std::process::id()));
+        let folder = root.join("assets/animation");
+        fs::create_dir_all(&folder).unwrap();
+        let (_, png) = tools_platform::invoke(
+            &json!({"root":root,"operation":"image_encode","dimensions":[4,4]}),
+            &[255u8; 64][..],
+        )
+        .unwrap();
+        fs::write(folder.join("hero.png"), png).unwrap();
+        fs::write(folder.join("hero.plist"), r#"<?xml version="1.0"?><plist version="1.0"><dict>
+            <key>frames</key><dict><key>body.png</key><dict><key>frame</key><string>{{0,0},{4,4}}</string></dict></dict>
+            <key>metadata</key><dict><key>textureFileName</key><string>hero.png</string></dict>
+        </dict></plist>"#).unwrap();
+        fs::write(folder.join("spark.plist"), r#"<?xml version="1.0"?><plist version="1.0"><dict>
+            <key>emitterType</key><integer>0</integer><key>maxParticles</key><integer>2</integer><key>particleLifespan</key><real>2</real>
+            <key>textureFileName</key><string>hero.png</string>
+        </dict></plist>"#).unwrap();
+        let export = json!({
+            "config_file_path":["spark.plist","hero.plist","hero.plist"],
+            "config_png_path":["hero.png"],
+            "armature_data":[{"name":"hero","bone_data":[{"name":"body","display_data":[
+                {"name":"body.png"},{"name":"spark.plist","displayType":2}
+            ]}]}],
+            "animation_data":[{"name":"hero","mov_data":[{"name":"flash","dr":300,
+                "mov_bone_data":[{"name":"body","frame_data":[{"fi":0,"dI":0},{"fi":60,"dI":1}]}]
+            }]}]
+        });
+        fs::write(folder.join("hero.ExportJson"), export.to_string()).unwrap();
+        let mut animation = Animation::load(
+            &root,
+            &json!({"file":"./assets/animation/hero.ExportJson","key":"flash"}),
+        )
+        .unwrap();
+        assert_eq!(
+            animation.frames,
+            [("./assets/animation/hero.plist".into(), "body.png".into())]
+        );
+        let ctx = egui::Context::default();
+        let mut next = 0;
+        let (sprite, _) = animation.pose(&root, &ctx, 0.0, &mut next).unwrap();
+        assert_eq!(sprite.len(), 1);
+        let (particle, _) = animation.pose(&root, &ctx, 1.5, &mut next).unwrap();
+        assert!(
+            !particle.is_empty(),
+            "particle display must render after its visible interval starts"
+        );
+        assert!(animation.emitters.contains_key("animation/spark.plist"));
+        fs::write(
+            folder.join("empty.plist"),
+            "<plist><dict><key>frames</key><dict/></dict></plist>",
+        )
+        .unwrap();
+        let error = scene::atlas_frame_names(&root, "animation/empty.plist").unwrap_err();
+        assert!(error.contains("assets/animation/empty.plist") && error.contains("MissingFrames"));
+        fs::remove_dir_all(root).unwrap();
+    }
 }

@@ -3,6 +3,36 @@ use serde_json::{Value, json};
 use std::rc::Rc;
 use xml::reader::{EventReader, XmlEvent};
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Atlas,
+    Particle,
+    Unsupported,
+}
+
+pub fn kind(plist: &Plist) -> Kind {
+    let Plist::Object(fields) = plist else {
+        return Kind::Unsupported;
+    };
+    if matches!(
+        fields.get("frames").map(AsRef::as_ref),
+        Some(Plist::Object(_) | Plist::Array(_))
+    ) {
+        Kind::Atlas
+    } else if ["emitterType", "maxParticles", "particleLifespan"]
+        .iter()
+        .all(|key| {
+            fields
+                .get(*key)
+                .is_some_and(|value| !matches!(value.as_ref(), Plist::Null))
+        })
+    {
+        Kind::Particle
+    } else {
+        Kind::Unsupported
+    }
+}
+
 pub fn parse(bytes: &[u8]) -> Result<Rc<Plist>, String> {
     if bytes.starts_with(b"bplist") {
         return binary(bytes).map_err(str::to_owned);
