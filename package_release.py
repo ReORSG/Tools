@@ -48,16 +48,19 @@ def files_under(folder: Path) -> list[Path]:
 
 def create_archive(destination: Path, root: Path, prefix: str, bridge: Path | None = None,
                    preview_wasm: Path | None = None, tools_core: Path | None = None,
-                   tools_wasm: Path | None = None, storage: Path | None = None) -> int:
+                   tools_wasm: Path | None = None, storage: Path | None = None,
+                   desktop: Path | None = None) -> int:
     bridge_path = bundled_path()
     core_path = bundled_path('tools-core')
     storage_path = bundled_path('tools-storage')
+    desktop_path = bundled_path('tools-desktop')
     files = [(file, file.relative_to(root), 0o100644) for file in files_under(root)
              if (bridge is None or file.relative_to(root) != bridge_path)
              and (preview_wasm is None or file.relative_to(root) != MODULE_PATH)
              and (tools_core is None or file.relative_to(root) != core_path)
              and (tools_wasm is None or file.relative_to(root) != TOOLS_MODULE_PATH)
-             and (storage is None or file.relative_to(root) != storage_path)]
+             and (storage is None or file.relative_to(root) != storage_path)
+             and (desktop is None or file.relative_to(root) != desktop_path)]
     if bridge is not None:
         files.append((bridge, bridge_path, 0o100755))
     if preview_wasm is not None:
@@ -68,6 +71,8 @@ def create_archive(destination: Path, root: Path, prefix: str, bridge: Path | No
         files.append((tools_wasm, TOOLS_MODULE_PATH, 0o100644))
     if storage is not None:
         files.append((storage, storage_path, 0o100755))
+    if desktop is not None:
+        files.append((desktop, desktop_path, 0o100755))
     with ZipFile(destination, "w", ZIP_DEFLATED, compresslevel=COMPRESSION_LEVEL, allowZip64=True) as zf:
         for file, relative, mode in files:
             name = f"{prefix}/{relative.as_posix()}"
@@ -134,7 +139,8 @@ def main() -> None:
                            bridge=build_bridge(), preview_wasm=build_preview_wasm(),
                            tools_core=build_native('tools-core', PROJECT_DIR / 'rust_core' / 'Cargo.toml'),
                            tools_wasm=build_preview_wasm(TOOLS_TARGET, PROJECT_DIR / 'rust_core' / 'Cargo.toml'),
-                           storage=build_native('tools-storage', PROJECT_DIR / 'platform' / 'Cargo.toml'))
+                           storage=build_native('tools-storage', PROJECT_DIR / 'platform' / 'Cargo.toml'),
+                           desktop=build_native('tools-desktop', PROJECT_DIR / 'desktop' / 'Cargo.toml'))
     doc_count = create_archive(docs, PROJECT_DIR / DOCS_DIRNAME, DOCS_DIRNAME)
     print(f"{suite} ({count} files)")
     print(f"{docs} ({doc_count} files)")

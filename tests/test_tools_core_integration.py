@@ -329,7 +329,12 @@ class Phase3HostIntegration(unittest.TestCase):
             records, summary = asset_dictionary.collect(root)
             self.assertEqual(summary['files'], 3)
             self.assertEqual(records['.png']['sample.png']['paths'], {sha256(b'one'): ['a/sample.png'], sha256(b'two'): ['b/sample.png']})
-            outputs = public_data.collect(root, include_quests=True, include_dictionaries=True)
+            from zipfile import ZipFile
+            destination = root / 'public.zip'
+            count = public_data.export(root, destination, include_quests=True, include_dictionaries=True)
+            with ZipFile(destination) as archive:
+                outputs = {name: archive.read(name) for name in archive.namelist()}
+            self.assertEqual(count, len(outputs))
             self.assertEqual(outputs['quest/1.json'], bytes(baseline['outputs']['quest/1.json']))
             for entry in json.loads(outputs[public_data.MANIFEST_NAME])['files']:
                 content = outputs[entry['path'].removeprefix('./assets/')]
