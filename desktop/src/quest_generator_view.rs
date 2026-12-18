@@ -1,3 +1,4 @@
+mod form;
 mod presets;
 use eframe::egui;
 use serde_json::Value;
@@ -11,6 +12,7 @@ pub struct Generator {
     preview: Option<(String, Value)>,
     presets: presets::Presets,
     generated_document: Option<Document>,
+    form: form::Form,
 }
 impl Generator {
     pub fn take_document(&mut self) -> Option<Document> {
@@ -29,115 +31,154 @@ impl Generator {
             self.preview = None;
             self.presets = Default::default();
             self.generated_document = None;
+            self.form = Default::default();
+        }
+        if self.config.trim().is_empty() {
+            self.config = serde_json::to_string_pretty(&form::initial()).unwrap_or_default();
         }
         let mut created = false;
-        ui.collapsing("Random Quest generation", |ui| {
-            self.presets.show(ui, root, &mut self.config, status);
-            ui.label("Generation configuration (JSON)");
-            ui.add(
-                egui::TextEdit::multiline(&mut self.config)
-                    .desired_rows(8)
-                    .code_editor(),
-            );
-            if ui.button("Load configuration").clicked()
-                && let Some(file) = rfd::FileDialog::new()
-                    .add_filter("JSON", &["json"])
-                    .set_directory(root)
-                    .pick_file()
-            {
-                match std::fs::read_to_string(file) {
-                    Ok(text) => {
-                        self.config = text;
-                        self.preview = None;
-                    }
-                    Err(error) => *status = error.to_string(),
-                }
-            }
-            let config = tools_core::json::parse(
-                self.config.as_bytes(),
-                tools_core::quest_presets::MAX_BYTES,
-            );
-            if ui.button("Preview generation").clicked() {
-                match config
-                    .as_ref()
-                    .map_err(Clone::clone)
-                    .and_then(|value| quest_generation::plan(root, value, None))
-                {
-                    Ok(preview) => {
-                        self.preview = Some((self.config.clone(), preview));
-                        status.clear();
-                    }
-                    Err(error) => *status = error,
-                }
-            }
-            if let Some((input, preview)) = &self.preview {
-                ui.label(format!(
-                    "{} Quest files",
-                    preview["paths"].as_array().map_or(0, Vec::len)
-                ));
-                if ui
-                    .add_enabled(
-                        editable
-                            && input == &self.config
-                            && preview["paths"]
-                                .as_array()
-                                .is_some_and(|paths| paths.len() == 1),
-                        egui::Button::new("編集画面へ反映"),
-                    )
-                    .clicked()
-                {
-                    let result = (|| -> Result<Document, String> {
-                        let revision = preview["revision"]
-                            .as_str()
-                            .ok_or("Missing preview revision")?;
-                        let pool = preview["pool_revision"]
-                            .as_str()
-                            .ok_or("Missing pool revision")?;
-                        let confirmed = quest_generation::plan(
-                            root,
-                            config.as_ref().map_err(Clone::clone)?,
-                            Some((revision, pool)),
-                        )?;
-                        let file = confirmed["paths"][0]
-                            .as_str()
-                            .ok_or("Missing generated Quest path")?;
-                        let content = confirmed["outputs"][file]
-                            .as_str()
-                            .ok_or("Missing generated Quest content")?;
-                        Document::create(root, Editor::Quest, file, content.to_owned())
-                    })();
-                    match result {
-                        Ok(document) => {
-                            self.generated_document = Some(document);
-                            *status = "生成結果を編集画面へ反映しました。".into();
-                        }
-                        Err(error) => *status = error,
-                    }
-                }
-                if ui
-                    .add_enabled(
-                        editable && input == &self.config,
-                        egui::Button::new("Create Quest files"),
-                    )
-                    .clicked()
-                    && rfd::MessageDialog::new()
-                        .set_title("Create Quest files")
-                        .set_description("Create the previewed Quest batch?")
-                        .set_buttons(rfd::MessageButtons::YesNo)
-                        .show()
-                        == rfd::MessageDialogResult::Yes
-                {
-                    match config.and_then(|value| quest_generation::create(root, &value, preview)) {
-                        Ok(result) => {
-                            *status = format!("Created {} Quest files", result["count"]);
-                            created = true;
+        egui::CollapsingHeader::new("生成条件")
+            .default_open(true)
+            .show(ui, |ui| {
+                self.presets.show(ui, root, &mut self.config, status);
+                if let Ok(mut value) = tools_core::json::parse(
+                    self.config.as_bytes(),
+                    tools_core::quest_presets::MAX_BYTES,
+                ) {
+                    if form::editable(&value) {
+                        if self.form.show(ui, root, &mut value, status) {
+                            self.config = serde_json::to_string_pretty(&value)
+                                .unwrap_or_else(|_| self.config.clone());
                             self.preview = None;
                         }
+                    } else {
+                        ui.label("生成条件の構造を確認してください。");
+                    }
+                }
+                ui.collapsing("生成条件JSONの表示・取込", |ui| {
+                    ui.add(
+                        egui::TextEdit::multiline(&mut self.config)
+                            .desired_rows(5)
+                            .code_editor(),
+                    );
+                    if ui.button("初期条件へ戻す").clicked() {
+                        self.config =
+                            serde_json::to_string_pretty(&form::initial()).unwrap_or_default();
+                        self.preview = None;
+                    }
+                    if ui.button("設定ファイルを読み込む").clicked()
+                        && let Some(file) = rfd::FileDialog::new()
+                            .add_filter("JSON", &["json"])
+                            .set_directory(root)
+                            .pick_file()
+                    {
+                        match std::fs::read_to_string(file) {
+                            Ok(text) => {
+                                self.config = text;
+                                self.preview = None;
+                            }
+                            Err(error) => *status = error.to_string(),
+                        }
+                    }
+                });
+                let config = tools_core::json::parse(
+                    self.config.as_bytes(),
+                    tools_core::quest_presets::MAX_BYTES,
+                );
+                if ui.button("生成結果を確認").clicked() {
+                    match config
+                        .as_ref()
+                        .map_err(Clone::clone)
+                        .and_then(|value| quest_generation::plan(root, value, None))
+                    {
+                        Ok(preview) => {
+                            self.preview = Some((self.config.clone(), preview));
+                            status.clear();
+                        }
                         Err(error) => *status = error,
                     }
                 }
-            }
-        });
+                if let Some((input, preview)) = &self.preview {
+                    ui.label(format!(
+                        "{}件のQuestを生成",
+                        preview["paths"].as_array().map_or(0, Vec::len)
+                    ));
+                    if let Some(paths) = preview["paths"].as_array() {
+                        egui::ScrollArea::vertical()
+                            .max_height(95.0)
+                            .show(ui, |ui| {
+                                for path in paths {
+                                    if let Some(path) = path.as_str() {
+                                        ui.label(path);
+                                    }
+                                }
+                            });
+                    }
+                    if ui
+                        .add_enabled(
+                            editable
+                                && input == &self.config
+                                && preview["paths"]
+                                    .as_array()
+                                    .is_some_and(|paths| paths.len() == 1),
+                            egui::Button::new("編集画面へ反映"),
+                        )
+                        .clicked()
+                    {
+                        let result = (|| -> Result<Document, String> {
+                            let revision = preview["revision"]
+                                .as_str()
+                                .ok_or("Missing preview revision")?;
+                            let pool = preview["pool_revision"]
+                                .as_str()
+                                .ok_or("Missing pool revision")?;
+                            let confirmed = quest_generation::plan(
+                                root,
+                                config.as_ref().map_err(Clone::clone)?,
+                                Some((revision, pool)),
+                            )?;
+                            let file = confirmed["paths"][0]
+                                .as_str()
+                                .ok_or("Missing generated Quest path")?;
+                            let content = confirmed["outputs"][file]
+                                .as_str()
+                                .ok_or("Missing generated Quest content")?;
+                            Document::create(root, Editor::Quest, file, content.to_owned())
+                        })();
+                        match result {
+                            Ok(document) => {
+                                self.generated_document = Some(document);
+                                *status = "生成結果を編集画面へ反映しました。".into();
+                            }
+                            Err(error) => *status = error,
+                        }
+                    }
+                    if ui
+                        .add_enabled(
+                            editable && input == &self.config,
+                            egui::Button::new("新規保存"),
+                        )
+                        .clicked()
+                        && rfd::MessageDialog::new()
+                            .set_title("Create Quest files")
+                            .set_description("Create the previewed Quest batch?")
+                            .set_buttons(rfd::MessageButtons::YesNo)
+                            .show()
+                            == rfd::MessageDialogResult::Yes
+                    {
+                        match config
+                            .and_then(|value| quest_generation::create(root, &value, preview))
+                        {
+                            Ok(result) => {
+                                *status = format!("Created {} Quest files", result["count"]);
+                                created = true;
+                                self.preview = None;
+                            }
+                            Err(error) => *status = error,
+                        }
+                    }
+                }
+            });
         created
     }
 }
