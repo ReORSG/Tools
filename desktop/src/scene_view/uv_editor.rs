@@ -288,11 +288,17 @@ impl Draft {
                 (f64::from(unit.y.clamp(0.0, 1.0)) * h).round() as u32,
             ]
         };
-        if let Some(pointer) = response.interact_pointer_pos() {
-            if response.drag_started()
+        if let Some(pointer) = response
+            .interact_pointer_pos()
+            .or_else(|| response.ctx.input(|input| input.pointer.interact_pos()))
+        {
+            if response.drag_started_by(egui::PointerButton::Primary)
                 && let Some(rect) = UvRect::new(self.edges).and_then(|uv| uv.pixels(self.size))
             {
-                let point = pointer - response.drag_delta();
+                let point = response
+                    .ctx
+                    .input(|input| input.pointer.press_origin())
+                    .unwrap_or(pointer);
                 let start = pixel_at(point);
                 let mode = if self.force_draw {
                     DRAW
@@ -326,7 +332,8 @@ impl Draft {
                 });
             }
             if let Some(drag) = self.drag
-                && (response.dragged() || response.drag_stopped())
+                && (response.dragged_by(egui::PointerButton::Primary)
+                    || response.drag_stopped_by(egui::PointerButton::Primary))
             {
                 let [x, y] = pixel_at(pointer);
                 if let Some(uv) =
@@ -337,7 +344,7 @@ impl Draft {
                 }
             }
         }
-        if response.drag_stopped() {
+        if !response.ctx.input(|input| input.pointer.primary_down()) {
             self.drag = None;
         }
     }
