@@ -51,7 +51,10 @@ fn scene_material_validation_and_save_use_the_same_resource_geometry() {
     document.validate().unwrap();
     let mut next = value.clone();
     next["assets"]["ui"]["image"]["test"]["px"] = json!(30.5);
-    let previous = std::mem::replace(&mut document.text, serde_json::to_string(&next).unwrap());
+    let previous = std::mem::replace(
+        &mut document.text,
+        serde_json::to_string_pretty(&next).unwrap(),
+    );
     document.remember(previous);
     document.undo();
     assert!(!document.dirty());
@@ -71,6 +74,9 @@ fn scene_material_validation_and_save_use_the_same_resource_geometry() {
         30.5
     );
     let before = fs::read(root.join(file)).unwrap();
+    assert_eq!(before, serde_json::to_vec(&next).unwrap());
+    assert_eq!(document.text, serde_json::to_string_pretty(&next).unwrap());
+    assert!(!document.dirty());
     let mut draft = next.clone();
     draft["assets"]["ui"]["image"]["test"]["texts"] = json!([{"text":"Preview","offset_x":0,"offset_y":0,"font":"./assets/fonts/ui.ttf","font_size":24,"color":"#FFFFFFFF"}]);
     document.text = draft.to_string();

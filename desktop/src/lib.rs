@@ -149,7 +149,7 @@ impl Editor {
             Self::Scene => {
                 let scene = parse_scene(text.as_bytes(), None)?;
                 crate::scene::validate(root, &scene, file)?;
-                crate::scene::encode_background_digest(root, text)
+                crate::scene::encode_scene(root, text)
             }
             Self::Quest => {
                 tools_core::quest::serialize(&tools_core::quest::parse(text.as_bytes())?)
@@ -203,7 +203,7 @@ impl Document {
         }
         let bytes = read::read_at(root, file, write::MAX_WRITE).map_err(|e| e.to_string())?;
         let hash = read::digest(&bytes);
-        let text = if master::name(editor).is_some() {
+        let mut text = if master::name(editor).is_some() {
             tools_core::csv::decode(
                 &bytes,
                 editor == Editor::Character,
@@ -219,6 +219,7 @@ impl Document {
             {
                 return Err("Scene version 2 is required".into());
             }
+            text = serde_json::to_string_pretty(&value).map_err(|error| error.to_string())?;
         }
         Ok(Self {
             editor,
@@ -449,6 +450,12 @@ impl Document {
             return Err("Read-only source file".into());
         }
         let content = self.encoded()?;
+        let editor_text = if self.editor == Editor::Scene {
+            let value = tools_core::json::parse(content.as_bytes(), write::MAX_WRITE)?;
+            serde_json::to_string_pretty(&value).map_err(|error| error.to_string())?
+        } else {
+            content.clone()
+        };
         let destination = if self.editor == Editor::Scene {
             let scene = parse_scene(content.as_bytes(), None)?;
             format!("out/scene/{}.json", scene.scene)
@@ -490,8 +497,8 @@ impl Document {
                 .ok_or("Missing saved revision")?
                 .into(),
         );
-        self.original = content.clone();
-        self.text = content;
+        self.original = editor_text.clone();
+        self.text = editor_text;
         if let Some(path) = previous_draft {
             write::remove_recovery(&self.root, &path).map_err(|e| e.to_string())?;
         }

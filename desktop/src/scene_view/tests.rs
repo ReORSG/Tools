@@ -554,7 +554,11 @@ fn background_button_activates_preview_scene_transition() {
     .unwrap();
     fs::write(root.join("assets/ui/background.png"), png).unwrap();
     let value = json!({"version":2,"scene":"sample","assets":{"bgm":{},"se":{},"background":{"main":{"file":"./assets/ui/background.png","button":{"transition":{"mode":"normal","scene":"next"}}}},"animation":{},"ui":{"image":{},"button":{},"toggle button":{},"window":{}}},"asset_order":[],"critical":[],"prefetch":[]});
-    fs::write(root.join("out/scene/sample.json"), value.to_string()).unwrap();
+    fs::write(
+        root.join("out/scene/sample.json"),
+        serde_json::to_string_pretty(&value).unwrap(),
+    )
+    .unwrap();
     let mut next = value;
     next["scene"] = json!("next");
     next["assets"]["background"]["main"]
@@ -567,6 +571,10 @@ fn background_button_activates_preview_scene_transition() {
     doc.validate().unwrap();
     doc.save("20261218_130000").unwrap();
     let saved: serde_json::Value = serde_json::from_str(&doc.text).unwrap();
+    assert_eq!(
+        fs::read(root.join("out/scene/sample.json")).unwrap(),
+        serde_json::to_vec(&saved).unwrap()
+    );
     assert_eq!(
         saved["assets"]["background"]["main"]["sha256"],
         tools_core::resource::sha256(&fs::read(root.join("assets/ui/background.png")).unwrap())

@@ -55,21 +55,17 @@ fn asset_bytes(root: &Path, relative: &str) -> Result<Vec<u8>, String> {
     read::read_at(root, &file, read::MAX_READ).map_err(|e| format!("{file}: {e}"))
 }
 
-pub fn encode_background_digest(root: &Path, text: &str) -> Result<String, String> {
-    let mut value = scene_logic::json::parse_value(text)?;
-    let Some(background) = value["assets"]["background"].get_mut("main") else {
-        return Ok(text.to_owned());
-    };
-    let file = background["file"]
-        .as_str()
-        .and_then(|file| file.strip_prefix("./assets/"))
-        .ok_or("Invalid background file")?;
-    let digest = tools_core::resource::sha256(&asset_bytes(root, file)?);
-    if background["sha256"].as_str() == Some(digest.as_str()) {
-        return Ok(text.to_owned());
+pub fn encode_scene(root: &Path, text: &str) -> Result<String, String> {
+    let mut value = tools_core::json::parse(text.as_bytes(), read::MAX_READ)?;
+    if let Some(background) = value["assets"]["background"].get_mut("main") {
+        let file = background["file"]
+            .as_str()
+            .and_then(|file| file.strip_prefix("./assets/"))
+            .ok_or("Invalid background file")?;
+        let digest = tools_core::resource::sha256(&asset_bytes(root, file)?);
+        background["sha256"] = Value::String(digest);
     }
-    background["sha256"] = Value::String(digest);
-    serde_json::to_string_pretty(&value).map_err(|error| error.to_string())
+    serde_json::to_string(&value).map_err(|error| error.to_string())
 }
 
 // Keep decoded pixels shared across scene changes, with a bounded LRU cache.
