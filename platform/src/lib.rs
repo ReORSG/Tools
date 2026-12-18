@@ -1,5 +1,6 @@
 mod affine;
 mod audio;
+pub use audio::{AudioRevision, audio_revision};
 mod blend;
 mod codec;
 mod font;

@@ -1,5 +1,5 @@
 use crate::path::{invalid, resolve};
-use crate::read::{digest, hash_at, read_audio_at};
+use crate::read::{digest, hash_at, read_audio_at, same_revision};
 use serde_json::{Value, json};
 use std::fs;
 use std::io;
@@ -12,6 +12,58 @@ use std::time::{Duration, Instant};
 const DECODER: &str = "vgmstream-win64/vgmstream-cli.exe";
 const DECODE_TIMEOUT: Duration = Duration::from_secs(45);
 static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
+
+/// Metadata identity for in-memory audio previews. Checking it does not read
+/// the audio or invoke the decoder.
+pub struct AudioRevision {
+    source: PathBuf,
+    metadata: fs::Metadata,
+    decoder: Option<(PathBuf, fs::Metadata)>,
+}
+
+impl AudioRevision {
+    pub fn matches(&self, other: &Self) -> io::Result<bool> {
+        if self.source != other.source || !same_revision(&self.metadata, &other.metadata)? {
+            return Ok(false);
+        }
+        match (&self.decoder, &other.decoder) {
+            (None, None) => Ok(true),
+            (Some((path, metadata)), Some((other_path, other_metadata))) => {
+                Ok(path == other_path && same_revision(metadata, other_metadata)?)
+            }
+            _ => Ok(false),
+        }
+    }
+
+    pub fn source(&self) -> &Path {
+        &self.source
+    }
+}
+
+pub fn audio_revision(root: &Path, path: &str, allow_hca: bool) -> io::Result<AudioRevision> {
+    let source = resolve(root, path, true)?;
+    let metadata = fs::metadata(&source)?;
+    let hca = source
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("hca"));
+    let decoder = if hca {
+        if !allow_hca {
+            return Err(invalid(
+                "HCA preview requires permission to use the external decoder",
+            ));
+        }
+        let path = decoder_path(root)?;
+        let metadata = fs::metadata(&path)?;
+        Some((path, metadata))
+    } else {
+        None
+    };
+    Ok(AudioRevision {
+        source,
+        metadata,
+        decoder,
+    })
+}
 
 struct PreviewDir(PathBuf);
 impl PreviewDir {
@@ -39,10 +91,13 @@ impl Drop for PreviewDir {
     }
 }
 
+fn decoder_path(root: &Path) -> io::Result<PathBuf> {
+    resolve(root, DECODER, true)
+        .map_err(|_| invalid("HCA試聴にはアプリ内のvgmstream-win64/vgmstream-cli.exeが必要です。"))
+}
+
 fn decode_hca(root: &Path, source: &Path) -> io::Result<Vec<u8>> {
-    let decoder = resolve(root, DECODER, true).map_err(|_| {
-        invalid("HCA試聴にはアプリ内のvgmstream-win64/vgmstream-cli.exeが必要です。")
-    })?;
+    let decoder = decoder_path(root)?;
     let directory = PreviewDir::new()?;
     let output = directory.0.join("preview.wav");
     let mut command = Command::new(&decoder);
@@ -123,9 +178,7 @@ pub fn preview(
             ));
         }
         // The explicit packaged decoder must exist even when a previous preview is cached.
-        resolve(root, DECODER, true).map_err(|_| {
-            invalid("HCA試聴にはアプリ内のvgmstream-win64/vgmstream-cli.exeが必要です。")
-        })?;
+        decoder_path(root)?;
         let hash = hash_at(root, path)?;
         if hash == known {
             return Ok((json!({"sha256":hash}), Vec::new()));
@@ -201,6 +254,21 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(missing.contains("vgmstream-cli.exe"));
+        assert!(audio_revision(&directory.0, "effect.hca", false).is_err());
+        assert!(audio_revision(&directory.0, "effect.hca", true).is_err());
+        let decoder = directory.0.join(DECODER);
+        fs::create_dir(decoder.parent().unwrap()).unwrap();
+        fs::write(&decoder, b"synthetic decoder identity").unwrap();
+        let revision = audio_revision(&directory.0, "effect.hca", true).unwrap();
+        let same = audio_revision(&directory.0, "effect.hca", true).unwrap();
+        assert!(revision.matches(&same).unwrap());
+        assert!(audio_revision(&directory.0, "effect.hca", false).is_err());
+        fs::write(&decoder, b"changed decoder identity").unwrap();
+        let changed = audio_revision(&directory.0, "effect.hca", true).unwrap();
+        assert!(!revision.matches(&changed).unwrap());
+        fs::remove_file(&decoder).unwrap();
+        fs::remove_dir(decoder.parent().unwrap()).unwrap();
+        assert!(audio_revision(&directory.0, "effect.hca", true).is_err());
         fs::remove_file(file).unwrap();
     }
 }

@@ -28,7 +28,7 @@ pub fn digest(content: &[u8]) -> String {
     format!("{:x}", Sha256::digest(content))
 }
 
-fn same_revision(a: &fs::Metadata, b: &fs::Metadata) -> io::Result<bool> {
+pub(crate) fn same_revision(a: &fs::Metadata, b: &fs::Metadata) -> io::Result<bool> {
     let unchanged = a.len() == b.len() && a.modified()? == b.modified()?;
     #[cfg(unix)]
     {
