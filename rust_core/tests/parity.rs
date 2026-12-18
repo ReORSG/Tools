@@ -147,6 +147,49 @@ fn strict_inputs() {
     assert_eq!(rows, vec![vec!["a".to_owned(), "b\r\nc".to_owned()]]);
 }
 #[test]
+fn offline_item_icon_column_is_exact_and_rejects_paths() {
+    let kind = masters::Kind::OfflineItem;
+    let rows =
+        masters::parse_csv(kind, b"ID,Name,IconFileName\n5,\"a,b\",item.png\n6,,\n").unwrap();
+    assert!(masters::validate_rows(kind, &rows, &Default::default()).is_ok());
+    for invalid in [
+        "../item.png",
+        "folder/item.png",
+        "folder\\item.png",
+        "https://host/item.png",
+        "item",
+    ] {
+        let rows = vec![vec!["5".into(), "Item".into(), invalid.into()]];
+        assert!(masters::validate_rows(kind, &rows, &Default::default()).is_err());
+    }
+    for raw in [
+        "ID,Name,Description\n5,Item,",
+        "ID,Name,IconFileName,\n5,Item,,",
+        "ID,Name,IconFileName\n5,Item,,",
+    ] {
+        assert!(masters::parse_csv(kind, raw.as_bytes()).is_err());
+    }
+}
+
+#[test]
+fn boss_waves_cannot_produce_multiple_boss_instances() {
+    let mut document = fixture()["quest_random"]["expected"][0].clone();
+    let boss =
+        json!({"id":1000,"multi":[],"drop":{"2":{"probability":1.0,"count":1}},"bosstype":1});
+    document["wave1"]["placement"]["slots"]["1"] = boss.clone();
+    assert!(quest::validate(&document).is_empty());
+    document["wave1"]["placement"]["slots"]["2"] = boss;
+    assert!(quest::validate(&document)
+        .iter()
+        .any(|finding| finding.code == "QUEST_BOSS_COUNT"));
+    document["wave1"]["placement"] = json!({"mode":"auto","min_count":1,"max_count":2,"candidates":[{"id":1000,"drop":{"2":{"probability":1.0,"count":1}},"bosstype":1}]});
+    assert!(quest::validate(&document)
+        .iter()
+        .any(|finding| finding.code == "QUEST_BOSS_COUNT"));
+    document["wave1"]["placement"]["max_count"] = json!(1);
+    assert!(quest::validate(&document).is_empty());
+}
+#[test]
 fn dictionary_grouping() {
     let hash = resource::sha256(b"a");
     let files = vec![
