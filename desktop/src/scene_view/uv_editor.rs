@@ -21,6 +21,8 @@ struct Draft {
     edges: [f64; 4],
     drag: Option<UvDrag>,
     pixel_error: bool,
+    zoom: f32,
+    force_draw: bool,
 }
 
 fn sources(value: &Value, prefix: &str, output: &mut Vec<String>) {
@@ -86,6 +88,8 @@ impl UvEditor {
                         edges: uv.edges(),
                         drag: None,
                         pixel_error: false,
+                        zoom: 1.0,
+                        force_draw: false,
                     })
                 })();
                 match result {
@@ -104,7 +108,23 @@ impl UvEditor {
         let response = egui::Modal::new(egui::Id::new("scene-uv-editor")).show(ui.ctx(), |ui| {
             ui.heading("素材 UV 編集");
             draft.fields(ui);
-            draft.preview(ui);
+            ui.horizontal(|ui| {
+                if ui.button("拡大").clicked() {
+                    draft.zoom = (draft.zoom * 1.5).min(8.0);
+                }
+                if ui.button("縮小").clicked() {
+                    draft.zoom = (draft.zoom / 1.5).max(1.0);
+                }
+                if ui.button("全体表示").clicked() {
+                    draft.zoom = 1.0;
+                }
+                ui.toggle_value(&mut draft.force_draw, "範囲を描き直す");
+            });
+            egui::ScrollArea::both()
+                .max_width(480.0)
+                .max_height(360.0)
+                .show(ui, |ui| draft.preview(ui));
+            draft.crop_preview(ui);
             let valid = !draft.pixel_error
                 && UvRect::new(draft.edges)
                     .and_then(|uv| uv.pixels(draft.size))
@@ -190,7 +210,18 @@ impl Draft {
         let [w, h] = self.size.extent();
         let size = egui::vec2(w as f32, h as f32);
         let fit = (480.0 / size.x).min(360.0 / size.y).min(1.0);
-        let (response, painter) = ui.allocate_painter(size * fit, egui::Sense::click_and_drag());
+        let (response, painter) =
+            ui.allocate_painter(size * fit * self.zoom, egui::Sense::click_and_drag());
+        if response.hovered() && ui.input(|i| i.modifiers.command || i.modifiers.alt) {
+            let scroll = ui.input_mut(|i| {
+                let y = i.smooth_scroll_delta.y;
+                i.smooth_scroll_delta.y = 0.0;
+                y
+            });
+            if scroll != 0.0 {
+                self.zoom = (self.zoom * if scroll > 0.0 { 1.25 } else { 0.8 }).clamp(1.0, 8.0);
+            }
+        }
         painter.image(
             self.texture.id(),
             response.rect,
@@ -221,8 +252,23 @@ impl Draft {
                     );
                 }
             }
+        }
+    }
+
+    fn crop_preview(&self, ui: &mut egui::Ui) {
+        if let Some(uv) = UvRect::new(self.edges)
+            .and_then(|uv| uv.pixels(self.size))
+            .and_then(|rect| rect.normalized(self.size))
+        {
+            let [w, h] = self.size.extent();
+            let [u0, v0, u1, v1] = uv.edges();
             let cropped = egui::vec2(((u1 - u0) * w) as f32, ((v1 - v0) * h) as f32);
             let scale = (240.0 / cropped.x).min(180.0 / cropped.y).min(1.0);
+            ui.label(format!(
+                "切り出し範囲 {} × {} px",
+                cropped.x.round(),
+                cropped.y.round()
+            ));
             ui.add(egui::Image::new((self.texture.id(), cropped * scale)).uv(
                 egui::Rect::from_min_max(
                     egui::pos2(u0 as f32, v0 as f32),
@@ -248,25 +294,30 @@ impl Draft {
             {
                 let point = pointer - response.drag_delta();
                 let start = pixel_at(point);
-                let mode = handle_points(rect)
-                    .iter()
-                    .position(|handle| {
-                        let screen = response.rect.min
-                            + response.rect.size()
-                                * egui::vec2((handle[0] / w) as f32, (handle[1] / h) as f32);
-                        let difference = point - screen;
-                        f64::from(difference.x.abs()) <= HANDLE_TOLERANCE
-                            && f64::from(difference.y.abs()) <= HANDLE_TOLERANCE
-                    })
-                    .unwrap_or_else(|| {
-                        let [x, y] = rect.origin();
-                        let [w, h] = rect.size();
-                        if (x..=x + w).contains(&start[0]) && (y..=y + h).contains(&start[1]) {
-                            MOVE
-                        } else {
-                            DRAW
-                        }
-                    });
+                let mode = if self.force_draw {
+                    DRAW
+                } else {
+                    handle_points(rect)
+                        .iter()
+                        .position(|handle| {
+                            let screen = response.rect.min
+                                + response.rect.size()
+                                    * egui::vec2((handle[0] / w) as f32, (handle[1] / h) as f32);
+                            let difference = point - screen;
+                            f64::from(difference.x.abs()) <= HANDLE_TOLERANCE
+                                && f64::from(difference.y.abs()) <= HANDLE_TOLERANCE
+                        })
+                        .unwrap_or_else(|| {
+                            let [x, y] = rect.origin();
+                            let [w, h] = rect.size();
+                            if (x..=x + w).contains(&start[0]) && (y..=y + h).contains(&start[1]) {
+                                MOVE
+                            } else {
+                                DRAW
+                            }
+                        })
+                };
+                self.force_draw = false;
                 self.drag = Some(UvDrag {
                     texture: self.size,
                     rect,
