@@ -552,3 +552,59 @@ fn background_button_activates_preview_scene_transition() {
     assert_eq!(doc.text, original);
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn scene_editor_draws_animation_in_both_canvases() {
+    let root =
+        std::env::temp_dir().join(format!("tools-native-animation-ui-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::create_dir_all(root.join("assets/ui")).unwrap();
+    fs::create_dir_all(root.join("out/scene")).unwrap();
+    let (_, png) = tools_platform::invoke(
+        &json!({"root":root,"operation":"image_encode","dimensions":[4,4]}),
+        vec![255u8; 64].as_slice(),
+    )
+    .unwrap();
+    fs::write(root.join("assets/ui/test.png"), png).unwrap();
+    let mut value = json!({"version":2,"scene":"sample","assets":{"bgm":{},"se":{},"background":{},"animation":{},"ui":{"image":{"test":{"file":"./assets/ui/test.png","px":0,"py":0,"sx":1,"sy":1,"rotate":0}},"button":{},"toggle button":{},"window":{}}},"asset_order":["ui.image.test"],"critical":[],"prefetch":[]});
+    fs::write(root.join("assets/ui/hero.plist"), r#"<plist><dict><key>frames</key><dict><key>test.png</key><dict><key>body.png</key><dict><key>frame</key><string>{{0,0},{4,4}}</string></dict></dict></dict></dict></plist>"#).unwrap();
+    let export = json!({"config_file_path":[],"config_png_path":["test.png"],"armature_data":[{"name":"hero","bone_data":[{"name":"body","display_data":[{"name":"body.png","plist":"hero.plist"}]}]}],"animation_data":[{"name":"hero","mov_data":[{"name":"idle","dr":60,"lp":true,"mov_bone_data":[{"name":"body","frame_data":[{"fi":0,"dI":0}]}]}]}]});
+    fs::write(root.join("assets/ui/test.ExportJson"), export.to_string()).unwrap();
+    value["assets"]["animation"]["hero"] = json!({"file":"./assets/ui/test.ExportJson","key":"idle","px":100,"py":100,"sx":10,"sy":10,"rotate":0});
+    value["asset_order"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!("animation.hero"));
+    fs::write(
+        root.join("out/scene/sample.json"),
+        serde_json::to_string(&value).unwrap(),
+    )
+    .unwrap();
+    let mut document =
+        Document::open(&root, tools_desktop::Editor::Scene, "out/scene/sample.json").unwrap();
+    let mut editor = SceneEditor::default();
+    let mut status = String::new();
+    let context = egui::Context::default();
+    let output = context.run(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1100.0, 760.0),
+            )),
+            ..Default::default()
+        },
+        |ctx| {
+            egui::CentralPanel::default()
+                .show(ctx, |ui| editor.show(ui, &mut document, &mut status));
+        },
+    );
+    let animation = &editor.animations[&AssetRef::parse("animation.hero").unwrap()].1;
+    let animation_texture = animation.textures().next().unwrap().1;
+    let animation_meshes = output.shapes.iter().filter(|shape| matches!(&shape.shape, egui::Shape::Mesh(mesh) if mesh.texture_id == animation_texture && mesh.indices.len() == 6)).count();
+    assert_eq!(
+        animation_meshes, 2,
+        "both Scene canvases must draw the animation"
+    );
+    assert!(status.is_empty());
+    fs::remove_dir_all(root).unwrap();
+}

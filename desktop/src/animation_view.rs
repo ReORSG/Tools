@@ -33,7 +33,13 @@ fn asset_names(root: &Path) -> Result<Arc<Vec<String>>, String> {
     let assets = path::resolve(root, "assets", false).map_err(|e| e.to_string())?;
     let files = read::list(
         &assets,
-        &[".plist".into(), ".png".into(), ".jpg".into()],
+        &[
+            ".plist".into(),
+            ".png".into(),
+            ".jpg".into(),
+            ".jpeg".into(),
+            ".webp".into(),
+        ],
         250_000,
         64,
     )
@@ -61,6 +67,8 @@ fn referenced_filenames(value: &Value, names: &mut BTreeSet<String>) {
             names.insert(filename.clone());
             names.insert(format!("{filename}.png"));
             names.insert(format!("{filename}.jpg"));
+            names.insert(format!("{filename}.jpeg"));
+            names.insert(format!("{filename}.webp"));
         }
         Value::Array(values) => {
             for value in values {
@@ -70,6 +78,30 @@ fn referenced_filenames(value: &Value, names: &mut BTreeSet<String>) {
         Value::Object(values) => {
             for value in values.values() {
                 referenced_filenames(value, names);
+            }
+        }
+        _ => {}
+    }
+}
+
+// Display and texture metadata can explicitly scope a sprite to an atlas
+// independently of the ExportJson configuration list.
+fn referenced_atlases<'a>(value: &'a Value, names: &mut BTreeSet<&'a str>) {
+    match value {
+        Value::Array(values) => {
+            for value in values {
+                referenced_atlases(value, names);
+            }
+        }
+        Value::Object(fields) => {
+            for (key, value) in fields {
+                if matches!(key.as_str(), "plist" | "plistFile") {
+                    if let Some(name) = value.as_str() {
+                        names.insert(name);
+                    }
+                } else {
+                    referenced_atlases(value, names);
+                }
             }
         }
         _ => {}
@@ -153,11 +185,19 @@ impl Animation {
             .collect();
         let mut frames = Vec::new();
         let mut seen = BTreeSet::new();
-        for atlas in dependencies
+        let mut atlas_paths: Vec<_> = dependencies
             .atlases
             .iter()
             .filter_map(|dependency| dependency.path)
-        {
+            .collect();
+        let mut explicit_atlases = BTreeSet::new();
+        referenced_atlases(document.raw(), &mut explicit_atlases);
+        for reference in explicit_atlases {
+            if let Some(atlas) = catalog.resolve(reference).map_err(|e| format!("{e:?}"))? {
+                atlas_paths.push(atlas);
+            }
+        }
+        for atlas in atlas_paths {
             if !seen.insert(atlas.key().into_owned()) {
                 continue;
             }
@@ -276,15 +316,27 @@ impl Animation {
                         self.emitters.insert(key.clone(), emitter);
                     }
                     let texture = &self.textures[&key];
-                    result.extend(
-                        FrameAnimationPart::from_particle_display(
-                            draw,
-                            &self.emitters[&key],
+                    let tint = scene_logic::animation::particle::owner_tint_bytes(draw.tint);
+                    for particle in draw
+                        .particles(&self.emitters[&key], texture.pixels.size)
+                        .map_err(|e| format!("{e:?}"))?
+                    {
+                        if let Some(part) = FrameAnimationPart::from_particle(
+                            particle,
                             texture.size,
                             texture.id,
-                        )
-                        .map_err(|e| format!("{e:?}"))?,
-                    );
+                            tint,
+                        ) {
+                            // Particle quads use their texture extent centered on the sampled transform.
+                            bounds
+                                .include_transformed(
+                                    scene::centered(texture.size.extent()),
+                                    particle.matrix,
+                                )
+                                .map_err(|e| format!("{e:?}"))?;
+                            result.push(part);
+                        }
+                    }
                     continue;
                 }
                 let binding = resolver
@@ -409,19 +461,19 @@ mod tests {
     use std::fs;
 
     #[test]
-    fn animation_loads_atlas_and_particle_dependencies_from_the_same_config_list() {
+    fn animation_renders_explicit_atlas_and_particle_dependencies() {
         let root =
             std::env::temp_dir().join(format!("tools-mixed-animation-{}", std::process::id()));
         let folder = root.join("assets/animation");
         fs::create_dir_all(&folder).unwrap();
         let (_, png) = tools_platform::invoke(
-            &json!({"root":root,"operation":"image_encode","dimensions":[4,4]}),
-            &[255u8; 64][..],
+            &json!({"root":root,"operation":"image_encode","dimensions":[64,64]}),
+            &[255u8; 64 * 64 * 4][..],
         )
         .unwrap();
         fs::write(folder.join("hero.png"), png).unwrap();
         fs::write(folder.join("hero.plist"), r#"<?xml version="1.0"?><plist version="1.0"><dict>
-            <key>frames</key><dict><key>body.png</key><dict><key>frame</key><string>{{0,0},{4,4}}</string></dict></dict>
+            <key>frames</key><dict><key>body.png</key><dict><key>frame</key><string>{{0,0},{64,64}}</string></dict></dict>
             <key>metadata</key><dict><key>textureFileName</key><string>hero.png</string></dict>
         </dict></plist>"#).unwrap();
         fs::write(folder.join("spark.plist"), r#"<?xml version="1.0"?><plist version="1.0"><dict>
@@ -429,13 +481,13 @@ mod tests {
             <key>textureFileName</key><string>hero.png</string>
         </dict></plist>"#).unwrap();
         let export = json!({
-            "config_file_path":["spark.plist","hero.plist","hero.plist"],
+            "config_file_path":["spark.plist","spark.plist"],
             "config_png_path":["hero.png"],
             "armature_data":[{"name":"hero","bone_data":[{"name":"body","display_data":[
-                {"name":"body.png"},{"name":"spark.plist","displayType":2}
+                {"name":"body.png","plist":"hero.plist"},{"name":"spark.plist","displayType":2}
             ]}]}],
             "animation_data":[{"name":"hero","mov_data":[{"name":"flash","dr":300,
-                "mov_bone_data":[{"name":"body","frame_data":[{"fi":0,"dI":0},{"fi":60,"dI":1}]}]
+                "mov_bone_data":[{"name":"body","frame_data":[{"fi":0,"dI":0,"x":1000},{"fi":60,"dI":1}]}]
             }]}]
         });
         fs::write(folder.join("hero.ExportJson"), export.to_string()).unwrap();
@@ -452,6 +504,37 @@ mod tests {
         let mut next = 0;
         let (sprite, _) = animation.pose(&root, &ctx, 0.0, &mut next).unwrap();
         assert_eq!(sprite.len(), 1);
+        let mut preview = crate::other_views::MotionPreview::default();
+        let _ = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(900.0, 680.0),
+                )),
+                ..Default::default()
+            },
+            |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    preview
+                        .show_asset(
+                            ui,
+                            &root,
+                            json!({"file":"./assets/animation/hero.ExportJson","key":"flash"}),
+                        )
+                        .unwrap();
+                });
+            },
+        );
+        assert!(
+            preview
+                .pixels
+                .as_ref()
+                .unwrap()
+                .rgba
+                .chunks_exact(4)
+                .any(|pixel| pixel[3] != 0),
+            "preview must contain rendered sprite pixels"
+        );
         let (particle, _) = animation.pose(&root, &ctx, 1.5, &mut next).unwrap();
         assert!(
             !particle.is_empty(),

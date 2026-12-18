@@ -1,7 +1,7 @@
 use eframe::egui;
 use scene_logic::{
     document::{FrameAsset, FrameState, SceneDocument},
-    drawing::Surface,
+    drawing::{Rect, Surface},
     edit::AssetRef,
     geometry::Viewport,
 };
@@ -19,6 +19,7 @@ pub struct MotionPreview {
     texture: Option<egui::TextureHandle>,
     time: f64,
     playing: bool,
+    bounds: Option<Rect>,
     pub pixels: Option<tools_desktop::scene::Pixels>,
 }
 impl MotionPreview {
@@ -82,6 +83,8 @@ impl MotionPreview {
             self.root = root.into();
             self.source = source.clone();
             self.time = 0.0;
+            self.bounds = None;
+            self.playing = seconds.is_none();
             self.texture_id = 0;
         }
         if let Some(seconds) = seconds {
@@ -153,7 +156,38 @@ impl MotionPreview {
         let size = egui::vec2(ui.available_width().max(1.0), 260.0);
         let (response, painter) = ui.allocate_painter(size, egui::Sense::hover());
         let dimensions = [f64::from(size.x), f64::from(size.y)];
-        let view = Viewport::show_all(dimensions, [0.0; 4]).ok_or("Invalid motion viewport")?;
+        let view = if parts.is_empty() {
+            Viewport::show_all(dimensions, [0.0; 4]).ok_or("Invalid motion viewport")?
+        } else {
+            let bounds = self.bounds.map_or(bounds, |previous| {
+                let origin =
+                    std::array::from_fn(|axis| previous.origin[axis].min(bounds.origin[axis]));
+                // Accumulate the union of sampled content so framing does not shrink while playing.
+                let size = std::array::from_fn(|axis| {
+                    (previous.origin[axis] + previous.size[axis])
+                        .max(bounds.origin[axis] + bounds.size[axis])
+                        - origin[axis]
+                });
+                Rect { origin, size }
+            });
+            self.bounds = Some(bounds);
+            // Fit the content extent with padding and place its midpoint at the canvas center.
+            let scale = ((dimensions[0] / (bounds.size[0] + 32.0))
+                .min(dimensions[1] / (bounds.size[1] + 32.0)))
+            .min(1.0);
+            let midpoint = std::array::from_fn::<_, 2, _>(|axis| {
+                bounds.origin[axis] + bounds.size[axis] / 2.0
+            });
+            Viewport {
+                scale,
+                center: [
+                    dimensions[0] / 2.0 - midpoint[0] * scale,
+                    dimensions[1] / 2.0 + midpoint[1] * scale,
+                ],
+                origin: [0.0; 2],
+                size: dimensions,
+            }
+        };
         let surface = Surface::from_css(dimensions, f64::from(ui.ctx().pixels_per_point()))
             .ok_or("Invalid motion surface")?;
         let plans = frame.draw_with_resources(
