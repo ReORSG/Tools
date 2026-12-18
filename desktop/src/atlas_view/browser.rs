@@ -1,6 +1,9 @@
 use eframe::egui;
-use scene_logic::asset::PathUse;
+use scene_logic::asset::{AssetPath, PathUse};
 use std::path::{Path, PathBuf};
+
+const LAST_DIRECTORY: &str = "out/.development_tool_suite/viewer_directory.json";
+const MAX_DIRECTORY_BYTES: usize = 4096;
 
 #[derive(Default)]
 pub(super) struct Browser {
@@ -18,6 +21,19 @@ impl Browser {
             self.folder = "assets".into();
             self.filter.clear();
             self.focus = None;
+            match tools_platform::read::read_at(root, LAST_DIRECTORY, MAX_DIRECTORY_BYTES) {
+                Ok(bytes) => {
+                    let folder: String = serde_json::from_slice(&bytes)
+                        .map_err(|error| format!("{LAST_DIRECTORY}: {error}"))?;
+                    if folder == "assets"
+                        || AssetPath::new(&format!("./{folder}"), PathUse::Authoring).is_ok()
+                    {
+                        self.folder = folder;
+                    }
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(format!("{LAST_DIRECTORY}: {error}")),
+            }
         }
         let assets = tools_platform::path::resolve(root, "assets", false)
             .map_err(|error| error.to_string())?;
@@ -166,11 +182,28 @@ impl Browser {
         });
         if let Some(folder) = folder {
             match self.navigate(root, folder) {
-                Ok(()) => self.filter.clear(),
+                Ok(()) => {
+                    self.filter.clear();
+                    if let Err(error) = self.remember_folder(root) {
+                        *status = error;
+                    }
+                }
                 Err(error) => *status = error,
             }
         }
         chosen
+    }
+
+    fn remember_folder(&self, root: &Path) -> Result<(), String> {
+        let bytes = serde_json::to_vec(&self.folder).map_err(|error| error.to_string())?;
+        tools_platform::write::atomic_write(
+            root,
+            LAST_DIRECTORY,
+            &bytes,
+            tools_platform::write::WritePolicy::Recovery,
+        )
+        .map_err(|error| format!("{LAST_DIRECTORY}: {error}"))?;
+        Ok(())
     }
 }
 
@@ -256,6 +289,10 @@ mod tests {
             browser.entries,
             [("deep".into(), true), ("one.plist".into(), false)]
         );
+        let mut reopened = Browser::default();
+        reopened.refresh(&root).unwrap();
+        assert_eq!(reopened.folder, "assets/first");
+        assert_eq!(reopened.entries, browser.entries);
         browser.navigate(&root, "assets/first/deep".into()).unwrap();
         assert_eq!(browser.entries, [("two.ExportJson".into(), false)]);
         browser.refresh(&root).unwrap();
