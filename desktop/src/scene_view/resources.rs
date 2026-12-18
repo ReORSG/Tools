@@ -6,6 +6,7 @@ impl SceneEditor {
             self.labels.clear();
             self.selected = None;
             self.drag_origins.clear();
+            self.drag_start = None;
             self.camera = Default::default();
             self.handles = Default::default();
             self.marquee_start = None;

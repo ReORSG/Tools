@@ -98,6 +98,79 @@ fn scene_editor_uploads_texture_and_draws_shared_plan() {
         "right preview activates independently of the editing canvas"
     );
     assert_eq!(document.text, before);
+    let editing_bounds = output
+        .shapes
+        .iter()
+        .filter_map(|shape| match &shape.shape {
+            egui::Shape::Mesh(mesh) if mesh.texture_id == toggle_texture => {
+                Some(mesh.calc_bounds())
+            }
+            _ => None,
+        })
+        .min_by(|a, b| a.center().x.total_cmp(&b.center().x))
+        .unwrap();
+    let start = editing_bounds.center();
+    let scale = f64::from(editing_bounds.width()) / 80.0;
+    let mut positions = Vec::new();
+    for (dx, dy, button) in [
+        (0.0, 0.0, Some(true)),
+        (45.0, -12.0, None),
+        (65.0, -24.0, None),
+        (90.0, -30.0, Some(false)),
+    ] {
+        let point = start + egui::vec2(dx, dy);
+        let mut events = vec![egui::Event::PointerMoved(point)];
+        if let Some(pressed) = button {
+            events.push(egui::Event::PointerButton {
+                pos: point,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            });
+        }
+        let previous = document.text.clone();
+        let _ = context.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1100.0, 760.0),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ctx| {
+                egui::CentralPanel::default()
+                    .show(ctx, |ui| editor.show(ui, &mut document, &mut status));
+            },
+        );
+        if let Some(previous) = editor.history_previous(previous) {
+            document.remember(previous);
+        }
+        let current: Value = serde_json::from_str(&document.text).unwrap();
+        let record = &current["assets"]["ui"]["toggle button"]["switch"];
+        positions.push((
+            record["px"].as_f64().unwrap(),
+            record["py"].as_f64().unwrap(),
+        ));
+    }
+    assert_eq!(
+        editor.selected.as_ref(),
+        Some(&toggle),
+        "drag selects the asset at the press origin even if the first movement leaves it"
+    );
+    assert!(
+        positions.windows(2).all(|pair| pair[0].0 < pair[1].0),
+        "{positions:?}"
+    );
+    let last = positions.last().unwrap();
+    assert!(
+        (last.0 - (200.0 + 90.0 / scale)).abs() <= 1.0,
+        "{positions:?}"
+    );
+    assert!((last.1 - 30.0 / scale).abs() <= 1.0, "{positions:?}");
+    document.undo();
+    assert_eq!(document.text, before, "one undo restores the whole drag");
+    assert!(!document.can_undo());
     let source = SceneDocument::from_value(value.clone(), None).unwrap();
     let roots = std::collections::BTreeSet::from([AssetRef::parse("ui.image.test").unwrap()]);
     let mut clipboard = clipboard::Clipboard::capture(&source, &roots).unwrap();

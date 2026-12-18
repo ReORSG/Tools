@@ -73,6 +73,7 @@ pub struct SceneEditor {
     clipboard: Option<clipboard::Clipboard>,
     error: String,
     drag_origins: BTreeMap<AssetRef, [f64; 2]>,
+    drag_start: Option<egui::Pos2>,
     dragging: bool,
     history_start: Option<String>,
     scroll: scroll::ScrollState,
@@ -132,6 +133,8 @@ impl SceneEditor {
         self.clipboard = None;
         self.selected_roots.clear();
         self.history_start = None;
+        self.drag_start = None;
+        self.drag_origins.clear();
         self.dragging = false;
     }
     pub fn history_previous(&mut self, previous: String) -> Option<String> {
@@ -188,6 +191,8 @@ impl SceneEditor {
             }
             self.selected_roots.clear();
             self.history_start = None;
+            self.drag_start = None;
+            self.drag_origins.clear();
             self.destination = None;
             self.preview_origin = Some(origin);
         }
@@ -847,6 +852,7 @@ impl SceneEditor {
             .unwrap_or_default();
         if handle_active {
             self.drag_origins.clear();
+            self.drag_start = None;
         }
         self.dragging = handle_active && ui.input(|input| input.pointer.primary_down());
         if !handle_active
@@ -855,7 +861,14 @@ impl SceneEditor {
                 || response.secondary_clicked())
             && let Some(point) = response.interact_pointer_pos()
         {
-            let local = point - response.rect.min;
+            let starting_drag = response.drag_started_by(egui::PointerButton::Primary);
+            let start = if starting_drag {
+                ui.input(|input| input.pointer.press_origin())
+                    .unwrap_or(point)
+            } else {
+                point
+            };
+            let local = start - response.rect.min;
             let hit = frame
                 .frontmost_visual_path(view, &[[f64::from(local.x), f64::from(local.y)]])
                 .cloned();
@@ -863,8 +876,9 @@ impl SceneEditor {
                 && response.drag_started_by(egui::PointerButton::Primary)
                 && ui.input(|input| input.modifiers.shift)
             {
-                self.marquee_start = Some(point - response.drag_delta());
+                self.marquee_start = Some(start);
                 self.drag_origins.clear();
+                self.drag_start = None;
             } else {
                 let preserve = (response.secondary_clicked() || response.drag_started())
                     && hit
@@ -887,6 +901,7 @@ impl SceneEditor {
                     }
                 }
                 self.drag_origins.clear();
+                self.drag_start = starting_drag.then_some(start);
                 let mut targets = self.selected_roots.clone();
                 if let Some(reference) = &self.selected {
                     targets.insert(reference.clone());
@@ -1244,12 +1259,17 @@ impl SceneEditor {
             });
         }
         if !handle_active
-            && response.dragged_by(egui::PointerButton::Primary)
+            && (response.dragged_by(egui::PointerButton::Primary)
+                || response.drag_stopped_by(egui::PointerButton::Primary))
             && !self.drag_origins.is_empty()
+            && let Some(start) = self.drag_start
+            && let Some(point) = response
+                .interact_pointer_pos()
+                .or_else(|| ui.input(|input| input.pointer.interact_pos()))
         {
-            self.dragging = true;
-            let delta = response.drag_delta();
-            // Scene displacement = CSS movement / viewport scale, with the upward Y axis.
+            self.dragging = !response.drag_stopped_by(egui::PointerButton::Primary);
+            let delta = point - start;
+            // Scene displacement = total CSS movement from the press origin / viewport scale, with the upward Y axis.
             let mut delta = [
                 f64::from(delta.x) / view.scale,
                 -f64::from(delta.y) / view.scale,
@@ -1263,7 +1283,7 @@ impl SceneEditor {
                     .layers
                     .iter()
                     .filter(|peer| {
-                        *peer != reference
+                        !self.drag_origins.contains_key(*peer)
                             && visible.contains(peer.as_str())
                             && prepared.layout.nodes[*peer].owner.is_none()
                     })
@@ -1320,6 +1340,10 @@ impl SceneEditor {
                 }
                 Err(error) => *status = error,
             }
+        }
+        if !ui.input(|input| input.pointer.primary_down()) {
+            self.drag_start = None;
+            self.drag_origins.clear();
         }
         right.horizontal(|ui| {
             ui.strong("プレビュー");

@@ -81,7 +81,9 @@ impl Handles {
         if response.drag_started_by(egui::PointerButton::Primary)
             && let Some(point) = response.interact_pointer_pos()
         {
-            let start = point - response.drag_delta();
+            let start = ui
+                .input(|input| input.pointer.press_origin())
+                .unwrap_or(point);
             let fit = (f64::from(response.rect.width()) / scene_logic::geometry::SCENE_WIDTH)
                 .min(f64::from(response.rect.height()) / scene_logic::geometry::SCENE_HEIGHT);
             let radius = (14.0 * fit) as f32;
@@ -117,8 +119,12 @@ impl Handles {
             .as_ref()
             .is_some_and(|(selected, _, _)| selected == reference);
         if active
+            && (response.dragged_by(egui::PointerButton::Primary)
+                || response.drag_stopped_by(egui::PointerButton::Primary))
             && let Some((_, drag, mode)) = self.drag.as_ref()
-            && let Some(point) = response.interact_pointer_pos()
+            && let Some(point) = response
+                .interact_pointer_pos()
+                .or_else(|| ui.input(|input| input.pointer.interact_pos()))
         {
             let shift = ui.input(|input| input.modifiers.shift);
             match mode {
