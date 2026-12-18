@@ -495,6 +495,9 @@ def validate_quest(document: Any) -> list[Finding]:
         for wave in waves:
             p = document[wave]['placement']
             enemies = p['slots'].values() if p['mode'] == 'fixed' else p['candidates']
+            bosses = sum(e['bosstype'] > 0 for e in enemies)
+            if (p['mode'] == 'fixed' and bosses > 1) or (p['mode'] == 'auto' and bosses and p['max_count'] > 1):
+                findings.append(_finding("QUEST_BOSS_COUNT", f"/{wave}/placement", "Boss count must be at most one per Wave", wave=wave))
             chests = sum(statuses[str(e['id'])]['objecttype'] in (1, 2) for e in enemies)
             if (p['mode'] == 'fixed' and chests > 1) or (p['mode'] == 'auto' and chests and p['max_count'] > 1):
                 findings.append(_finding("QUEST_CHEST_COUNT", f"/{wave}/placement", "宝箱は固定配置で主配置1体以下、自動配置で宝箱候補がある場合はmax_count=1です。", wave=wave))

@@ -614,6 +614,20 @@ pub fn validate(doc: &Value) -> Vec<Finding> {
     if out.is_empty() {
         for w in &waves {
             let p = &doc[w]["placement"];
+            let bosses = enemies(&doc[w])
+                .into_iter()
+                .filter(|(_, enemy)| enemy["bosstype"].as_u64().is_some_and(|kind| kind > 0))
+                .count();
+            if (p["mode"] == "fixed" && bosses > 1)
+                || (p["mode"] == "auto" && bosses > 0 && p["max_count"].as_u64().unwrap_or(0) > 1)
+            {
+                finding(
+                    &mut out,
+                    "QUEST_BOSS_COUNT",
+                    format!("/{w}/placement"),
+                    "Boss count must be at most one per Wave",
+                );
+            }
             let chests = enemies(&doc[w])
                 .into_iter()
                 .filter(|(_, e)| {

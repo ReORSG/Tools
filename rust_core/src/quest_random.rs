@@ -343,6 +343,9 @@ fn prepare_inner(
     } else {
         0
     };
+    if verify && bosstype > 0 && count.1 > 1 {
+        return Err("Boss count must be at most one per Wave".into());
+    }
     if verify && objecttype != 0 && count.1 > 1 {
         return Err("宝箱は最大1体です".into());
     }
