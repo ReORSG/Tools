@@ -176,7 +176,7 @@ pub fn export(root: &Path, destination: &Path, options: &Options) -> Result<usiz
     Ok(plan.outputs.len())
 }
 
-/// Export authored Scenes at their public GameAssets paths, independently of their editing folders.
+/// Export authored Scenes at their public GameAssets paths, preserving classification folders.
 pub fn export_scenes(root: &Path, destination: &Path) -> Result<usize, String> {
     let _scene_lock = write::lock_scene_catalogue(root).map_err(|e| e.to_string())?;
     let catalogue = crate::scene_catalog::catalogue(root, None)?;

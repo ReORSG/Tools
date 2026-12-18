@@ -106,7 +106,7 @@ impl SceneFiles {
                 ui.heading("シーンの名前変更・移動");
                 ui.label("シーン名（ファイル名と共通）");
                 ui.text_edit_singleline(name);
-                ui.label("フォルダー（空欄はルート、新規フォルダーも指定可能）");
+                ui.label("フォルダー（小文字英数字・_、空欄はルート）");
                 ui.horizontal(|ui| {
                     ui.text_edit_singleline(folder);
                     egui::ComboBox::from_id_salt("relocate-folder")

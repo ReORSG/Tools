@@ -113,6 +113,25 @@ fn scene_material_validation_and_save_use_the_same_resource_geometry() {
         root.join("out/scene/sample.json.20261218_130001.00.bak")
             .exists()
     );
+    document
+        .relocate_scene("battle/guild", "renamed", "20261218_130002")
+        .unwrap();
+    assert_eq!(document.file, "out/scene/battle/guild/renamed.json");
+    assert_eq!(
+        tools_desktop::scene_catalog::resolve(&root, "renamed").unwrap(),
+        document.file
+    );
+    let destination = root.join("scenes.zip");
+    assert_eq!(
+        tools_desktop::publication::export_scenes(&root, &destination).unwrap(),
+        1
+    );
+    let archive = zip::ZipArchive::new(fs::File::open(destination).unwrap()).unwrap();
+    assert_eq!(
+        archive.file_names().collect::<Vec<_>>(),
+        ["scene/battle/guild/renamed.json"]
+    );
+    drop(archive);
     fs::remove_dir_all(root).unwrap();
 }
 

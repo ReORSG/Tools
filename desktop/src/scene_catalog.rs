@@ -3,20 +3,7 @@ use std::{collections::BTreeMap, path::Path};
 use tools_platform::path;
 
 pub fn name(file: &str) -> Option<&str> {
-    let relative = file.strip_prefix("out/scene/")?;
-    let (directory, file) = relative.rsplit_once('/').unwrap_or(("", relative));
-    if relative.contains('/')
-        && directory.split('/').any(|part| {
-            part.is_empty()
-                || !part
-                    .bytes()
-                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_')
-        })
-    {
-        return None;
-    }
-    let name = file.strip_suffix(".json")?;
-    SceneName::new(name).map(SceneName::as_str)
+    scene_logic::index::scene_relative_name(file.strip_prefix("out/scene/")?).map(SceneName::as_str)
 }
 
 pub fn destination(folder: &str, scene: &str) -> Result<String, String> {
