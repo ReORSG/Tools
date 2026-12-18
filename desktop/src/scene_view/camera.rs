@@ -84,6 +84,15 @@ impl Camera {
         });
     }
 
+    pub(super) fn spawn_position(&self, position: [f64; 2]) -> [f64; 2] {
+        let step = if self.snap { self.step } else { 1.0 };
+        // New placement = nearest grid coordinate, clamped to the Scene extent.
+        std::array::from_fn(|axis| {
+            let half = [SCENE_WIDTH, SCENE_HEIGHT][axis] / 2.0;
+            (tools_core::editor_snap::round_editor(position[axis] / step) * step).clamp(-half, half)
+        })
+    }
+
     pub(super) fn snap_position(
         &self,
         position: [f64; 2],

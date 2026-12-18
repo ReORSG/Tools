@@ -94,6 +94,10 @@ pub struct SceneEditor {
     create_path: String,
     create_key: String,
     create_kind: usize,
+    create_mode: creation::Mode,
+    create_group: String,
+    create_count: u64,
+    create_initial: u64,
     create_sprite: String,
     create_picker: material_picker::MaterialPicker,
     add_open: bool,
@@ -292,6 +296,7 @@ impl SceneEditor {
                         .clicked()
                     {
                         self.create_position = None;
+                        self.create_mode = creation::Mode::Normal;
                         self.add_open = true;
                     }
                     if ui
@@ -1380,9 +1385,25 @@ impl SceneEditor {
         response.context_menu(|ui| {
             use scene_logic::edit::Kind;
             ui.menu_button("素材を追加", |ui| {
-                for (index, (_, kind)) in creation::KINDS.iter().enumerate() {
-                    if ui.button(kind_label(*kind)).clicked() {
+                use creation::Mode;
+                for (label, index, mode) in [
+                    ("画像を配置", 0, Mode::Normal),
+                    ("画像をUVで配置", 0, Mode::Uv),
+                    ("画像を等角投影で配置", 0, Mode::Isometric),
+                    ("ボタンを配置", 1, Mode::Normal),
+                    ("ボタンをUVで配置", 1, Mode::Uv),
+                    ("トグルを配置", 2, Mode::Normal),
+                    ("トグルをUVで配置", 2, Mode::Uv),
+                    ("スライス画像を配置", 3, Mode::Normal),
+                    ("アニメーションを配置", 4, Mode::Normal),
+                    ("排他トグルを配置（個数指定）", 2, Mode::Exclusive),
+                    ("BGMを登録", 6, Mode::Normal),
+                    ("SEを登録", 7, Mode::Normal),
+                ] {
+                    if ui.button(label).clicked() {
                         self.create_kind = index;
+                        self.create_mode = mode;
+                        self.create_group.clear();
                         self.create_path.clear();
                         self.create_name.clear();
                         self.create_key.clear();
@@ -1392,6 +1413,16 @@ impl SceneEditor {
                     }
                 }
             });
+            if ui.button("背景を設定").clicked() {
+                self.create_kind = 5;
+                self.create_mode = creation::Mode::Normal;
+                self.create_path.clear();
+                self.create_name.clear();
+                self.create_key.clear();
+                self.create_sprite.clear();
+                self.add_open = true;
+                ui.close_menu();
+            }
             if ui
                 .add_enabled(
                     scene.assets.background.contains_key("main"),

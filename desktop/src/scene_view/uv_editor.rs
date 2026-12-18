@@ -39,6 +39,9 @@ fn sources(value: &Value, prefix: &str, output: &mut Vec<String>) {
 }
 
 impl UvEditor {
+    pub(super) fn request_first(&mut self, record: &Value, optional_uv: bool) {
+        self.open_requested = Self::paths(record, optional_uv).into_iter().next();
+    }
     pub(super) fn request_menu(&mut self, ui: &mut egui::Ui, record: &Value, optional_uv: bool) {
         for path in Self::paths(record, optional_uv) {
             let label = if path.is_empty() {
