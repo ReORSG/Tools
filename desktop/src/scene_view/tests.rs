@@ -328,3 +328,101 @@ fn scene_editor_uploads_texture_and_draws_shared_plan() {
     );
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn background_button_activates_preview_scene_transition() {
+    let root = std::env::temp_dir().join(format!("tools-background-action-{}", std::process::id()));
+    fs::create_dir_all(root.join("assets/ui")).unwrap();
+    fs::create_dir_all(root.join("out/scene")).unwrap();
+    let (_, png) = tools_platform::invoke(
+        &json!({"root":root,"operation":"image_encode","dimensions":[4,4]}),
+        &[255u8; 64][..],
+    )
+    .unwrap();
+    fs::write(root.join("assets/ui/background.png"), png).unwrap();
+    let value = json!({"version":2,"scene":"sample","assets":{"bgm":{},"se":{},"background":{"main":{"file":"./assets/ui/background.png","button":{"transition":{"mode":"normal","scene":"next"}}}},"animation":{},"ui":{"image":{},"button":{},"toggle button":{},"window":{}}},"asset_order":[],"critical":[],"prefetch":[]});
+    fs::write(root.join("out/scene/sample.json"), value.to_string()).unwrap();
+    let mut next = value;
+    next["scene"] = json!("next");
+    next["assets"]["background"]["main"]
+        .as_object_mut()
+        .unwrap()
+        .shift_remove("button");
+    fs::write(root.join("out/scene/next.json"), next.to_string()).unwrap();
+    let mut doc =
+        Document::open(&root, tools_desktop::Editor::Scene, "out/scene/sample.json").unwrap();
+    let original = doc.text.clone();
+    let mut editor = SceneEditor {
+        preview: true,
+        ..Default::default()
+    };
+    let context = egui::Context::default();
+    let mut status = String::new();
+    let screen = Some(egui::Rect::from_min_size(
+        egui::Pos2::ZERO,
+        egui::vec2(1000.0, 700.0),
+    ));
+    let output = context.run(
+        egui::RawInput {
+            screen_rect: screen,
+            ..Default::default()
+        },
+        |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| editor.show(ui, &mut doc, &mut status));
+        },
+    );
+    let background = AssetRef::parse("background.main").unwrap();
+    let texture = editor.assets[&background].texture.id();
+    let center = output
+        .shapes
+        .iter()
+        .find_map(|shape| match &shape.shape {
+            egui::Shape::Mesh(mesh) if mesh.texture_id == texture => {
+                Some(mesh.calc_bounds().center())
+            }
+            _ => None,
+        })
+        .unwrap();
+    for pressed in [true, false] {
+        let _ = context.run(
+            egui::RawInput {
+                screen_rect: screen,
+                events: vec![
+                    egui::Event::PointerMoved(center),
+                    egui::Event::PointerButton {
+                        pos: center,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ],
+                ..Default::default()
+            },
+            |ctx| {
+                egui::CentralPanel::default()
+                    .show(ctx, |ui| editor.show(ui, &mut doc, &mut status));
+            },
+        );
+    }
+    assert!(
+        editor.pending_scene.is_some(),
+        "background click did not request transition: {status}"
+    );
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while editor.pending_scene.is_some() && std::time::Instant::now() < deadline {
+        let _ = context.run(
+            egui::RawInput {
+                screen_rect: screen,
+                ..Default::default()
+            },
+            |ctx| {
+                egui::CentralPanel::default()
+                    .show(ctx, |ui| editor.show(ui, &mut doc, &mut status));
+            },
+        );
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_eq!(editor.file, "out/scene/next.json");
+    assert_eq!(doc.text, original);
+    fs::remove_dir_all(root).unwrap();
+}

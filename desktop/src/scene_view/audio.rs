@@ -284,13 +284,22 @@ impl AudioPanel {
         layout: &SceneLayout<'_, Value>,
         reference: &AssetRef,
     ) {
-        let (bindings, _) = AudioBindings::inspect_layout(layout);
         if let Some(node) = layout.nodes.get(reference) {
-            match bindings.attached_effect(node.data) {
-                Ok(Some(track)) => self.request(root, track.path.relative(), false),
-                Ok(None) => {}
-                Err(error) => self.message = format!("Invalid sound effect: {error:?}"),
-            }
+            self.effect_record(root, layout, node.data);
+        }
+    }
+
+    pub(super) fn effect_record(
+        &mut self,
+        root: &Path,
+        layout: &SceneLayout<'_, Value>,
+        record: &Value,
+    ) {
+        let (bindings, _) = AudioBindings::inspect_layout(layout);
+        match bindings.attached_effect(record) {
+            Ok(Some(track)) => self.request(root, track.path.relative(), false),
+            Ok(None) => {}
+            Err(error) => self.message = format!("Invalid sound effect: {error:?}"),
         }
     }
 }

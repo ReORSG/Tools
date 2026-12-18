@@ -1,4 +1,5 @@
 mod audio;
+mod background_editor;
 mod camera;
 mod clipboard;
 mod conversion;
@@ -63,6 +64,7 @@ pub struct SceneEditor {
     layer_focus: Option<egui::Id>,
     rename_open: bool,
     audio: audio::AudioPanel,
+    background_editor: background_editor::BackgroundEditor,
     source: String,
     file: String,
     root: std::path::PathBuf,
@@ -119,6 +121,7 @@ pub struct SceneEditor {
 impl SceneEditor {
     pub fn stop_audio(&mut self) {
         self.uv_editor = Default::default();
+        self.background_editor = Default::default();
         self.transition_editor = Default::default();
         self.text_editor = Default::default();
         self.event_editor = Default::default();
@@ -151,6 +154,7 @@ impl SceneEditor {
     }
     pub fn modal_open(&self) -> bool {
         self.uv_editor.active()
+            || self.background_editor.active()
             || self.transition_editor.active()
             || self.text_editor.active()
             || self.event_editor.active()
@@ -172,6 +176,7 @@ impl SceneEditor {
         let origin = (document.root().to_owned(), document.file.clone());
         if self.preview_origin.as_ref() != Some(&origin) {
             self.uv_editor = Default::default();
+            self.background_editor = Default::default();
             self.transition_editor = Default::default();
             self.text_editor = Default::default();
             self.event_editor = Default::default();
@@ -327,6 +332,17 @@ impl SceneEditor {
                     Err(error) => *status = error.to_string(),
                 };
                 self.add_open = false;
+                return;
+            }
+            if !destination
+                && self
+                    .background_editor
+                    .show(ui, document.root(), &scene, &mut value, status)
+            {
+                match serde_json::to_string_pretty(&value) {
+                    Ok(text) => document.text = text,
+                    Err(error) => *status = error.to_string(),
+                }
                 return;
             }
             let mut grouped = None;
@@ -761,17 +777,43 @@ impl SceneEditor {
                             .collect::<Vec<_>>()
                     })
                     .unwrap_or_default();
+                let background = point.and_then(|point| {
+                    let local = point - response.rect.min;
+                    let position = [f64::from(local.x), f64::from(local.y)];
+                    let within = (0..2).all(|axis| {
+                        (view.origin[axis]..view.origin[axis] + view.size[axis])
+                            .contains(&position[axis])
+                    });
+                    let reference = AssetRef::parse("background.main")?;
+                    (within
+                        && scene
+                            .assets
+                            .background
+                            .get("main")
+                            .is_some_and(|record| record.get("button").is_some()))
+                    .then_some(reference)
+                });
+                let background_target = background
+                    .clone()
+                    .map(scene_logic::input::Target::Background);
                 let top = hits
                     .iter()
                     .rev()
                     .find(|hit| hit.enabled)
-                    .map(|hit| &hit.target);
+                    .map(|hit| &hit.target)
+                    .or({
+                        if hits.is_empty() {
+                            background_target.as_ref()
+                        } else {
+                            None
+                        }
+                    });
                 if response.hovered() && ui.input(|input| input.pointer.primary_pressed()) {
                     self.pointer.press(
                         context,
                         0,
                         &hits,
-                        None,
+                        background,
                         scene_logic::input::HitSelection::Frontmost,
                     );
                 }
@@ -852,7 +894,44 @@ impl SceneEditor {
                                     );
                                 }
                             }
-                            _ => {}
+                            scene_logic::input::Target::Background(reference) => {
+                                let button = &prepared.layout.nodes[&reference].data["button"];
+                                self.audio
+                                    .effect_record(document.root(), &prepared.layout, button);
+                                if let Some(transition) = button.get("transition") {
+                                    let next =
+                                        scene_logic::document::TransitionBinding::parse(transition)
+                                            .map_err(|error| format!("{error:?}"))
+                                            .and_then(|binding| {
+                                                binding
+                                                    .as_transition()
+                                                    .resolve(|condition| {
+                                                        Some(condition == self.preview_condition)
+                                                    })
+                                                    .map(|name| {
+                                                        name.map(|name| name.as_str().to_owned())
+                                                    })
+                                                    .map_err(|error| format!("{error:?}"))
+                                            });
+                                    match next {
+                                        Ok(Some(name)) => {
+                                            if let Some(name) =
+                                                scene_logic::transition::SceneName::new(&name)
+                                            {
+                                                self.pending_scene = Some(Self::request_scene(
+                                                    ui.ctx(),
+                                                    document.root(),
+                                                    name,
+                                                    Self::texture_pool(&self.assets),
+                                                ));
+                                                ui.ctx().request_repaint();
+                                            }
+                                        }
+                                        Ok(None) => {}
+                                        Err(error) => *status = error,
+                                    }
+                                }
+                            }
                         }
                     }
                 } else if self.pointer.active_press().is_some() {
@@ -1303,6 +1382,16 @@ impl SceneEditor {
                     }
                 }
             });
+            if ui
+                .add_enabled(
+                    scene.assets.background.contains_key("main"),
+                    egui::Button::new("背景全体ボタン"),
+                )
+                .clicked()
+            {
+                self.background_editor.request_open();
+                ui.close_menu();
+            }
             if ui
                 .add_enabled(self.clipboard.is_some(), egui::Button::new("貼り付け"))
                 .clicked()
