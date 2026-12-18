@@ -50,18 +50,28 @@ fn scene_editor_uploads_texture_and_draws_shared_plan() {
     let texture = asset.texture.id();
     let image_meshes=output.shapes.iter().filter(|shape|matches!(&shape.shape,egui::Shape::Mesh(mesh) if mesh.texture_id==texture&&mesh.indices.len()==6)).count();
     assert_eq!(
-        image_meshes, 2,
+        image_meshes, 4,
         "edit canvas and live preview both draw the shared image"
     );
     assert!(status.is_empty());
     assert!(!document.dirty());
     let toggle = AssetRef::parse("ui.toggle button.switch").unwrap();
     let toggle_texture = editor.assets[&toggle].texture.id();
+    assert_eq!(
+        texture, toggle_texture,
+        "same source shares the GPU texture"
+    );
+    assert!(std::sync::Arc::ptr_eq(
+        &asset.image.pixels.rgba,
+        &editor.assets[&toggle].image.pixels.rgba
+    ));
     let preview_point = output
         .shapes
         .iter()
         .filter_map(|shape| match &shape.shape {
-            egui::Shape::Mesh(mesh) if mesh.texture_id == toggle_texture => {
+            egui::Shape::Mesh(mesh)
+                if mesh.texture_id == toggle_texture && mesh.calc_bounds().width() > 10.0 =>
+            {
                 Some(mesh.calc_bounds().center())
             }
             _ => None,
@@ -102,7 +112,9 @@ fn scene_editor_uploads_texture_and_draws_shared_plan() {
         .shapes
         .iter()
         .filter_map(|shape| match &shape.shape {
-            egui::Shape::Mesh(mesh) if mesh.texture_id == toggle_texture => {
+            egui::Shape::Mesh(mesh)
+                if mesh.texture_id == toggle_texture && mesh.calc_bounds().width() > 10.0 =>
+            {
                 Some(mesh.calc_bounds())
             }
             _ => None,
@@ -229,19 +241,36 @@ fn scene_editor_uploads_texture_and_draws_shared_plan() {
     next["scene"] = json!("next");
     fs::write(root.join("out/scene/next.json"), next.to_string()).unwrap();
     let original = document.text.clone();
+    let original_pixels = editor.assets[&toggle].image.pixels.rgba.clone();
     editor.preview = true;
-    editor.destination = Some(
-        navigation::load(
-            &root,
-            scene_logic::transition::SceneName::new("next").unwrap(),
-        )
-        .unwrap(),
-    );
-    editor.entering_preview_scene = true;
+    editor.pending_scene = Some(SceneEditor::request_scene(
+        &context,
+        &root,
+        scene_logic::transition::SceneName::new("next").unwrap(),
+        SceneEditor::texture_pool(&editor.assets),
+    ));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while editor.pending_scene.is_some() && std::time::Instant::now() < deadline {
+        let _ = context.run(egui::RawInput::default(), |ctx| {
+            egui::CentralPanel::default()
+                .show(ctx, |ui| editor.show(ui, &mut document, &mut status));
+        });
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(editor.pending_scene.is_none());
+    assert!(std::sync::Arc::ptr_eq(
+        &editor.assets[&toggle].image.pixels.rgba,
+        &original_pixels
+    ));
     let _ = context.run(egui::RawInput::default(), |ctx| {
         egui::CentralPanel::default().show(ctx, |ui| editor.show(ui, &mut document, &mut status));
     });
     assert_eq!(editor.file, "out/scene/next.json");
+    assert_eq!(
+        editor.assets[&toggle].texture.id(),
+        toggle_texture,
+        "scene transition reuses the GPU texture"
+    );
     assert_eq!(document.text, original);
     assert!(!document.dirty());
     assert!(

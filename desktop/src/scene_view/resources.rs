@@ -1,9 +1,35 @@
 use super::*;
+pub(super) type TexturePool = BTreeMap<usize, (scene::Pixels, egui::TextureHandle)>;
 impl SceneEditor {
-    pub(super) fn reload(&mut self, ui: &egui::Ui, doc: &Document, scene: &SceneDocument) {
+    pub(super) fn texture_pool(assets: &BTreeMap<AssetRef, Ready>) -> TexturePool {
+        let mut textures = BTreeMap::new();
+        for ready in assets.values() {
+            textures.insert(
+                std::sync::Arc::as_ptr(&ready.image.pixels.rgba) as usize,
+                (ready.image.pixels.clone(), ready.texture.clone()),
+            );
+            if let Some((image, texture)) = &ready.alternate {
+                textures.insert(
+                    std::sync::Arc::as_ptr(&image.pixels.rgba) as usize,
+                    (image.pixels.clone(), texture.clone()),
+                );
+            }
+        }
+        textures
+    }
+    pub(super) fn reload(
+        &mut self,
+        ctx: &egui::Context,
+        doc: &Document,
+        scene: &SceneDocument,
+        mut textures: TexturePool,
+    ) {
         if self.file != doc.file || self.root != doc.root() {
             self.assets.clear();
+            self.gpu_texture = Default::default();
+            self.preview_gpu_texture = Default::default();
             self.labels.clear();
+            self.label_keys.clear();
             self.selected = None;
             self.drag_origins.clear();
             self.drag_start = None;
@@ -13,7 +39,7 @@ impl SceneEditor {
             self.scroll = Default::default();
             self.animations.clear();
             self.next_animation_texture = scene_logic::text::MAX_SCENE_LABELS as u32 + 1000;
-            self.animation_started = ui.input(|input| input.time);
+            self.animation_started = ctx.input(|input| input.time);
         }
         self.error.clear();
         self.source.clone_from(&doc.text);
@@ -26,6 +52,7 @@ impl SceneEditor {
             .retain(|reference, _| layout.nodes.contains_key(reference));
         self.animations
             .retain(|reference, _| layout.nodes.contains_key(reference));
+        textures.extend(Self::texture_pool(&self.assets));
         for (index, (reference, node)) in layout.nodes.iter().enumerate() {
             let mut key = node.data.clone();
             if let Some(fields) = key.as_object_mut() {
@@ -75,12 +102,7 @@ impl SceneEditor {
             }
             match scene::resolve_visual(doc.root(), reference.parts().0, &primary, index as u32) {
                 Ok(Some(image)) => {
-                    let size = image.pixels.size.map(|n| n as usize);
-                    let texture = ui.ctx().load_texture(
-                        reference.as_str(),
-                        egui::ColorImage::from_rgba_unmultiplied(size, &image.pixels.rgba),
-                        egui::TextureOptions::LINEAR,
-                    );
+                    let texture = shared_texture(ctx, &mut textures, &image.pixels);
 
                     let alternate = match scene::alternate_visual(
                         doc.root(),
@@ -89,14 +111,7 @@ impl SceneEditor {
                         index as u32,
                     ) {
                         Ok(Some(image)) => {
-                            let texture = ui.ctx().load_texture(
-                                reference.as_str(),
-                                egui::ColorImage::from_rgba_unmultiplied(
-                                    image.pixels.size.map(|n| n as usize),
-                                    &image.pixels.rgba,
-                                ),
-                                egui::TextureOptions::LINEAR,
-                            );
+                            let texture = shared_texture(ctx, &mut textures, &image.pixels);
 
                             Some((image, texture))
                         }
@@ -128,14 +143,39 @@ impl SceneEditor {
 
     pub(super) fn reload_labels(
         &mut self,
-        ui: &egui::Ui,
+        ctx: &egui::Context,
         doc: &Document,
         prepared: &scene_logic::document::PreparedDocument<'_>,
     ) {
-        self.labels.clear();
+        let mut previous = std::mem::take(&mut self.labels);
+        let mut keys = std::mem::take(&mut self.label_keys);
         let mut id = prepared.layout.nodes.len() as u32;
         let mut budget = scene_logic::text::RasterBudget::default();
         for (reference, labels) in &prepared.labels {
+            let key = prepared.layout.nodes[reference].data["texts"].clone();
+            if keys.remove(reference).as_ref() == Some(&key)
+                && let Some(mut cached) = previous.remove(reference)
+                && cached.iter().all(Option::is_some)
+            {
+                let mut next_budget =
+                    scene_logic::text::RasterBudget::from_reserved_pixels(budget.reserved_pixels())
+                        .unwrap();
+                if cached
+                    .iter()
+                    .flatten()
+                    .all(|(frame, _, _)| next_budget.reserve(frame.raster).is_ok())
+                {
+                    for (frame, _, _) in cached.iter_mut().flatten() {
+                        frame.texture = id;
+                        id += 1;
+                    }
+                    budget = next_budget;
+                    self.labels.insert(reference.clone(), cached);
+                    self.label_keys.insert(reference.clone(), key);
+                    continue;
+                }
+            }
+            self.label_keys.insert(reference.clone(), key);
             let mut ready = Vec::new();
             for label in labels {
                 let result =
@@ -145,7 +185,7 @@ impl SceneEditor {
                     });
                 match result {
                     Ok((raster, pixels)) => {
-                        let texture = ui.ctx().load_texture(
+                        let texture = ctx.load_texture(
                             reference.as_str(),
                             egui::ColorImage::from_rgba_unmultiplied(
                                 pixels.size.map(|n| n as usize),
@@ -172,5 +212,118 @@ impl SceneEditor {
             }
             self.labels.insert(reference.clone(), ready);
         }
+    }
+}
+
+fn shared_texture(
+    ctx: &egui::Context,
+    textures: &mut TexturePool,
+    pixels: &scene::Pixels,
+) -> egui::TextureHandle {
+    let key = std::sync::Arc::as_ptr(&pixels.rgba) as usize;
+    textures
+        .entry(key)
+        .or_insert_with(|| {
+            (
+                pixels.clone(),
+                ctx.load_texture(
+                    "scene-image",
+                    egui::ColorImage::from_rgba_unmultiplied(
+                        pixels.size.map(|n| n as usize),
+                        &pixels.rgba,
+                    ),
+                    egui::TextureOptions::LINEAR,
+                ),
+            )
+        })
+        .1
+        .clone()
+}
+
+pub(super) struct LoadedScene {
+    document: Document,
+    assets: BTreeMap<AssetRef, Ready>,
+    labels: BTreeMap<AssetRef, Vec<Option<LabelTexture>>>,
+    label_keys: BTreeMap<AssetRef, Value>,
+    animations: BTreeMap<AssetRef, (Value, crate::animation_view::Animation)>,
+    error: String,
+    next_animation_texture: u32,
+}
+
+impl SceneEditor {
+    pub(super) fn request_scene(
+        ctx: &egui::Context,
+        root: &std::path::Path,
+        name: scene_logic::transition::SceneName<'_>,
+        textures: TexturePool,
+    ) -> std::sync::mpsc::Receiver<Result<LoadedScene, String>> {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let root = root.to_owned();
+        let name = name.as_str().to_owned();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let result = (|| {
+                let name =
+                    scene_logic::transition::SceneName::new(&name).ok_or("Invalid scene name")?;
+                let document = navigation::load(&root, name)?;
+                let scene =
+                    tools_desktop::parse_scene(document.text.as_bytes(), Some(name.as_str()))?;
+                let prepared = scene.prepare(scene::LIMITS).map_err(|e| format!("{e:?}"))?;
+                let mut loader = SceneEditor::default();
+                loader.reload(&ctx, &document, &scene, textures);
+                loader.reload_labels(&ctx, &document, &prepared);
+                for (reference, (_, animation)) in &mut loader.animations {
+                    if prepared.initial_visible.contains(reference.as_str())
+                        && let Err(error) = animation.pose(
+                            document.root(),
+                            &ctx,
+                            0.0,
+                            &mut loader.next_animation_texture,
+                        )
+                    {
+                        loader
+                            .error
+                            .push_str(&format!("{}: {error}\n", reference.as_str()));
+                    }
+                }
+                Ok(LoadedScene {
+                    document,
+                    assets: loader.assets,
+                    labels: loader.labels,
+                    label_keys: loader.label_keys,
+                    animations: loader.animations,
+                    error: loader.error,
+                    next_animation_texture: loader.next_animation_texture,
+                })
+            })();
+            let _ = sender.send(result);
+            ctx.request_repaint();
+        });
+        receiver
+    }
+
+    pub(super) fn install_scene(&mut self, loaded: LoadedScene, ctx: &egui::Context) {
+        self.selected = None;
+        self.selected_roots.clear();
+        self.group_panel = Default::default();
+        self.camera = Default::default();
+        self.handles = Default::default();
+        self.drag_origins.clear();
+        self.drag_start = None;
+        self.marquee_start = None;
+        self.source.clone_from(&loaded.document.text);
+        self.file.clone_from(&loaded.document.file);
+        self.root = loaded.document.root().into();
+        self.gpu_texture = Default::default();
+        self.preview_gpu_texture = Default::default();
+        self.assets = loaded.assets;
+        self.labels = loaded.labels;
+        self.label_keys = loaded.label_keys;
+        self.animations = loaded.animations;
+        self.error = loaded.error;
+        self.next_animation_texture = loaded.next_animation_texture;
+        self.animation_started = ctx.input(|input| input.time);
+        self.destination = Some(loaded.document);
+        self.entering_preview_scene = true;
     }
 }

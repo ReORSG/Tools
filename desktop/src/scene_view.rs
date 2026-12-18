@@ -68,6 +68,7 @@ pub struct SceneEditor {
     root: std::path::PathBuf,
     assets: BTreeMap<AssetRef, Ready>,
     labels: BTreeMap<AssetRef, Vec<Option<LabelTexture>>>,
+    label_keys: BTreeMap<AssetRef, Value>,
     selected: Option<AssetRef>,
     selected_roots: std::collections::BTreeSet<AssetRef>,
     clipboard: Option<clipboard::Clipboard>,
@@ -102,6 +103,7 @@ pub struct SceneEditor {
     animation_started: f64,
     preview: bool,
     destination: Option<Document>,
+    pending_scene: Option<std::sync::mpsc::Receiver<Result<resources::LoadedScene, String>>>,
     preview_origin: Option<(std::path::PathBuf, String)>,
     preview_condition: String,
     entering_preview_scene: bool,
@@ -130,6 +132,7 @@ impl SceneEditor {
         self.layer_focus = None;
         self.audio.stop();
         self.destination = None;
+        self.pending_scene = None;
         self.preview_origin = None;
         self.clipboard = None;
         self.selected_roots.clear();
@@ -195,7 +198,28 @@ impl SceneEditor {
             self.drag_start = None;
             self.drag_origins.clear();
             self.destination = None;
+            self.pending_scene = None;
             self.preview_origin = Some(origin);
+        }
+        if let Some(pending) = self.pending_scene.take() {
+            match pending.try_recv() {
+                Ok(Ok(loaded)) => self.install_scene(loaded, ui.ctx()),
+                Ok(Err(error)) => *status = error,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    *status = "Scene loading stopped".into()
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    ui.spinner();
+                    ui.label("シーンを読み込み中…");
+                    if !ui.button("キャンセル").clicked() {
+                        self.pending_scene = Some(pending);
+                    }
+                    self.audio.poll(ui);
+                    ui.ctx()
+                        .request_repaint_after(std::time::Duration::from_millis(50));
+                    return;
+                }
+            }
         }
         if let Some(mut destination) = self.destination.take() {
             ui.label(&destination.file);
@@ -327,17 +351,18 @@ impl SceneEditor {
         let reload = self.source != document.text
             || self.file != document.file
             || self.root != document.root()
-            || refresh
-            || self.entering_preview_scene;
+            || refresh;
         if refresh {
             scene::clear_image_cache();
             crate::animation_view::clear_asset_names();
             self.assets.clear();
+            self.labels.clear();
+            self.label_keys.clear();
             self.animations.clear();
             self.animation_started = ui.input(|input| input.time);
         }
         if reload {
-            self.reload(ui, document, &scene);
+            self.reload(ui.ctx(), document, &scene, BTreeMap::new());
         }
         if self.entering_preview_scene {
             self.scroll = Default::default();
@@ -347,16 +372,17 @@ impl SceneEditor {
             return;
         };
         if reload {
-            self.reload_labels(ui, document, &prepared);
+            self.reload_labels(ui.ctx(), document, &prepared);
         }
-        if preview_changed || std::mem::take(&mut self.entering_preview_scene) {
+        let entering_scene = std::mem::take(&mut self.entering_preview_scene);
+        if preview_changed || entering_scene {
             if self.preview {
                 self.audio.automatic_bgm(document.root(), &prepared.layout);
             } else {
                 self.audio.stop();
             }
         }
-        if reload || preview_changed {
+        if reload || preview_changed || entering_scene {
             self.preview_on = prepared.initial_on.clone();
             self.preview_groups.clear();
             self.pointer.cancel();
@@ -801,9 +827,12 @@ impl SceneEditor {
                                             )
                                             .map_err(|e| format!("{e:?}"))?
                                         {
-                                            self.destination =
-                                                Some(navigation::load(document.root(), next)?);
-                                            self.entering_preview_scene = true;
+                                            self.pending_scene = Some(Self::request_scene(
+                                                ui.ctx(),
+                                                document.root(),
+                                                next,
+                                                Self::texture_pool(&self.assets),
+                                            ));
                                             ui.ctx().request_repaint();
                                         }
                                     }
