@@ -47,7 +47,7 @@ pub(super) fn show(
                         scene.convert_image_to_window(reference, texture, settings, scene::LIMITS).map_err(|error| format!("{error:?}"))
                     })()
                 } else {
-                    scene.convert_visual_asset(reference, kind, state, &BTreeMap::new()).map_err(|error| format!("{error:?}"))
+                    scene.convert_visual_asset(reference, kind, state, &groups::initial_choices(value, &std::collections::BTreeSet::from([reference.clone()]))).map_err(|error| format!("{error:?}"))
                 };
                 match converted.and_then(|next| scene::edited_value(value, next)) {
                     Ok(next) => {

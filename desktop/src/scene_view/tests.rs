@@ -229,6 +229,61 @@ fn scene_editor_uploads_texture_and_draws_shared_plan() {
     );
     document.remember(previous);
     document.undo();
+    let center = editing_bounds.center();
+    let screen = Some(egui::Rect::from_min_size(
+        egui::Pos2::ZERO,
+        egui::vec2(1100.0, 760.0),
+    ));
+    for pressed in [true, false] {
+        let _ = context.run(
+            egui::RawInput {
+                screen_rect: screen,
+                events: vec![
+                    egui::Event::PointerMoved(center),
+                    egui::Event::PointerButton {
+                        pos: center,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ],
+                ..Default::default()
+            },
+            |ctx| {
+                egui::CentralPanel::default()
+                    .show(ctx, |ui| editor.show(ui, &mut document, &mut status));
+            },
+        );
+    }
+    let previous = document.text.clone();
+    let start_x = serde_json::from_str::<Value>(&previous).unwrap()["assets"]["ui"]["toggle button"]["switch"]["px"].as_f64().unwrap();
+    for pressed in [true, false, true, false] {
+        let _ = context.run(
+            egui::RawInput {
+                screen_rect: screen,
+                events: vec![egui::Event::Key {
+                    key: egui::Key::ArrowRight,
+                    physical_key: None,
+                    pressed,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+                ..Default::default()
+            },
+            |ctx| {
+                egui::CentralPanel::default()
+                    .show(ctx, |ui| editor.show(ui, &mut document, &mut status));
+            },
+        );
+    }
+    let end_x = serde_json::from_str::<Value>(&document.text).unwrap()["assets"]["ui"]["toggle button"]["switch"]["px"].as_f64().unwrap();
+    assert_eq!(
+        end_x,
+        start_x + 2.0,
+        "two consecutive arrow shortcuts move the selected asset"
+    );
+    document.remember(previous);
+    document.undo();
     let empty = editing_bounds.center() + egui::vec2(-80.0, 35.0);
     let mut menu_visible = false;
     for pressed in [true, false] {
@@ -275,6 +330,77 @@ fn scene_editor_uploads_texture_and_draws_shared_plan() {
         "right click records the placement point"
     );
     assert!(menu_visible, "right click on the canvas opens the add menu");
+    let layer_point = output
+        .shapes
+        .iter()
+        .find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.text() == "トグル  switch" => {
+                Some(text.pos + text.galley.rect.center().to_vec2())
+            }
+            _ => None,
+        })
+        .unwrap();
+    let screen = Some(egui::Rect::from_min_size(
+        egui::Pos2::ZERO,
+        egui::vec2(1100.0, 760.0),
+    ));
+    let _ = context.run(
+        egui::RawInput {
+            screen_rect: screen,
+            events: vec![egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            ..Default::default()
+        },
+        |ctx| {
+            egui::CentralPanel::default()
+                .show(ctx, |ui| editor.show(ui, &mut document, &mut status));
+        },
+    );
+    for pressed in [true, false] {
+        let _ = context.run(
+            egui::RawInput {
+                screen_rect: screen,
+                events: vec![
+                    egui::Event::PointerMoved(layer_point),
+                    egui::Event::PointerButton {
+                        pos: layer_point,
+                        button: egui::PointerButton::Secondary,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ],
+                ..Default::default()
+            },
+            |ctx| {
+                egui::CentralPanel::default()
+                    .show(ctx, |ui| editor.show(ui, &mut document, &mut status));
+            },
+        );
+    }
+    let layer_output = context.run(
+        egui::RawInput {
+            screen_rect: screen,
+            ..Default::default()
+        },
+        |ctx| {
+            egui::CentralPanel::default()
+                .show(ctx, |ui| editor.show(ui, &mut document, &mut status));
+        },
+    );
+    assert_eq!(editor.selected.as_ref(), Some(&toggle));
+    for label in [
+        "素材・UVを編集",
+        "排他トグル設定",
+        "名前をコピー（文字列）",
+        "左右反転",
+    ] {
+        assert!(layer_output.shapes.iter().any(|shape| matches!(&shape.shape,egui::Shape::Text(text) if text.galley.text() == label)), "layer menu missing {label}");
+    }
     let source = SceneDocument::from_value(value.clone(), None).unwrap();
     let roots = std::collections::BTreeSet::from([AssetRef::parse("ui.image.test").unwrap()]);
     let mut clipboard = clipboard::Clipboard::capture(&source, &roots).unwrap();

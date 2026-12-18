@@ -13,6 +13,58 @@ pub(super) struct GroupPanel {
 }
 
 impl GroupPanel {
+    pub(super) fn select_toggles(
+        &mut self,
+        scene: &SceneDocument,
+        selected: &std::collections::BTreeSet<AssetRef>,
+    ) {
+        self.toggle_members = selected
+            .iter()
+            .filter(|reference| reference.parts().0 == Kind::Toggle)
+            .map(|reference| reference.parts().1.to_owned())
+            .collect();
+        let group = self
+            .toggle_members
+            .iter()
+            .next()
+            .and_then(|name| scene.assets.ui.toggle[name]["group"].as_str());
+        if let Some(group) = group.filter(|group| {
+            self.toggle_members
+                .iter()
+                .all(|name| scene.assets.ui.toggle[name]["group"] == *group)
+        }) {
+            self.toggle_group = group.to_owned();
+            self.toggle_members.extend(
+                scene
+                    .assets
+                    .ui
+                    .toggle
+                    .iter()
+                    .filter(|(_, record)| record["group"] == group)
+                    .map(|(name, _)| name.clone()),
+            );
+        } else {
+            self.toggle_group = (1..)
+                .map(|index| format!("switch_{index}"))
+                .find(|group| {
+                    !scene
+                        .assets
+                        .ui
+                        .toggle
+                        .values()
+                        .any(|record| record["group"] == *group)
+                })
+                .unwrap();
+        }
+        self.initial = self
+            .toggle_members
+            .iter()
+            .find(|name| scene.assets.ui.toggle[*name]["default"] == "on")
+            .or_else(|| self.toggle_members.first())
+            .cloned()
+            .unwrap_or_default();
+    }
+
     pub fn show(
         &mut self,
         ui: &mut egui::Ui,
@@ -30,60 +82,90 @@ impl GroupPanel {
             if ui.button("Apply scroll group").clicked(){let next=scene.set_scroll_group(self.selection.as_deref(),&self.new_name,self.settings.clone()).map_err(|e|format!("{e:?}")).and_then(|next|scene::edited_value(value,next));match next{Ok(next)=>{result=Some(next);self.selection=Some(self.new_name.clone());status.clear();},Err(error)=>*status=error}}
             if ui.add_enabled(self.selection.is_some(),egui::Button::new("Remove scroll group")).clicked()&&let Some(name)=&self.selection{match scene.remove_scroll_group(name).map_err(|e|format!("{e:?}")).and_then(|next|scene::edited_value(value,next)){Ok(next)=>{result=Some(next);self.selection=None;self.settings=Value::Null;},Err(error)=>*status=error}}
         });
-        ui.collapsing("Exclusive toggle groups", |ui| {
-            ui.text_edit_singleline(&mut self.toggle_group);
-            self.toggle_members
-                .retain(|name| scene.assets.ui.toggle.contains_key(name));
-            for name in scene.assets.ui.toggle.keys() {
-                let mut selected = self.toggle_members.contains(name);
-                if ui.checkbox(&mut selected, name).changed() {
-                    if selected {
-                        self.toggle_members.insert(name.clone());
-                    } else {
-                        self.toggle_members.remove(name);
-                    }
-                }
-            }
-            egui::ComboBox::from_id_salt("initial-toggle")
-                .selected_text(&self.initial)
-                .show_ui(ui, |ui| {
-                    for name in &self.toggle_members {
-                        ui.selectable_value(&mut self.initial, name.clone(), name);
-                    }
-                });
-            ui.horizontal(|ui| {
-                for (label, grouping) in [
-                    (
-                        "Apply exclusive group",
-                        scene_logic::document::ToggleGrouping::Exclusive {
-                            group: &self.toggle_group,
-                            initial: &self.initial,
-                        },
-                    ),
-                    (
-                        "Make independent",
-                        scene_logic::document::ToggleGrouping::Independent,
-                    ),
-                ] {
-                    if ui.button(label).clicked() {
-                        let members = self.toggle_members.iter().map(String::as_str).collect();
-                        match scene
-                            .configure_toggle_group(&members, grouping, &BTreeMap::new())
-                            .map_err(|e| format!("{e:?}"))
-                            .and_then(|next| scene::edited_value(value, next))
-                        {
-                            Ok(next) => {
-                                result = Some(next);
-                                status.clear();
-                            }
-                            Err(error) => *status = error,
+        egui::CollapsingHeader::new("排他トグル設定")
+            .default_open(true)
+            .show(ui, |ui| {
+                ui.text_edit_singleline(&mut self.toggle_group);
+                self.toggle_members
+                    .retain(|name| scene.assets.ui.toggle.contains_key(name));
+                for name in scene.assets.ui.toggle.keys() {
+                    let mut selected = self.toggle_members.contains(name);
+                    if ui.checkbox(&mut selected, name).changed() {
+                        if selected {
+                            self.toggle_members.insert(name.clone());
+                        } else {
+                            self.toggle_members.remove(name);
                         }
                     }
                 }
+                egui::ComboBox::from_id_salt("initial-toggle")
+                    .selected_text(&self.initial)
+                    .show_ui(ui, |ui| {
+                        for name in &self.toggle_members {
+                            ui.selectable_value(&mut self.initial, name.clone(), name);
+                        }
+                    });
+                ui.horizontal(|ui| {
+                    for (label, grouping) in [
+                        (
+                            "Apply exclusive group",
+                            scene_logic::document::ToggleGrouping::Exclusive {
+                                group: &self.toggle_group,
+                                initial: &self.initial,
+                            },
+                        ),
+                        (
+                            "Make independent",
+                            scene_logic::document::ToggleGrouping::Independent,
+                        ),
+                    ] {
+                        if ui.button(label).clicked() {
+                            let members = self.toggle_members.iter().map(String::as_str).collect();
+                            let selected = self
+                                .toggle_members
+                                .iter()
+                                .filter_map(|name| AssetRef::new(Kind::Toggle, name))
+                                .collect();
+                            let choices = initial_choices(value, &selected);
+                            match scene
+                                .configure_toggle_group(&members, grouping, &choices)
+                                .map_err(|e| format!("{e:?}"))
+                                .and_then(|next| scene::edited_value(value, next))
+                            {
+                                Ok(next) => {
+                                    result = Some(next);
+                                    status.clear();
+                                }
+                                Err(error) => *status = error,
+                            }
+                        }
+                    }
+                });
             });
-        });
         result
     }
+}
+
+// The authoring tool repairs groups using the first surviving registration
+// when the previous initial toggle was removed.
+pub(super) fn initial_choices(
+    value: &Value,
+    selected: &std::collections::BTreeSet<AssetRef>,
+) -> BTreeMap<String, String> {
+    let mut choices = BTreeMap::new();
+    if let Some(toggles) = value["assets"]["ui"]["toggle button"].as_object() {
+        for (name, record) in toggles {
+            if let Some(group) = record["group"].as_str().filter(|group| !group.is_empty())
+                && AssetRef::new(Kind::Toggle, name)
+                    .is_some_and(|reference| !selected.contains(&reference))
+            {
+                choices
+                    .entry(group.to_owned())
+                    .or_insert_with(|| name.clone());
+            }
+        }
+    }
+    choices
 }
 
 pub(super) fn layer_controls(
@@ -102,7 +184,7 @@ pub(super) fn layer_controls(
     let mut target = None;
     ui.horizontal(|ui| {
         if ui
-            .add_enabled(index > 0, egui::Button::new("Move backward"))
+            .add_enabled(index > 0, egui::Button::new("背面へ"))
             .clicked()
         {
             target = Some(index - 1);
@@ -110,7 +192,7 @@ pub(super) fn layer_controls(
         if ui
             .add_enabled(
                 index + 1 < scene.asset_order.len(),
-                egui::Button::new("Move forward"),
+                egui::Button::new("前面へ"),
             )
             .clicked()
         {
