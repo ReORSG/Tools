@@ -27,6 +27,7 @@ impl SceneEditor {
     ) -> Option<Value> {
         let mut result = None;
         ui.collapsing("Add asset", |ui| {
+            let previous_kind = self.create_kind;
             egui::ComboBox::from_id_salt("new-kind")
                 .selected_text(KINDS[self.create_kind].0)
                 .show_ui(ui, |ui| {
@@ -35,6 +36,15 @@ impl SceneEditor {
                     }
                 });
             let kind = KINDS[self.create_kind].1;
+            if previous_kind != self.create_kind {
+                self.create_path.clear();
+                self.create_key.clear();
+                self.create_sprite.clear();
+                self.create_name.clear();
+            }
+            if self.create_name.is_empty() && kind != Kind::Background {
+                self.create_name = new_name(scene, kind, KINDS[self.create_kind].0);
+            }
             if kind != Kind::Background {
                 ui.horizontal(|ui| {
                     ui.label("Name");
@@ -42,29 +52,32 @@ impl SceneEditor {
                 });
             }
             ui.horizontal(|ui| {
-                ui.text_edit_singleline(&mut self.create_path);
-                if ui.button("Choose material").clicked()
-                    && let Some(file) = rfd::FileDialog::new()
-                        .set_directory(doc.root().join("assets"))
-                        .pick_file()
-                {
-                    match tools_platform::path::relative(doc.root(), &file) {
-                        Ok(path) => self.create_path = format!("./{path}"),
-                        Err(error) => *status = error.to_string(),
-                    }
+                if ui.button("素材を選択").clicked() {
+                    self.create_picker
+                        .begin(doc.root(), kind, &self.create_path);
                 }
+                ui.label(&self.create_path);
             });
+            if let Some(choice) = self.create_picker.show(ui, doc.root()) {
+                self.create_path = choice.path;
+                self.create_key = choice.variant.clone();
+                self.create_sprite = choice.variant;
+            }
             if kind == Kind::Animation {
                 ui.label("Motion key");
-                ui.text_edit_singleline(&mut self.create_key);
+                ui.label(&self.create_key);
             } else if self.create_path.to_ascii_lowercase().ends_with(".plist") {
                 ui.label("Sprite name");
-                ui.text_edit_singleline(&mut self.create_sprite);
+                ui.label(&self.create_sprite);
             }
-            if ui.button("Register").clicked() {
+            if ui
+                .add_enabled(!self.create_path.is_empty(), egui::Button::new("Register"))
+                .clicked()
+            {
                 match self.register(doc, scene, value, kind) {
                     Ok(next) => {
                         result = Some(next);
+                        self.create_name.clear();
                         status.clear();
                     }
                     Err(error) => *status = error,
@@ -139,6 +152,26 @@ impl SceneEditor {
         self.selected = Some(reference);
         scene::edited_value(value, next)
     }
+}
+
+fn new_name(scene: &SceneDocument, kind: Kind, label: &str) -> String {
+    let base = format!("new_{}", label.to_lowercase());
+    let Ok(layout) = scene.layout() else {
+        return base;
+    };
+    (1..10_000)
+        .map(|index| {
+            if index == 1 {
+                base.clone()
+            } else {
+                format!("{base}_{index}")
+            }
+        })
+        .find(|name| {
+            AssetRef::new(kind, name)
+                .is_some_and(|reference| !layout.nodes.contains_key(&reference))
+        })
+        .unwrap_or_default()
 }
 
 fn window_defaults(

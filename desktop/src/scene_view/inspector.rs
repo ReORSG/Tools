@@ -36,19 +36,6 @@ pub(super) fn inspector(
                 ui.end_row();
             }
         }
-        if let Some(file) = record
-            .get_mut("file")
-            .and_then(|v| v.as_str())
-            .map(str::to_owned)
-        {
-            let mut file = file;
-            ui.label("file");
-            if ui.text_edit_singleline(&mut file).changed() {
-                record["file"] = serde_json::json!(file);
-                changed = true;
-            }
-            ui.end_row();
-        }
         for (object, keys) in [
             ("uv", &["u0", "v0", "u1", "v1"][..]),
             ("slice", &["left", "right", "top", "bottom"][..]),

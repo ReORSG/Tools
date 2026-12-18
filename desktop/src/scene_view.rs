@@ -7,6 +7,7 @@ mod creation;
 mod groups;
 mod handles;
 mod inspector;
+mod material_picker;
 mod navigation;
 mod resources;
 mod scroll;
@@ -66,6 +67,9 @@ pub struct SceneEditor {
     create_key: String,
     create_kind: usize,
     create_sprite: String,
+    create_picker: material_picker::MaterialPicker,
+    replace_picker: material_picker::MaterialPicker,
+    replace_target: Option<String>,
     animations: BTreeMap<AssetRef, (Value, crate::animation_view::Animation)>,
     next_animation_texture: u32,
     animation_started: f64,
@@ -85,6 +89,8 @@ pub struct SceneEditor {
 impl SceneEditor {
     pub fn stop_audio(&mut self) {
         self.uv_editor = Default::default();
+        self.create_picker.close();
+        self.replace_picker.close();
         self.rename_open = false;
         self.workspace_id = None;
         self.layer_focus = None;
@@ -105,7 +111,10 @@ impl SceneEditor {
         }
     }
     pub fn modal_open(&self) -> bool {
-        self.uv_editor.active() || self.rename_open
+        self.uv_editor.active()
+            || self.rename_open
+            || self.create_picker.active()
+            || self.replace_picker.active()
     }
     pub fn workspace_focused(&self, ctx: &egui::Context) -> bool {
         [self.workspace_id, self.layer_focus]
@@ -118,6 +127,11 @@ impl SceneEditor {
         let origin = (document.root().to_owned(), document.file.clone());
         if self.preview_origin.as_ref() != Some(&origin) {
             self.uv_editor = Default::default();
+            self.create_picker.close();
+            self.replace_picker.close();
+            self.replace_target = None;
+            self.create_path.clear();
+            self.create_name.clear();
             self.rename_open = false;
             self.workspace_id = None;
             self.layer_focus = None;
@@ -1139,6 +1153,9 @@ impl SceneEditor {
                     .is_some_and(|reference| reference.parts().0 == scene_logic::edit::Kind::Image),
                 status,
             );
+            if let Some(kind) = self.selected.as_ref().map(|reference| reference.parts().0) {
+                changed |= self.replace_material(ui, document.root(), record, kind, status);
+            }
             changed |= self.uv_editor.show(
                 ui,
                 document.root(),
