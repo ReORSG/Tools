@@ -289,18 +289,21 @@ impl Draft {
                 }
             }
             if mode == "both" {
-                for key in ["left", "right"] {
-                    let mut width = item["edge_layout"][key].as_u64().unwrap_or(1);
-                    ui.horizontal(|ui| {
-                        ui.label(key);
+                ui.horizontal(|ui| {
+                    for (key, label) in [("left", "左幅"), ("right", "右幅")] {
+                        let mut width = item["edge_layout"][key].as_u64().unwrap_or(1);
                         if ui
-                            .add(egui::DragValue::new(&mut width).range(1..=8192))
+                            .add(
+                                egui::DragValue::new(&mut width)
+                                    .prefix(format!("{label} "))
+                                    .range(1..=8192),
+                            )
                             .changed()
                         {
                             item["edge_layout"][key] = json!(width);
                         }
-                    });
-                }
+                    }
+                });
                 if ui.button("左右に均等分割").clicked() {
                     let width = scene_logic::document::image_source(item, PathUse::Runtime, false)
                         .ok()

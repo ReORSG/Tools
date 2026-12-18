@@ -180,26 +180,34 @@ impl Draft {
         }
         egui::Grid::new("window-slice-fields").show(ui, |ui| {
             for (key, label) in [("width", "基本幅"), ("height", "基本高さ")] {
-                ui.label(label);
                 let mut value = self.value["size"][key].as_u64().unwrap_or(1);
                 if ui
-                    .add(egui::DragValue::new(&mut value).range(1..=8192))
+                    .add(
+                        egui::DragValue::new(&mut value)
+                            .prefix(format!("{label} "))
+                            .range(1..=8192),
+                    )
                     .changed()
                 {
                     self.value["size"][key] = json!(value);
                 }
-                ui.end_row();
             }
+            ui.end_row();
             for (index, active) in self.active_edges().into_iter().enumerate() {
                 if active {
-                    ui.label(EDGE_LABELS[index]);
                     let mut value = self.value["slice"][EDGES[index]].as_u64().unwrap_or(1);
                     if ui
-                        .add(egui::DragValue::new(&mut value).range(1..=8192))
+                        .add(
+                            egui::DragValue::new(&mut value)
+                                .prefix(format!("{} ", EDGE_LABELS[index]))
+                                .range(1..=8192),
+                        )
                         .changed()
                     {
                         self.value["slice"][EDGES[index]] = json!(value);
                     }
+                }
+                if index % 2 == 1 {
                     ui.end_row();
                 }
             }

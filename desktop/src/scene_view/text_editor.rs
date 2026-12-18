@@ -168,16 +168,19 @@ impl Draft {
         egui::Grid::new("scene-text-fields").show(ui, |ui| {
             for (key, label) in [("offset_x", "Xオフセット"), ("offset_y", "Yオフセット")]
             {
-                ui.label(label);
                 let mut number = value[key].as_f64().unwrap_or_default();
                 if ui
-                    .add(egui::DragValue::new(&mut number).range(-1_000_000.0..=1_000_000.0))
+                    .add(
+                        egui::DragValue::new(&mut number)
+                            .prefix(format!("{label} "))
+                            .range(-1_000_000.0..=1_000_000.0),
+                    )
                     .changed()
                 {
                     value[key] = serde_json::json!(number);
                 }
-                ui.end_row();
             }
+            ui.end_row();
             ui.label("フォントサイズ");
             let mut size = value["font_size"].as_u64().unwrap_or(24);
             if ui

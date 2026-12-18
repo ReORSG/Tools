@@ -6,56 +6,82 @@ pub(super) fn inspector(
     status: &mut String,
 ) -> bool {
     let mut changed = false;
-    egui::Grid::new("scene-inspector").show(ui, |ui| {
-        for key in ["px", "py", "sx", "sy", "rotate"] {
-            if let Some(mut number) = record[key].as_f64() {
-                ui.label(key);
-                if ui.add(egui::DragValue::new(&mut number)).changed() {
-                    if matches!(key, "px" | "py") {
-                        let position = [
-                            if key == "px" {
-                                number
-                            } else {
-                                record["px"].as_f64().unwrap_or_default()
-                            },
-                            if key == "py" {
-                                number
-                            } else {
-                                record["py"].as_f64().unwrap_or_default()
-                            },
-                        ];
-                        match scene::move_asset(record, position) {
-                            Ok(()) => changed = true,
-                            Err(error) => *status = error,
-                        }
-                    } else {
-                        record[key] = serde_json::json!(number);
-                        changed = true;
-                    }
-                }
-                ui.end_row();
+    if let (Some(x), Some(y)) = (record["px"].as_f64(), record["py"].as_f64()) {
+        let mut position = [x, y];
+        ui.label("位置");
+        let moved = ui
+            .horizontal(|ui| {
+                let x = ui
+                    .add(egui::DragValue::new(&mut position[0]).prefix("X "))
+                    .changed();
+                let y = ui
+                    .add(egui::DragValue::new(&mut position[1]).prefix("Y "))
+                    .changed();
+                x || y
+            })
+            .inner;
+        if moved {
+            match scene::move_asset(record, position) {
+                Ok(()) => changed = true,
+                Err(error) => *status = error,
             }
         }
-        for (object, keys) in [
-            ("uv", &["u0", "v0", "u1", "v1"][..]),
-            ("slice", &["left", "right", "top", "bottom"][..]),
-            ("size", &["width", "height"][..]),
-        ] {
-            for key in keys {
-                if let Some(mut number) = record[object][*key].as_f64() {
-                    ui.label(format!("{object}.{key}"));
-                    if ui.add(egui::DragValue::new(&mut number)).changed() {
-                        record[object][*key] = serde_json::json!(number);
-                        changed = true;
-                    }
-                    ui.end_row();
-                }
+    }
+    if record.get("sx").is_some() || record.get("sy").is_some() {
+        ui.label("拡大率");
+        changed |= ui
+            .horizontal(|ui| {
+                let x = number(ui, record, "sx", "横 ");
+                let y = number(ui, record, "sy", "縦 ");
+                x || y
+            })
+            .inner;
+    }
+    if let Some(rotation) = record["rotate"].as_f64() {
+        let mut degrees = rotation.to_degrees();
+        if ui
+            .add(
+                egui::DragValue::new(&mut degrees)
+                    .prefix("回転 ")
+                    .suffix("°"),
+            )
+            .changed()
+        {
+            record["rotate"] = serde_json::json!(degrees.to_radians());
+            changed = true;
+        }
+    }
+    for (object, title, rows) in [
+        (
+            "size",
+            "サイズ",
+            &[[("width", "幅 "), ("height", "高さ ")]][..],
+        ),
+        (
+            "slice",
+            "スライス",
+            &[
+                [("left", "左 "), ("right", "右 ")],
+                [("top", "上 "), ("bottom", "下 ")],
+            ][..],
+        ),
+    ] {
+        if let Some(fields) = record.get_mut(object) {
+            ui.label(title);
+            for [left, right] in rows {
+                changed |= ui
+                    .horizontal(|ui| {
+                        let a = number(ui, fields, left.0, left.1);
+                        let b = number(ui, fields, right.0, right.1);
+                        a || b
+                    })
+                    .inner;
             }
         }
-    });
+    }
     if image {
         let mut enabled = record.get("isometric").is_some();
-        if ui.checkbox(&mut enabled, "Isometric placement").changed() {
+        if ui.checkbox(&mut enabled, "等角投影の配置").changed() {
             if enabled {
                 let position = [
                     record["px"].as_f64().unwrap_or_default(),
@@ -74,7 +100,7 @@ pub(super) fn inspector(
         }
         if let Ok(Some(binding)) = scene_logic::document::IsometricBinding::parse(record) {
             let mut snap = binding.projection.snap();
-            if ui.checkbox(&mut snap, "Snap to isometric grid").changed() {
+            if ui.checkbox(&mut snap, "等角グリッドに吸着").changed() {
                 match binding
                     .set_snap(snap)
                     .and_then(|binding| binding.write(record))
@@ -86,4 +112,19 @@ pub(super) fn inspector(
         }
     }
     changed
+}
+
+fn number(ui: &mut egui::Ui, record: &mut Value, key: &str, label: &str) -> bool {
+    let Some(mut value) = record[key].as_f64() else {
+        return false;
+    };
+    if ui
+        .add(egui::DragValue::new(&mut value).prefix(label))
+        .changed()
+    {
+        record[key] = serde_json::json!(value);
+        true
+    } else {
+        false
+    }
 }

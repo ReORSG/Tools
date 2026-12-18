@@ -184,17 +184,6 @@ impl UvEditor {
 
 impl Draft {
     fn fields(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
-            for (key, edge) in ["u0", "v0", "u1", "v1"].into_iter().zip(&mut self.edges) {
-                ui.label(key);
-                if ui
-                    .add(egui::DragValue::new(edge).speed(0.001).range(0.0..=1.0))
-                    .changed()
-                {
-                    self.pixel_error = false;
-                }
-            }
-        });
         if let Some(rect) = UvRect::new(self.edges).and_then(|uv| uv.pixels(self.size)) {
             let [mut x, mut y] = rect.origin();
             let [mut w, mut h] = rect.size();
@@ -202,8 +191,8 @@ impl Draft {
                 .horizontal(|ui| {
                     let mut changed = false;
                     for (key, number) in [
-                        ("x", &mut x),
-                        ("y", &mut y),
+                        ("X", &mut x),
+                        ("Y", &mut y),
                         ("幅", &mut w),
                         ("高さ", &mut h),
                     ] {
