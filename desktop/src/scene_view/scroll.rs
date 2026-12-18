@@ -7,7 +7,7 @@ use scene_logic::{
 #[derive(Default)]
 pub(super) struct ScrollState {
     pub positions: BTreeMap<String, ScrollPosition>,
-    drag: Option<String>,
+    drag: Option<(String, egui::Pos2)>,
 }
 
 pub(super) struct ScrollFrame<'a, 'data> {
@@ -29,7 +29,7 @@ impl ScrollState {
         let Some(groups) = frame.value["scroll_groups"].as_object() else {
             return false;
         };
-        let target = response.hover_pos().and_then(|point| {
+        let target_at = |point: egui::Pos2| {
             let local = point - response.rect.min;
             last_scroll_target(
                 view,
@@ -46,14 +46,22 @@ impl ScrollState {
                     }
                 }),
             )
-        });
-        if !frame.preview || response.drag_stopped() {
+        };
+        let target = response.hover_pos().and_then(target_at);
+        if !frame.preview {
             self.drag = None;
         }
-        if frame.preview && response.drag_started() {
-            self.drag = target.clone();
+        if frame.preview && response.drag_started_by(egui::PointerButton::Primary) {
+            self.drag = ui
+                .input(|input| input.pointer.press_origin())
+                .and_then(|start| target_at(start).map(|name| (name, start)));
         }
-        let Some(name) = self.drag.clone().or(target) else {
+        let Some(name) = self
+            .drag
+            .as_ref()
+            .map(|(name, _)| name.clone())
+            .or_else(|| target.clone())
+        else {
             return false;
         };
         let Some(group) = frame.prepared.scroll_groups.get(name.as_str()) else {
@@ -87,34 +95,45 @@ impl ScrollState {
             .unwrap_or_else(|| group.viewport.position([0.0; 2]).unwrap());
         let record = &groups[&name];
         let axes = [record["scroll_x"] == true, record["scroll_y"] == true];
-        ui.input(|input| {
-            for event in &input.events {
-                if let egui::Event::MouseWheel {
-                    unit,
-                    delta,
-                    modifiers,
-                } = event
-                {
-                    let mode = match unit {
-                        egui::MouseWheelUnit::Point => 0,
-                        egui::MouseWheelUnit::Line => 1,
-                        egui::MouseWheelUnit::Page => 2,
-                    };
-                    if let Some(delta) = wheel_delta(
-                        axes,
-                        [-f64::from(delta.x), -f64::from(delta.y)],
-                        mode,
-                        modifiers.shift,
-                    ) && let Some(next) = group.viewport.move_offset(position, delta, content)
+        if target.as_ref() == Some(&name) {
+            ui.input(|input| {
+                for event in &input.events {
+                    if let egui::Event::MouseWheel {
+                        unit,
+                        delta,
+                        modifiers,
+                    } = event
                     {
-                        position = next;
+                        let mode = match unit {
+                            egui::MouseWheelUnit::Point => 0,
+                            egui::MouseWheelUnit::Line => 1,
+                            egui::MouseWheelUnit::Page => 2,
+                        };
+                        if let Some(delta) = wheel_delta(
+                            axes,
+                            [-f64::from(delta.x), -f64::from(delta.y)],
+                            mode,
+                            modifiers.shift,
+                        ) && let Some(next) =
+                            group.viewport.move_offset(position, delta, content)
+                        {
+                            position = next;
+                        }
                     }
                 }
-            }
-        });
-        let dragging = self.drag.is_some() && response.dragged();
-        if dragging {
-            let delta = ui.input(|input| input.pointer.delta());
+            });
+        }
+        let dragging = self.drag.is_some()
+            && (response.dragged_by(egui::PointerButton::Primary)
+                || response.drag_stopped_by(egui::PointerButton::Primary));
+        if dragging
+            && let Some((_, last)) = self.drag.as_mut()
+            && let Some(point) = response
+                .interact_pointer_pos()
+                .or_else(|| ui.input(|input| input.pointer.interact_pos()))
+        {
+            let delta = point - *last;
+            *last = point;
             // Content moves with the pointer; offset is the inverse surface displacement in logical pixels.
             if let Some(next) = group.viewport.move_offset(
                 position,
@@ -126,6 +145,9 @@ impl ScrollState {
             ) {
                 position = next;
             }
+        }
+        if !ui.input(|input| input.pointer.primary_down()) {
+            self.drag = None;
         }
         self.positions.insert(name, position);
         dragging
