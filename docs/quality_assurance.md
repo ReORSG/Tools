@@ -2,7 +2,28 @@
 
 この文書は現時点のテスト方針と、利用者から報告された不具合に対応する主要な回帰条件をまとめます。個別リリースごとの成功件数や日付付き修正履歴を蓄積せず、現行の検証内容で上書き更新します。**テストの成功は旧GUIとの全機能一致を保証しません。**
 
-## 検証方針
+## ネイティブ版の統合検証
+
+Toolsディレクトリから実行します。GPUと音声デバイスが利用可能な環境では `--include-ignored` を指定した検証も実施します。
+
+```sh
+cargo test --offline --locked --manifest-path SceneLogic/Cargo.toml --all-targets
+cargo test --offline --locked --manifest-path rust_core/Cargo.toml --all-targets
+cargo test --offline --locked --manifest-path platform/Cargo.toml --all-targets
+cargo test --offline --locked --manifest-path desktop/Cargo.toml --all-targets -- --include-ignored
+cargo clippy --offline --locked --manifest-path desktop/Cargo.toml --all-targets -- -D warnings
+cargo fmt --manifest-path desktop/Cargo.toml -- --check
+```
+
+合成データによるScene描画・全エディター画面の構築、保存と再読込、バックアップ、競合拒否、復旧Draft、ネイティブGPU描画及びOS音声出力を検証します。音声試験では合成WAVでBGMループとSEの完了を確認します。公開ZIPは原本保持、全収録ファイルのサイズ・SHA-256、同名ZIPの上書き拒否、Quest遷移辞書の参照を検証します。
+
+工程6の検証では、SceneLogicの単体・契約テスト、tools_coreの20件、platformの18件（GPU・フォントを含む）、ネイティブGUIの11件（GPU・音声を含む）、ClientのRust回帰テスト、Toolsの既存Node回帰テスト68件が成功しました。旧GUI接続のunittestは保存・復旧・公開ZIP等の統合13件、合成データによるアニメーション・描画18件、ブラウザーとWindows WebView2の音声実再生2件がすべて成功しました。ClientのNode回帰テストはNode.js 18のWeb Crypto有効化と所定のWASM配置で確認しています。ClientとToolsの共通SceneLogic参照は `7585ec4` で一致しています。
+
+固定参照 `7585ec4` のSceneLogicでは、消費側比較の66件中2件が旧 `source.texture` 契約の差で失敗しました。共通実装と比較データを現行の3キー契約へ更新したSceneLogic `91bacc4` を参照する一時ビルドでは66件すべて成功しました。同じ参照先でネイティブGUIの11件とClippyも成功しています。Client・Toolsが固定する参照先の更新は未反映です。
+
+Windowsではネイティブ配布ZIPを展開し、同梱実行ファイルによる合成データの公開ZIP出力とアプリのウィンドウ起動を確認しました。HCA実音源による再生、全操作の旧GUIとの一致、未移行の旧GUI操作の検証は残っています。
+
+## 共通の検証方針
 
 - APIの形や特定のCSS文字列の存在だけでなく、**編集→保存→再読込、ブラウザ操作、描画画素、競合・書き込み失敗後のデータ保護**を確認します。
 - 静的構文検査・配布ファイルの存在確認は補助検査であり、実機動作試験とは区別します。
@@ -43,55 +64,18 @@
 
 ## テストの分類と実行方法
 
-通常起動用とは別に開発用依存関係を管理します。開発環境で以下を実行します（Node.js は別途インストール）。
-
-```bash
-python -m pip install -r requirements-dev.txt
-python -m playwright install chromium
-```
-
-Chromiumは `TEST_CHROMIUM_PATH` で明示した実行ファイル、PATH上の `chromium` / `chromium-browser`、Playwright管理のChromiumの順で探索します。ChromiumやNode.jsを必要とするテストは依存関係がない場合スキップされます。シンボリックリンク検証には作成可能な環境が必要です。
-
-| マーカー | 責務 | 実行コマンド |
-|---|---|---|
-| `unit` | 数値・CSV解析・入力検証・JavaScriptロジック | `python -m pytest -q -m unit` |
-| `integration` | ファイル・API・保存・バックアップ・アプリ連携 | `python -m pytest -q -m integration` |
-| `browser` | Chromium上の操作・描画・UX | `python -m pytest -q -m browser` |
-| `release` | 配布名・静的設定・ZIP作成 | `python -m pytest -q -m release` |
-| `compatibility` | 旧データ・原本規則・出力往復などの横断検証 | `python -m pytest -q -m compatibility` |
-| `node` | Node.jsを使う横断検証 | `python -m pytest -q -m node` |
-
-Scene の素材照合とアニメーション起動の回帰テストは、標準の `unittest` でも単独実行できます。
+工程6の実行にはRustのテスト、Node.js標準のテスト、Python標準のunittestを使用します。WebView版の既存pytest形式のテストは比較条件の参照として残っており、移行完了判定には未検証として扱います。
 
 ```sh
+python -B -m unittest discover -s tests -p test_tools_core_integration.py -v
 python -B -m unittest discover -s tests -p test_scene_animation_startup.py -v
-```
-
-描画テストには Pillow、ブラウザーの起動順テストには Playwright と Chromium が必要です。
-
-各テストには主分類を必ず1つ付け、`compatibility` と `node` は必要に応じて追加します。既存のテストパス・Fixtureへの参照を維持するため、機能別ファイルを移動せずマーカーで分類します。共通のScene素材・ブラウザ起動補助は `tests/support.py`、Chromium探索は `tests/browser_support.py` に置きます。テスト対象モジュール間の相互インポートは避けます。
-
-日常の修正では、ブラウザを除くテストや変更機能のファイルを指定できます。
-
-```bash
-python -m pytest -q -m 'unit or integration'
-python -m pytest -q -m 'unit and not node'
-python -m pytest -q tests/test_master_list_ui.py
-python -m pytest --collect-only -q
-```
-
-配布前は必ず全分類を選択して、スキップも失敗扱いとする厳密実行を行います。
-
-```bash
-python -m pytest -q --require-no-skips --tb=short
-python -m compileall -q server engines launch.py tests
+node --test tests/scene_attached_text.test.cjs tests/scene_show_existing.test.cjs tests/scene_toggle_grouping.test.cjs
 node --check web/app.js
 node --check web/scene_editor.js
-node --check web/extra_master_editors.js
-python package_release.py
+python -B package_release.py --native
 ```
 
-全件実行、選択実行、スキップ、未完走は区別します。`--require-no-skips` は選択したテストに対するスキップを検出するもので、選択実行を全件実行に変えるものではありません。Windows実機の動作試験は別途必要です。
+描画比較にはPillow、ブラウザーを使う検証にはPlaywrightとChromiumが必要です。Chromiumは `TEST_CHROMIUM_PATH` で明示した実行ファイル、PATH上のChromium、Playwright管理のChromiumの順に探索します。テスト実行時は合成データを使用し、実素材を用いる検証は個別に確認します。
 
 ## テスト追加・整理の基準
 

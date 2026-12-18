@@ -1,5 +1,14 @@
 # Development Tool Suite
 
+## Rustネイティブ版
+
+- 起動 `cargo run --offline --locked --manifest-path desktop/Cargo.toml`
+- 配布ZIP作成 `python -B package_release.py --native`
+- [実装構成](docs/architecture.md)
+- [品質検証と未検証範囲](docs/quality_assurance.md)
+
+以下は比較検証用に維持しているWebView版の使用方法です。
+
 ゲーム素材・シーン・クエスト・編成などをローカルで編集するデスクトップツールです。HTML/JavaScriptのUIとPythonのファイル処理を組み合わせ、HTTPサーバーを起動せずに動作します。
 
 画面は機能優先の簡素なグレー基調です。装飾を減らし、操作欄・素材一覧・プレビューの作業領域を確保しています。選択中・処理中・エラーなどの状態表示は維持しています。既存ツールの保存形式・保存先は維持し、Quest遷移辞書を独立した出力として追加しています。
@@ -176,7 +185,7 @@ Scene プレビュー用 WASM のビルドには Rust の `wasm32-unknown-unknow
 - [マスターCSVと効果コードの運用仕様](docs/master_data.md)
 - [品質検証・未検証範囲](docs/quality_assurance.md)
 
-開発用依存関係は `python -m pip install -r requirements-dev.txt`、`python -m playwright install chromium` で導入できます（Node.jsは別途必要）。日常の検証は `python -m pytest -q -m "unit or integration"`、ブラウザ検証は `python -m pytest -q -m browser`、配布前の全件検証は `python -m pytest -q --require-no-skips` で実行します。JavaScript構文検査は `node --check web/scene_editor.js` などで実行できます。Windows WebView2実機と実ゲーム素材による完全互換性の確認は未完了です。 テストの整理基準と未検証範囲は `docs/quality_assurance.md` を参照してください。
+現行の検証手順は [品質検証と未検証範囲](docs/quality_assurance.md) を参照してください。Rust・Node.js標準テスト・Python標準unittestを使用します。
 
 
 ### キャラクターマスター編集
@@ -304,7 +313,7 @@ Skill CSVの8列からClient/Serverが計算用派生値を決定する。FIXED�
 
 画像・ボタン・トグルの新規配置（UV配置・等角配置を含む）、排他トグル、およびトグルの追加表示イベントでは、素材選択で通常画像とplistを同じフォルダーから選べます。「素材形式」でplistに絞り込み、スプライトキーを検索・選択してプレビューを確認します。通常画像のみUVを指定し、plistはスプライト全体を直接参照します。ボタン・トグルの両状態には選択した素材を初期設定し、配置後の「素材・UVを編集」で個別に変更できます。背景と9スライスは通常画像のみ、アニメーションは従来のExportJson・モーションキーを使用します。フォルダーの直接選択と既存素材編集のplist検索は1,500件制限に依存しません。
 
-Sceneは抽出PNGを永続化せず、plistの `source: {type:"plist_sprite", plist:"./assets/...plist", sprite:"フレームキー", texture:"embedded"または"external"}` と、ExportJsonの `file` / `key` を使用します。プレビューは元素材からメモリ上で描画します。`scene_generated` / `.scene_generated` 配下の素材は新規選択・Scene保存・描画・アセット辞書の対象外です。
+Sceneは抽出PNGを永続化せず、plistの `source: {type:"plist_sprite", plist:"./assets/...plist", sprite:"フレームキー"}` と、ExportJsonの `file` / `key` を使用します。テクスチャの格納方式は元plistから解決します。プレビューは元素材からメモリ上で描画します。`scene_generated` / `.scene_generated` 配下の素材は新規選択・Scene保存・描画・アセット辞書の対象外です。
 
 シーン編集上部の **旧素材参照を変換** から、`out/scene/` 直下の既存Scene JSONを検査します。旧生成PNGのRGBA画像をplistの復元フレーム（元サイズ・回転・トリム位置を含む）と照合します。候補が複数の場合はScene内の各参照について元plistとキーを明示選択し、再検証してください。変換可能なSceneだけを更新できます。画面の診断を確認した後で実行すると、元JSONのバイト単位バックアップを作り、確認時の内容とのSHA-256照合後に保存します。未解決参照があるSceneは変更しません。既存のScene v1は必要に応じてv2に更新します。
 

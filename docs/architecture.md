@@ -11,13 +11,17 @@ cargo run --locked --manifest-path desktop/Cargo.toml
 作業フォルダーを選択すると、そのフォルダーの `assets/` と `out/` を使用します。
 
 - `desktop/src/scene_view/`：素材の登録、レイヤー選択、位置・倍率・回転・UV・スライス編集、スクロールグループ、トグル設定、入力プレビュー。
+- `desktop/src/scene_view/audio.rs`：Rustの音声取得・デコードとrodioによるOS音声出力。BGMのループ、SEの同時再生、音量調整、停止に対応します。HCAの変換には利用者の許可と外部デコーダーが必要です。
 - `desktop/src/scene.rs` と `animation_view.rs`：画像・plist・フォント・アニメーションを解決し、SceneLogic のフレーム計画を描画します。特殊なBlendは `platform/src/gpu.rs` のGPU描画を使用します。
 - `desktop/src/master.rs`、`master_view.rs`、`effects_view.rs`：各Master CSVと効果辞書の編集・参照検証。
 - `desktop/src/quest_*`、`formation_view.rs`、`other_views/`：Questの編集・再採番・一括生成、編成、ガチャ、Quest遷移辞書、モーション編集。
 - `desktop/src/atlas_view.rs`、`dictionary_view.rs`：plistスプライト閲覧・PNG出力、辞書生成。
+- `desktop/src/publication.rs`、`publication_view.rs`：共通Rustロジックによる公開データの検証・圧縮・Hash照合、新規ZIPの確定保存。旧GUIの公開出力も同じ実行ファイルを呼び出します。
 - `desktop/src/lib.rs`：保存、競合検出、Undo/Redo、Scene・Quest・Motionの復旧用下書き管理。
 
-ネイティブ版の画面・保存・GPU描画の検証には合成データを使用しています。BGM・SEのネイティブ再生出力と、実素材を含む全既存画面の操作・描画の比較は引き続き対応が必要です。
+ネイティブ版の画面・保存・GPU描画・BGM/SEのOS音声出力は合成データで検証しています。実素材を含む全既存画面の操作・描画の比較と、HCA実音源の再生確認は未実施です。
+
+ネイティブ版の配布ZIPは `python -B package_release.py --native` で作成できます。ビルド環境のCargoとPython標準ライブラリを使用し、配布先にはRust実行ファイルと関連文書を収録します。展開後は `tools-desktop.exe`（Windows）または `tools-desktop` を起動し、作業フォルダーを選択します。PythonやWebViewのセットアップは不要です。公開データは上部の「公開データ出力」から必要な範囲を選択し、新規ZIPへ出力できます。コマンドラインからは `tools-desktop --export-public <作業フォルダー> <新規ZIP> [--include-quests] [--include-gacha] [--include-dictionaries]` で同じ処理を実行します。
 
 ## WebView版の実装構成
 
