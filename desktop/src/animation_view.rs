@@ -16,14 +16,15 @@ use std::{
 use tools_desktop::{plist, scene};
 use tools_platform::{path, read};
 
-type AssetNames = (PathBuf, Arc<Vec<String>>);
+type NamesByFilename = BTreeMap<String, Vec<String>>;
+type AssetNames = (PathBuf, Arc<NamesByFilename>);
 static ASSET_NAMES: Mutex<Option<AssetNames>> = Mutex::new(None);
 
 pub(crate) fn clear_asset_names() {
     *ASSET_NAMES.lock().unwrap() = None;
 }
 
-fn asset_names(root: &Path) -> Result<Arc<Vec<String>>, String> {
+fn asset_names(root: &Path) -> Result<Arc<NamesByFilename>, String> {
     let mut cache = ASSET_NAMES.lock().unwrap();
     if let Some((previous, names)) = cache.as_ref()
         && previous == root
@@ -44,11 +45,18 @@ fn asset_names(root: &Path) -> Result<Arc<Vec<String>>, String> {
         64,
     )
     .map_err(|e| e.to_string())?;
-    let names: Vec<String> = files
-        .iter()
-        .filter_map(|v| v["path"].as_str())
-        .map(|file| format!("./assets/{file}"))
-        .collect();
+    let mut names = NamesByFilename::new();
+    for file in files.iter().filter_map(|v| v["path"].as_str()) {
+        let filename = file
+            .rsplit('/')
+            .next()
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        names
+            .entry(filename)
+            .or_default()
+            .push(format!("./assets/{file}"));
+    }
     let names = Arc::new(names);
     *cache = Some((root.to_owned(), names.clone()));
     Ok(names)
@@ -59,6 +67,9 @@ fn asset_names(root: &Path) -> Result<Arc<Vec<String>>, String> {
 fn referenced_filenames(value: &Value, names: &mut BTreeSet<String>) {
     match value {
         Value::String(value) => {
+            if value.is_empty() {
+                return;
+            }
             let filename = value
                 .rsplit(['/', '\\'])
                 .next()
@@ -96,7 +107,7 @@ fn referenced_atlases<'a>(value: &'a Value, names: &mut BTreeSet<&'a str>) {
         Value::Object(fields) => {
             for (key, value) in fields {
                 if matches!(key.as_str(), "plist" | "plistFile") {
-                    if let Some(name) = value.as_str() {
+                    if let Some(name) = value.as_str().filter(|name| !name.is_empty()) {
                         names.insert(name);
                     }
                 } else {
@@ -141,7 +152,23 @@ impl Animation {
         )
         .map_err(|e| e.to_string())?;
         let document = tools_desktop::parse_export(&bytes, read::MAX_READ)?;
-        let names = asset_names(root)?;
+        let index = asset_names(root)?;
+        let mut filenames = BTreeSet::new();
+        referenced_filenames(document.raw(), &mut filenames);
+        if document.kind() == Kind::Armature {
+            let atlas = scene_logic::export::default_armature_atlas(source)
+                .map_err(|error| format!("{error:?}"))?;
+            if let Some(stem) = atlas.strip_suffix(".plist") {
+                filenames.insert(atlas.to_ascii_lowercase());
+                filenames.insert(format!("{stem}.png").to_ascii_lowercase());
+            }
+        }
+        let names: Vec<String> = filenames
+            .iter()
+            .filter_map(|name| index.get(name))
+            .flatten()
+            .cloned()
+            .collect();
         let catalog = Catalog::new(
             source,
             names
@@ -152,37 +179,6 @@ impl Animation {
         let dependencies = document
             .dependencies(source, &catalog)
             .map_err(|e| format!("{e:?}"))?;
-        let mut filenames = BTreeSet::new();
-        referenced_filenames(document.raw(), &mut filenames);
-        for dependency in dependencies
-            .atlases
-            .iter()
-            .chain(&dependencies.images)
-            .chain(&dependencies.particles)
-        {
-            if let Some(path) = dependency.path {
-                filenames.insert(
-                    path.relative()
-                        .rsplit('/')
-                        .next()
-                        .unwrap_or_default()
-                        .to_ascii_lowercase(),
-                );
-            }
-        }
-        let names = names
-            .iter()
-            .filter(|name| {
-                filenames.contains(
-                    &name
-                        .rsplit('/')
-                        .next()
-                        .unwrap_or_default()
-                        .to_ascii_lowercase(),
-                )
-            })
-            .cloned()
-            .collect();
         let mut frames = Vec::new();
         let mut seen = BTreeSet::new();
         let mut atlas_paths: Vec<_> = dependencies
@@ -486,8 +482,9 @@ mod tests {
         let export = json!({
             "config_file_path":["spark.plist","spark.plist"],
             "config_png_path":["hero.png"],
+            "texture_data":[{"name":"body.png","plistFile":""}],
             "armature_data":[{"name":"hero","bone_data":[{"name":"body","display_data":[
-                {"name":"body.png","plist":"hero.plist"},{"name":"spark.plist","displayType":2}
+                {"name":"body.png","plist":"hero.plist"},{"name":"spark.plist","plist":"","displayType":2}
             ]}]}],
             "animation_data":[{"name":"hero","mov_data":[{"name":"flash","dr":300,
                 "mov_bone_data":[{"name":"body","frame_data":[{"fi":0,"dI":0,"x":1000},{"fi":60,"dI":1}]}]
@@ -530,7 +527,7 @@ mod tests {
         );
         assert!(
             preview
-                .pixels
+                .capture()
                 .as_ref()
                 .unwrap()
                 .rgba

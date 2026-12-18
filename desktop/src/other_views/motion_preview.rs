@@ -1,7 +1,7 @@
 use eframe::egui;
 use scene_logic::{
     document::{FrameAsset, FrameState, SceneDocument},
-    drawing::{Rect, Surface},
+    drawing::{DrawPlan, Rect, Surface},
     edit::AssetRef,
     geometry::Viewport,
 };
@@ -14,13 +14,15 @@ pub struct MotionPreview {
     root: PathBuf,
     source: Value,
     animation: Option<crate::animation_view::Animation>,
+    load_error: Option<String>,
     texture_id: u32,
     renderer: Option<tools_platform::gpu::Renderer>,
     texture: Option<egui::TextureHandle>,
     time: f64,
     playing: bool,
     bounds: Option<Rect>,
-    pub pixels: Option<tools_desktop::scene::Pixels>,
+    pixels: Option<tools_desktop::scene::Pixels>,
+    displayed: Option<(Surface, Vec<(AssetRef, DrawPlan)>)>,
 }
 impl MotionPreview {
     pub fn show(
@@ -78,14 +80,30 @@ impl MotionPreview {
         source: Value,
         seconds: Option<f64>,
     ) -> Result<(), String> {
-        if self.root != root || self.source != source || self.animation.is_none() {
-            self.animation = Some(crate::animation_view::Animation::load(root, &source)?);
+        if self.root != root || self.source != source {
+            self.animation = None;
+            self.load_error = None;
             self.root = root.into();
             self.source = source.clone();
             self.time = 0.0;
             self.bounds = None;
             self.playing = seconds.is_none();
             self.texture_id = 0;
+            self.pixels = None;
+            self.displayed = None;
+        }
+        if let Some(error) = &self.load_error {
+            return Err(error.clone());
+        }
+        if self.animation.is_none() {
+            match crate::animation_view::Animation::load(root, &source) {
+                Ok(animation) => self.animation = Some(animation),
+                Err(error) => {
+                    self.playing = false;
+                    self.load_error = Some(error.clone());
+                    return Err(error);
+                }
+            }
         }
         if let Some(seconds) = seconds {
             self.time = seconds;
@@ -127,7 +145,9 @@ impl MotionPreview {
             }
         }
         let animation = self.animation.as_mut().ok_or("Animation not loaded")?;
-        let (parts, bounds) = animation.pose(root, ui.ctx(), self.time, &mut self.texture_id)?;
+        let (parts, bounds) = animation
+            .pose(root, ui.ctx(), self.time, &mut self.texture_id)
+            .inspect_err(|_| self.playing = false)?;
         let reference = AssetRef::parse("animation.preview").ok_or("Invalid preview reference")?;
         // A transient Scene owner lets the same SceneLogic frame projection render the motion.
         let transient = SceneDocument::from_value(
@@ -196,17 +216,58 @@ impl MotionPreview {
             &BTreeMap::new(),
             &BTreeMap::from([(reference, parts)]),
         );
-        let pixels = animation.gpu_pixels().collect();
-        let pixels = crate::gpu_canvas::render_gpu(
-            &painter,
-            response.rect,
+        let custom_blend = plans.iter().any(|(_, plan)| {
+            plan.quads
+                .iter()
+                .any(|quad| quad.blend != scene_logic::animation::DEFAULT_BLEND)
+        });
+        self.pixels = if custom_blend {
+            let pixels = animation.gpu_pixels().collect();
+            Some(crate::gpu_canvas::render_gpu(
+                &painter,
+                response.rect,
+                surface,
+                &plans,
+                &pixels,
+                &mut self.renderer,
+                &mut self.texture,
+            )?)
+        } else {
+            crate::gpu_canvas::draw_meshes(
+                &painter,
+                response.rect,
+                surface,
+                plans.iter().map(|(_, plan)| plan),
+                &animation.textures().collect(),
+            )?;
+            None
+        };
+        self.displayed = Some((
             surface,
-            &plans,
-            &pixels,
-            &mut self.renderer,
-            &mut self.texture,
-        )?;
-        self.pixels = Some(pixels);
+            plans
+                .into_iter()
+                .map(|(reference, plan)| (reference.clone(), plan))
+                .collect(),
+        ));
         Ok(())
+    }
+
+    pub fn capture(&mut self) -> Result<tools_desktop::scene::Pixels, String> {
+        self.playing = false;
+        if let Some(pixels) = &self.pixels {
+            return Ok(pixels.clone());
+        }
+        let (surface, plans) = self.displayed.as_ref().ok_or("No displayed frame")?;
+        let animation = self.animation.as_ref().ok_or("Animation not loaded")?;
+        let plans = plans
+            .iter()
+            .map(|(reference, plan)| (reference, plan.clone()))
+            .collect::<Vec<_>>();
+        crate::gpu_canvas::render_pixels(
+            *surface,
+            &plans,
+            &animation.gpu_pixels().collect(),
+            &mut self.renderer,
+        )
     }
 }

@@ -234,10 +234,12 @@ impl AtlasView {
             *status = format!("{}: {key}: {error}", self.file);
             return;
         }
-        if ui.button("Export frame PNG").clicked()
-            && let Some(pixels) = &self.animation.pixels
-        {
-            *status = export(root, key, pixels).unwrap_or_else(|e| e);
+        if ui.button("Export frame PNG").clicked() {
+            *status = self
+                .animation
+                .capture()
+                .and_then(|pixels| export(root, key, &pixels))
+                .unwrap_or_else(|e| e);
         }
     }
 }
