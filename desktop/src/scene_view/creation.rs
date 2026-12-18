@@ -5,7 +5,7 @@ use scene_logic::{
 };
 use serde_json::json;
 
-const KINDS: [(&str, Kind); 8] = [
+pub(super) const KINDS: [(&str, Kind); 8] = [
     ("Image", Kind::Image),
     ("Button", Kind::Button),
     ("Toggle", Kind::Toggle),
@@ -104,7 +104,8 @@ impl SceneEditor {
             &self.create_name
         };
         let reference = AssetRef::new(kind, name).ok_or("Invalid asset name")?;
-        let mut record = json!({"px":0,"py":0,"sx":1,"sy":1,"rotate":0});
+        let [x, y] = self.create_position.unwrap_or([0.0; 2]);
+        let mut record = json!({"px":x,"py":y,"sx":1,"sy":1,"rotate":0});
         let source = if path.is_one_of(&["plist"]) {
             json!({"source":{"type":"plist_sprite","plist":self.create_path,"sprite":self.create_sprite}})
         } else {

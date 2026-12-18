@@ -3,6 +3,7 @@ use scene_logic::text::{FontRef, Label, MAX_OWNER_LABELS};
 
 #[derive(Default)]
 pub(super) struct TextEditor {
+    open_requested: bool,
     draft: Option<Draft>,
     picker: material_picker::MaterialPicker,
 }
@@ -39,6 +40,9 @@ fn label(value: &Value) -> Result<Label<'_>, String> {
 }
 
 impl TextEditor {
+    pub(super) fn request_open(&mut self) {
+        self.open_requested = true;
+    }
     pub(super) fn active(&self) -> bool {
         self.draft.is_some()
     }
@@ -54,7 +58,8 @@ impl TextEditor {
             "テキスト（{}件）",
             record["texts"].as_array().map_or(0, Vec::len)
         ));
-        if ui.button("テキストを編集").clicked() {
+        if std::mem::take(&mut self.open_requested) || ui.button("テキストを編集").clicked()
+        {
             self.draft = Some(Draft {
                 labels: record["texts"].as_array().cloned().unwrap_or_default(),
                 selected: 0,

@@ -4,6 +4,7 @@ use serde_json::json;
 
 #[derive(Default)]
 pub(super) struct EventEditor {
+    open_requested: bool,
     draft: Option<Draft>,
     picker: material_picker::MaterialPicker,
 }
@@ -29,6 +30,9 @@ const TOGGLE_EVENTS: &[(&str, &str)] = &[
 ];
 
 impl EventEditor {
+    pub(super) fn request_open(&mut self) {
+        self.open_requested = true;
+    }
     pub(super) fn active(&self) -> bool {
         self.draft.is_some()
     }
@@ -49,12 +53,13 @@ impl EventEditor {
         }
         ui.separator();
         ui.strong("動作・イベント");
-        if ui
-            .button(format!(
-                "動作を編集（{}件）",
-                node.data["events"].as_array().map_or(0, Vec::len)
-            ))
-            .clicked()
+        if std::mem::take(&mut self.open_requested)
+            || ui
+                .button(format!(
+                    "動作を編集（{}件）",
+                    node.data["events"].as_array().map_or(0, Vec::len)
+                ))
+                .clicked()
         {
             self.draft = Some(Draft {
                 owner: reference.clone(),

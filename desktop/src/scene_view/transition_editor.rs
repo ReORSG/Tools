@@ -3,6 +3,7 @@ use scene_logic::document::TransitionBinding;
 
 #[derive(Default)]
 pub(super) struct TransitionEditor {
+    open_requested: bool,
     draft: Option<Draft>,
 }
 struct Draft {
@@ -13,6 +14,9 @@ struct Draft {
     error: String,
 }
 impl TransitionEditor {
+    pub(super) fn request_open(&mut self) {
+        self.open_requested = true;
+    }
     pub(super) fn active(&self) -> bool {
         self.draft.is_some()
     }
@@ -43,7 +47,8 @@ impl TransitionEditor {
                 ui.label("未設定");
             }
         }
-        if ui.button("シーン遷移を登録／編集").clicked() {
+        if std::mem::take(&mut self.open_requested) || ui.button("シーン遷移を登録／編集").clicked()
+        {
             let mode = match current["mode"].as_str() {
                 Some("normal") => 1,
                 Some("conditional") => 2,

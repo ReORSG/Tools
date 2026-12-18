@@ -171,6 +171,52 @@ fn scene_editor_uploads_texture_and_draws_shared_plan() {
     document.undo();
     assert_eq!(document.text, before, "one undo restores the whole drag");
     assert!(!document.can_undo());
+    let empty = editing_bounds.center() + egui::vec2(-80.0, 35.0);
+    let mut menu_visible = false;
+    for pressed in [true, false] {
+        let output = context.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1100.0, 760.0),
+                )),
+                events: vec![
+                    egui::Event::PointerMoved(empty),
+                    egui::Event::PointerButton {
+                        pos: empty,
+                        button: egui::PointerButton::Secondary,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ],
+                ..Default::default()
+            },
+            |ctx| {
+                egui::CentralPanel::default()
+                    .show(ctx, |ui| editor.show(ui, &mut document, &mut status));
+            },
+        );
+        menu_visible |= output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text().contains("素材を追加")));
+    }
+    let output = context.run(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1100.0, 760.0),
+            )),
+            ..Default::default()
+        },
+        |ctx| {
+            egui::CentralPanel::default()
+                .show(ctx, |ui| editor.show(ui, &mut document, &mut status));
+        },
+    );
+    menu_visible |= output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text().contains("素材を追加")));
+    assert!(
+        editor.create_position.is_some(),
+        "right click records the placement point"
+    );
+    assert!(menu_visible, "right click on the canvas opens the add menu");
     let source = SceneDocument::from_value(value.clone(), None).unwrap();
     let roots = std::collections::BTreeSet::from([AssetRef::parse("ui.image.test").unwrap()]);
     let mut clipboard = clipboard::Clipboard::capture(&source, &roots).unwrap();

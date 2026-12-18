@@ -90,6 +90,7 @@ pub struct SceneEditor {
     create_sprite: String,
     create_picker: material_picker::MaterialPicker,
     add_open: bool,
+    create_position: Option<[f64; 2]>,
     groups_open: bool,
     audio_open: bool,
     layer_search: String,
@@ -251,6 +252,7 @@ impl SceneEditor {
                         .add_enabled(!self.preview, egui::Button::new("要素を追加"))
                         .clicked()
                     {
+                        self.create_position = None;
                         self.add_open = true;
                     }
                     if ui
@@ -1224,40 +1226,131 @@ impl SceneEditor {
                     self.rename_open = false;
                 }
             }
-            response.context_menu(|ui| {
-                ui.text_edit_singleline(&mut self.rename);
-                for (label, action) in [
-                    ("Rename", "rename"),
-                    ("Duplicate", "duplicate"),
-                    ("Delete", "delete"),
-                ] {
-                    if ui.button(label).clicked() {
-                        let result = match action {
-                            "rename" => scene.rename_asset(&reference, &self.rename),
-                            "duplicate" => {
-                                scene.duplicate_asset(&reference, &self.rename, &BTreeMap::new())
-                            }
-                            _ => scene.delete_assets(
-                                &std::collections::BTreeSet::from([reference.clone()]),
-                                &BTreeMap::new(),
-                            ),
-                        };
-                        match result
-                            .map_err(|e| format!("{e:?}"))
-                            .and_then(|next| scene::edited_value(&value, next))
-                        {
-                            Ok(next) => {
-                                value = next;
-                                changed = true;
-                                self.selected = None;
-                            }
-                            Err(error) => *status = error,
-                        };
+        }
+        if response.secondary_clicked()
+            && let Some(point) = response.interact_pointer_pos()
+        {
+            let local = point - response.rect.min;
+            // Scene origin is at the viewport center with an upward Y axis.
+            self.create_position = Some([
+                (f64::from(local.x) - view.center[0]) / view.scale,
+                (view.center[1] - f64::from(local.y)) / view.scale,
+            ]);
+        }
+        response.context_menu(|ui| {
+            use scene_logic::edit::Kind;
+            ui.menu_button("素材を追加", |ui| {
+                for (index, (_, kind)) in creation::KINDS.iter().enumerate() {
+                    if ui.button(kind_label(*kind)).clicked() {
+                        self.create_kind = index;
+                        self.create_path.clear();
+                        self.create_name.clear();
+                        self.create_key.clear();
+                        self.create_sprite.clear();
+                        self.add_open = true;
                         ui.close_menu();
                     }
                 }
             });
-        }
+            if ui
+                .add_enabled(self.clipboard.is_some(), egui::Button::new("貼り付け"))
+                .clicked()
+                && let Some(clipboard) = self.clipboard.as_mut()
+            {
+                match clipboard.paste(&scene).and_then(|(next, selection)| {
+                    Ok((scene::edited_value(&value, next)?, selection))
+                }) {
+                    Ok((next, selection)) => {
+                        value = next;
+                        self.selected = None;
+                        self.selected_roots = selection;
+                        changed = true;
+                    }
+                    Err(error) => *status = error,
+                }
+                ui.close_menu();
+            }
+            if self.selected_roots.is_empty() {
+                return;
+            }
+            ui.separator();
+            if ui.button("コピー").clicked() {
+                match clipboard::Clipboard::capture(&scene, &self.selected_roots) {
+                    Ok(clipboard) => self.clipboard = Some(clipboard),
+                    Err(error) => *status = error,
+                }
+                ui.close_menu();
+            }
+            if self.selected_roots.len() == 1
+                && let Some(reference) = &self.selected
+                && ui.button("名前を変更").clicked()
+            {
+                self.rename = reference.parts().1.to_owned();
+                self.rename_open = true;
+                ui.close_menu();
+            }
+            if self.selected_roots.len() == 1
+                && let Some(reference) = &self.selected
+                && let Some(node) = prepared.layout.nodes.get(reference)
+            {
+                let kind = reference.parts().0;
+                if !matches!(kind, Kind::Background | Kind::Bgm | Kind::Se)
+                    && ui.button("テキストを編集").clicked()
+                {
+                    self.text_editor.request_open();
+                    ui.close_menu();
+                }
+                if matches!(kind, Kind::Image | Kind::Button | Kind::Toggle) {
+                    ui.menu_button("UV編集", |ui| {
+                        self.uv_editor
+                            .request_menu(ui, node.data, kind == Kind::Image)
+                    });
+                }
+                if kind == Kind::Button && ui.button("シーン遷移を編集").clicked() {
+                    self.transition_editor.request_open();
+                    ui.close_menu();
+                }
+                if matches!(kind, Kind::Button | Kind::Toggle)
+                    && node.owner.is_none()
+                    && ui.button("動作・イベントを編集").clicked()
+                {
+                    self.event_editor.request_open();
+                    ui.close_menu();
+                }
+            }
+            if ui.button("複製").clicked() {
+                match clipboard::Clipboard::capture(&scene, &self.selected_roots)
+                    .and_then(|mut clipboard| clipboard.paste(&scene))
+                    .and_then(|(next, selection)| {
+                        Ok((scene::edited_value(&value, next)?, selection))
+                    }) {
+                    Ok((next, selection)) => {
+                        value = next;
+                        self.selected = None;
+                        self.selected_roots = selection;
+                        changed = true;
+                    }
+                    Err(error) => *status = error,
+                }
+                ui.close_menu();
+            }
+            if ui.button("削除").clicked() {
+                match scene
+                    .delete_assets(&self.selected_roots, &BTreeMap::new())
+                    .map_err(|error| format!("{error:?}"))
+                    .and_then(|next| scene::edited_value(&value, next))
+                {
+                    Ok(next) => {
+                        value = next;
+                        self.selected = None;
+                        self.selected_roots.clear();
+                        changed = true;
+                    }
+                    Err(error) => *status = error,
+                }
+                ui.close_menu();
+            }
+        });
         if !handle_active
             && (response.dragged_by(egui::PointerButton::Primary)
                 || response.drag_stopped_by(egui::PointerButton::Primary))

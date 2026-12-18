@@ -11,6 +11,7 @@ use scene_logic::{
 #[derive(Default)]
 pub(super) struct UvEditor {
     draft: Option<Draft>,
+    open_requested: Option<String>,
 }
 
 struct Draft {
@@ -38,6 +39,29 @@ fn sources(value: &Value, prefix: &str, output: &mut Vec<String>) {
 }
 
 impl UvEditor {
+    pub(super) fn request_menu(&mut self, ui: &mut egui::Ui, record: &Value, optional_uv: bool) {
+        for path in Self::paths(record, optional_uv) {
+            let label = if path.is_empty() {
+                "画像".to_owned()
+            } else {
+                path.clone()
+            };
+            if ui.button(label).clicked() {
+                self.open_requested = Some(path);
+                ui.close_menu();
+            }
+        }
+    }
+
+    fn paths(record: &Value, optional_uv: bool) -> Vec<String> {
+        let mut paths = Vec::new();
+        sources(record, "", &mut paths);
+        if optional_uv && record.get("file").is_some() && record.get("uv").is_none() {
+            paths.insert(0, String::new());
+        }
+        paths
+    }
+
     pub(super) fn active(&self) -> bool {
         self.draft.is_some()
     }
@@ -50,18 +74,15 @@ impl UvEditor {
         optional_uv: bool,
         status: &mut String,
     ) -> bool {
-        let mut paths = Vec::new();
-        sources(record, "", &mut paths);
-        if optional_uv && record.get("file").is_some() && record.get("uv").is_none() {
-            paths.insert(0, String::new());
-        }
+        let requested = self.open_requested.take();
+        let paths = Self::paths(record, optional_uv);
         for path in paths {
             let label = if path.is_empty() {
                 "UV編集".to_owned()
             } else {
                 format!("UV編集 {path}")
             };
-            if ui.button(label).clicked()
+            if (ui.button(label).clicked() || requested.as_ref() == Some(&path))
                 && let Some(source) = record.pointer(&path)
             {
                 let result = (|| {
