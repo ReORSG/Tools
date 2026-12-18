@@ -77,7 +77,7 @@ def test_item_master_uses_only_offline_namespace(tmp_path: Path):
     relative = 'out/data/item/offline_item_master.csv'
     path = tmp_path/relative
     path.parent.mkdir(parents=True)
-    path.write_text('ID,Name,Description\n12,刀,基本武器\n',encoding='utf-8-sig')
+    path.write_text('ID,Name,IconFileName\n12,刀,weapon.png\n',encoding='utf-8-sig')
     assert load_item_master(tmp_path)['items'] == {'12':'刀'}
     bridge = NativeBridge(tmp_path)
     try:

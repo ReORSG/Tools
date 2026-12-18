@@ -161,7 +161,7 @@ class SourceMasterIntegration(unittest.TestCase):
             'skill': ['11', 'name,skill', 'line\r\nend', 'RND_3', 'SELF_BUFF_ATK', '1', '7', '5'],
             'ability': ['21', 'name', 'description', 'SELF_BUFF_ATK', 'ALWAYS', '1', ''],
             'tactics': ['31', 'name', 'description', '4', 'PARTY_ALL', 'Time', '5', 'BUFF_ATK', '5', '0'],
-            'offline_item': ['5', 'name', 'line\rtext'],
+            'offline_item': ['5', 'name', 'item.png'],
         }
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

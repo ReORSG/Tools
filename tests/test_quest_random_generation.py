@@ -85,7 +85,7 @@ def test_fixed_generation_valid_ranges_and_same_id_shared_across_waves(tmp_path)
         preview(tmp_path, box_config)
     item_path = tmp_path/'out/data/item/offline_item_master.csv'
     item_path.parent.mkdir(parents=True, exist_ok=True)
-    item_path.write_text('ID,Name,Description\n301,素材,\n', encoding='utf-8')
+    item_path.write_text('ID,Name,IconFileName\n301,素材,\n', encoding='utf-8')
     box_config.update(drop_rules=[{'item_id':301,'probability_percent':[0,100],'count':[1,1]}],drop_count=[10,10],clear_rewards=[{'item_id':301,'count':2}])
     box = preview(tmp_path, box_config)['document']
     assert box['clear_rewards'] == box_config['clear_rewards']
@@ -346,7 +346,7 @@ def test_random_presets_persist_validate_and_protect_external_changes(tmp_path):
         sprites(tmp_path, 1, 3)
         master = tmp_path / conditions['item_master_path']
         master.parent.mkdir(parents=True, exist_ok=True)
-        master.write_text('ID,Name,Description\n301,素材,\n', encoding='utf-8')
+        master.write_text('ID,Name,IconFileName\n301,素材,\n', encoding='utf-8')
         planned = response_ok(service.request('/api/quest/random/preview', {**conditions, 'seed': 1, 'quest_count': 1}))
         assert set(planned['document']['enemy_status']) <= {'1', '3'}
         assert planned['document']['clear_rewards'] == conditions['clear_rewards']
@@ -385,7 +385,7 @@ def test_browser_random_preset_register_select_apply_and_manage(tmp_path):
     sprites(tmp_path, 1, 2, 3)
     master = tmp_path / 'out/data/item/offline_item_master.csv'
     master.parent.mkdir(parents=True, exist_ok=True)
-    master.write_text('ID,Name,Description\n301,素材,\n', encoding='utf-8')
+    master.write_text('ID,Name,IconFileName\n301,素材,\n', encoding='utf-8')
     service = NativeBridge(tmp_path)
     with playwright.sync_playwright() as play:
         browser = play.chromium.launch(headless=True, executable_path=chromium_path(), args=['--no-sandbox'])
@@ -481,7 +481,7 @@ def test_browser_dedicated_preset_manager_create_edit_copy_rename_and_protect_dr
     sprites(tmp_path, 1, 2, 3)
     master = tmp_path / 'out/data/item/offline_item_master.csv'
     master.parent.mkdir(parents=True, exist_ok=True)
-    master.write_text('ID,Name,Description\n301,素材,\n', encoding='utf-8')
+    master.write_text('ID,Name,IconFileName\n301,素材,\n', encoding='utf-8')
     service = NativeBridge(tmp_path)
     with playwright.sync_playwright() as play:
         browser = play.chromium.launch(headless=True, executable_path=chromium_path(), args=['--no-sandbox'])

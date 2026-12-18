@@ -33,12 +33,12 @@ def test_fixed_offline_item_master_utf8_csv(tmp_path):
         assert none['ok'] and not none['data']['found']
         path=tmp_path/'out/data/item/offline_item_master.csv'
         path.parent.mkdir(parents=True)
-        path.write_text('ID,Name,Description\n301,回復薬,回復する\n302,護符,効果\n',encoding='utf-8-sig')
+        path.write_text('ID,Name,IconFileName\n301,回復薬,heal.png\n302,護符,charm.png\n',encoding='utf-8-sig')
         result=native.request('/api/quest/item-master')
         assert result['ok'] and result['data']['items']=={'301':'回復薬','302':'護符'}
-        path.write_text('ID,Name,Description\n301,回復薬,回復する\n',encoding='utf-8')
+        path.write_text('ID,Name,IconFileName\n301,回復薬,heal.png\n',encoding='utf-8')
         assert native.request('/api/quest/item-master')['data']['items']=={'301':'回復薬'}
-        path.write_text('ID,Name,Description\n301,回復薬,x\n301,重複,y\n',encoding='utf-8')
+        path.write_text('ID,Name,IconFileName\n301,回復薬,x.png\n301,重複,y.png\n',encoding='utf-8')
         assert not native.request('/api/quest/item-master')['ok']
     finally:native._close()
 
@@ -101,7 +101,7 @@ def test_quest_inline_status_picker_and_item_name(tmp_path):
     root=Path(__file__).resolve().parent
     target.write_bytes((root/'fixtures/quest/101.json').read_bytes())
     item=tmp_path/'out/data/item/offline_item_master.csv';item.parent.mkdir(parents=True)
-    item.write_text('ID,Name,Description\n301,試験用の薬,説明\n',encoding='utf8')
+    item.write_text('ID,Name,IconFileName\n301,試験用の薬,test.png\n',encoding='utf8')
     sprite_dir=tmp_path/'assets/image/character/sprite'
     sprite_dir.mkdir(parents=True)
     (sprite_dir/'mini_9001_l.ExportJson').write_text('{}',encoding='utf-8')

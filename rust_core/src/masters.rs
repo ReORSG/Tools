@@ -36,7 +36,7 @@ pub const TACTICS_COLUMNS: [&str; 10] = [
     "EffectLevel",
     "Talent",
 ];
-pub const ITEM_COLUMNS: [&str; 3] = ["ID", "Name", "Description"];
+pub const ITEM_COLUMNS: [&str; 3] = ["ID", "Name", "IconFileName"];
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
@@ -84,13 +84,28 @@ fn ability_chance(code: &str) -> bool {
     ABILITY_CHANCE.contains(&code)
 }
 pub fn parse_csv(kind: Kind, raw: &[u8]) -> Result<Vec<Vec<String>>> {
-    csv::records(
-        &csv::decode(raw, false, MAX_BYTES)?,
-        kind.columns(),
-        MAX_BYTES,
-        MAX_ROWS,
-        false,
-    )
+    let text = csv::decode(raw, false, MAX_BYTES)?;
+    if kind == Kind::OfflineItem {
+        let mut records = csv::parse_editor(&text, MAX_BYTES, MAX_ROWS + 1)?.into_iter();
+        let header = records.next().ok_or("OfflineItem CSV header missing")?;
+        if header != ITEM_COLUMNS {
+            return Err("OfflineItem CSV requires ID,Name,IconFileName".into());
+        }
+        return records
+            .enumerate()
+            .map(|(index, row)| {
+                if row.len() != ITEM_COLUMNS.len() {
+                    Err(format!(
+                        "{}: OfflineItem CSV requires exactly three columns",
+                        index + 2
+                    ))
+                } else {
+                    Ok(row)
+                }
+            })
+            .collect();
+    }
+    csv::records(&text, kind.columns(), MAX_BYTES, MAX_ROWS, false)
 }
 
 pub fn reference_ids(kind: Kind, text: &str) -> Result<BTreeSet<u32>> {
@@ -140,6 +155,16 @@ pub fn validate_rows(kind: Kind, rows: &[Vec<String>], ext: &Extensions) -> Resu
         }
         match kind {
             Kind::OfflineItem => {
+                let icon = &row[2];
+                if !icon.is_empty()
+                    && (icon.contains(['/', '\\', ':'])
+                        || icon.chars().any(char::is_control)
+                        || !icon
+                            .rsplit_once('.')
+                            .is_some_and(|(stem, ext)| !stem.is_empty() && !ext.is_empty()))
+                {
+                    return Err(format!("{line}: invalid IconFileName"));
+                }
                 let official = match id {
                     1 => Some("聖王石"),
                     2 => Some("ゴールド"),

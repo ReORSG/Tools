@@ -25,7 +25,7 @@ from server.native_html import build_html
 
 
 VALID = {
- 'offline_item': ['5', '回復,薬', '\n説明\n引用符「\"」'],
+ 'offline_item': ['5', '回復,薬', 'item.png'],
  'skill': ['11', '範囲,攻撃', '1行目\n2行目', 'RND_3', 'SELF_BUFF_ATK+FRIEND_CANCEL_ABNORMAL', '1', '7', '5'],
  'ability': ['21', '集中攻撃', '説明', 'SELF_BUFF_ATK', 'ALWAYS', '1', ''],
  'tactics': ['31', '戦術', '説明', '4', 'PARTY_ALL', 'Time', '5', 'BUFF_ATK', '5', '0'],
@@ -290,7 +290,7 @@ def test_offline_item_is_fixed_path_and_independent_of_effect_dictionary(service
  bridge, root = service
  kind = OFFLINE_ITEM_KIND
  row = VALID[kind]
- assert metadata(kind)['columns'] == ('ID', 'Name', 'Description')
+ assert metadata(kind)['columns'] == ('ID', 'Name', 'IconFileName')
  assert metadata(kind)['default_path'] == OFFLINE_ITEM_PATH == 'out/data/item/offline_item_master.csv'
  assert request(bridge, 'files', kind=kind)['files'] == []
  source = root / OFFLINE_ITEM_PATH
@@ -308,7 +308,7 @@ def test_offline_item_is_fixed_path_and_independent_of_effect_dictionary(service
  dictionary = root / 'out/config/master_effect_dictionary.json'
  dictionary.parent.mkdir(parents=True)
  dictionary.write_text('invalid JSON', encoding='utf-8')
- source.write_bytes(b'ID,Name,Description\n0,invalid,\n')
+ source.write_bytes(b'ID,Name,IconFileName\n0,invalid,\n')
  before = source.read_bytes()
  doc = request(bridge, 'open', kind=kind, path=OFFLINE_ITEM_PATH)
  assert 'ID' in doc['issues'][0] and '0' in doc['issues'][0]

@@ -20,7 +20,7 @@ ABILITY_COLUMNS = ('ID', 'Name', 'Description', 'Effect', 'Condition',
                    'EffectLevel', 'Attribute')
 TACTICS_COLUMNS = ('ID', 'Name', 'Description', 'TP', 'Target', 'LimitType',
                    'Limit', 'Effect', 'EffectLevel', 'Talent')
-OFFLINE_ITEM_COLUMNS = ('ID', 'Name', 'Description')
+OFFLINE_ITEM_COLUMNS = ('ID', 'Name', 'IconFileName')
 COLUMNS = {'skill': SKILL_COLUMNS, 'ability': ABILITY_COLUMNS, 'tactics': TACTICS_COLUMNS,
            OFFLINE_ITEM_KIND: OFFLINE_ITEM_COLUMNS}
 DEFAULTS = {kind: default_master_path(kind) for kind in COLUMNS}

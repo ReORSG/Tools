@@ -158,7 +158,7 @@ def test_public_export_and_metadata_preserve_editing_sources(tmp_path):
                     ['2','','','SELF_BUFF_ATK','ALWAYS','1','']],
         'tactics': [['1','作戦名','説明\n<表示専用>','100','PARTY_ALL','','0','BUFF_ATK','1','0'],
                     ['2','','','100','PARTY_ALL','','0','BUFF_ATK','1','0']],
-        'offline_item': [[str(i),name,'説明,\r\n本文'] for i,name in extra_masters.OFFLINE_ITEM_NAMES.items()],
+        'offline_item': [[str(i),name,'item.png'] for i,name in extra_masters.OFFLINE_ITEM_NAMES.items()],
     }
     for kind, data in rows.items():
         put(default_master_path(kind), extra_masters.csv_bytes(kind, data))

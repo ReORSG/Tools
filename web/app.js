@@ -10,7 +10,7 @@ const TITLES = {home:'ツール一覧',motion:'モーション調整',formation:
 const TOOL_GROUPS = [
  {title:'素材・演出', tools:[['motion','モーションの時間・イベント・移動を調整','motion timing'],['atlas','アトラスとスプライトを確認','atlas plist ExportJson sprite'],['scene','UI配置・アニメーション・音声を編集','scene UI'],['dictionary','素材を走査しアセット辞書を生成','asset dictionary']]},
  {title:'ゲーム設計', tools:[['formation','配置マスと編成効果を編集','formation CSV'],['quest','Wave・敵・報酬・Dropを編集','quest wave drop'],['quest_routes','実SceneボタンとQuestID・sidの対応を登録','story quest route dictionary CSV JSON'],['gacha','レアリティ別の排出候補を編集','gacha JSON']]},
- {title:'マスターデータ', tools:[['character','キャラクターの基本情報と能力値を編集','character CSV'],['skillmaster','スキルの説明・効果を編集','skill CSV'],['abilitymaster','Abilityの説明・効果を編集','ability passive CSV'],['tacticsmaster','タクティクスの説明・効果を編集','tactics CSV'],['offline_itemmaster','アイテムのID・名前・説明を編集','offline item CSV']]}
+ {title:'マスターデータ', tools:[['character','キャラクターの基本情報と能力値を編集','character CSV'],['skillmaster','スキルの説明・効果を編集','skill CSV'],['abilitymaster','Abilityの説明・効果を編集','ability passive CSV'],['tacticsmaster','タクティクスの説明・効果を編集','tactics CSV'],['offline_itemmaster','アイテムのID・名前・アイコン元ファイル名を編集','offline item CSV']]}
 ];
 const TOOL_ENTRIES=TOOL_GROUPS.flatMap(group=>group.tools);
 const NOTIFICATION_HISTORY_LIMIT=50;

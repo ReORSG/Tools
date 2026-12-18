@@ -159,7 +159,7 @@ def test_quest_catalog_reference_and_precise_drop_batch(tmp_path):
         (sprite_dir/f'mini_{enemy_id}_l.ExportJson').write_text('{}',encoding='utf-8')
     item_csv=tmp_path/'out/data/item/offline_item_master.csv'
     item_csv.parent.mkdir(parents=True)
-    item_csv.write_text('ID,Name,Description\n301,Item 301,First\n302,Item 302,Second\n',encoding='utf-8')
+    item_csv.write_text('ID,Name,IconFileName\n301,Item 301,first.png\n302,Item 302,second.png\n',encoding='utf-8')
     enemy=bridge.request('/api/quest/enemies')
     item=bridge.request('/api/quest/item-master')
     assert enemy['ok'] and len(enemy['data']['entries'])==4
@@ -169,9 +169,9 @@ def test_quest_catalog_reference_and_precise_drop_batch(tmp_path):
     (sprite_dir/'mini_9001_l.ExportJson').unlink()
     checked = bridge.request('/api/quest/references', {'document':source,'path':'out/quest/101.json'})
     assert any(f['code'] == 'ENEMY_ASSET_NOT_FOUND' and f['severity'] == 'warning' for f in checked['data']['findings'])
-    item_csv.write_text('ID,Name,Description\n301, ,First\n302,Second,\n', encoding='utf-8')
+    item_csv.write_text('ID,Name,IconFileName\n301, ,first.png\n302,Second,\n', encoding='utf-8')
     assert bridge.request('/api/quest/item-master')['data']['items']['301'] == 'Item #301'
-    assert '301, ,First' in item_csv.read_text(encoding='utf-8')
+    assert '301, ,first.png' in item_csv.read_text(encoding='utf-8')
     params={'document':source,'scope':'quest','wave':'wave1','item_id':'301','percentage':'75',
             'add_missing':True,'count':'2'}
     preview=bridge.request('/api/quest/drop-batch',params)

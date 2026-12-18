@@ -119,7 +119,7 @@ def test_impossible_drop_capacity_is_reported(tmp_path):
 def make_csv(root):
     csv_path = root / 'out/data/item/offline_item_master.csv'
     csv_path.parent.mkdir(parents=True, exist_ok=True)
-    csv_path.write_text('ID,Name,Description\n301,薬草,\n302,宝石,\n', encoding='utf-8')
+    csv_path.write_text('ID,Name,IconFileName\n301,薬草,\n302,宝石,\n', encoding='utf-8')
     return csv_path
 
 
@@ -132,7 +132,7 @@ def test_master_csv_checks_item_ids_and_stale_preview(tmp_path):
     with pytest.raises(ValueError, match='存在しないItem ID'):
         preview(tmp_path, {**request, 'drop_rules': [
             {'item_id': 999, 'probability_percent': [50, 50], 'count': [1, 1]}]})
-    csv_path.write_text('ID,Name,Description\n301,薬草2,\n302,宝石,\n', encoding='utf-8')
+    csv_path.write_text('ID,Name,IconFileName\n301,薬草2,\n302,宝石,\n', encoding='utf-8')
     from server.storage import StorageError
     with pytest.raises(StorageError, match='アイテムCSV'):
         create(tmp_path, request, plan['revision'], plan['pool_revision'])
@@ -148,7 +148,7 @@ def test_no_master_rejects_unverified_item_id(tmp_path):
     with pytest.raises(ValueError, match='Offline Item CSV'):
         preview(tmp_path, request)
     path = make_csv(tmp_path)
-    path.write_text('ID,Name,Description\n900,素材,\n', encoding='utf-8')
+    path.write_text('ID,Name,IconFileName\n900,素材,\n', encoding='utf-8')
     doc = preview(tmp_path, request)['document']
     assert [enemy['drop'] for _, enemy in entries(doc)] == [{'900': {'probability': 0.0, 'count': 1}}]
 

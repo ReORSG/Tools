@@ -107,7 +107,7 @@ fn master_and_dictionary_use_existing_rust_encoders() {
     let file = tools_core::tool_catalog::default_master_path("offline_item").unwrap();
     let csv = tools_core::csv::encode(
         master::columns(Editor::OfflineItem).unwrap(),
-        &[vec!["1".into(), "聖王石".into(), "Description".into()]],
+        &[vec!["1".into(), "聖王石".into(), "item.png".into()]],
         false,
         false,
         tools_core::csv::MAX_BYTES,

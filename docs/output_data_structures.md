@@ -23,7 +23,7 @@
 | Skillマスター編集 | `out/data/skill/skill_master.csv`（既定） | 8列CSV | スキル編集用マスター |
 | Abilityマスター編集 | `out/data/ability/ability_master.csv`（既定） | 7列CSV | Ability編集用マスター |
 | Tacticsマスター編集 | `out/data/tactics/tactics_master.csv`（既定） | 10列CSV | Tactics編集用マスター |
-| オフラインアイテムマスター編集 | `out/data/item/offline_item_master.csv`（固定） | 3列CSV | ID・Name・Description |
+| オフラインアイテムマスター編集 | `out/data/item/offline_item_master.csv`（固定） | 3列CSV | ID・Name・IconFileName |
 | ガチャ排出編集 | `assets/gacha/gacha_rare_0.json` / `assets/gacha/gacha_normal_0.json` | JSON | レアリティ別候補ID |
 | 効果コード辞書 | `out/config/master_effect_dictionary.json` | JSON | 説明文と編集用コードの対応 |
 

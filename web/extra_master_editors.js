@@ -245,7 +245,7 @@ const MasterCsvStudio = (() => {
  }
  function render(){
   if(!active())return;
-  const warning=isOfflineItem()?'IDは1始まりの正の整数です（0は無効）。Name・Descriptionは文字列として保持します。':kind==='tactics'?'編集用10列とコード表記は確定済みです。複合効果はTarget／Effect／EffectLevelを|で対応させます。戦闘用Proto変換・Stage値・使用条件は未確定です。':'原本CSVの編集機能です。ゲーム実行用のデータ変換・効果組合せの完全検証とは別です。';
+  const warning=isOfflineItem()?'IDは1始まりの正の整数です（0は無効）。IconFileNameには拡張子付きの元ファイル名または空欄を指定します。':kind==='tactics'?'編集用10列とコード表記は確定済みです。複合効果はTarget／Effect／EffectLevelを|で対応させます。戦闘用Proto変換・Stage値・使用条件は未確定です。':'原本CSVの編集機能です。ゲーム実行用のデータ変換・効果組合せの完全検証とは別です。';
   view.innerHTML=`<section class="editor-screen master-csv-screen">${titleBar(TITLES[kind]+'編集','')}
    <div class="panel"><div class="toolbar"><label for="master-csv-path">CSVパス</label><input id="master-csv-path" list="master-csv-paths" style="flex:1;min-width:210px" aria-label="CSVパス" ${isOfflineItem()?'readonly':''}><datalist id="master-csv-paths"></datalist>
    ${button('CSVを開く','master-csv-open','secondary')}${button('新規CSV','master-csv-new','ghost')}${!isOfflineItem()&&expectedHash!==null&&!path.startsWith(`out/data/${kind}/`)?button('旧CSVをoutへ複製','master-csv-copy-out','secondary'):''}</div>

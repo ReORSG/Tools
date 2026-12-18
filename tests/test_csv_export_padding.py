@@ -25,12 +25,11 @@ def encode(header, rows, padding=12, header_padding=True):
 
 @pytest.mark.unit
 @pytest.mark.compatibility
-@pytest.mark.parametrize('kind', ('skill', 'ability', 'tactics', 'offline_item'))
+@pytest.mark.parametrize('kind', ('skill', 'ability', 'tactics'))
 @pytest.mark.parametrize('padding', (1, 12, 50))
 def test_extra_master_accepts_empty_export_padding_and_saves_canonical(kind, padding):
     columns = EXTRA_COLUMNS[kind]
     row = {
-        'offline_item': ['5', '回復薬', '説明'],
         'skill': ['1', 'Skill', '', 'ENEMY_ONE_ATTACK', '', '1', '0', '0'],
         'ability': ['1', 'Ability', '', 'SELF_BUFF_ATK', 'ALWAYS', '1', ''],
         'tactics': ['1', 'Tactics', '', '4', 'PARTY_ALL', 'Time', '5', 'BUFF_ATK', '1', '0'],
@@ -44,7 +43,7 @@ def test_extra_master_accepts_empty_export_padding_and_saves_canonical(kind, pad
 
 @pytest.mark.unit
 @pytest.mark.compatibility
-@pytest.mark.parametrize('kind', ('skill', 'ability', 'tactics', 'offline_item'))
+@pytest.mark.parametrize('kind', ('skill', 'ability', 'tactics'))
 def test_header_without_padding_but_data_rows_padded(kind):
     columns = EXTRA_COLUMNS[kind]
     row = ['1'] + [''] * (len(columns) - 1)
@@ -53,7 +52,7 @@ def test_header_without_padding_but_data_rows_padded(kind):
 
 @pytest.mark.unit
 @pytest.mark.compatibility
-@pytest.mark.parametrize('kind', ('skill', 'ability', 'tactics', 'offline_item'))
+@pytest.mark.parametrize('kind', ('skill', 'ability', 'tactics'))
 def test_padding_with_extra_nonblank_values_remains_an_error(kind):
     columns = EXTRA_COLUMNS[kind]
     row = ['1'] + [''] * (len(columns) - 1)

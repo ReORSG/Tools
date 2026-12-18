@@ -13,7 +13,7 @@ CHROME = chromium_path()
 pytestmark = pytest.mark.skipif(not CHROME, reason='Chromiumがありません')
 PAGE_SIZE = 50
 VALID = {
-    'offline_item': ['アイテム', '説明'],
+    'offline_item': ['アイテム', 'item.png'],
     'character': [0, 9, 120, 200, 30, 0, 11, 12, 0, 0, 7, 8, 9],
     'skill': ['範囲攻撃', '説明', 'RND_3', '', '1', '0', '0'],
     'ability': ['集中攻撃', '説明', 'SELF_BUFF_ATK', 'ALWAYS', '1', ''],
