@@ -27,11 +27,11 @@ impl MotionPreview {
         ui: &mut egui::Ui,
         doc: &Document,
         project: &Value,
-        sequence: usize,
-        stage: usize,
+        position: (usize, usize, f64),
         status: &mut String,
     ) {
         let result = (|| -> Result<(), String> {
+            let (sequence, stage, seconds) = position;
             let sequence = &project["sequences"][sequence];
             let actor = project["actors"]
                 .as_array()
@@ -53,7 +53,7 @@ impl MotionPreview {
                 .as_str()
                 .ok_or("Missing stage motion")?;
             let source = json!({"file":file,"key":key,"armature_name":actor["armature_name"]});
-            self.show_asset(ui, doc.root(), source)
+            self.show_asset_at(ui, doc.root(), source, Some(seconds))
         })();
         if let Err(error) = result {
             *status = error;
@@ -67,6 +67,16 @@ impl MotionPreview {
         root: &std::path::Path,
         source: Value,
     ) -> Result<(), String> {
+        self.show_asset_at(ui, root, source, None)
+    }
+
+    fn show_asset_at(
+        &mut self,
+        ui: &mut egui::Ui,
+        root: &std::path::Path,
+        source: Value,
+        seconds: Option<f64>,
+    ) -> Result<(), String> {
         if self.root != root || self.source != source || self.animation.is_none() {
             self.animation = Some(crate::animation_view::Animation::load(root, &source)?);
             self.root = root.into();
@@ -74,38 +84,44 @@ impl MotionPreview {
             self.time = 0.0;
             self.texture_id = 0;
         }
-        ui.horizontal(|ui| {
-            ui.checkbox(&mut self.playing, "Play");
-            ui.add(
-                egui::DragValue::new(&mut self.time)
-                    .range(0.0..=f64::MAX)
-                    .speed(1.0 / 60.0)
-                    .suffix(" sec"),
-            );
-        });
-        if !ui.ctx().wants_keyboard_input() {
-            if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Space)) {
-                self.playing = !self.playing;
+        if let Some(seconds) = seconds {
+            self.time = seconds;
+            self.playing = false;
+        } else {
+            ui.horizontal(|ui| {
+                ui.checkbox(&mut self.playing, "再生");
+                ui.add(
+                    egui::DragValue::new(&mut self.time)
+                        .range(0.0..=f64::MAX)
+                        .speed(1.0 / 60.0)
+                        .suffix(" sec"),
+                );
+            });
+            if !ui.ctx().wants_keyboard_input() {
+                if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Space)) {
+                    self.playing = !self.playing;
+                }
+                let step = if ui
+                    .input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowLeft))
+                {
+                    -1.0
+                } else if ui
+                    .input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowRight))
+                {
+                    1.0
+                } else {
+                    0.0
+                };
+                if step != 0.0 {
+                    self.playing = false;
+                    // One preview frame is 1/60 second, matching the existing time control.
+                    self.time = (self.time + step / 60.0).max(0.0);
+                }
             }
-            let step = if ui
-                .input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowLeft))
-            {
-                -1.0
-            } else if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowRight))
-            {
-                1.0
-            } else {
-                0.0
-            };
-            if step != 0.0 {
-                self.playing = false;
-                // One preview frame is 1/60 second, matching the existing time control.
-                self.time = (self.time + step / 60.0).max(0.0);
+            if self.playing {
+                self.time += f64::from(ui.input(|input| input.stable_dt));
+                ui.ctx().request_repaint();
             }
-        }
-        if self.playing {
-            self.time += f64::from(ui.input(|input| input.stable_dt));
-            ui.ctx().request_repaint();
         }
         let animation = self.animation.as_mut().ok_or("Animation not loaded")?;
         let (parts, bounds) = animation.pose(root, ui.ctx(), self.time, &mut self.texture_id)?;

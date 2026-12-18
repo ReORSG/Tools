@@ -19,80 +19,82 @@ impl PresetPanel {
         status: &mut String,
     ) -> bool {
         let mut changed = false;
-        ui.collapsing("Motion presets", |ui| {
-            let Some(bases) = project["base_presets"].as_object() else {
-                return;
-            };
-            if !bases.contains_key(&self.key) {
-                self.key = bases.keys().next().cloned().unwrap_or_default();
-            }
-            egui::ComboBox::from_id_salt("motion-preset")
-                .selected_text(&self.key)
-                .show_ui(ui, |ui| {
-                    for key in bases.keys() {
-                        ui.selectable_value(&mut self.key, key.clone(), key);
+        egui::CollapsingHeader::new("モーションプリセット")
+            .default_open(true)
+            .show(ui, |ui| {
+                let Some(bases) = project["base_presets"].as_object() else {
+                    return;
+                };
+                if !bases.contains_key(&self.key) {
+                    self.key = bases.keys().next().cloned().unwrap_or_default();
+                }
+                egui::ComboBox::from_id_salt("motion-preset")
+                    .selected_text(&self.key)
+                    .show_ui(ui, |ui| {
+                        for key in bases.keys() {
+                            ui.selectable_value(&mut self.key, key.clone(), key);
+                        }
+                    });
+                ui.horizontal(|ui| {
+                    ui.label("キャラクター補正ID");
+                    ui.text_edit_singleline(&mut self.character);
+                });
+                let request = json!({"key":self.key,"character_id":self.character});
+                let mut action = None;
+                ui.horizontal(|ui| {
+                    if ui.button("プリセットをプレビュー").clicked() {
+                        action = Some(("activate_preview", request.clone(), vec![]));
+                    }
+                    if ui.button("プレビューを反映").clicked() {
+                        action = Some(("commit_preview", json!({}), vec![]));
                     }
                 });
-            ui.horizontal(|ui| {
-                ui.label("Character override ID");
-                ui.text_edit_singleline(&mut self.character);
-            });
-            let request = json!({"key":self.key,"character_id":self.character});
-            let mut action = None;
-            ui.horizontal(|ui| {
-                if ui.button("Activate preset").clicked() {
-                    action = Some(("activate_preview", request.clone(), vec![]));
-                }
-                if ui.button("Commit preview").clicked() {
-                    action = Some(("commit_preview", json!({}), vec![]));
-                }
-            });
-            ui.horizontal(|ui| {
-                ui.text_edit_singleline(&mut self.new_key);
-                if ui.button("Duplicate preset").clicked() {
-                    let preset = &bases[&self.key];
-                    let count = 1
-                        + preset["stage_ids"].as_array().map_or(0, Vec::len)
-                        + preset["markers"].as_array().map_or(0, Vec::len);
-                    let ids = super::motion_actors::new_ids("preset", count);
-                    action = Some((
-                        "add_preset",
-                        json!({"key":self.new_key,"clone_from":self.key}),
-                        ids,
-                    ));
-                }
-            });
-            ui.horizontal(|ui| {
-                ui.text_edit_singleline(&mut self.note);
-                if ui.button("Approve preset").clicked()
-                    && rfd::MessageDialog::new()
-                        .set_title("Approve preset")
-                        .set_description("Confirm adoption of the current motion settings?")
-                        .set_buttons(rfd::MessageButtons::YesNo)
-                        .show()
-                        == rfd::MessageDialogResult::Yes
-                {
-                    action = Some((
-                        "approve_library",
-                        json!({"key":self.key,"character_id":self.character,"note":self.note}),
-                        vec![],
-                    ));
-                }
-            });
-            if let Some((operation, input, ids)) = action {
-                match tools_core::motion_edit::edit(project, operation, &input, ids) {
-                    Ok(next) => {
-                        *project = next;
-                        changed = true;
-                        status.clear();
+                ui.horizontal(|ui| {
+                    ui.text_edit_singleline(&mut self.new_key);
+                    if ui.button("プリセットを複製").clicked() {
+                        let preset = &bases[&self.key];
+                        let count = 1
+                            + preset["stage_ids"].as_array().map_or(0, Vec::len)
+                            + preset["markers"].as_array().map_or(0, Vec::len);
+                        let ids = super::motion_actors::new_ids("preset", count);
+                        action = Some((
+                            "add_preset",
+                            json!({"key":self.new_key,"clone_from":self.key}),
+                            ids,
+                        ));
                     }
-                    Err(error) => *status = error,
+                });
+                ui.horizontal(|ui| {
+                    ui.text_edit_singleline(&mut self.note);
+                    if ui.button("プリセットを承認").clicked()
+                        && rfd::MessageDialog::new()
+                            .set_title("プリセットを承認")
+                            .set_description("Confirm adoption of the current motion settings?")
+                            .set_buttons(rfd::MessageButtons::YesNo)
+                            .show()
+                            == rfd::MessageDialogResult::Yes
+                    {
+                        action = Some((
+                            "approve_library",
+                            json!({"key":self.key,"character_id":self.character,"note":self.note}),
+                            vec![],
+                        ));
+                    }
+                });
+                if let Some((operation, input, ids)) = action {
+                    match tools_core::motion_edit::edit(project, operation, &input, ids) {
+                        Ok(next) => {
+                            *project = next;
+                            changed = true;
+                            status.clear();
+                        }
+                        Err(error) => *status = error,
+                    }
                 }
-            }
-            if ui.button("Export approved library").clicked() {
-                *status = export(doc.root(), project).unwrap_or_else(|e| e);
-            }
-        });
+                if ui.button("承認済みタイミングを出力").clicked() {
+                    *status = export(doc.root(), project).unwrap_or_else(|e| e);
+                }
+            });
         changed
     }
 }
