@@ -198,11 +198,50 @@ pub(super) fn layer_controls(
         {
             target = Some(index + 1);
         }
+        if ui
+            .add_enabled(index > 0, egui::Button::new("最背面"))
+            .clicked()
+        {
+            target = Some(0);
+        }
+        if ui
+            .add_enabled(
+                index + 1 < scene.asset_order.len(),
+                egui::Button::new("最前面"),
+            )
+            .clicked()
+        {
+            target = Some(scene.asset_order.len() - 1);
+        }
     });
     target.map(|target| {
         let mut next = scene.clone();
-        next.asset_order.swap(index, target);
+        let moved = next.asset_order.remove(index);
+        next.asset_order.insert(target, moved);
         next.layout().map_err(|e| format!("{e:?}"))?;
         scene::edited_value(value, next)
     })
+}
+
+pub(super) fn reorder_layer(
+    scene: &SceneDocument,
+    value: &Value,
+    from: &AssetRef,
+    to: &AssetRef,
+) -> Result<Value, String> {
+    let mut next = scene.clone();
+    let from = next
+        .asset_order
+        .iter()
+        .position(|name| name == from.as_str())
+        .ok_or("Missing source layer")?;
+    let to = next
+        .asset_order
+        .iter()
+        .position(|name| name == to.as_str())
+        .ok_or("Missing target layer")?;
+    let moved = next.asset_order.remove(from);
+    next.asset_order.insert(to, moved);
+    next.layout().map_err(|error| format!("{error:?}"))?;
+    scene::edited_value(value, next)
 }

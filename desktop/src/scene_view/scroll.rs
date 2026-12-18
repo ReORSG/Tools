@@ -5,6 +5,143 @@ use scene_logic::{
 };
 
 #[derive(Default)]
+pub(super) struct FrameDrag {
+    active: Option<(String, egui::Pos2, [f64; 2], [f64; 2])>,
+}
+
+pub(super) struct FrameDragInput<'a, 'data> {
+    pub response: &'a egui::Response,
+    pub painter: &'a egui::Painter,
+    pub view: Viewport,
+    pub groups: &'a BTreeMap<&'data str, scene_logic::document::ScrollGroupBinding<'data>>,
+    pub enabled: bool,
+    pub camera: &'a camera::Camera,
+}
+
+impl FrameDrag {
+    pub(super) fn show(
+        &mut self,
+        ui: &egui::Ui,
+        input: FrameDragInput<'_, '_>,
+        value: &mut Value,
+    ) -> (bool, bool) {
+        let FrameDragInput {
+            response,
+            painter,
+            view,
+            groups,
+            enabled,
+            camera,
+        } = input;
+        let project = |point: [f64; 2]| {
+            response.rect.min
+                + egui::vec2(
+                    (view.center[0] + point[0] * view.scale) as f32,
+                    (view.center[1] - point[1] * view.scale) as f32,
+                )
+        };
+        let frame_rect = |center: [f64; 2], size: [f64; 2]| {
+            egui::Rect::from_center_size(
+                project(center),
+                egui::vec2((size[0] * view.scale) as f32, (size[1] * view.scale) as f32),
+            )
+        };
+        let center = |group: &scene_logic::document::ScrollGroupBinding<'_>| {
+            std::array::from_fn(|axis| {
+                group.viewport.rect.origin[axis] + group.viewport.rect.size[axis] / 2.0
+            })
+        };
+        if !enabled || ui.input(|input| input.key_pressed(egui::Key::Escape)) {
+            self.active = None;
+        }
+        if enabled
+            && response.drag_started_by(egui::PointerButton::Primary)
+            && let Some(start) = ui.input(|input| input.pointer.press_origin())
+            && let Some(registry) = value["scroll_groups"].as_object()
+        {
+            for name in registry.keys().rev() {
+                if let Some(group) = groups.get(name.as_str()) {
+                    let rect = frame_rect(center(group), group.viewport.rect.size);
+                    let handle =
+                        egui::Rect::from_min_size(rect.left_top(), egui::vec2(100.0, 20.0));
+                    if handle.contains(start)
+                        || (rect.expand(6.0).contains(start) && !rect.shrink(6.0).contains(start))
+                    {
+                        self.active = Some((name.clone(), start, center(group), center(group)));
+                        break;
+                    }
+                }
+            }
+        }
+        if let Some((_, start, origin, next)) = self.active.as_mut()
+            && let Some(point) = ui.input(|input| input.pointer.interact_pos())
+        {
+            let delta = point - *start;
+            *next = [
+                camera.scroll_frame_position(origin[0], f64::from(delta.x) / view.scale),
+                camera.scroll_frame_position(origin[1], -f64::from(delta.y) / view.scale),
+            ];
+        }
+        for (&name, group) in groups {
+            let moving = self
+                .active
+                .as_ref()
+                .filter(|(active, _, _, _)| active == name);
+            let rect = frame_rect(
+                moving.map_or_else(|| center(group), |(_, _, _, next)| *next),
+                group.viewport.rect.size,
+            );
+            let color = if moving.is_some() {
+                egui::Color32::GOLD
+            } else {
+                egui::Color32::from_rgb(62, 208, 223)
+            };
+            painter.rect_stroke(
+                rect,
+                0.0,
+                egui::Stroke::new(1.0, color),
+                egui::StrokeKind::Inside,
+            );
+            if enabled {
+                painter.rect_filled(
+                    egui::Rect::from_min_size(rect.left_top(), egui::vec2(100.0, 20.0)),
+                    0.0,
+                    color,
+                );
+                painter.text(
+                    rect.left_top() + egui::vec2(3.0, 3.0),
+                    egui::Align2::LEFT_TOP,
+                    format!("移動: {name}"),
+                    egui::FontId::proportional(12.0),
+                    egui::Color32::BLACK,
+                );
+            }
+        }
+        let active = self.active.is_some();
+        let mut changed = false;
+        if response.drag_stopped_by(egui::PointerButton::Primary)
+            && let Some((name, _, origin, next)) = self.active.take()
+            && origin != next
+            && let Some(group) = groups.get(name.as_str())
+            && scene_logic::scroll::ScrollViewport::new(
+                next,
+                group.viewport.rect.size,
+                group.viewport.axes,
+            )
+            .is_some()
+        {
+            value["scroll_groups"][&name]["px"] = serde_json::json!(next[0]);
+            value["scroll_groups"][&name]["py"] = serde_json::json!(next[1]);
+            changed = true;
+        }
+        if !ui.input(|input| input.pointer.primary_down()) {
+            self.active = None;
+        }
+        (active, changed)
+    }
+}
+
+#[derive(Default)]
 pub(super) struct ScrollState {
     pub positions: BTreeMap<String, ScrollPosition>,
     drag: Option<(String, egui::Pos2)>,

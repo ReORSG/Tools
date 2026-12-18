@@ -69,6 +69,7 @@ pub struct SceneEditor {
     event_editor: event_editor::EventEditor,
     workspace_id: Option<egui::Id>,
     layer_focus: Option<egui::Id>,
+    layer_anchor: Option<AssetRef>,
     rename_open: bool,
     audio: audio::AudioPanel,
     background_editor: background_editor::BackgroundEditor,
@@ -87,6 +88,8 @@ pub struct SceneEditor {
     drag_start: Option<egui::Pos2>,
     dragging: bool,
     history_start: Option<String>,
+    nudge_session: Option<(egui::Key, egui::Id, Vec<AssetRef>)>,
+    nudge_repeat: bool,
     scroll: scroll::ScrollState,
     preview_scroll: scroll::ScrollState,
     camera: camera::Camera,
@@ -110,6 +113,10 @@ pub struct SceneEditor {
     audio_open: bool,
     layer_search: String,
     editor_visibility: BTreeMap<String, bool>,
+    sync_preview_visibility: bool,
+    move_scroll_frames: bool,
+    frame_drag: scroll::FrameDrag,
+    layer_drag: Option<AssetRef>,
     replace_picker: material_picker::MaterialPicker,
     replace_target: Option<String>,
     animations: BTreeMap<AssetRef, (Value, crate::animation_view::Animation)>,
@@ -150,6 +157,7 @@ impl SceneEditor {
         self.audio_open = false;
         self.workspace_id = None;
         self.layer_focus = None;
+        self.layer_anchor = None;
         self.audio.stop();
         self.destination = None;
         self.pending_scene = None;
@@ -158,11 +166,16 @@ impl SceneEditor {
         self.clipboard = None;
         self.selected_roots.clear();
         self.history_start = None;
+        self.nudge_session = None;
+        self.nudge_repeat = false;
         self.drag_start = None;
         self.drag_origins.clear();
         self.dragging = false;
     }
     pub fn history_previous(&mut self, previous: String) -> Option<String> {
+        if self.nudge_repeat {
+            return None;
+        }
         if self.dragging {
             self.history_start.get_or_insert(previous);
             None
@@ -194,6 +207,7 @@ impl SceneEditor {
     }
     pub fn show(&mut self, ui: &mut egui::Ui, document: &mut Document, status: &mut String) {
         self.dragging = false;
+        self.nudge_repeat = false;
         let origin = (document.root().to_owned(), document.file.clone());
         if self.preview_origin.as_ref() != Some(&origin) {
             self.overlays = Default::default();
@@ -213,7 +227,12 @@ impl SceneEditor {
             self.rename_open = false;
             self.workspace_id = None;
             self.layer_focus = None;
+            self.layer_anchor = None;
             self.editor_visibility.clear();
+            self.sync_preview_visibility = false;
+            self.move_scroll_frames = false;
+            self.frame_drag = Default::default();
+            self.layer_drag = None;
             self.preview_scroll = Default::default();
             self.layer_search.clear();
             if self
@@ -225,6 +244,7 @@ impl SceneEditor {
             }
             self.selected_roots.clear();
             self.history_start = None;
+            self.nudge_session = None;
             self.drag_start = None;
             self.drag_origins.clear();
             self.destination = None;
@@ -541,7 +561,7 @@ impl SceneEditor {
             *status = error;
         }
         let graph = scene.visibility_graph(&prepared.layout).ok();
-        let active_on = if self.preview {
+        let active_on = if self.preview || self.sync_preview_visibility {
             self.preview_on.iter().map(String::as_str).collect()
         } else {
             prepared.initial_on.iter().map(String::as_str).collect()
@@ -554,7 +574,7 @@ impl SceneEditor {
         let visibility = graph
             .as_ref()
             .map(|graph| graph.visibility(&active_on, &overrides));
-        let mut visible = if self.preview {
+        let mut visible = if self.preview || self.sync_preview_visibility {
             visibility
                 .as_ref()
                 .map(|v| v.nodes.iter().map(|name| (*name).to_owned()).collect())
@@ -564,9 +584,9 @@ impl SceneEditor {
         };
         if !self.preview {
             for (name, shown) in &self.editor_visibility {
-                if *shown {
+                if *shown && !self.sync_preview_visibility {
                     visible.insert(name.clone());
-                } else {
+                } else if !*shown {
                     visible.remove(name);
                 }
             }
@@ -752,6 +772,10 @@ impl SceneEditor {
         right.set_clip_rect(right_rect.intersect(ui.clip_rect()));
         let ui = &mut left;
         if !self.preview {
+            ui.horizontal_wrapped(|ui| {
+                ui.checkbox(&mut self.sync_preview_visibility, "プレビュー表示を同期");
+                ui.checkbox(&mut self.move_scroll_frames, "スクロール枠を移動");
+            });
             self.camera.toolbar(ui);
         }
         let canvas_height = if self.preview {
@@ -768,6 +792,9 @@ impl SceneEditor {
         self.workspace_id = Some(response.id);
         if response.clicked() || response.secondary_clicked() || response.drag_started() {
             response.request_focus();
+            if !self.preview {
+                shortcuts::lock_arrow_focus(ui.ctx(), response.id);
+            }
         }
         if !self.preview && response.has_focus() {
             shortcuts::lock_arrow_focus(ui.ctx(), response.id);
@@ -1138,11 +1165,25 @@ impl SceneEditor {
             }
             return;
         }
+        self.camera.draw_grid(&painter, response.rect, view);
+        let (scroll_frame_active, scroll_frame_changed) = self.frame_drag.show(
+            ui,
+            scroll::FrameDragInput {
+                response: &response,
+                painter: &painter,
+                view,
+                groups: &prepared.scroll_groups,
+                enabled: self.move_scroll_frames,
+                camera: &self.camera,
+            },
+            &mut value,
+        );
         let (handle_active, handle_changed) = self
             .selected
             .as_ref()
             .and_then(|reference| {
-                if reference.parts().0 == scene_logic::edit::Kind::Background {
+                if scroll_frame_active || reference.parts().0 == scene_logic::edit::Kind::Background
+                {
                     return None;
                 }
                 let asset = assets.get(reference)?;
@@ -1163,12 +1204,14 @@ impl SceneEditor {
                 ))
             })
             .unwrap_or_default();
-        if handle_active {
+        if handle_active || scroll_frame_active {
             self.drag_origins.clear();
             self.drag_start = None;
         }
-        self.dragging = handle_active && ui.input(|input| input.pointer.primary_down());
+        self.dragging = (handle_active || scroll_frame_active)
+            && ui.input(|input| input.pointer.primary_down());
         if !handle_active
+            && !scroll_frame_active
             && (response.clicked()
                 || response.drag_started_by(egui::PointerButton::Primary)
                 || response.secondary_clicked())
@@ -1185,10 +1228,11 @@ impl SceneEditor {
             let hit = frame
                 .frontmost_visual_path(view, &[[f64::from(local.x), f64::from(local.y)]])
                 .cloned();
-            if hit.is_none()
-                && response.drag_started_by(egui::PointerButton::Primary)
-                && ui.input(|input| input.modifiers.shift)
-            {
+            if hit.is_none() && response.drag_started_by(egui::PointerButton::Primary) {
+                if !ui.input(|input| input.modifiers.command || input.modifiers.shift) {
+                    self.selected_roots.clear();
+                    self.selected = None;
+                }
                 self.marquee_start = Some(start);
                 self.drag_origins.clear();
                 self.drag_start = None;
@@ -1197,7 +1241,8 @@ impl SceneEditor {
                     && hit
                         .as_ref()
                         .is_some_and(|reference| self.selected_roots.contains(reference));
-                let extend = response.clicked() && ui.input(|input| input.modifiers.command);
+                let extend = response.clicked()
+                    && ui.input(|input| input.modifiers.command || input.modifiers.shift);
                 self.selected = hit;
                 if !preserve && !extend {
                     self.selected_roots.clear();
@@ -1219,7 +1264,10 @@ impl SceneEditor {
                 if let Some(reference) = &self.selected {
                     targets.insert(reference.clone());
                 }
-                for reference in targets {
+                for reference in targets
+                    .into_iter()
+                    .filter(|reference| visible.contains(reference.as_str()))
+                {
                     if let Some(position) = scene::record(&mut value, &reference, &prepared.layout)
                         .and_then(|record| Some([record["px"].as_f64()?, record["py"].as_f64()?]))
                     {
@@ -1334,6 +1382,7 @@ impl SceneEditor {
             .filter(|reference| reference.as_str().to_lowercase().contains(&search))
             .collect::<Vec<_>>();
         let mut layer_menu = None;
+        let mut layer_target = None;
         egui::ScrollArea::vertical()
             .id_salt("scene-layers")
             .max_height((ui.available_height() - 66.0).max(32.0))
@@ -1365,6 +1414,11 @@ impl SceneEditor {
                                     kind_label(kind)
                                 ))
                                 .selected(selected)
+                                .sense(if root && search.is_empty() {
+                                    egui::Sense::click_and_drag()
+                                } else {
+                                    egui::Sense::click()
+                                })
                                 .wrap_mode(egui::TextWrapMode::Truncate),
                             )
                             .on_hover_text(reference.as_str())
@@ -1373,13 +1427,56 @@ impl SceneEditor {
                     if layer.has_focus() {
                         shortcuts::lock_arrow_focus(ui.ctx(), layer.id);
                     }
+                    if root
+                        && search.is_empty()
+                        && layer.drag_started_by(egui::PointerButton::Primary)
+                    {
+                        self.layer_drag = Some(reference.clone());
+                    }
+                    if root
+                        && self.layer_drag.is_some()
+                        && ui
+                            .input(|input| input.pointer.interact_pos())
+                            .is_some_and(|point| layer.rect.contains(point))
+                    {
+                        layer_target = Some(reference.clone());
+                        ui.painter().rect_stroke(
+                            layer.rect,
+                            0.0,
+                            egui::Stroke::new(1.0, egui::Color32::LIGHT_BLUE),
+                            egui::StrokeKind::Inside,
+                        );
+                    }
                     if layer.secondary_clicked() || layer.context_menu_opened() {
                         layer_menu = Some(layer.clone());
                     }
                     if layer.clicked() || layer.secondary_clicked() {
                         layer.request_focus();
+                        shortcuts::lock_arrow_focus(ui.ctx(), layer.id);
                         self.layer_focus = Some(layer.id);
                         if layer.secondary_clicked() && self.selected_roots.contains(reference) {
+                            self.selected = Some(reference.clone());
+                        } else if root
+                            && layer.clicked()
+                            && ui.input(|input| input.modifiers.shift)
+                            && let Some(anchor) = self.layer_anchor.as_ref().and_then(|anchor| {
+                                references.iter().position(|reference| *reference == anchor)
+                            })
+                            && let Some(index) =
+                                references.iter().position(|entry| *entry == reference)
+                        {
+                            if !ui.input(|input| input.modifiers.command) {
+                                self.selected_roots.clear();
+                            }
+                            self.selected_roots.extend(
+                                references[anchor.min(index)..=anchor.max(index)]
+                                    .iter()
+                                    .filter(|reference| {
+                                        prepared.layout.nodes[**reference].owner.is_none()
+                                            && prepared.layout.layers.contains(reference)
+                                    })
+                                    .map(|reference| (*reference).clone()),
+                            );
                             self.selected = Some(reference.clone());
                         } else if root
                             && layer.clicked()
@@ -1389,18 +1486,39 @@ impl SceneEditor {
                                 self.selected_roots.insert(reference.clone());
                             }
                             self.selected = self.selected_roots.last().cloned();
+                            self.layer_anchor = Some(reference.clone());
                         } else {
                             self.selected_roots.clear();
                             if root {
                                 self.selected_roots.insert(reference.clone());
                             }
                             self.selected = Some(reference.clone());
+                            self.layer_anchor = Some(reference.clone());
+                        }
+                        if root && layer.double_clicked() && self.selected_roots.len() == 1 {
+                            self.rename = name.to_owned();
+                            self.rename_open = true;
                         }
                         self.drag_origins.clear();
                     }
                 }
             });
-        let mut changed = handle_changed;
+        let mut changed = handle_changed || scroll_frame_changed;
+        if !ui.input(|input| input.pointer.primary_down())
+            && let Some(from) = self.layer_drag.take()
+            && let Some(to) = layer_target
+            && from != to
+        {
+            match groups::reorder_layer(&scene, &value, &from, &to) {
+                Ok(next) => {
+                    value = next;
+                    changed = true;
+                    self.selected = Some(from.clone());
+                    self.selected_roots = std::collections::BTreeSet::from([from]);
+                }
+                Err(error) => *status = error,
+            }
+        }
         let shortcuts = self.workspace_focused(ui.ctx())
             && !self.modal_open()
             && !self.preview
@@ -1418,21 +1536,50 @@ impl SceneEditor {
                 i.consume_key(egui::Modifiers::NONE, egui::Key::Delete)
                     || i.consume_key(egui::Modifiers::NONE, egui::Key::Backspace)
             });
+        let focus = ui.ctx().memory(|memory| memory.focused());
+        let nudge_selection: Vec<_> = if self.selected_roots.is_empty() {
+            self.selected.iter().cloned().collect()
+        } else {
+            self.selected_roots.iter().cloned().collect()
+        };
+        if self
+            .nudge_session
+            .as_ref()
+            .is_some_and(|(key, id, selection)| {
+                !shortcuts
+                    || focus != Some(*id)
+                    || selection != &nudge_selection
+                    || !ui.input(|input| input.key_down(*key))
+            })
+        {
+            self.nudge_session = None;
+        }
         if shortcuts
-            && let Some(result) = shortcuts::nudge(
+            && let Some((key, repeat, result)) = shortcuts::nudge(
                 ui,
                 &value,
                 &prepared.layout,
                 &self.selected_roots,
                 self.selected.as_ref(),
+                &visible,
             )
         {
-            match result {
-                Ok(next) => {
-                    value = next;
-                    changed = true;
+            let continuing =
+                self.nudge_session
+                    .as_ref()
+                    .is_some_and(|(previous, id, selection)| {
+                        *previous == key && Some(*id) == focus && selection == &nudge_selection
+                    });
+            if !repeat || continuing {
+                match result {
+                    Ok(next) => {
+                        value = next;
+                        changed = true;
+                        self.nudge_repeat = repeat && continuing;
+                        self.nudge_session = focus.map(|id| (key, id, nudge_selection));
+                    }
+                    Err(error) => *status = error,
                 }
-                Err(error) => *status = error,
             }
         }
         let duplicate =
@@ -1453,6 +1600,53 @@ impl SceneEditor {
             }
         }
         ui.horizontal_wrapped(|ui| {
+            let movable = self
+                .selected_roots
+                .iter()
+                .chain(self.selected.iter())
+                .any(|reference| {
+                    visible.contains(reference.as_str())
+                        && prepared.layout.nodes.get(reference).is_some_and(|node| {
+                            node.data["px"].is_number() && node.data["py"].is_number()
+                        })
+                });
+            for (label, direction) in [
+                ("←", [-1.0, 0.0]),
+                ("↑", [0.0, 1.0]),
+                ("↓", [0.0, -1.0]),
+                ("→", [1.0, 0.0]),
+            ] {
+                if ui
+                    .add_enabled(movable, egui::Button::new(label))
+                    .on_hover_text("1px移動（Shift併用で10px）")
+                    .clicked()
+                {
+                    let references: Vec<_> = if self.selected_roots.is_empty() {
+                        self.selected.iter().collect()
+                    } else {
+                        self.selected_roots.iter().collect()
+                    };
+                    let references: Vec<_> = references
+                        .into_iter()
+                        .filter(|reference| visible.contains(reference.as_str()))
+                        .collect();
+                    match shortcuts::move_assets(
+                        &value,
+                        &prepared.layout,
+                        &references,
+                        direction,
+                        ui.input(|input| input.modifiers.shift),
+                    ) {
+                        Ok(next) => {
+                            value = next;
+                            changed = true;
+                            response.request_focus();
+                            shortcuts::lock_arrow_focus(ui.ctx(), response.id);
+                        }
+                        Err(error) => *status = error,
+                    }
+                }
+            }
             if ui.button("全選択").clicked() || select_all {
                 let listed = self
                     .layer_focus
@@ -1908,6 +2102,7 @@ impl SceneEditor {
             }
         });
         if !handle_active
+            && !scroll_frame_active
             && (response.dragged_by(egui::PointerButton::Primary)
                 || response.drag_stopped_by(egui::PointerButton::Primary))
             && !self.drag_origins.is_empty()
@@ -2002,6 +2197,28 @@ impl SceneEditor {
                 self.pointer.cancel();
                 self.preview_scroll = Default::default();
                 self.overlays.reset(ui.ctx());
+            }
+            if ui.button("表示状態を反映").clicked()
+                && let Some(graph) = &graph
+            {
+                let on = self.preview_on.iter().map(String::as_str).collect();
+                let overrides = self
+                    .preview_groups
+                    .iter()
+                    .map(|(name, visible)| (name.as_str(), *visible))
+                    .collect();
+                let shown = graph.visibility(&on, &overrides);
+                self.editor_visibility = prepared
+                    .layout
+                    .draw_order()
+                    .map(|reference| {
+                        (
+                            reference.as_str().to_owned(),
+                            shown.nodes.contains(reference.as_str()),
+                        )
+                    })
+                    .collect();
+                self.sync_preview_visibility = false;
             }
         });
         let preview_width = right.available_width().max(1.0);

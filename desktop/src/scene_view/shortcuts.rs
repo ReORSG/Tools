@@ -44,12 +44,13 @@ pub(super) fn nudge(
     layout: &SceneLayout<'_, Value>,
     roots: &std::collections::BTreeSet<AssetRef>,
     selected: Option<&AssetRef>,
-) -> Option<Result<Value, String>> {
+    visible: &std::collections::BTreeSet<String>,
+) -> Option<(egui::Key, bool, Result<Value, String>)> {
     let modifiers = ui.input(|i| i.modifiers);
     if modifiers.command || modifiers.alt {
         return None;
     }
-    let direction = [
+    let (key, repeat, direction) = [
         (egui::Key::ArrowLeft, [-1.0, 0.0]),
         (egui::Key::ArrowRight, [1.0, 0.0]),
         (egui::Key::ArrowUp, [0.0, 1.0]),
@@ -57,48 +58,59 @@ pub(super) fn nudge(
     ]
     .into_iter()
     .find_map(|(key, direction)| {
-        ui.input_mut(|i| i.consume_key(modifiers, key))
-            .then_some(direction)
+        ui.input_mut(|i| {
+            let repeat = i.events.iter().any(|event| matches!(event, egui::Event::Key {key: event_key, pressed: true, repeat: true, ..} if *event_key == key));
+            i.consume_key(modifiers, key).then_some((key, repeat, direction))
+        })
     })?;
     let references: Vec<_> = if roots.is_empty() {
         selected.into_iter().collect()
     } else {
         roots.iter().collect()
     };
+    let references: Vec<_> = references
+        .into_iter()
+        .filter(|reference| visible.contains(reference.as_str()))
+        .collect();
     if references.is_empty() {
         return None;
     }
-    Some((|| {
-        let mut next = value.clone();
-        let mut rows = Vec::new();
-        for reference in &references {
-            let record =
-                scene::record(&mut next, reference, layout).ok_or("Missing selected asset")?;
-            let iso = IsometricBinding::parse(record)
-                .map_err(|e| format!("{e:?}"))?
-                .map(|binding| {
-                    let [x, y, z] = binding.projection.grid();
-                    let [w, h] = binding.projection.tile();
-                    json!([x, y, z, w, h, binding.projection.snap()])
-                });
-            rows.push(json!({"px":record["px"],"py":record["py"],"iso":iso}));
-        }
-        let updates = editor_nudge::nudge(
-            &json!({"rows":rows}),
-            direction[0],
-            direction[1],
-            modifiers.shift,
-        )
+    Some((
+        key,
+        repeat,
+        move_assets(value, layout, &references, direction, modifiers.shift),
+    ))
+}
+
+pub(super) fn move_assets(
+    value: &Value,
+    layout: &SceneLayout<'_, Value>,
+    references: &[&AssetRef],
+    direction: [f64; 2],
+    large: bool,
+) -> Result<Value, String> {
+    let mut next = value.clone();
+    let mut rows = Vec::new();
+    for reference in references {
+        let record = scene::record(&mut next, reference, layout).ok_or("Missing selected asset")?;
+        let iso = IsometricBinding::parse(record)
+            .map_err(|e| format!("{e:?}"))?
+            .map(|binding| {
+                let [x, y, z] = binding.projection.grid();
+                let [w, h] = binding.projection.tile();
+                json!([x, y, z, w, h, binding.projection.snap()])
+            });
+        rows.push(json!({"px":record["px"],"py":record["py"],"iso":iso}));
+    }
+    let updates = editor_nudge::nudge(&json!({"rows":rows}), direction[0], direction[1], large)
         .ok_or("選択要素をこの方向へ移動できません。")?;
-        for (reference, update) in references.into_iter().zip(updates) {
-            let record =
-                scene::record(&mut next, reference, layout).ok_or("Missing selected asset")?;
-            let position = [
-                update[0][0].as_f64().ok_or("Invalid position")?,
-                update[0][1].as_f64().ok_or("Invalid position")?,
-            ];
-            scene::move_asset(record, position)?;
-        }
-        Ok(next)
-    })())
+    for (reference, update) in references.iter().zip(updates) {
+        let record = scene::record(&mut next, reference, layout).ok_or("Missing selected asset")?;
+        let position = [
+            update[0][0].as_f64().ok_or("Invalid position")?,
+            update[0][1].as_f64().ok_or("Invalid position")?,
+        ];
+        scene::move_asset(record, position)?;
+    }
+    Ok(next)
 }
