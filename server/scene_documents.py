@@ -7,13 +7,14 @@ from __future__ import annotations
 
 from hashlib import sha256 as scene_name_digest
 import re
+import json
 import os
 import time
 import uuid
 from pathlib import Path
 
 from . import scene_logic
-from .storage import StorageError, atomic_write, safe_relative, sha256
+from .storage import StorageError, atomic_write, read_bytes, safe_relative, sha256
 
 SCENE_NAME_MAX_LENGTH = 120
 SCENE_KEY = re.compile(rf"[a-z][a-z0-9_]{{0,{SCENE_NAME_MAX_LENGTH - 1}}}\Z")
@@ -60,6 +61,7 @@ def save_scene_document(root: Path, original_relative: str, document: dict, *,
     if original.parent != target.parent or original.suffix.lower() != '.json':
         raise StorageError('シーンの保存先が不正です。')
     _assert_unique_target(target.parent, target, original)
+    _validate_overlays(root, original, target, document)
     encoded = _json_bytes(document)
     if original == target:
         return atomic_write(root, target_relative, encoded,
@@ -117,3 +119,40 @@ def save_scene_document(root: Path, original_relative: str, document: dict, *,
         saved['backup'] = backup.relative_to(root).as_posix()
     saved['renamed_from'] = original_relative if expected_hash is not None else None
     return saved
+
+
+def _validate_overlays(root: Path, original: Path, target: Path, document: dict) -> None:
+    if original != target and original.is_file():
+        for candidate in original.parent.iterdir():
+            if candidate == original or candidate.suffix != '.json' or not valid_scene_name(candidate.stem):
+                continue
+            raw = read_bytes(root, f'{SCENE_FOLDER}/{candidate.name}')
+            value = json.loads(raw)
+            if isinstance(value, dict) and isinstance(value.get('overlays'), list) and original.stem in value['overlays']:
+                raise StorageError(f'{candidate.stem} -> {original.stem}: rename would leave an unresolved overlay Scene')
+    if 'overlays' not in document:
+        return
+    scenes: dict[str, str] = {}
+    seen = {document.get('scene')}
+    pending = list(document['overlays']) if isinstance(document['overlays'], list) else []
+    while pending:
+        name = pending.pop()
+        if not valid_scene_name(name) or name in seen:
+            continue
+        seen.add(name)
+        relative = scene_path(name)
+        candidate = safe_relative(root, relative)
+        if (original != target and candidate == original) or not candidate.is_file():
+            continue
+        raw = read_bytes(root, relative).decode('utf-8')
+        scenes[name] = raw
+        try:
+            value = json.loads(raw)
+        except ValueError:
+            continue  # Rust reports the invalid JSON with the reference chain.
+        if isinstance(value, dict) and isinstance(value.get('overlays'), list):
+            pending.extend(value['overlays'])
+    try:
+        scene_logic.call('resolve-scene-overlays', {'root': document, 'scenes': scenes})
+    except ValueError as error:
+        raise StorageError(str(error)) from error

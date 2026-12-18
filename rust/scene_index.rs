@@ -2,6 +2,24 @@ use scene_logic::fingerprint::Digest;
 use scene_logic::index::{IndexError, SceneId, SceneIndex};
 use scene_logic::transition::SceneName;
 
+pub fn resolve_overlays(input: &str) -> Result<String, String> {
+    let value: serde_json::Value = scene_logic::json::parse(input)?;
+    let root = scene_logic::document::SceneDocument::from_value(value["root"].clone(), None)?;
+    let scenes = value["scenes"]
+        .as_object()
+        .ok_or("Missing overlay Scene documents")?;
+    let ordered = scene_logic::document::resolve_overlays(&root, |name| {
+        let raw = scenes
+            .get(name.as_str())
+            .and_then(serde_json::Value::as_str)
+            .ok_or("Missing overlay Scene reference")?;
+        scene_logic::document::SceneDocument::parse(raw, name)
+    })
+    .map_err(|error| error.to_string())?;
+    serde_json::to_string(&ordered.iter().map(|scene| &scene.scene).collect::<Vec<_>>())
+        .map_err(|error| error.to_string())
+}
+
 pub fn validate_ids(input: &str) -> Result<String, String> {
     let entries: Vec<(String, Digest)> = scene_logic::json::parse(input)?;
     let entries = entries

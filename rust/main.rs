@@ -140,6 +140,7 @@ fn run() -> io::Result<()> {
         Some("scene-load-checks") => load_plan::diagnostics(&input),
         Some("scene-load-results") => load_plan::inspection_results(&input, limit),
         Some("validate-scene-ids") => scene_index::validate_ids(&input),
+        Some("resolve-scene-overlays") => scene_index::resolve_overlays(&input),
         Some("validate-transition-bindings") => transition_validation::validate(&input),
         Some("isometric-project") => isometric::project(&input),
         Some("rename-references") => edit::rename_references(&input),

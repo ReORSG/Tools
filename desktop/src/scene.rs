@@ -382,6 +382,58 @@ pub fn resolve_visual(
 
 pub fn validate(root: &Path, scene: &SceneDocument, original: &str) -> Result<(), String> {
     validate_scene_ids(root, &scene.scene, original)?;
+    let destination = format!("out/scene/{}.json", scene.scene);
+    if original != destination {
+        validate_overlay_rename(root, original)?;
+    }
+    let overlays = scene_logic::document::resolve_overlays(scene, |name| {
+        let file = format!("out/scene/{}.json", name.as_str());
+        if original != destination && file == original {
+            return Err(format!(
+                "{file}: overlay references the Scene being renamed"
+            ));
+        }
+        let raw = read::read_at(root, &file, read::MAX_READ)
+            .map_err(|error| format!("{file}: {error}"))?;
+        crate::parse_scene(&raw, Some(name.as_str()))
+    })
+    .map_err(|error| error.to_string())?;
+    for overlay in &overlays {
+        validate_resources(root, overlay).map_err(|error| format!("{}: {error}", overlay.scene))?;
+    }
+    validate_resources(root, scene)
+}
+
+fn validate_overlay_rename(root: &Path, original: &str) -> Result<(), String> {
+    let Some(name) = original
+        .strip_prefix("out/scene/")
+        .and_then(|path| path.strip_suffix(".json"))
+    else {
+        return Ok(());
+    };
+    for file in crate::Editor::Scene.files(root)? {
+        if file == original {
+            continue;
+        }
+        let raw = read::read_at(root, &file, read::MAX_READ)
+            .map_err(|error| format!("{file}: {error}"))?;
+        let value = tools_core::json::parse(&raw, read::MAX_READ)
+            .map_err(|error| format!("{file}: {error}"))?;
+        if value["overlays"].as_array().is_some_and(|overlays| {
+            overlays
+                .iter()
+                .any(|reference| reference.as_str() == Some(name))
+        }) {
+            return Err(format!(
+                "{} -> {name}: rename would leave an unresolved overlay Scene",
+                value["scene"].as_str().unwrap_or(&file)
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn validate_resources(root: &Path, scene: &SceneDocument) -> Result<(), String> {
     let prepared = scene.prepare(LIMITS).map_err(|e| format!("{e:?}"))?;
     let dependencies = scene_logic::document::asset_dependencies(&prepared.layout)
         .map_err(|e| format!("{e:?}"))?;
