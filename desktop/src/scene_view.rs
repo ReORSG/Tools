@@ -110,8 +110,8 @@ pub struct SceneEditor {
     pointer: scene_logic::input::Input<AssetRef>,
     revision: u64,
     gpu: Option<tools_platform::gpu::Renderer>,
-    gpu_texture: Option<egui::TextureHandle>,
-    preview_gpu_texture: Option<egui::TextureHandle>,
+    gpu_texture: crate::gpu_canvas::SceneComposite,
+    preview_gpu_texture: crate::gpu_canvas::SceneComposite,
 }
 
 impl SceneEditor {
@@ -646,14 +646,13 @@ impl SceneEditor {
                         .flat_map(|(_, animation)| animation.gpu_pixels()),
                 )
                 .collect();
-            match crate::gpu_canvas::render_gpu(
+            match self.gpu_texture.draw(
                 &painter,
                 response.rect,
                 surface,
                 &plans,
                 &pixels,
                 &mut self.gpu,
-                &mut self.gpu_texture,
             ) {
                 Ok(_) => {}
                 Err(error) => *status = error,
