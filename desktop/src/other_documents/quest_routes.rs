@@ -6,7 +6,7 @@ use tools_platform::read;
 pub const ROUTES: &str = "out/data/quest/quest_routes.json";
 pub const ROUTE_SCENE: &str = "out/scene/quest_select.json";
 
-pub(crate) fn validate_route_scene(raw: &[u8], routes: &Value) -> Result<(), String> {
+fn route_scene_names(raw: &[u8]) -> Result<Vec<String>, String> {
     let mut scene = tools_core::json::parse(raw, read::MAX_READ)?;
     if scene["version"] != 2 || scene["scene"] != "quest_select" {
         return Err("quest_selectのScene v2原本が必要です。".into());
@@ -25,9 +25,22 @@ pub(crate) fn validate_route_scene(raw: &[u8], routes: &Value) -> Result<(), Str
         .unwrap_or_default();
     let controls = scene_logic::document::wire_control_index(&buttons, &toggles)
         .map_err(|e| format!("{e:?}"))?;
-    let names = controls.button_names();
+    Ok(controls
+        .button_names()
+        .unique
+        .iter()
+        .map(|name| (*name).to_owned())
+        .collect())
+}
+
+pub fn route_candidates(root: &Path) -> Result<Vec<String>, String> {
+    route_scene_names(&read::read_at(root, ROUTE_SCENE, read::MAX_READ).map_err(|e| e.to_string())?)
+}
+
+pub(crate) fn validate_route_scene(raw: &[u8], routes: &Value) -> Result<(), String> {
+    let names = route_scene_names(raw)?;
     for key in routes.as_object().ok_or("Invalid route table")?.keys() {
-        if !names.unique.contains(&key.as_str()) {
+        if !names.contains(key) {
             return Err(format!("{key}: 実Sceneに一意な同名ボタンがありません。"));
         }
     }
