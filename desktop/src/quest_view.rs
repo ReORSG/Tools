@@ -1,4 +1,5 @@
 mod drops;
+pub(crate) mod items;
 mod placement;
 use eframe::egui;
 use tools_core::quest;
@@ -10,6 +11,9 @@ pub struct WaveEditor {
     placement: placement::PlacementEditor,
     drops: drops::DropEditor,
     document: Option<(std::path::PathBuf, String)>,
+    section: usize,
+    reward_items: items::ItemPicker,
+    reward_drafts: std::collections::BTreeMap<usize, items::FieldDraft>,
 }
 
 impl WaveEditor {
@@ -19,6 +23,9 @@ impl WaveEditor {
             self.placement = Default::default();
             self.drops = Default::default();
             self.selected.clear();
+            self.section = 0;
+            self.reward_items = Default::default();
+            self.reward_drafts.clear();
             self.document = Some(identity);
         }
         let Ok(mut value) = quest::parse(document.text.as_bytes()) else {
@@ -38,11 +45,11 @@ impl WaveEditor {
         });
         ui.horizontal(|ui| {
             for (label, action, enabled) in [
-                ("Add Wave", "add", true),
-                ("Duplicate", "copy", index.is_some()),
-                ("Up", "up", index.is_some_and(|i| i > 0)),
-                ("Down", "down", index.is_some_and(|i| i + 1 < waves.len())),
-                ("Delete", "delete", index.is_some()),
+                ("Wave追加", "add", true),
+                ("複製", "copy", index.is_some()),
+                ("上へ", "up", index.is_some_and(|i| i > 0)),
+                ("下へ", "down", index.is_some_and(|i| i + 1 < waves.len())),
+                ("削除", "delete", index.is_some()),
             ] {
                 if ui.add_enabled(enabled, egui::Button::new(label)).clicked() {
                     if action == "delete"
@@ -74,25 +81,97 @@ impl WaveEditor {
             value = current;
         }
         let mut changed = false;
-        if !self.selected.is_empty() {
-            changed |= self
-                .placement
-                .show(ui, document.root(), &mut value, &self.selected, status);
-            changed |= self.drops.show(ui, &mut value, &self.selected, status);
-        }
-        ui.collapsing("初回クリア報酬", |ui| {
-            if let Some(rewards) = value.get_mut("clear_rewards") {
-                changed |= crate::json_editor::show(ui, rewards, ui.id().with("clear-rewards"));
-            } else if ui.button("報酬配列を作成").clicked() {
-                value["clear_rewards"] = serde_json::json!([]);
-                changed = true;
+        ui.horizontal(|ui| {
+            for (index, label) in ["敵配置・ステータス", "初回クリア報酬", "Drop一括編集"]
+                .into_iter()
+                .enumerate()
+            {
+                ui.selectable_value(&mut self.section, index, label);
             }
         });
+        ui.separator();
+        match self.section {
+            0 if !self.selected.is_empty() => {
+                changed |=
+                    self.placement
+                        .show(ui, document.root(), &mut value, &self.selected, status)
+            }
+            1 => changed |= self.rewards(ui, document.root(), &mut value),
+            2 if !self.selected.is_empty() => {
+                changed |= egui::ScrollArea::vertical()
+                    .show(ui, |ui| {
+                        self.drops.show(ui, &mut value, &self.selected, status)
+                    })
+                    .inner;
+            }
+            _ => {
+                ui.label("Waveを追加してください。");
+            }
+        }
         if changed {
             match serde_json::to_string_pretty(&value) {
                 Ok(text) => document.text = text,
                 Err(error) => *status = error.to_string(),
             }
         }
+    }
+
+    fn rewards(
+        &mut self,
+        ui: &mut egui::Ui,
+        root: &std::path::Path,
+        value: &mut serde_json::Value,
+    ) -> bool {
+        self.reward_items.ensure_loaded(root);
+        let mut changed = false;
+        if !value["clear_rewards"].is_array() {
+            if ui.button("報酬一覧を作成").clicked() {
+                value["clear_rewards"] = serde_json::json!([]);
+                changed = true;
+            } else {
+                return false;
+            }
+        }
+        let rewards = value["clear_rewards"].as_array_mut().unwrap();
+        if ui.button("報酬を追加").clicked() {
+            self.reward_items.open();
+        }
+        if let Some(id) = self.reward_items.show(ui, root)
+            && let Ok(id) = id.parse::<u32>()
+        {
+            rewards.push(serde_json::json!({"item_id":id,"count":1}));
+            changed = true;
+        }
+        let mut remove = None;
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            egui::Grid::new("clear-rewards")
+                .striped(true)
+                .show(ui, |ui| {
+                    for header in ["Item ID・名前", "個数", ""] {
+                        ui.strong(header);
+                    }
+                    ui.end_row();
+                    for (index, reward) in rewards.iter_mut().enumerate() {
+                        let id = items::text(&reward["item_id"]);
+                        ui.label(format!("{id} {}", self.reward_items.name(&id)));
+                        changed |= self.reward_drafts.entry(index).or_default().show(
+                            ui,
+                            &mut reward["count"],
+                            items::text,
+                            items::count,
+                        );
+                        if ui.button("削除").clicked() {
+                            remove = Some(index);
+                        }
+                        ui.end_row();
+                    }
+                });
+        });
+        if let Some(index) = remove {
+            rewards.remove(index);
+            self.reward_drafts.clear();
+            changed = true;
+        }
+        changed
     }
 }

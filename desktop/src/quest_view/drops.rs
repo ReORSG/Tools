@@ -20,7 +20,7 @@ impl DropEditor {
         status: &mut String,
     ) -> bool {
         let mut changed = false;
-        ui.collapsing("Drop一括編集", |ui| {
+        egui::CollapsingHeader::new("Drop一括編集").default_open(true).show(ui, |ui| {
             ui.checkbox(&mut self.all_waves, "全Wave");
             ui.add(egui::TextEdit::singleline(&mut self.item).hint_text("Item ID（空欄は全Item）"));
             ui.add(egui::TextEdit::singleline(&mut self.percent).hint_text("重み ×100"));

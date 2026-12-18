@@ -1,3 +1,4 @@
+use super::items::{self, FieldDraft, ItemPicker};
 use eframe::egui;
 use serde_json::{Value, json};
 use std::path::Path;
@@ -12,6 +13,95 @@ pub(super) struct PlacementEditor {
     search: String,
     tsv: String,
     replace_drops: bool,
+    catalog_loaded: bool,
+    item_picker: ItemPicker,
+    drafts: std::collections::BTreeMap<String, FieldDraft>,
+}
+
+fn status_fields(
+    ui: &mut egui::Ui,
+    id: u64,
+    value: &mut Value,
+    drafts: &mut std::collections::BTreeMap<String, FieldDraft>,
+) -> bool {
+    let mut changed = false;
+    egui::Grid::new("quest-enemy-status")
+        .spacing([10.0, 6.0])
+        .show(ui, |ui| {
+            for (key, label, kind) in [
+                ("attribute", "属性", "attribute"),
+                ("hp", "HP", "number"),
+                ("attack", "攻撃", "number"),
+                ("defense", "防御", "number"),
+                ("speed", "速度", "speed"),
+                ("skill1", "Skill1", "identifier"),
+                ("skill2", "UF", "identifier"),
+                ("gold", "Gold（敵1体）", "gold"),
+                ("objecttype", "敵分類", "objecttype"),
+                ("animationeffect", "攻撃演出番号", "animationeffect"),
+            ] {
+                ui.label(label);
+                let choices: &[&str] = match key {
+                    "attribute" => &["斬", "突", "打", "遠"],
+                    "speed" => &quest::SPEED_LABELS,
+                    "objecttype" => &["通常敵 (0)", "richbox (1)", "poorbox (2)"],
+                    _ => &[],
+                };
+                if !choices.is_empty() {
+                    let mut current = value[key].as_u64();
+                    let previous = current;
+                    let label = current
+                        .and_then(|index| choices.get(index as usize))
+                        .copied()
+                        .unwrap_or("選択してください");
+                    egui::ComboBox::from_id_salt(("quest-status", key))
+                        .selected_text(label)
+                        .show_ui(ui, |ui| {
+                            for (index, label) in choices.iter().enumerate() {
+                                ui.selectable_value(&mut current, Some(index as u64), *label);
+                            }
+                        });
+                    if current != previous
+                        && let Some(number) = current
+                    {
+                        value[key] = json!(number);
+                        changed = true;
+                    }
+                } else {
+                    let other = match key {
+                        "skill1" => value["skill2"].clone(),
+                        "skill2" => value["skill1"].clone(),
+                        _ => Value::Null,
+                    };
+                    let mut field = value[key].clone();
+                    let edited = drafts
+                        .entry(format!("status/{id}/{key}"))
+                        .or_default()
+                        .show(ui, &mut field, items::text, |raw| {
+                            let result = quest::editor_status_value(kind, raw)?;
+                            if kind == "identifier"
+                                && result.as_u64().is_some_and(|number| {
+                                    number != 0
+                                        && (other.as_u64() == Some(number)
+                                            || other
+                                                .as_str()
+                                                .and_then(|text| text.parse::<u64>().ok())
+                                                == Some(number))
+                                })
+                            {
+                                return Err("Skill1とUFに同一の非ゼロIDを指定できません。".into());
+                            }
+                            Ok(result)
+                        });
+                    if edited {
+                        value[key] = field;
+                        changed = true;
+                    }
+                }
+                ui.end_row();
+            }
+        });
+    changed
 }
 
 impl PlacementEditor {
@@ -59,7 +149,30 @@ impl PlacementEditor {
         if changed {
             return true;
         }
+        let (rect, _) = ui.allocate_exact_size(ui.available_size(), egui::Sense::hover());
+        let width = (rect.width() * 0.45).max(180.0).min(rect.width() * 0.52);
+        let left_rect = egui::Rect::from_min_size(rect.min, egui::vec2(width, rect.height()));
+        let right_rect =
+            egui::Rect::from_min_max(egui::pos2(left_rect.right() + 8.0, rect.top()), rect.max);
+        let mut left = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt("quest-placement-left")
+                .max_rect(left_rect)
+                .layout(egui::Layout::top_down(egui::Align::Min)),
+        );
+        left.set_clip_rect(left_rect.intersect(ui.clip_rect()));
+        let mut right = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt("quest-placement-detail")
+                .max_rect(right_rect)
+                .layout(egui::Layout::top_down(egui::Align::Min)),
+        );
+        right.set_clip_rect(right_rect.intersect(ui.clip_rect()));
+        let ui = &mut left;
+        ui.strong("敵配置");
         if mode == "fixed" {
+            let tile_width =
+                ((ui.available_width() - 2.0 * ui.spacing().item_spacing.x) / 3.0).max(30.0);
             egui::Grid::new("quest-placement-grid")
                 .num_columns(3)
                 .show(ui, |ui| {
@@ -70,9 +183,17 @@ impl PlacementEditor {
                             .unwrap_or_else(|| slot.to_string());
                         let label = occupied
                             .get(&slot)
-                            .map(|owner| format!("{slot}: Enemy {}", enemies[owner]["id"]))
-                            .unwrap_or_else(|| format!("{slot}: 空き"));
-                        if ui.selectable_label(self.selected == key, label).clicked() {
+                            .map(|owner| format!("{slot}\n敵 {}", enemies[owner]["id"]))
+                            .unwrap_or_else(|| format!("{slot}\n空き"));
+                        if ui
+                            .add_sized(
+                                [tile_width, 64.0],
+                                egui::Button::new(label)
+                                    .selected(self.selected == key)
+                                    .wrap_mode(egui::TextWrapMode::Truncate),
+                            )
+                            .clicked()
+                        {
                             self.selected = key;
                         }
                         if (slot - 1).is_multiple_of(3) {
@@ -99,7 +220,9 @@ impl PlacementEditor {
                 self.selected.clear();
             }
         }
-        if let Some(rows) = enemies.as_object() {
+        if mode == "auto"
+            && let Some(rows) = enemies.as_object()
+        {
             for (key, enemy) in rows {
                 if ui
                     .selectable_label(
@@ -112,6 +235,7 @@ impl PlacementEditor {
                 }
             }
         }
+        ui.separator();
         self.show_catalog(ui, root, status);
         let placement_selected = mode == "auto" || !self.selected.is_empty();
         if ui
@@ -132,11 +256,20 @@ impl PlacementEditor {
                 Err(error) => *status = error,
             }
         }
-        changed | self.edit_enemy(ui, document, wave, &mode, status)
+        self.item_picker.ensure_loaded(root);
+        changed
+            | egui::ScrollArea::vertical()
+                .id_salt("quest-enemy-detail")
+                .show(&mut right, |ui| {
+                    self.edit_enemy(ui, root, document, wave, &mode, status)
+                })
+                .inner
     }
 
     fn show_catalog(&mut self, ui: &mut egui::Ui, root: &Path, status: &mut String) {
-        if ui.button("敵素材一覧を取得").clicked() {
+        let reload = ui.button("敵素材一覧を更新").clicked();
+        if !self.catalog_loaded || reload {
+            self.catalog_loaded = true;
             match tools_desktop::quest_generation::enemy_catalog(root) {
                 Ok(catalog) => {
                     self.catalog = catalog["entries"]
@@ -163,7 +296,7 @@ impl PlacementEditor {
             .collect::<Vec<_>>();
         egui::ScrollArea::vertical()
             .id_salt("quest-enemy-catalog")
-            .max_height(130.0)
+            .max_height((ui.available_height() - 50.0).max(70.0))
             .show_rows(ui, 20.0, matches.len(), |ui, range| {
                 for (id, name) in &matches[range] {
                     ui.selectable_value(&mut self.enemy_id, Some(*id), format!("{id} {name}"));
@@ -224,40 +357,105 @@ impl PlacementEditor {
         Ok(())
     }
 
-    fn show_drops(&mut self, ui: &mut egui::Ui, enemy: &mut Value, status: &mut String) -> bool {
+    fn show_drops(
+        &mut self,
+        ui: &mut egui::Ui,
+        root: &Path,
+        wave: &str,
+        enemy: &mut Value,
+        status: &mut String,
+    ) -> bool {
         let mut changed = false;
-        ui.collapsing("Drop候補", |ui| {
-            if let Some(drop) = enemy.get_mut("drop") {
-                changed |= crate::json_editor::show(ui, drop, ui.id().with("quest-drop"));
-                ui.add(
-                    egui::TextEdit::multiline(&mut self.tsv)
-                        .hint_text("Item ID / 重み / 個数（TSV）")
-                        .desired_rows(3),
-                );
-                ui.checkbox(&mut self.replace_drops, "現在のDropを置き換える");
-                if ui.button("TSV貼付").clicked() {
-                    match quest::editor_drop_tsv(&self.tsv) {
-                        Ok(value) => {
-                            if self.replace_drops {
-                                *drop = value;
-                            } else if let (Some(existing), Some(incoming)) =
-                                (drop.as_object_mut(), value.as_object())
-                            {
-                                existing.extend(incoming.clone());
-                            }
+        egui::CollapsingHeader::new("ドロップ候補")
+            .default_open(true)
+            .show(ui, |ui| {
+                if let Some(drop) = enemy.get_mut("drop") {
+                    if ui.button("ドロップを追加").clicked() {
+                        self.item_picker.open();
+                    }
+                    if let Some(id) = self.item_picker.show(ui, root) {
+                        if drop.get(&id).is_some() {
+                            *status = "同じItem IDが登録されています。".into();
+                        } else {
+                            drop[&id] = json!({"probability":0.5,"count":1});
                             changed = true;
                         }
-                        Err(error) => *status = error,
                     }
+                    let mut remove = None;
+                    egui::Grid::new("quest-drop-fields")
+                        .striped(true)
+                        .show(ui, |ui| {
+                            for label in ["Item ID・名前", "重み（×100）", "個数", ""] {
+                                ui.strong(label);
+                            }
+                            ui.end_row();
+                            if let Some(rows) = drop.as_object_mut() {
+                                for (id, row) in rows {
+                                    ui.label(format!("{id}\n{}", self.item_picker.name(id)));
+                                    let key = format!("{wave}/{}/{id}", self.selected);
+                                    changed |= self
+                                        .drafts
+                                        .entry(format!("{key}/probability"))
+                                        .or_default()
+                                        .show(
+                                            ui,
+                                            &mut row["probability"],
+                                            |value| {
+                                                tools_core::decimal::Decimal::from_value(value)
+                                                    .and_then(|decimal| decimal.shift(2))
+                                                    .and_then(|decimal| decimal.plain())
+                                                    .unwrap_or_else(|_| items::text(value))
+                                            },
+                                            quest::editor_percent,
+                                        );
+                                    changed |= self
+                                        .drafts
+                                        .entry(format!("{key}/count"))
+                                        .or_default()
+                                        .show(ui, &mut row["count"], items::text, items::count);
+                                    if ui.button("削除").clicked() {
+                                        remove = Some(id.clone());
+                                    }
+                                    ui.end_row();
+                                }
+                            }
+                        });
+                    if let Some(id) = remove {
+                        drop.as_object_mut().unwrap().shift_remove(&id);
+                        changed = true;
+                    }
+                    ui.collapsing("TSV貼付", |ui| {
+                        ui.add(
+                            egui::TextEdit::multiline(&mut self.tsv)
+                                .hint_text("Item ID / 重み / 個数（TSV）")
+                                .desired_rows(3),
+                        );
+                        ui.checkbox(&mut self.replace_drops, "現在のDropを置き換える");
+                        if ui.button("TSV貼付").clicked() {
+                            match quest::editor_drop_tsv(&self.tsv) {
+                                Ok(value) => {
+                                    if self.replace_drops {
+                                        *drop = value;
+                                    } else if let (Some(existing), Some(incoming)) =
+                                        (drop.as_object_mut(), value.as_object())
+                                    {
+                                        existing.extend(incoming.clone());
+                                    }
+                                    changed = true;
+                                }
+                                Err(error) => *status = error,
+                            }
+                        }
+                    });
                 }
-            }
-        });
+            });
         changed
     }
 
     fn edit_enemy(
         &mut self,
         ui: &mut egui::Ui,
+        root: &Path,
         document: &mut Value,
         wave: &str,
         mode: &str,
@@ -274,18 +472,33 @@ impl PlacementEditor {
                 .and_then(|index| placement["candidates"].get_mut(index))
         };
         let Some(enemy) = enemy else {
+            ui.label("配置マスまたは敵候補を選択してください。");
             return false;
         };
         let id = enemy["id"].as_u64();
         let mut changed = false;
-        ui.label(format!("Enemy {}", enemy["id"]));
+        ui.heading(format!("敵ID {}", enemy["id"]));
         if let Some(mut boss) = enemy["bosstype"].as_u64() {
             ui.horizontal(|ui| {
-                ui.label("bosstype");
-                if ui
-                    .add(egui::DragValue::new(&mut boss).range(0..=3))
-                    .changed()
-                {
+                ui.label("配置別ボス分類");
+                let previous = boss;
+                egui::ComboBox::from_id_salt("boss-type")
+                    .selected_text(
+                        ["通常 (0)", "通常 (1)", "人型ボス (2)", "大型ボス (3)"]
+                            .get(boss as usize)
+                            .copied()
+                            .unwrap_or("不正値"),
+                    )
+                    .show_ui(ui, |ui| {
+                        for (index, label) in
+                            ["通常 (0)", "通常 (1)", "人型ボス (2)", "大型ボス (3)"]
+                                .into_iter()
+                                .enumerate()
+                        {
+                            ui.selectable_value(&mut boss, index as u64, label);
+                        }
+                    });
+                if previous != boss {
                     enemy["bosstype"] = json!(boss);
                     changed = true;
                 }
@@ -317,7 +530,7 @@ impl PlacementEditor {
                 }
             });
         }
-        changed |= self.show_drops(ui, enemy, status);
+        changed |= self.show_drops(ui, root, wave, enemy, status);
         if ui.button("配置から削除").clicked()
             && rfd::MessageDialog::new()
                 .set_title("敵を削除")
@@ -343,9 +556,11 @@ impl PlacementEditor {
         if let Some(id) = id
             && let Some(value) = document["enemy_status"].get_mut(id.to_string())
         {
-            ui.collapsing("敵ステータス", |ui| {
-                changed |= crate::json_editor::show(ui, value, ui.id().with("enemy-status"));
-            });
+            egui::CollapsingHeader::new("共通敵ステータス")
+                .default_open(true)
+                .show(ui, |ui| {
+                    changed |= status_fields(ui, id, value, &mut self.drafts);
+                });
         }
         changed
     }
