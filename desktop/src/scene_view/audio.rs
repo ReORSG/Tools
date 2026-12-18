@@ -168,7 +168,7 @@ impl AudioPanel {
             ui.add(egui::Slider::new(&mut self.se_volume, 0..=100).text("SE volume"));
             let (bindings, errors) = AudioBindings::inspect_layout(layout);
             for error in errors {
-                ui.label(format!("{:?}", error));
+                ui.label(format!("{error:?}"));
             }
             for reference in layout.nodes.keys() {
                 let (kind, name) = reference.parts();
