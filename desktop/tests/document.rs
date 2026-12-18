@@ -212,3 +212,92 @@ fn motion_import_uses_shared_duration_and_workspace_path() {
     );
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn native_publication_preserves_sources_and_verifies_zip() {
+    use std::{collections::BTreeMap, io::Read};
+    use tools_core::public_data::Options;
+    let root =
+        std::env::temp_dir().join(format!("tools-desktop-publication-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let baseline: serde_json::Value = serde_json::from_slice(include_bytes!(
+        "../../rust_core/tests/fixtures/phase2b_baseline.json"
+    ))
+    .unwrap();
+    let sources: BTreeMap<String, Vec<u8>> =
+        serde_json::from_value(baseline["public"]["input_bytes"].clone()).unwrap();
+    for (name, bytes) in &sources {
+        let path = root.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, bytes).unwrap();
+    }
+    fs::create_dir_all(root.join("assets/a")).unwrap();
+    fs::create_dir_all(root.join("assets/b")).unwrap();
+    fs::write(root.join("assets/a/sample.png"), b"one").unwrap();
+    fs::write(root.join("assets/b/sample.png"), b"two").unwrap();
+    let options = Options {
+        include_quests: true,
+        include_dictionaries: true,
+        ..Default::default()
+    };
+    let destination = root.join("public.zip");
+    let count = tools_desktop::publication::export(&root, &destination, &options).unwrap();
+    let original_zip = fs::read(&destination).unwrap();
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(&original_zip)).unwrap();
+    assert_eq!(archive.len(), count);
+    let mut manifest = Vec::new();
+    archive
+        .by_name("game_assets_manifest.json")
+        .unwrap()
+        .read_to_end(&mut manifest)
+        .unwrap();
+    let manifest: serde_json::Value = serde_json::from_slice(&manifest).unwrap();
+    for entry in manifest["files"].as_array().unwrap() {
+        let name = entry["path"]
+            .as_str()
+            .unwrap()
+            .strip_prefix("./assets/")
+            .unwrap();
+        let mut bytes = Vec::new();
+        archive
+            .by_name(name)
+            .unwrap()
+            .read_to_end(&mut bytes)
+            .unwrap();
+        assert_eq!(entry["sha256"], tools_platform::read::digest(&bytes));
+        assert_eq!(entry["size_bytes"], bytes.len());
+        if let Some(expected) = baseline["public"]["outputs"].get(name)
+            && !name.starts_with("dict/")
+        {
+            assert_eq!(
+                bytes,
+                serde_json::from_value::<Vec<u8>>(expected.clone()).unwrap()
+            );
+        }
+    }
+    for (name, bytes) in sources {
+        assert_eq!(fs::read(root.join(name)).unwrap(), bytes);
+    }
+    assert!(!root.join("out/dict").exists());
+    assert!(tools_desktop::publication::export(&root, &destination, &options).is_err());
+    assert_eq!(fs::read(&destination).unwrap(), original_zip);
+    let routes = root.join("out/data/quest/quest_routes.json");
+    fs::create_dir_all(routes.parent().unwrap()).unwrap();
+    fs::create_dir_all(root.join("out/scene")).unwrap();
+    fs::write(
+        root.join("out/scene/quest_select.json"),
+        br#"{"version":2,"scene":"quest_select","assets":{"ui":{"button":{"start":{}}}}}"#,
+    )
+    .unwrap();
+    fs::write(&routes, br#"{"start":1}"#).unwrap();
+    let planned = tools_desktop::publication::plan(&root, &options).unwrap();
+    assert_eq!(
+        planned.outputs["data/quest/quest_routes.json"],
+        br#"{"start":1}"#
+    );
+    fs::write(&routes, br#"{"missing":1}"#).unwrap();
+    let invalid = root.join("invalid.zip");
+    assert!(tools_desktop::publication::export(&root, &invalid, &options).is_err());
+    assert!(!invalid.exists());
+    fs::remove_dir_all(root).unwrap();
+}

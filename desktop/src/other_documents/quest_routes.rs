@@ -1,9 +1,38 @@
-use serde_json::json;
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::path::Path;
 use tools_core::{quest, quest_routes};
 use tools_platform::read;
 pub const ROUTES: &str = "out/data/quest/quest_routes.json";
 pub const ROUTE_SCENE: &str = "out/scene/quest_select.json";
+
+pub(crate) fn validate_route_scene(raw: &[u8], routes: &Value) -> Result<(), String> {
+    let mut scene = tools_core::json::parse(raw, read::MAX_READ)?;
+    if scene["version"] != 2 || scene["scene"] != "quest_select" {
+        return Err("quest_selectのScene v2原本が必要です。".into());
+    }
+    let ui = scene["assets"]["ui"]
+        .as_object_mut()
+        .ok_or("Invalid Scene controls")?;
+    let buttons: BTreeMap<String, Value> =
+        serde_json::from_value(ui.remove("button").ok_or("Invalid Scene buttons")?)
+            .map_err(|e| e.to_string())?;
+    let toggles = ui
+        .remove("toggle button")
+        .map(serde_json::from_value)
+        .transpose()
+        .map_err(|e| e.to_string())?
+        .unwrap_or_default();
+    let controls = scene_logic::document::wire_control_index(&buttons, &toggles)
+        .map_err(|e| format!("{e:?}"))?;
+    let names = controls.button_names();
+    for key in routes.as_object().ok_or("Invalid route table")?.keys() {
+        if !names.unique.contains(&key.as_str()) {
+            return Err(format!("{key}: 実Sceneに一意な同名ボタンがありません。"));
+        }
+    }
+    Ok(())
+}
 
 pub fn route_encode(
     root: &Path,
@@ -18,14 +47,8 @@ pub fn route_encode(
         if read::digest(&raw) != *hash {
             return Err("Quest Select Scene changed; reopen the document".into());
         }
-        let scene = crate::parse_scene(&raw, Some("quest_select"))?;
-        let layout = scene.layout().map_err(|e| format!("{e:?}"))?;
-        let controls = scene_logic::bindings::Controls::for_layout(&layout, |_, _| false);
-        let names = controls.button_names();
-        for (key, id) in entries {
-            if !names.unique.contains(&key.as_str()) {
-                return Err(format!("Unknown or ambiguous Scene button: {key}"));
-            }
+        validate_route_scene(&raw, &routes)?;
+        for id in entries.values() {
             let file = format!("out/quest/{}.json", id.as_u64().ok_or("Invalid Quest ID")?);
             let bytes =
                 read::read_at(root, &file, quest::MAX_BYTES).map_err(|e| format!("{file}: {e}"))?;

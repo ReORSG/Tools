@@ -40,6 +40,47 @@ pub(crate) fn create_temp(parent: &Path, content: &[u8]) -> io::Result<Temporary
     Err(invalid("Could not create temporary file"))
 }
 
+/// Create and verify a new file before publishing it without overwriting a destination.
+pub fn publish_new_file(
+    destination: &Path,
+    write: impl FnOnce(&mut File) -> io::Result<()>,
+) -> io::Result<()> {
+    let parent = destination
+        .parent()
+        .ok_or_else(|| invalid("Missing destination directory"))?
+        .canonicalize()?;
+    if parent.components().any(|part| {
+        part.as_os_str()
+            .to_string_lossy()
+            .eq_ignore_ascii_case(".git")
+    }) {
+        return Err(invalid("Git management directory is reserved"));
+    }
+    let target = parent.join(
+        destination
+            .file_name()
+            .ok_or_else(|| invalid("Missing destination filename"))?,
+    );
+    if fs::symlink_metadata(&target).is_ok() {
+        return Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            "Destination already exists",
+        ));
+    }
+    let temporary = create_temp(&parent, &[])?;
+    let mut file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&temporary.0)?;
+    write(&mut file)?;
+    file.sync_all()?;
+    drop(file);
+    fs::hard_link(&temporary.0, &target)?;
+    #[cfg(unix)]
+    File::open(parent)?.sync_all()?;
+    Ok(())
+}
+
 pub(crate) fn lock_directory(parent: &Path) -> io::Result<File> {
     let path = parent.join(".tools-storage.lock");
     if fs::symlink_metadata(&path).is_ok_and(|metadata| is_link(&metadata) || !metadata.is_file()) {

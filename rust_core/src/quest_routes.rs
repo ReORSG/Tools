@@ -126,7 +126,7 @@ pub fn check_quest_ids(mapping: &Value, ids: &BTreeSet<u32>) -> Result<()> {
             .and_then(|n| u32::try_from(n).ok())
             .is_some_and(|id| ids.contains(&id))
         {
-            return Err(format!("{k}: QuestID参照不正"));
+            return Err(format!("{k}: Quest {v}.json がありません。"));
         }
     }
     Ok(())

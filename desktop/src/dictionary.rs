@@ -56,7 +56,7 @@ fn scan(root: &Path) -> Result<Vec<String>, String> {
     Ok(files)
 }
 
-pub fn preview(root: &Path) -> Result<Preview, String> {
+pub(crate) fn metadata(root: &Path) -> Result<Vec<resource::AssetMetadata>, String> {
     let files = scan(root)?;
     let mut counts = BTreeMap::new();
     for file in &files {
@@ -68,13 +68,21 @@ pub fn preview(root: &Path) -> Result<Preview, String> {
     for file in files {
         let name = file.rsplit('/').next().unwrap_or_default();
         let digest = if counts[name] > 1 {
-            Some(read::hash_at(root, &format!("assets/{file}")).map_err(|e| e.to_string())?)
+            read::hash_at(root, &format!("assets/{file}")).map_err(|e| e.to_string())?
         } else {
-            None
+            // Unique filenames do not require a content hash in the dictionary contract.
+            "0".repeat(64)
         };
-        records.push((file, digest));
+        records.push(resource::AssetMetadata {
+            path: file,
+            sha256: digest,
+        });
     }
-    let result = resource::compile_compact_dictionary(records)?;
+    Ok(records)
+}
+
+pub fn preview(root: &Path) -> Result<Preview, String> {
+    let result = resource::compile_dictionary(&metadata(root)?)?;
     let mut outputs = BTreeMap::new();
     let mut expected = BTreeMap::new();
     for (file, value) in result["outputs"]

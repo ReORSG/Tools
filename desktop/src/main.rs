@@ -7,6 +7,7 @@ mod gpu_canvas;
 mod json_editor;
 mod master_view;
 mod other_views;
+mod publication_view;
 mod quest_catalog;
 mod quest_generator_view;
 mod quest_view;
@@ -33,6 +34,7 @@ struct App {
     motion: other_views::MotionEditor,
     dictionary: dictionary_view::DictionaryView,
     atlas: atlas_view::AtlasView,
+    publication: publication_view::PublicationPanel,
     draft_due: Option<(String, std::time::Instant)>,
     new_name: String,
 }
@@ -57,6 +59,7 @@ impl App {
             motion: Default::default(),
             dictionary: Default::default(),
             atlas: Default::default(),
+            publication: Default::default(),
             draft_due: None,
             new_name: String::new(),
         }
@@ -121,6 +124,9 @@ impl App {
                     }
                 }
             });
+            let clean = !self.dirty();
+            self.publication
+                .show(ui, self.root.as_deref(), clean, &mut self.status);
         });
     }
 
@@ -433,6 +439,17 @@ impl eframe::App for App {
 }
 
 fn main() -> eframe::Result<()> {
+    let mut args = std::env::args_os().skip(1);
+    if args.next().is_some_and(|arg| arg == "--export-public") {
+        match tools_desktop::publication::export_command(args) {
+            Ok(count) => println!("{count}"),
+            Err(error) => {
+                eprintln!("{error}");
+                std::process::exit(1);
+            }
+        }
+        return Ok(());
+    }
     eframe::run_native(
         "Tools",
         eframe::NativeOptions {
