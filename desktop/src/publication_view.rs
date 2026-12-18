@@ -63,47 +63,49 @@ impl PublicationPanel {
                 }
             }
         }
-        ui.collapsing("公開データ出力", |ui| {
-            ui.add_enabled_ui(self.pending.is_none(), |ui| {
-                ui.checkbox(&mut self.options.include_quests, "Quest・遷移辞書を含める");
-                ui.checkbox(&mut self.options.include_gacha, "常設ガチャを含める");
-                ui.checkbox(
-                    &mut self.options.include_dictionaries,
-                    "アセット辞書を含める",
-                );
-                ui.horizontal(|ui| {
-                    ui.label("exports/");
-                    ui.text_edit_singleline(&mut self.filename);
-                });
-                if ui
-                    .add_enabled(root.is_some() && clean, egui::Button::new("新規ZIPへ出力"))
-                    .clicked()
-                    && let Some(root) = root
-                {
-                    let destination = match export_destination(root, self.filename.trim()) {
-                        Ok(destination) => destination,
-                        Err(error) => {
-                            *status = error;
-                            return;
-                        }
-                    };
-                    let root = root.to_owned();
-                    let options = Options {
-                        include_quests: self.options.include_quests,
-                        include_gacha: self.options.include_gacha,
-                        include_dictionaries: self.options.include_dictionaries,
-                    };
-                    let (sender, receiver) = mpsc::channel();
-                    std::thread::spawn(move || {
-                        let result =
-                            tools_desktop::publication::export(&root, &destination, &options);
-                        let _ = sender.send(result);
+        egui::CollapsingHeader::new("出力対象")
+            .default_open(true)
+            .show(ui, |ui| {
+                ui.add_enabled_ui(self.pending.is_none(), |ui| {
+                    ui.checkbox(&mut self.options.include_quests, "Quest・遷移辞書を含める");
+                    ui.checkbox(&mut self.options.include_gacha, "常設ガチャを含める");
+                    ui.checkbox(
+                        &mut self.options.include_dictionaries,
+                        "アセット辞書を含める",
+                    );
+                    ui.horizontal(|ui| {
+                        ui.label("exports/");
+                        ui.text_edit_singleline(&mut self.filename);
                     });
-                    self.pending = Some(receiver);
-                    *status = "公開ZIPを検証・作成中です。".into();
-                    ui.ctx().request_repaint_after(Duration::from_millis(100));
-                }
+                    if ui
+                        .add_enabled(root.is_some() && clean, egui::Button::new("新規ZIPへ出力"))
+                        .clicked()
+                        && let Some(root) = root
+                    {
+                        let destination = match export_destination(root, self.filename.trim()) {
+                            Ok(destination) => destination,
+                            Err(error) => {
+                                *status = error;
+                                return;
+                            }
+                        };
+                        let root = root.to_owned();
+                        let options = Options {
+                            include_quests: self.options.include_quests,
+                            include_gacha: self.options.include_gacha,
+                            include_dictionaries: self.options.include_dictionaries,
+                        };
+                        let (sender, receiver) = mpsc::channel();
+                        std::thread::spawn(move || {
+                            let result =
+                                tools_desktop::publication::export(&root, &destination, &options);
+                            let _ = sender.send(result);
+                        });
+                        self.pending = Some(receiver);
+                        *status = "公開ZIPを検証・作成中です。".into();
+                        ui.ctx().request_repaint_after(Duration::from_millis(100));
+                    }
+                });
             });
-        });
     }
 }

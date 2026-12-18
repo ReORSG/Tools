@@ -69,29 +69,31 @@ impl EffectsEditor {
         else {
             return;
         };
-        ui.collapsing("Effect dictionary", |ui| {
-            if (!self.loaded || self.kind != Some(kind) || self.root != doc.root())
-                && let Err(error) = self.load(doc, kind)
-            {
-                *status = error;
-                return;
-            }
-            crate::json_editor::show(ui, &mut self.rules, ui.id().with("effect-dictionary"));
-            if ui
-                .add_enabled(self.dirty(), egui::Button::new("Save effect dictionary"))
-                .clicked()
-                && rfd::MessageDialog::new()
-                    .set_title("Save effect dictionary")
-                    .set_description("Update the validated local effect dictionary?")
-                    .set_buttons(rfd::MessageButtons::YesNo)
-                    .show()
-                    == rfd::MessageDialogResult::Yes
-            {
-                *status = self
-                    .save(doc, kind)
-                    .map(|_| "Effect dictionary saved".into())
-                    .unwrap_or_else(|e| e);
-            }
-        });
+        egui::CollapsingHeader::new("効果辞書を編集")
+            .default_open(true)
+            .show(ui, |ui| {
+                if (!self.loaded || self.kind != Some(kind) || self.root != doc.root())
+                    && let Err(error) = self.load(doc, kind)
+                {
+                    *status = error;
+                    return;
+                }
+                crate::json_editor::show(ui, &mut self.rules, ui.id().with("effect-dictionary"));
+                if ui
+                    .add_enabled(self.dirty(), egui::Button::new("Save effect dictionary"))
+                    .clicked()
+                    && rfd::MessageDialog::new()
+                        .set_title("Save effect dictionary")
+                        .set_description("Update the validated local effect dictionary?")
+                        .set_buttons(rfd::MessageButtons::YesNo)
+                        .show()
+                        == rfd::MessageDialogResult::Yes
+                {
+                    *status = self
+                        .save(doc, kind)
+                        .map(|_| "Effect dictionary saved".into())
+                        .unwrap_or_else(|e| e);
+                }
+            });
     }
 }

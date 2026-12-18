@@ -41,7 +41,7 @@ impl QuestCatalog {
         editable: bool,
     ) -> bool {
         let mut refresh = false;
-        ui.collapsing("Quest list management",|ui|{
+        egui::CollapsingHeader::new("Quest一覧管理").default_open(true).show(ui,|ui|{
             if (self.root!=root||self.index.is_null()||ui.button("Reload Quest index").clicked())&&let Err(error)=self.reload(root){*status=error;return;}
             let rows=self.index["items"].as_array().map(Vec::as_slice).unwrap_or_default();
             if self.order.is_empty(){ui.label("No Quest files");return;}

@@ -50,6 +50,38 @@ fn optional_read(root: &Path, file: &str, limit: usize) -> Result<Option<Vec<u8>
         .map_err(|e| e.to_string())
 }
 
+pub fn editor_metadata(root: &Path, editor: Editor) -> Result<serde_json::Value, String> {
+    let kind = kind(editor).ok_or("Invalid Master type")?;
+    let data = effect_dictionary::load(
+        optional_read(
+            root,
+            "out/config/master_effect_dictionary.json",
+            1024 * 1024,
+        )?
+        .as_deref(),
+    )?;
+    let rules = if kind == masters::Kind::OfflineItem {
+        Vec::new()
+    } else {
+        serde_json::from_value(data["rules"][name(editor).ok_or("Invalid Master type")?].clone())
+            .map_err(|e| e.to_string())?
+    };
+    masters::metadata(kind, &rules, data["sha256"].as_str())
+}
+
+pub fn character_collections(root: &Path) -> serde_json::Value {
+    let mut collections = serde_json::json!({});
+    for group in ["CUT", "STICK", "HIT", "SHOOT"] {
+        let file = format!("assets/memorial/json/collection/{group}.json");
+        if let Ok(raw) = read::read_at(root, &file, read::MAX_READ)
+            && let Ok(value) = tools_core::json::parse(&raw, read::MAX_READ)
+        {
+            collections[group] = value;
+        }
+    }
+    collections
+}
+
 fn reference_ids(
     root: &Path,
     kind: masters::Kind,

@@ -1,16 +1,23 @@
 use eframe::egui;
-use tools_desktop::{Document, master};
+use serde_json::{Value, json};
+use tools_desktop::{Document, Editor, master};
 
 #[derive(Default)]
 pub struct MasterEditor {
     selected: usize,
     row_focus: Option<egui::Id>,
     search: String,
-    variant: u32,
-    flag: u32,
-    base: u32,
+    identity: Option<(std::path::PathBuf, String)>,
+    selections: Value,
+    collections: Value,
+    id_draft: Option<(String, u32, u32, u32)>,
     character_preview: crate::atlas_view::AtlasView,
     preview_identity: Option<(std::path::PathBuf, String)>,
+    preview_error: String,
+    sub_effect: String,
+    tactic_target: String,
+    tactic_effect: String,
+    tactic_level: String,
 }
 
 impl MasterEditor {
@@ -18,24 +25,152 @@ impl MasterEditor {
         let Some(columns) = master::columns(document.editor) else {
             return;
         };
-        let Ok(mut rows) = master::rows(document.editor, document.text.as_bytes()) else {
-            return;
+        let mut rows = match master::rows(document.editor, document.text.as_bytes()) {
+            Ok(rows) => rows,
+            Err(error) => {
+                ui.label(error);
+                return;
+            }
         };
+        self.load_catalogs(document, status);
         self.selected = self.selected.min(rows.len().saturating_sub(1));
-        ui.horizontal(|ui| {
-            ui.label("検索");
-            ui.text_edit_singleline(&mut self.search);
+        let (rect, _) = ui.allocate_exact_size(ui.available_size(), egui::Sense::hover());
+        let width = (rect.width() * 0.31).max(160.0).min(rect.width() * 0.46);
+        let left_rect = egui::Rect::from_min_size(rect.min, egui::vec2(width, rect.height()));
+        let right_rect =
+            egui::Rect::from_min_max(egui::pos2(left_rect.right() + 8.0, rect.top()), rect.max);
+        let mut left = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt("master-list")
+                .max_rect(left_rect)
+                .layout(egui::Layout::top_down(egui::Align::Min)),
+        );
+        left.set_clip_rect(left_rect.intersect(ui.clip_rect()));
+        let mut right = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt("master-detail")
+                .max_rect(right_rect)
+                .layout(egui::Layout::top_down(egui::Align::Min)),
+        );
+        right.set_clip_rect(right_rect.intersect(ui.clip_rect()));
+        let mut changed = self.list(&mut left, document, columns, &mut rows, status);
+        changed |= egui::ScrollArea::vertical()
+            .id_salt("master-detail-scroll")
+            .show(&mut right, |ui| {
+                self.detail(ui, document, columns, &mut rows, status)
+            })
+            .inner;
+        if changed {
+            match tools_core::csv::encode(columns, &rows, false, false, tools_core::csv::MAX_BYTES)
+            {
+                Ok(text) => document.text = text,
+                Err(error) => *status = error,
+            }
+        }
+    }
+
+    fn load_catalogs(&mut self, document: &Document, status: &mut String) {
+        let identity = (document.root().to_owned(), document.file.clone());
+        if self.identity.as_ref() == Some(&identity) {
+            return;
+        }
+        self.identity = Some(identity);
+        self.selected = 0;
+        self.search.clear();
+        self.id_draft = None;
+        self.collections = json!({});
+        self.selections = Value::Null;
+        if document.editor == Editor::Character {
+            self.collections = master::character_collections(document.root());
+        } else {
+            self.refresh_metadata(document, status);
+        }
+    }
+
+    pub fn refresh_metadata(&mut self, document: &Document, status: &mut String) {
+        if document.editor != Editor::Character {
+            match master::editor_metadata(document.root(), document.editor) {
+                Ok(metadata) => self.selections = metadata,
+                Err(error) => *status = error,
+            }
+        }
+    }
+
+    fn list(
+        &mut self,
+        ui: &mut egui::Ui,
+        document: &Document,
+        columns: &[&str],
+        rows: &mut Vec<Vec<String>>,
+        status: &mut String,
+    ) -> bool {
+        let mut changed = false;
+        let mut reveal = false;
+        ui.horizontal_wrapped(|ui| {
+            ui.strong(format!("{}件", rows.len()));
+            if ui
+                .add_enabled(document.writable(), egui::Button::new("行を追加"))
+                .clicked()
+            {
+                match new_row(document.editor, columns, rows, &self.selections) {
+                    Ok(row) => {
+                        rows.push(row);
+                        self.selected = rows.len() - 1;
+                        self.search.clear();
+                        self.id_draft = None;
+                        changed = true;
+                        reveal = true;
+                    }
+                    Err(error) => *status = error,
+                }
+            }
+            if ui
+                .add_enabled(
+                    document.writable() && !rows.is_empty(),
+                    egui::Button::new("削除"),
+                )
+                .clicked()
+                && rfd::MessageDialog::new()
+                    .set_title("行の削除")
+                    .set_description(format!(
+                        "ID {} の行を削除しますか？",
+                        rows[self.selected][0]
+                    ))
+                    .set_buttons(rfd::MessageButtons::YesNo)
+                    .show()
+                    == rfd::MessageDialogResult::Yes
+            {
+                rows.remove(self.selected);
+                self.selected = self.selected.min(rows.len().saturating_sub(1));
+                changed = true;
+            }
         });
-        let search = self.search.to_lowercase();
+        ui.add(
+            egui::TextEdit::singleline(&mut self.search)
+                .hint_text("ID・名前・効果を検索")
+                .desired_width(f32::INFINITY),
+        );
+        let ids = rows
+            .iter()
+            .filter_map(|row| row[0].parse::<u32>().ok())
+            .collect::<Vec<_>>();
+        let names = tools_core::character::display_names(&ids, &self.collections);
+        let query = self.search.to_lowercase();
         let matches = rows
             .iter()
             .enumerate()
-            .filter(|(_, row)| row.iter().any(|cell| cell.to_lowercase().contains(&search)))
+            .filter(|(_, row)| {
+                row.iter()
+                    .any(|value| value.to_lowercase().contains(&query))
+                    || names[&row[0]]
+                        .as_str()
+                        .is_some_and(|name| name.to_lowercase().contains(&query))
+            })
             .map(|(index, _)| index)
             .collect::<Vec<_>>();
         let navigation = self
             .row_focus
-            .filter(|id| ui.ctx().memory(|m| m.has_focus(*id)))
+            .filter(|id| ui.ctx().memory(|memory| memory.has_focus(*id)))
             .and_then(|_| {
                 let current = matches.iter().position(|index| *index == self.selected)?;
                 let last = matches.len().checked_sub(1)?;
@@ -47,191 +182,424 @@ impl MasterEditor {
                 ]
                 .into_iter()
                 .find_map(|(key, index)| {
-                    ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key))
+                    ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, key))
                         .then_some(index)
                 })
             });
-        let mut list = egui::ScrollArea::vertical()
-            .id_salt("master-rows")
-            .max_height(160.0);
-        if let Some(index) = navigation {
+        let mut list = egui::ScrollArea::vertical().id_salt("master-rows");
+        if let Some(index) = navigation.or_else(|| {
+            reveal
+                .then(|| matches.iter().position(|index| *index == self.selected))
+                .flatten()
+        }) {
             self.selected = matches[index];
-            list = list.vertical_scroll_offset(index as f32 * (20.0 + ui.spacing().item_spacing.y));
+            list = list.vertical_scroll_offset(index as f32 * (38.0 + ui.spacing().item_spacing.y));
         }
-        list.show_rows(ui, 20.0, matches.len(), |ui, range| {
+        ui.label(format!("表示 {}件", matches.len()));
+        list.show_rows(ui, 38.0, matches.len(), |ui, range| {
             for &index in &matches[range] {
-                let label = rows[index].first().map(String::as_str).unwrap_or("");
-                let response = ui.selectable_value(&mut self.selected, index, label);
+                let row = &rows[index];
+                let name = if document.editor == Editor::Character {
+                    names[&row[0]].as_str().unwrap_or_default()
+                } else {
+                    row.get(1).map(String::as_str).unwrap_or_default()
+                };
+                let label = format!(
+                    "{}\n{name}",
+                    if row[0].is_empty() {
+                        "ID未設定"
+                    } else {
+                        &row[0]
+                    }
+                );
+                let response = ui.add_sized(
+                    [ui.available_width(), 38.0],
+                    egui::Button::new(label)
+                        .selected(self.selected == index)
+                        .wrap_mode(egui::TextWrapMode::Truncate),
+                );
                 if response.clicked() || navigation.is_some() && self.selected == index {
+                    self.selected = index;
                     response.request_focus();
                     self.row_focus = Some(response.id);
                 }
             }
         });
-        if document.editor == tools_desktop::Editor::Character {
-            ui.collapsing("BP別統計", |ui| match tools_core::character::bp_statistics(
-                &serde_json::json!(&rows),
-            ) {
-                Ok(stats) => {
-                    ui.label(format!(
-                        "対象 {} / 除外 {}",
-                        stats["included"], stats["excluded"]
-                    ));
-                    if let Some(groups) = stats["groups"].as_array() {
-                        egui::ScrollArea::vertical()
-                            .id_salt("bp-statistics")
-                            .max_height(180.0)
-                            .show(ui, |ui| {
-                                for group in groups {
-                                    ui.label(format!("BP {} / {}件", group["bp"], group["count"]));
-                                    if let Some(fields) = group["fields"].as_array() {
-                                        for (name, value) in ["HP", "Attack", "Defence", "Speed"]
-                                            .into_iter()
-                                            .zip(fields)
-                                        {
-                                            ui.label(format!(
-                                                "{name}: 平均 {} / 中央 {} / 最大 {} / 最小 {}",
-                                                value["mean"],
-                                                value["median"],
-                                                value["max"],
-                                                value["min"]
-                                            ));
-                                        }
-                                    }
-                                }
-                            });
-                    }
+        changed
+    }
+
+    fn detail(
+        &mut self,
+        ui: &mut egui::Ui,
+        document: &Document,
+        columns: &[&str],
+        rows: &mut [Vec<String>],
+        status: &mut String,
+    ) -> bool {
+        let Some(row) = rows.get_mut(self.selected) else {
+            ui.label("一覧から行を選択するか、新しい行を追加してください。");
+            return false;
+        };
+        ui.heading(format!("ID: {}", row[0]));
+        let mut changed = false;
+        let choices = &self.selections["choices"];
+        egui::Grid::new("master-fields")
+            .num_columns(2)
+            .spacing([12.0, 8.0])
+            .show(ui, |ui| {
+                for (column, cell) in columns.iter().zip(row.iter_mut()) {
+                    ui.label(*column);
+                    changed |= ui
+                        .add_enabled_ui(document.writable(), |ui| {
+                            field(ui, document.editor, column, cell, choices)
+                        })
+                        .inner;
+                    ui.end_row();
                 }
-                Err(error) => {
-                    ui.label(error);
+            });
+        if document.editor == Editor::Skill {
+            ui.horizontal_wrapped(|ui| {
+                ui.label("追加効果");
+                choose(
+                    ui,
+                    "sub-effect",
+                    &mut self.sub_effect,
+                    &options(choices, "SubEffect"),
+                );
+                if ui
+                    .add_enabled(
+                        document.writable() && !self.sub_effect.is_empty(),
+                        egui::Button::new("追加"),
+                    )
+                    .clicked()
+                {
+                    if !row[4].is_empty() {
+                        row[4].push('+');
+                    }
+                    row[4].push_str(&self.sub_effect);
+                    changed = true;
+                }
+                if ui
+                    .add_enabled(document.writable(), egui::Button::new("消去"))
+                    .clicked()
+                {
+                    row[4].clear();
+                    changed = true;
                 }
             });
         }
-        let mut changed = false;
-        ui.horizontal(|ui| {
-            ui.label(format!("Rows: {}", rows.len()));
-            if !rows.is_empty() {
-                ui.add(
-                    egui::DragValue::new(&mut self.selected)
-                        .range(0..=rows.len() - 1)
-                        .prefix("Row index: "),
-                );
-            }
-            if ui
-                .add_enabled(document.writable(), egui::Button::new("Add row"))
-                .clicked()
-            {
-                rows.push(vec![String::new(); columns.len()]);
-                self.selected = rows.len() - 1;
-                changed = true;
-            }
-            if ui
-                .add_enabled(
-                    document.writable() && !rows.is_empty(),
-                    egui::Button::new("Delete row"),
-                )
-                .clicked()
-            {
-                rows.remove(self.selected);
-                self.selected = self.selected.min(rows.len().saturating_sub(1));
-                changed = true;
-            }
-        });
-        if let Some(row) = rows.get_mut(self.selected) {
-            egui::Grid::new("master-fields")
-                .num_columns(2)
-                .show(ui, |ui| {
-                    for (column, cell) in columns.iter().zip(row) {
-                        ui.label(*column);
-                        changed |= ui
-                            .add_enabled(document.writable(), egui::TextEdit::singleline(cell))
-                            .changed();
-                        ui.end_row();
-                    }
-                });
-        }
-        if document.editor == tools_desktop::Editor::Character && !rows.is_empty() {
-            ui.collapsing("CharacterIDの組み立て", |ui| {
-                ui.add(
-                    egui::DragValue::new(&mut self.variant)
-                        .range(0..=99)
-                        .prefix("BP違い識別 "),
-                );
-                ui.add(
-                    egui::DragValue::new(&mut self.flag)
-                        .range(0..=2)
-                        .prefix("種別 "),
-                );
-                ui.add(
-                    egui::DragValue::new(&mut self.base)
-                        .range(1000..=9999)
-                        .prefix("基礎ID "),
-                );
-                if ui
-                    .add_enabled(document.writable(), egui::Button::new("IDへ反映"))
-                    .clicked()
-                {
-                    match tools_core::character::apply_id(
-                        &serde_json::json!(&rows),
-                        self.selected,
-                        self.variant,
-                        self.flag,
-                        self.base,
-                    ) {
-                        Ok(value) => {
-                            let row = &value[self.selected];
-                            rows[self.selected][0] = row[0].to_string();
-                            if self.variant != 0 {
-                                rows[self.selected][2] = row[2].to_string();
+        if document.editor == Editor::Tactics {
+            ui.group(|ui| {
+                ui.strong("複合効果を追加");
+                ui.horizontal_wrapped(|ui| {
+                    choose(
+                        ui,
+                        "tactics-target",
+                        &mut self.tactic_target,
+                        &options(choices, "Target"),
+                    );
+                    choose(
+                        ui,
+                        "tactics-effect",
+                        &mut self.tactic_effect,
+                        &options(choices, "Effect"),
+                    );
+                    choose(
+                        ui,
+                        "tactics-level",
+                        &mut self.tactic_level,
+                        &options(choices, "EffectLevel"),
+                    );
+                    if ui
+                        .add_enabled(
+                            document.writable()
+                                && !self.tactic_target.is_empty()
+                                && !self.tactic_effect.is_empty()
+                                && !self.tactic_level.is_empty(),
+                            egui::Button::new("追加"),
+                        )
+                        .clicked()
+                    {
+                        if row[4].is_empty() != row[7].is_empty() {
+                            *status = "既存のTarget・Effectが不完全です。".into();
+                        } else {
+                            let existing = !row[4].is_empty();
+                            for (column, value) in [
+                                (4, &self.tactic_target),
+                                (7, &self.tactic_effect),
+                                (8, &self.tactic_level),
+                            ] {
+                                if existing {
+                                    row[column].push('|');
+                                } else {
+                                    row[column].clear();
+                                }
+                                row[column].push_str(value);
                             }
                             changed = true;
                         }
-                        Err(error) => *status = error,
                     }
-                }
-            });
-            let id = &rows[self.selected][0];
-            let identity = (document.root().to_owned(), id.clone());
-            if self.preview_identity.as_ref() != Some(&identity) {
-                self.character_preview = Default::default();
-                self.preview_identity = None;
-            }
-            ui.collapsing("キャラクター素材プレビュー", |ui| {
-                if ui.button("素材を読み込む").clicked() {
-                    let result = (|| -> Result<(), String> {
-                        let id = id.parse::<u32>().map_err(|_| "Invalid CharacterID")?;
-                        let collection = format!("assets/memorial/json/collection/{id}.json");
-                        let bytes = tools_platform::read::read_at(
-                            document.root(),
-                            &collection,
-                            tools_platform::read::MAX_READ,
-                        )
-                        .map_err(|error| format!("{collection}: {error}"))?;
-                        let record =
-                            tools_core::json::parse(&bytes, tools_platform::read::MAX_READ)?;
-                        let relative = tools_core::character::preview_path(&record)?;
-                        self.character_preview.open(document.root(), &relative)?;
-                        self.preview_identity = Some(identity);
-                        Ok(())
-                    })();
-                    if let Err(error) = result {
-                        *status = error;
-                    }
-                }
-                if self.preview_identity.is_some() {
-                    self.character_preview.show(ui, document.root(), status);
-                }
+                });
             });
         }
-        if changed {
-            match tools_core::csv::encode(columns, &rows, false, false, tools_core::csv::MAX_BYTES)
-            {
-                Ok(text) => {
-                    document.text = text;
-                    status.clear();
+        if document.editor == Editor::Character {
+            changed |= self.character_detail(ui, document, rows, status);
+        }
+        changed
+    }
+
+    fn character_detail(
+        &mut self,
+        ui: &mut egui::Ui,
+        document: &Document,
+        rows: &mut [Vec<String>],
+        status: &mut String,
+    ) -> bool {
+        let id = rows[self.selected][0].clone();
+        if self.id_draft.as_ref().is_none_or(|draft| draft.0 != id) {
+            let (variant, flag, base) = id
+                .parse::<u32>()
+                .ok()
+                .and_then(|value| tools_core::character::character_id(value, None).ok())
+                .unwrap_or((0, 0, 1000));
+            self.id_draft = Some((id.clone(), variant, flag, base));
+        }
+        let (_, variant, flag, base) = self.id_draft.as_mut().unwrap();
+        let mut apply = false;
+        ui.collapsing("合成IDを組み立てる", |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.label("BP違い識別");
+                ui.add(egui::DragValue::new(variant).range(0..=99));
+                egui::ComboBox::from_id_salt("character-flag")
+                    .selected_text(["通常", "神技", "鬼謀"][(*flag).min(2) as usize])
+                    .show_ui(ui, |ui| {
+                        for (index, label) in ["通常", "神技", "鬼謀"].into_iter().enumerate()
+                        {
+                            ui.selectable_value(flag, index as u32, label);
+                        }
+                    });
+                ui.label("基礎ID");
+                ui.add(egui::DragValue::new(base).range(1000..=9999));
+                apply = ui
+                    .add_enabled(document.writable(), egui::Button::new("IDへ反映"))
+                    .clicked();
+            });
+        });
+        let mut changed = false;
+        if apply {
+            match tools_core::character::apply_id(
+                &json!(&rows),
+                self.selected,
+                *variant,
+                *flag,
+                *base,
+            ) {
+                Ok(value) => {
+                    let row = &value[self.selected];
+                    rows[self.selected][0] = row[0].to_string();
+                    if *variant != 0 {
+                        rows[self.selected][2] = row[2].to_string();
+                    }
+                    changed = true;
                 }
                 Err(error) => *status = error,
             }
+        }
+        self.preview(ui, document, &rows[self.selected][0], status);
+        ui.collapsing("BP別統計", |ui| show_statistics(ui, rows));
+        changed
+    }
+
+    fn preview(&mut self, ui: &mut egui::Ui, document: &Document, id: &str, status: &mut String) {
+        ui.separator();
+        ui.strong("キャラクター素材プレビュー");
+        let identity = (document.root().to_owned(), id.to_owned());
+        let refresh = ui.button("素材を再読込").clicked();
+        if refresh || self.preview_identity.as_ref() != Some(&identity) {
+            self.character_preview = Default::default();
+            self.preview_error.clear();
+            self.preview_identity = Some(identity);
+            let result = (|| -> Result<(), String> {
+                let id = id.parse::<u32>().map_err(|_| "CharacterIDが不正です。")?;
+                let file = format!("assets/memorial/json/collection/{id}.json");
+                let bytes = tools_platform::read::read_at(
+                    document.root(),
+                    &file,
+                    tools_platform::read::MAX_READ,
+                )
+                .map_err(|e| format!("{file}: {e}"))?;
+                let record = tools_core::json::parse(&bytes, tools_platform::read::MAX_READ)?;
+                let path = tools_core::character::preview_path(&record)?;
+                self.character_preview.open(document.root(), &path)
+            })();
+            if let Err(error) = result {
+                self.preview_error = error;
+            }
+        }
+        if self.preview_error.is_empty() {
+            self.character_preview.show(ui, document.root(), status);
+        } else {
+            ui.label(&self.preview_error);
+        }
+    }
+}
+
+fn options(metadata: &Value, column: &str) -> Vec<(String, String)> {
+    metadata[column]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(|v| (v.to_owned(), v.to_owned()))
+        .collect()
+}
+fn choose(ui: &mut egui::Ui, id: &str, cell: &mut String, values: &[(String, String)]) -> bool {
+    let previous = cell.clone();
+    let label = values
+        .iter()
+        .find(|(value, _)| value == cell)
+        .map(|(_, label)| label.as_str())
+        .unwrap_or(if cell.is_empty() {
+            "選択してください"
+        } else {
+            cell
+        });
+    egui::ComboBox::from_id_salt(id)
+        .selected_text(label)
+        .width(220.0)
+        .show_ui(ui, |ui| {
+            for (value, label) in values {
+                ui.selectable_value(cell, value.clone(), label);
+            }
+        });
+    previous != *cell
+}
+fn field(
+    ui: &mut egui::Ui,
+    editor: Editor,
+    column: &str,
+    cell: &mut String,
+    metadata: &Value,
+) -> bool {
+    let values = match (editor, column) {
+        (Editor::Character, "Attribute") | (Editor::Ability, "Attribute") => {
+            let mut values = ["斬", "突", "打", "遠"]
+                .into_iter()
+                .enumerate()
+                .map(|(index, label)| (index.to_string(), format!("{label} ({index})")))
+                .collect::<Vec<_>>();
+            if editor == Editor::Ability {
+                values.insert(0, (String::new(), "全属性".into()));
+            }
+            values
+        }
+        (Editor::Character, "Speed") => tools_core::quest::SPEED_LABELS
+            .iter()
+            .enumerate()
+            .map(|(index, label)| (index.to_string(), format!("{label} ({index})")))
+            .collect(),
+        (Editor::Skill, "MainEffectLevel" | "SubEffectLevel") => (0..=8)
+            .map(|n| {
+                (
+                    n.to_string(),
+                    if n == 0 {
+                        "0（未検出）".into()
+                    } else {
+                        n.to_string()
+                    },
+                )
+            })
+            .collect(),
+        (Editor::Skill, "ProbabilityLevel") => {
+            (0..=5).map(|n| (n.to_string(), n.to_string())).collect()
+        }
+        (Editor::Ability, "EffectLevel") => {
+            (0..=7).map(|n| (n.to_string(), n.to_string())).collect()
+        }
+        (Editor::Skill, "MainEffect")
+        | (Editor::Ability, "Effect" | "Condition")
+        | (Editor::Tactics, "LimitType" | "Talent") => options(metadata, column),
+        _ => Vec::new(),
+    };
+    if !values.is_empty() {
+        choose(ui, column, cell, &values)
+    } else if column == "Description" {
+        ui.add(
+            egui::TextEdit::multiline(cell)
+                .desired_width(ui.available_width())
+                .desired_rows(4),
+        )
+        .changed()
+    } else {
+        ui.add(egui::TextEdit::singleline(cell).desired_width(ui.available_width().min(420.0)))
+            .changed()
+    }
+}
+fn new_row(
+    editor: Editor,
+    columns: &[&str],
+    rows: &[Vec<String>],
+    metadata: &Value,
+) -> Result<Vec<String>, String> {
+    let known = rows
+        .iter()
+        .filter_map(|row| row[0].parse::<u32>().ok())
+        .collect::<std::collections::BTreeSet<_>>();
+    let id = if editor == Editor::Character {
+        (1001..=9999)
+            .find(|value| !known.contains(value))
+            .ok_or("通常の基礎IDに空きがありません。")?
+    } else {
+        (1..=u32::MAX)
+            .find(|value| !known.contains(value))
+            .ok_or("空きIDがありません。")?
+    };
+    let mut row = vec![String::new(); columns.len()];
+    row[0] = id.to_string();
+    if editor == Editor::Character {
+        row[1..].fill("0".into());
+        row[3] = "1".into();
+    } else {
+        for &index in match editor {
+            Editor::Skill => &[5, 6, 7][..],
+            Editor::Ability => &[5][..],
+            Editor::Tactics => &[3, 6, 8, 9][..],
+            _ => &[],
+        } {
+            row[index] = "0".into();
+        }
+        if editor == Editor::OfflineItem
+            && let Some(name) = metadata["fixed_names"][id.to_string()].as_str()
+        {
+            row[1] = name.into();
+        }
+    }
+    Ok(row)
+}
+fn show_statistics(ui: &mut egui::Ui, rows: &[Vec<String>]) {
+    match tools_core::character::bp_statistics(&json!(rows)) {
+        Ok(stats) => {
+            ui.label(format!(
+                "対象 {} / 除外 {}",
+                stats["included"], stats["excluded"]
+            ));
+            if let Some(groups) = stats["groups"].as_array() {
+                for group in groups {
+                    ui.label(format!("BP {} / {}件", group["bp"], group["count"]));
+                    if let Some(fields) = group["fields"].as_array() {
+                        for (name, value) in ["HP", "攻撃", "防御", "速度"].into_iter().zip(fields)
+                        {
+                            ui.label(format!(
+                                "{name}: 平均 {} / 中央 {} / 最大 {} / 最小 {}",
+                                value["mean"], value["median"], value["max"], value["min"]
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+        Err(error) => {
+            ui.label(error);
         }
     }
 }
