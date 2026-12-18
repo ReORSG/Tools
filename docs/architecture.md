@@ -10,6 +10,8 @@ cargo run --locked --manifest-path desktop/Cargo.toml
 
 作業フォルダーを選択すると、そのフォルダーの `assets/` と `out/` を使用します。
 
+`launch.bat` と `launch.sh` はネイティブ版を起動します。旧GUIは比較検証用に `launch.py` から起動できます。
+
 - `desktop/src/scene_view/`：素材の登録、レイヤー選択、位置・倍率・回転・UV・スライス編集、スクロールグループ、トグル設定、入力プレビュー。
 - `desktop/src/scene_view/audio.rs`：Rustの音声取得・デコードとrodioによるOS音声出力。BGMのループ、SEの同時再生、音量調整、停止に対応します。HCAの変換には利用者の許可と外部デコーダーが必要です。
 - `desktop/src/scene.rs` と `animation_view.rs`：画像・plist・フォント・アニメーションを解決し、SceneLogic のフレーム計画を描画します。特殊なBlendは `platform/src/gpu.rs` のGPU描画を使用します。

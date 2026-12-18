@@ -2,8 +2,8 @@
 
 ## Rustネイティブ版
 
-- 起動 `cargo run --offline --locked --manifest-path desktop/Cargo.toml`
-- 配布ZIP作成 `python -B package_release.py --native`
+- 起動 `launch.bat`（Windows）、`./launch.sh`（Linux/macOS）
+- 配布ZIP作成 `python -B package_release.py`
 - [実装構成](docs/architecture.md)
 - [品質検証と未検証範囲](docs/quality_assurance.md)
 
@@ -47,7 +47,7 @@
 
 ## 起動方法
 
-WindowsではPython 3.11以降とMicrosoft Edge WebView2 Runtimeが必要です。初回は `setup.bat`、以後は `launch.bat` を実行してください。Linux/macOSでは `python3 -m pip install -r requirements.txt` の後、`./launch.sh` を実行してください（実機での動作は未検証です）。
+比較検証用のWebView版を起動する場合、WindowsではPython 3.11以降とMicrosoft Edge WebView2 Runtimeが必要です。初回は `setup.bat`、以後は `.venv\Scripts\python.exe launch.py` を実行してください。Linux/macOSでは `python3 -m pip install -r requirements.txt` の後、`python3 launch.py` を実行してください（実機での動作は未検証です）。WebView比較用の配布物は `python -B package_release.py --webview` で作成できます。
 
 旧Sceneの変換と、可変長ボタン・スライス画像の描画計算にはRustのSceneLogicを使用します。ソースから実行する場合は `git submodule update --init -- SceneLogic` で初期化し、`cargo build --locked` で依存を取得してビルドしてください。固定コミットの変更後にも同じ手順で同期し、固定先はClientのSceneLogicと揃えてください。`package_release.py` は実行したOS・アーキテクチャ用のブリッジを同梱するため、同じ環境で配布版を使う場合はCargoのセットアップは不要です。
 
