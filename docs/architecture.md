@@ -8,7 +8,7 @@ Toolsディレクトリから次のコマンドで起動できます。
 cargo run --locked --manifest-path desktop/Cargo.toml
 ```
 
-作業フォルダーを選択すると、そのフォルダーの `assets/` と `out/` を使用します。
+起動時にアプリケーションの配置先を特定し、固定の `assets/` と `out/` を使用します。必要なディレクトリは自動作成します。ソースから起動した場合はToolsのルートを使用します。Scene素材は実ディレクトリを移動して選択でき、plistのSprite名・ExportJsonのMotion名も素材から取得します。
 
 `launch.bat` と `launch.sh` はネイティブ版を起動します。旧GUIは比較検証用に `launch.py` から起動できます。
 
@@ -23,7 +23,7 @@ cargo run --locked --manifest-path desktop/Cargo.toml
 
 ネイティブ版の画面・保存・GPU描画・BGM/SEのOS音声出力は合成データで検証しています。実素材を含む全既存画面の操作・描画の比較と、HCA実音源の再生確認は未実施です。
 
-ネイティブ版の配布ZIPは `python -B package_release.py --native` で作成できます。ビルド環境のCargoとPython標準ライブラリを使用し、配布先にはRust実行ファイルと関連文書を収録します。展開後は `tools-desktop.exe`（Windows）または `tools-desktop` を起動し、作業フォルダーを選択します。PythonやWebViewのセットアップは不要です。公開データは上部の「公開データ出力」から必要な範囲を選択し、新規ZIPへ出力できます。コマンドラインからは `tools-desktop --export-public <作業フォルダー> <新規ZIP> [--include-quests] [--include-gacha] [--include-dictionaries]` で同じ処理を実行します。
+ネイティブ版の配布ZIPは `python -B package_release.py --native` で作成できます。ビルド環境のCargoとPython標準ライブラリを使用し、配布先にはRust実行ファイルと関連文書を収録します。展開後は `tools-desktop.exe`（Windows）または `tools-desktop` を起動すると同じディレクトリの素材と編集データを使用します。PythonやWebViewのセットアップは不要です。公開データは上部の「公開データ出力」から必要な範囲を選択し、`exports/` 配下の新規ZIPへ出力できます（初期ファイル名は `game_data.zip`）。コマンドラインからは `tools-desktop --export-public <作業フォルダー> <新規ZIP> [--include-quests] [--include-gacha] [--include-dictionaries]` で同じ処理を実行します。
 
 ## WebView版の実装構成
 
