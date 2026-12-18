@@ -141,6 +141,10 @@ impl App {
                 self.quest_catalog = Default::default();
                 self.refresh();
             }
+            if let Some(document) = self.generator.take_document() {
+                self.document = Some(document);
+                self.draft_due = None;
+            }
             if self.editor == Editor::Quest
                 && let Some(root) = &self.root
                 && self.quest_catalog.show(ui, root, &mut self.status, clean)
