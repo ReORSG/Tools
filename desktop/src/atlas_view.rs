@@ -304,7 +304,7 @@ mod tests {
         )
         .unwrap();
         std::fs::write(root.join("assets/page.png"), png).unwrap();
-        std::fs::write(root.join("assets/atlas.plist"), r#"<plist><dict><key>frames</key><dict><key>page.png</key><dict><key>body.png</key><dict><key>frame</key><string>{{0,0},{4,4}}</string></dict></dict></dict></dict></plist>"#).unwrap();
+        std::fs::write(root.join("assets/atlas.plist"), r#"<plist><dict><key>metadata</key><dict><key>realTextureFileName</key><string></string><key>textureFileName</key><string>atlas.pvr.ccz</string></dict><key>frames</key><dict><key>page.png</key><dict><key>body.png</key><dict><key>frame</key><string>{{0,0},{4,4}}</string></dict></dict></dict></dict></plist>"#).unwrap();
         let mut viewer = AtlasView::default();
         viewer.open(&root, "assets/atlas.plist").unwrap();
         let mut status = String::new();

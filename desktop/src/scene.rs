@@ -245,7 +245,7 @@ fn atlas(
         AtlasTexture::External(paths) => {
             let selected = paths
                 .select(|candidate| {
-                    AssetPath::new(candidate, PathUse::Runtime)
+                    AssetPath::new(candidate, PathUse::Authoring)
                         .ok()
                         .and_then(|asset| {
                             let relative = asset.relative();
@@ -254,7 +254,13 @@ fn atlas(
                                 .map(|_| relative.to_owned())
                         })
                 })
-                .map_err(|e| format!("{e:?}"))?;
+                .map_err(|e| {
+                    format!(
+                        "{}: atlas texture lookup: {e:?}; candidates: {:?}",
+                        source.relative(),
+                        paths.tiers()
+                    )
+                })?;
             file_image(root, &selected)?
         }
     };
