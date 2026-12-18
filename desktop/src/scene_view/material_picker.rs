@@ -373,7 +373,7 @@ impl MaterialPicker {
     }
 }
 
-fn source_slots(value: &Value, prefix: &str, output: &mut Vec<String>) {
+pub(super) fn source_slots(value: &Value, prefix: &str, output: &mut Vec<String>) {
     if value.get("file").is_some() || value.get("source").is_some() {
         output.push(prefix.to_owned());
     }
@@ -391,6 +391,32 @@ fn source_slots(value: &Value, prefix: &str, output: &mut Vec<String>) {
             source_slots(child, &format!("{prefix}/{key}"), output);
         }
     }
+}
+
+pub(super) fn replace_slot(source: &mut Value, kind: Kind, choice: &Choice) -> Result<(), String> {
+    if choice.path.to_ascii_lowercase().ends_with(".plist") {
+        let fields = source.as_object_mut().ok_or("Invalid source")?;
+        fields.shift_remove("file");
+        fields.shift_remove("uv");
+        fields.insert(
+            "source".into(),
+            serde_json::json!({"type":"plist_sprite","plist":choice.path,"sprite":choice.variant}),
+        );
+    } else {
+        let fields = source.as_object_mut().ok_or("Invalid source")?;
+        fields.shift_remove("source");
+        fields.insert("file".into(), serde_json::json!(choice.path));
+        if matches!(kind, Kind::Image | Kind::Button | Kind::Toggle) {
+            fields.insert(
+                "uv".into(),
+                serde_json::json!({"u0":0,"v0":0,"u1":1,"v1":1}),
+            );
+        }
+        if kind == Kind::Animation {
+            fields.insert("key".into(), serde_json::json!(choice.variant));
+        }
+    }
+    Ok(())
 }
 
 impl SceneEditor {
@@ -434,25 +460,7 @@ impl SceneEditor {
         let result = (|| {
             let mut next = record.clone();
             let source = next.pointer_mut(&target).ok_or("Missing material slot")?;
-            if choice.path.to_ascii_lowercase().ends_with(".plist") {
-                let fields = source.as_object_mut().ok_or("Invalid source")?;
-                fields.shift_remove("file");
-                fields.shift_remove("uv");
-                fields.insert("source".into(), serde_json::json!({"type":"plist_sprite","plist":choice.path,"sprite":choice.variant}));
-            } else {
-                let fields = source.as_object_mut().ok_or("Invalid source")?;
-                fields.shift_remove("source");
-                fields.insert("file".into(), serde_json::json!(choice.path));
-                if matches!(kind, Kind::Image | Kind::Button | Kind::Toggle) {
-                    fields.insert(
-                        "uv".into(),
-                        serde_json::json!({"u0":0,"v0":0,"u1":1,"v1":1}),
-                    );
-                }
-                if kind == Kind::Animation {
-                    fields.insert("key".into(), serde_json::json!(choice.variant));
-                }
-            }
+            replace_slot(source, kind, &choice)?;
             if kind == Kind::Animation {
                 crate::animation_view::Animation::load(root, &next)?;
             } else if matches!(kind, Kind::Image | Kind::Button | Kind::Toggle) {

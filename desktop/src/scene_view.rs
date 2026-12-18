@@ -14,11 +14,13 @@ mod navigation;
 mod resources;
 mod scroll;
 mod shortcuts;
+mod source_editor;
 #[cfg(test)]
 mod tests;
 mod text_editor;
 mod transition_editor;
 mod uv_editor;
+mod window_editor;
 use eframe::egui;
 use scene_logic::{
     document::{FrameAsset, FrameLabel, FrameState, SceneDocument},
@@ -57,6 +59,8 @@ struct Ready {
 #[derive(Default)]
 pub struct SceneEditor {
     uv_editor: uv_editor::UvEditor,
+    source_editor: source_editor::SourceEditor,
+    window_editor: window_editor::WindowEditor,
     transition_editor: transition_editor::TransitionEditor,
     text_editor: text_editor::TextEditor,
     event_editor: event_editor::EventEditor,
@@ -121,6 +125,8 @@ pub struct SceneEditor {
 impl SceneEditor {
     pub fn stop_audio(&mut self) {
         self.uv_editor = Default::default();
+        self.source_editor = Default::default();
+        self.window_editor = Default::default();
         self.background_editor = Default::default();
         self.transition_editor = Default::default();
         self.text_editor = Default::default();
@@ -154,6 +160,8 @@ impl SceneEditor {
     }
     pub fn modal_open(&self) -> bool {
         self.uv_editor.active()
+            || self.source_editor.active()
+            || self.window_editor.active()
             || self.background_editor.active()
             || self.transition_editor.active()
             || self.text_editor.active()
@@ -176,6 +184,8 @@ impl SceneEditor {
         let origin = (document.root().to_owned(), document.file.clone());
         if self.preview_origin.as_ref() != Some(&origin) {
             self.uv_editor = Default::default();
+            self.source_editor = Default::default();
+            self.window_editor = Default::default();
             self.background_editor = Default::default();
             self.transition_editor = Default::default();
             self.text_editor = Default::default();
@@ -1446,6 +1456,20 @@ impl SceneEditor {
                 && let Some(node) = prepared.layout.nodes.get(reference)
             {
                 let kind = reference.parts().0;
+                if matches!(
+                    kind,
+                    Kind::Image | Kind::Button | Kind::Toggle | Kind::Window
+                ) && ui.button("素材・UVを編集").clicked()
+                {
+                    self.source_editor.request_open();
+                    ui.close_menu();
+                }
+                if kind == Kind::Window
+                    && ui.button("スライス画像の分割線・完成プレビュー").clicked()
+                {
+                    self.window_editor.request_open();
+                    ui.close_menu();
+                }
                 if !matches!(kind, Kind::Background | Kind::Bgm | Kind::Se)
                     && ui.button("テキストを編集").clicked()
                 {
@@ -1703,6 +1727,18 @@ impl SceneEditor {
                         ) {
                             changed |= self.text_editor.show(ui, document.root(), record, status);
                         }
+                    }
+                    if let Some(reference) = self.selected.as_ref() {
+                        changed |=
+                            self.source_editor
+                                .show(ui, document.root(), reference, record, status);
+                    }
+                    if let Some(reference) = self.selected.as_ref()
+                        && reference.parts().0 == scene_logic::edit::Kind::Window
+                    {
+                        changed |=
+                            self.window_editor
+                                .show(ui, document.root(), reference, record, status);
                     }
                     changed |= self.uv_editor.show(
                         ui,
