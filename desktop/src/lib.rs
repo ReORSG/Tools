@@ -149,7 +149,7 @@ impl Editor {
             Self::Scene => {
                 let scene = parse_scene(text.as_bytes(), None)?;
                 crate::scene::validate(root, &scene, file)?;
-                Ok(text.to_owned())
+                crate::scene::encode_background_digest(root, text)
             }
             Self::Quest => {
                 tools_core::quest::serialize(&tools_core::quest::parse(text.as_bytes())?)

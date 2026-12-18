@@ -73,6 +73,24 @@ fn scene_material_validation_and_save_use_the_same_resource_geometry() {
             .unwrap()["assets"]["ui"]["image"]["test"]["px"],
         30.5
     );
+    let before = fs::read(root.join(file)).unwrap();
+    let mut draft = next.clone();
+    draft["assets"]["ui"]["image"]["test"]["texts"] = json!([{"text":"Preview","offset_x":0,"offset_y":0,"font":"./assets/fonts/ui.ttf","font_size":24,"color":"#FFFFFFFF"}]);
+    document.text = draft.to_string();
+    assert!(
+        document
+            .save("20261218_130001")
+            .unwrap_err()
+            .contains("UI-35")
+    );
+    assert_eq!(fs::read(root.join(file)).unwrap(), before);
+    document.save_draft().unwrap();
+    let mut restored = Document::open(&root, Editor::Scene, file).unwrap();
+    restored.restore_draft().unwrap();
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&restored.text).unwrap(),
+        draft
+    );
     next["assets"]["ui"]["image"]["test"]["uv"] = json!({"u0":0.01,"v0":0,"u1":0.02,"v1":1});
     document.text = serde_json::to_string(&next).unwrap();
     assert!(document.validate().is_err());

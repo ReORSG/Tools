@@ -97,6 +97,7 @@ fn run() -> io::Result<()> {
         Some(
             "preview-scene-document"
                 | "generated-document-references"
+                | "validate-scene-output-fields"
                 | "scene-text-labels"
                 | "quest-scene-buttons"
                 | "draft-show-links"
@@ -134,6 +135,9 @@ fn run() -> io::Result<()> {
         Some("scene-load-checks") => load_plan::diagnostics(&input),
         Some("scene-load-results") => load_plan::inspection_results(&input, limit),
         Some("validate-scene-ids") => scene_index::validate_ids(&input),
+        Some("validate-scene-output-fields") => {
+            scene_preview::validate_output_fields(&input, limit)
+        }
         Some("resolve-scene-overlays") => scene_index::resolve_overlays(&input),
         Some("validate-transition-bindings") => transition_validation::validate(&input),
         Some("isometric-project") => isometric::project(&input),

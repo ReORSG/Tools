@@ -5,6 +5,7 @@ use scene_logic::transition::SceneName;
 pub fn resolve_overlays(input: &str) -> Result<String, String> {
     let value: serde_json::Value = scene_logic::json::parse(input)?;
     let root = scene_logic::document::SceneDocument::from_value(value["root"].clone(), None)?;
+    root.validate_formal_fields()?;
     let scenes = value["scenes"]
         .as_object()
         .ok_or("Missing overlay Scene documents")?;
@@ -16,6 +17,11 @@ pub fn resolve_overlays(input: &str) -> Result<String, String> {
         scene_logic::document::SceneDocument::parse(raw, name)
     })
     .map_err(|error| error.to_string())?;
+    for scene in &ordered {
+        scene
+            .validate_formal_fields()
+            .map_err(|error| format!("{}: {error}", scene.scene))?;
+    }
     serde_json::to_string(&ordered.iter().map(|scene| &scene.scene).collect::<Vec<_>>())
         .map_err(|error| error.to_string())
 }

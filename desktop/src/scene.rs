@@ -55,6 +55,23 @@ fn asset_bytes(root: &Path, relative: &str) -> Result<Vec<u8>, String> {
     read::read_at(root, &file, read::MAX_READ).map_err(|e| format!("{file}: {e}"))
 }
 
+pub fn encode_background_digest(root: &Path, text: &str) -> Result<String, String> {
+    let mut value = scene_logic::json::parse_value(text)?;
+    let Some(background) = value["assets"]["background"].get_mut("main") else {
+        return Ok(text.to_owned());
+    };
+    let file = background["file"]
+        .as_str()
+        .and_then(|file| file.strip_prefix("./assets/"))
+        .ok_or("Invalid background file")?;
+    let digest = tools_core::resource::sha256(&asset_bytes(root, file)?);
+    if background["sha256"].as_str() == Some(digest.as_str()) {
+        return Ok(text.to_owned());
+    }
+    background["sha256"] = Value::String(digest);
+    serde_json::to_string_pretty(&value).map_err(|error| error.to_string())
+}
+
 // Keep decoded pixels shared across scene changes, with a bounded LRU cache.
 const IMAGE_CACHE_BYTES: usize = 128 * 1024 * 1024;
 struct CachedImage {
@@ -434,17 +451,11 @@ fn validate_overlay_rename(root: &Path, original: &str) -> Result<(), String> {
 }
 
 fn validate_resources(root: &Path, scene: &SceneDocument) -> Result<(), String> {
+    scene.validate_formal_fields()?;
     let prepared = scene.prepare(LIMITS).map_err(|e| format!("{e:?}"))?;
     let dependencies = scene_logic::document::asset_dependencies(&prepared.layout)
         .map_err(|e| format!("{e:?}"))?;
-    let mut budget = scene_logic::text::RasterBudget::default();
     for (reference, node) in &prepared.layout.nodes {
-        if let Some(labels) = prepared.labels.get(reference) {
-            for label in labels {
-                let (raster, _) = raster_label(root, *label)?;
-                budget.reserve(raster).map_err(|e| format!("{e:?}"))?;
-            }
-        }
         if reference.parts().0 == Kind::Button {
             let appearance = scene_logic::document::button_appearance(node.data, PathUse::Runtime)
                 .map_err(|e| format!("{e:?}"))?;

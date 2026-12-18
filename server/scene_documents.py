@@ -62,7 +62,14 @@ def save_scene_document(root: Path, original_relative: str, document: dict, *,
     if original.parent != target.parent or original.suffix.lower() != '.json':
         raise StorageError('シーンの保存先が不正です。')
     _assert_unique_target(target.parent, target, original)
+    validate_output_fields(document)
     _validate_overlays(root, original, target, document)
+    background = document['assets']['background'].get('main')
+    if background is not None:
+        file = background['file']
+        if not isinstance(file, str) or not file.startswith('./assets/'):
+            raise StorageError('Invalid background file')
+        background['sha256'] = sha256(read_bytes(root, file[2:], MAX_READ))
     encoded = _json_bytes(document)
     if original == target:
         return atomic_write(root, target_relative, encoded,
@@ -120,6 +127,13 @@ def save_scene_document(root: Path, original_relative: str, document: dict, *,
         saved['backup'] = backup.relative_to(root).as_posix()
     saved['renamed_from'] = original_relative if expected_hash is not None else None
     return saved
+
+
+def validate_output_fields(document: dict) -> None:
+    try:
+        scene_logic.call('validate-scene-output-fields', document)
+    except ValueError as error:
+        raise StorageError(str(error)) from error
 
 
 def _validate_overlays(root: Path, original: Path, target: Path, document: dict) -> None:

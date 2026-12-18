@@ -477,6 +477,13 @@ fn background_button_activates_preview_scene_transition() {
     fs::write(root.join("out/scene/next.json"), next.to_string()).unwrap();
     let mut doc =
         Document::open(&root, tools_desktop::Editor::Scene, "out/scene/sample.json").unwrap();
+    doc.validate().unwrap();
+    doc.save("20261218_130000").unwrap();
+    let saved: serde_json::Value = serde_json::from_str(&doc.text).unwrap();
+    assert_eq!(
+        saved["assets"]["background"]["main"]["sha256"],
+        tools_core::resource::sha256(&fs::read(root.join("assets/ui/background.png")).unwrap())
+    );
     let original = doc.text.clone();
     let mut editor = SceneEditor {
         preview: true,

@@ -1,4 +1,4 @@
-"""Browser and local raster migration tests for the Scene v2 editor."""
+"""Browser and local raster tests for the Scene v2 editor."""
 from __future__ import annotations
 
 from browser_support import chromium_path

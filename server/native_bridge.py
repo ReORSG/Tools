@@ -390,10 +390,13 @@ class NativeBridge:
                     findings += quest_references(root, doc, 0)
             elif tool == 'scene':
                 findings = bridge.validate_scene(doc)
+                from .scene_documents import validate_output_fields
+                try:
+                    validate_output_fields(doc)
+                except ValueError as error:
+                    findings.append({'severity': 'error', 'message': str(error)})
                 from .scene_uv import document_uv_errors
                 findings += [{'severity': 'error', 'message': msg} for msg in document_uv_errors(root, doc)]
-                from .scene_text import document_text_resource_errors
-                findings += [{'severity': 'error', 'message': msg} for msg in document_text_resource_errors(root, doc)]
                 if not any(f['severity'] == 'error' for f in findings):
                     from .scene_load_diagnostics import resource_findings
                     findings += resource_findings(root, doc)
@@ -411,11 +414,11 @@ class NativeBridge:
                 _require(not errors, 'Questの検証に失敗しました。' + (' '+errors[0]['path']+': '+errors[0]['message'] if errors else ''))
                 _require(path.lower().endswith('.json'), 'Questの保存先は.jsonが必要です。')
             elif tool == 'scene':
+                from .scene_documents import validate_output_fields
+                validate_output_fields(obj.get('data') or {})
                 findings = bridge.validate_scene(obj.get('data') or {})
                 from .scene_uv import document_uv_errors
                 findings += [{'severity': 'error', 'message': msg} for msg in document_uv_errors(root, obj.get('data') or {})]
-                from .scene_text import document_text_resource_errors
-                findings += [{'severity': 'error', 'message': msg} for msg in document_text_resource_errors(root, obj.get('data') or {})]
                 errors = [f for f in findings if f['severity'] == 'error']
                 _require(not errors, 'Sceneの検証に失敗しました。' + (' ' + errors[0]['message'] if errors else ''))
                 _require(path.lower().endswith('.json'), 'Sceneの保存先は.jsonが必要です。')

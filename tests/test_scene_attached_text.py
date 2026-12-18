@@ -93,7 +93,7 @@ class TestAssetText(unittest.TestCase):
             finally:
                 bridge._close()
 
-    def test_native_save_reopen_validation_and_missing_font(self):
+    def test_native_formal_rejection_and_draft_reopen(self):
         font = find_font()
         if font is None:
             self.skipTest('使用可能なローカルテストフォントがありません')
@@ -108,21 +108,29 @@ class TestAssetText(unittest.TestCase):
             try:
                 self.assertEqual(document_text_resource_errors(root, scene), [])
                 validated = bridge.request('/api/document/validate', {'tool':'scene', 'data':scene})
-                self.assertTrue(validated['ok'] and validated['data']['valid'], validated)
-                saved = bridge.request('/api/document/save', {'tool':'scene', 'path':path, 'data':scene})
+                self.assertTrue(validated['ok'] and not validated['data']['valid'], validated)
+                self.assertIn('UI-35', str(validated['data']['findings']))
+                formal = deepcopy(scene)
+                formal['assets']['ui']['image']['panel'].pop('texts')
+                saved = bridge.request('/api/document/save', {'tool':'scene', 'path':path, 'data':formal})
                 self.assertTrue(saved['ok'], saved)
                 reopened = bridge.request('/api/document/open', {'tool':'scene', 'path':path})
                 self.assertTrue(reopened['ok'], reopened)
-                self.assertEqual(reopened['data']['data'], scene)
+                self.assertEqual(reopened['data']['data'], formal)
                 self.assertEqual(reopened['data']['findings'], [])
                 bad = deepcopy(scene)
                 bad['assets']['ui']['image']['panel']['texts'][0]['font'] = './assets/fonts/missing.ttf'
-                invalid = bridge.request('/api/document/validate', {'tool':'scene', 'data':bad})
-                self.assertTrue(invalid['ok'] and not invalid['data']['valid'])
-                refused = bridge.request('/api/document/save', {'tool':'scene', 'path':path, 'data':bad,
+                self.assertTrue(document_text_resource_errors(root, bad))
+                refused = bridge.request('/api/document/save', {'tool':'scene', 'path':path, 'data':scene,
                     'overwrite':True, 'expected_sha256':saved['data']['sha256']})
                 self.assertFalse(refused['ok'])
-                self.assertEqual(json.loads((root/path).read_text(encoding='utf-8')), scene)
+                self.assertIn('UI-35', str(refused))
+                draft = bridge.request('/api/draft/save', {'tool':'scene', 'path':path, 'data':scene,
+                    'source_sha256':saved['data']['sha256']})
+                self.assertTrue(draft['ok'], draft)
+                recovered = bridge.request('/api/draft?tool=scene&path=out/scene/text_test.json')
+                self.assertEqual(recovered['data']['draft']['data'], scene)
+                self.assertEqual(json.loads((root/path).read_text(encoding='utf-8')), formal)
             finally:
                 bridge._close()
 

@@ -74,6 +74,7 @@ impl TextEditor {
         let response =
             egui::Modal::new(egui::Id::new("scene-attached-text")).show(ui.ctx(), |ui| {
                 ui.heading("アセットに紐づくテキスト");
+                ui.label("付属テキストは正式出力契約の確定までプレビュー・下書き用です（UI-35）。");
                 draft.toolbar(ui);
                 draft.fields(ui, root, &mut self.picker);
                 if !draft.error.is_empty() {

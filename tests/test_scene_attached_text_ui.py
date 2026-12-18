@@ -13,7 +13,7 @@ from support import CHROME, open_browser
 
 @pytest.mark.browser
 @pytest.mark.skipif(not CHROME, reason='Chromiumがありません')
-def test_asset_text_editor_apply_cancel_draw_and_save(tmp_path):
+def test_asset_text_editor_apply_cancel_draw_and_reject_formal_save(tmp_path):
     from playwright.sync_api import expect
 
     font = find_font()
@@ -84,8 +84,8 @@ def test_asset_text_editor_apply_cancel_draw_and_save(tmp_path):
         page.locator('[data-action=doc-redo]').click()
         assert page.evaluate('state.doc.data') == expected
         page.locator('[data-action=doc-save]').click()
-        expect(page.locator('#scene-save-status')).to_have_text('保存済み')
-        assert json.loads(path.read_text(encoding='utf-8')) == expected
+        expect(page.locator('#notification')).to_contain_text('UI-35')
+        assert json.loads(path.read_text(encoding='utf-8')) == scene
         assert not errors, errors
         assert not requests, requests
     finally:
