@@ -193,7 +193,10 @@ impl Animation {
         let mut explicit_atlases = BTreeSet::new();
         referenced_atlases(document.raw(), &mut explicit_atlases);
         for reference in explicit_atlases {
-            if let Some(atlas) = catalog.resolve(reference).map_err(|e| format!("{e:?}"))? {
+            if let Some(atlas) = catalog
+                .resolve(reference)
+                .map_err(|e| format!("{base}: atlas reference {reference:?}: {e:?}"))?
+            {
                 atlas_paths.push(atlas);
             }
         }
@@ -285,8 +288,8 @@ impl Animation {
                         .ok_or("Missing particle reference")?;
                     let source = catalog
                         .resolve(name)
-                        .map_err(|e| format!("{e:?}"))?
-                        .ok_or("Particle plist missing")?;
+                        .map_err(|e| format!("{}: particle reference {name:?}: {e:?}", self.base))?
+                        .ok_or_else(|| format!("{}: particle plist missing: {name}", self.base))?;
                     let key = source.relative().to_owned();
                     if !self.emitters.contains_key(&key) {
                         let bytes = read::read_at(root, &format!("assets/{key}"), read::MAX_READ)
@@ -300,7 +303,7 @@ impl Animation {
                             None,
                             PathUse::Runtime,
                         )
-                        .map_err(|e| format!("{e:?}"))?;
+                        .map_err(|e| format!("{key}: particle texture: {e:?}"))?;
                         let pixels = match texture {
                             scene_logic::atlas::ParticleTexture::Embedded(bytes) => {
                                 scene::decode(root, &bytes)?
