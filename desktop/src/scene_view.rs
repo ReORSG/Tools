@@ -354,6 +354,7 @@ impl SceneEditor {
             || refresh;
         if refresh {
             scene::clear_image_cache();
+            self.audio.clear_cache();
             crate::animation_view::clear_asset_names();
             self.assets.clear();
             self.labels.clear();

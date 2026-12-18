@@ -1,3 +1,5 @@
+mod cache;
+use cache::{AudioCache, PreparedAudio};
 use eframe::egui;
 use rodio::{Decoder, OutputStream, OutputStreamBuilder, Sink, Source};
 use scene_logic::{
@@ -9,12 +11,12 @@ use scene_logic::{
 use serde_json::{Value, json};
 use std::{io::Cursor, path::Path, sync::mpsc, time::Duration};
 
-type PreparedAudio = Result<(String, Vec<u8>), String>;
+use tools_platform::{AudioRevision, audio_revision};
 
 struct Pending {
     path: String,
     bgm: bool,
-    result: mpsc::Receiver<PreparedAudio>,
+    result: mpsc::Receiver<Result<(AudioRevision, PreparedAudio), String>>,
 }
 
 struct Playing {
@@ -28,6 +30,7 @@ pub(super) struct AudioPanel {
     bgm: Option<Playing>,
     effects: Vec<Playing>,
     pending: Vec<Pending>,
+    cache: AudioCache,
     allow_hca: bool,
     bgm_volume: u8,
     se_volume: u8,
@@ -41,6 +44,7 @@ impl Default for AudioPanel {
             bgm: None,
             effects: Vec::new(),
             pending: Vec::new(),
+            cache: AudioCache::default(),
             allow_hca: false,
             bgm_volume: 25,
             se_volume: 35,
@@ -68,7 +72,15 @@ impl AudioPanel {
             self.message = "Allow the external HCA decoder before playback.".into();
             return;
         }
+        self.effects.retain(|effect| !effect.sink.empty());
         if bgm {
+            if self
+                .pending
+                .iter()
+                .any(|request| request.bgm && request.path == path)
+            {
+                return;
+            }
             self.pending.retain(|request| !request.bgm);
         } else if self.effects.len() + self.pending.iter().filter(|request| !request.bgm).count()
             >= MAX_SIMULTANEOUS_EFFECTS
@@ -80,20 +92,50 @@ impl AudioPanel {
         {
             return;
         }
-        let request = json!({"operation":"audio", "root":root, "path":format!("assets/{path}"), "allow_hca":self.allow_hca, "known_sha256":""});
+        let file = format!("assets/{path}");
+        let revision = match audio_revision(root, &file, self.allow_hca) {
+            Ok(revision) => revision,
+            Err(error) => {
+                self.message = format!("Audio playback failed: {path}: {error}");
+                return;
+            }
+        };
+        match self.cache.get(&revision) {
+            Ok(Some(audio)) => {
+                self.play_prepared(path.to_owned(), bgm, audio);
+                return;
+            }
+            Ok(None) => {}
+            Err(error) => {
+                self.message = format!("Audio playback failed: {path}: {error}");
+                return;
+            }
+        }
+        let allow_hca = self.allow_hca;
+        let root = root.to_owned();
+        let request = json!({"operation":"audio", "root":root, "path":file, "allow_hca":allow_hca, "known_sha256":""});
         let (sender, result) = mpsc::channel();
         std::thread::spawn(move || {
-            let prepared = tools_platform::invoke(&request, std::io::empty())
-                .map_err(|error| error.to_string())
-                .and_then(|(meta, bytes)| {
-                    Ok((
-                        meta["sha256"]
-                            .as_str()
-                            .ok_or("Missing audio hash")?
-                            .to_owned(),
-                        bytes,
-                    ))
-                });
+            let prepared = (|| {
+                let (meta, bytes) = tools_platform::invoke(&request, std::io::empty())
+                    .map_err(|error| error.to_string())?;
+                let current =
+                    audio_revision(&root, &file, allow_hca).map_err(|error| error.to_string())?;
+                if !revision
+                    .matches(&current)
+                    .map_err(|error| error.to_string())?
+                {
+                    return Err("Audio source changed during preparation".into());
+                }
+                let audio = PreparedAudio {
+                    hash: meta["sha256"]
+                        .as_str()
+                        .ok_or("Missing audio hash")?
+                        .to_owned(),
+                    bytes: bytes.into(),
+                };
+                Ok((current, audio))
+            })();
             let _ = sender.send(prepared);
         });
         self.pending.push(Pending {
@@ -109,7 +151,7 @@ impl AudioPanel {
         path: String,
         bgm: bool,
         hash: String,
-        bytes: Vec<u8>,
+        bytes: std::sync::Arc<[u8]>,
     ) -> Result<(), String> {
         if bgm && self.bgm.as_ref().is_some_and(|track| track.hash == hash) {
             return Ok(());
@@ -136,6 +178,18 @@ impl AudioPanel {
         Ok(())
     }
 
+    fn play_prepared(&mut self, path: String, bgm: bool, audio: PreparedAudio) {
+        self.message = match self.start(path.clone(), bgm, audio.hash, audio.bytes) {
+            Ok(()) => "Playing audio".into(),
+            Err(error) => format!("Audio playback failed: {path}: {error}"),
+        };
+    }
+
+    pub(super) fn clear_cache(&mut self) {
+        self.pending.clear();
+        self.cache = AudioCache::default();
+    }
+
     pub(super) fn poll(&mut self, ui: &egui::Ui) {
         self.effects.retain(|effect| !effect.sink.empty());
         for request in std::mem::take(&mut self.pending) {
@@ -147,13 +201,15 @@ impl AudioPanel {
                 }
                 Err(mpsc::TryRecvError::Disconnected) => Err("Audio preparation stopped".into()),
             };
-            let path = request.path.clone();
-            self.message = match result
-                .and_then(|(hash, bytes)| self.start(request.path, request.bgm, hash, bytes))
-            {
-                Ok(()) => "Playing audio".into(),
-                Err(error) => format!("Audio playback failed: {path}: {error}"),
-            };
+            match result {
+                Ok((revision, audio)) => {
+                    self.cache.insert(revision, audio.clone());
+                    self.play_prepared(request.path, request.bgm, audio);
+                }
+                Err(error) => {
+                    self.message = format!("Audio playback failed: {}: {error}", request.path)
+                }
+            }
         }
         if !self.pending.is_empty() || !self.effects.is_empty() {
             ui.ctx().request_repaint_after(Duration::from_millis(50));
@@ -277,7 +333,7 @@ mod tests {
         std::fs::write(root.join("assets/audio/test.wav"), &bytes).unwrap();
         let mut panel = AudioPanel::default();
         panel.request(&root, "audio/test.wav", true);
-        let (hash, actual) = panel
+        let (revision, audio) = panel
             .pending
             .pop()
             .unwrap()
@@ -285,22 +341,59 @@ mod tests {
             .recv_timeout(Duration::from_secs(5))
             .unwrap()
             .unwrap();
-        assert_eq!(hash, tools_platform::read::digest(&bytes));
-        assert_eq!(actual, bytes);
+        assert_eq!(audio.hash, tools_platform::read::digest(&bytes));
+        assert_eq!(audio.bytes.as_ref(), bytes.as_slice());
+        panel.cache.insert(revision, audio.clone());
+        let revision = audio_revision(&root, "assets/audio/test.wav", false).unwrap();
+        let cached = panel.cache.get(&revision).unwrap().unwrap();
+        assert!(std::sync::Arc::ptr_eq(&cached.bytes, &audio.bytes));
+        panel.begin_scene();
+        panel.stop();
+        assert!(panel.cache.get(&revision).unwrap().is_some());
+
+        let mut changed = bytes.clone();
+        changed.push(0);
+        std::fs::write(root.join("assets/audio/test.wav"), changed).unwrap();
+        let current = audio_revision(&root, "assets/audio/test.wav", false).unwrap();
+        assert!(
+            panel.cache.get(&current).unwrap().is_none(),
+            "changed files invalidate cached audio"
+        );
+        panel.cache.insert(current, audio);
+        panel.clear_cache();
+        let current = audio_revision(&root, "assets/audio/test.wav", false).unwrap();
+        assert!(panel.cache.get(&current).unwrap().is_none());
         std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     #[ignore = "requires native audio output device"]
     fn native_audio_output_loops_music_and_finishes_effect() {
+        let root =
+            std::env::temp_dir().join(format!("tools-audio-playback-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("assets/audio")).unwrap();
+        std::fs::write(root.join("assets/audio/music.wav"), wave()).unwrap();
+        std::fs::write(root.join("assets/audio/effect.wav"), wave()).unwrap();
         let mut player = AudioPanel::default();
-        player
-            .start("music.wav".into(), true, "music".into(), wave())
-            .unwrap();
-        player
-            .start("effect.wav".into(), false, "effect".into(), wave())
-            .unwrap();
+        player.request(&root, "audio/music.wav", true);
+        player.request(&root, "audio/effect.wav", false);
+        let context = egui::Context::default();
         let deadline = Instant::now() + Duration::from_secs(5);
+        while !player.pending.is_empty() && Instant::now() < deadline {
+            let _ = context.run(egui::RawInput::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| player.poll(ui));
+            });
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(
+            player.pending.is_empty(),
+            "audio preparation did not complete"
+        );
+        assert!(
+            player.bgm.is_some() && player.effects.len() == 1,
+            "{}",
+            player.message
+        );
         while !player.effects[0].sink.empty() && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(20));
         }
@@ -308,7 +401,31 @@ mod tests {
         let music = &player.bgm.as_ref().unwrap().sink;
         assert!(!music.empty(), "BGM did not loop");
         assert!(music.get_pos() > Duration::ZERO, "BGM did not advance");
+        player.begin_scene();
+        let position = player.bgm.as_ref().unwrap().sink.get_pos();
+        player.request(&root, "audio/music.wav", true);
+        assert!(
+            player.pending.is_empty(),
+            "cached BGM starts without a loader"
+        );
+        assert!(
+            player.bgm.as_ref().unwrap().sink.get_pos() >= position,
+            "same BGM keeps playing"
+        );
+        player.request(&root, "audio/effect.wav", false);
+        assert!(
+            player.pending.is_empty(),
+            "cached SE starts without a loader"
+        );
+        assert_eq!(player.effects.len(), 1);
         player.stop();
         assert!(player.bgm.is_none() && player.effects.is_empty() && player.stream.is_none());
+        player.request(&root, "audio/music.wav", true);
+        assert!(
+            player.pending.is_empty() && player.bgm.is_some(),
+            "cache survives stopping playback"
+        );
+        player.stop();
+        std::fs::remove_dir_all(root).unwrap();
     }
 }
