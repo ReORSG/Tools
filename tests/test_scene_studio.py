@@ -257,11 +257,11 @@ def test_scene_source_selector_plist_sprite(tmp_path):
             saved=json.loads((tmp_path/'out/scene/sample.json').read_text())
             assert saved['assets']['ui']['image']['left']['source']=={
                  'type':'plist_sprite','plist':'./assets/synthetic.plist',
-                 'sprite':'synthetic_body.png','texture':'external'}
+                 'sprite':'synthetic_body.png'}
             # Exercise direct placement from every plist-capable menu, not only
             # replacement of an already placed PNG. No intermediate PNG may be created.
             source={'type':'plist_sprite','plist':'./assets/synthetic.plist',
-                    'sprite':'synthetic_body.png','texture':'external'}
+                    'sprite':'synthetic_body.png'}
             def pick_plist(file_id,prefix):
                 expect(page.locator(f'#{file_id} option[value="assets/synthetic.plist"]')).to_have_count(1)
                 page.locator(f'[data-browser="{file_id}"] [data-dir-kind]').select_option('atlas')
@@ -405,7 +405,7 @@ def test_generated_scene_sources_migrate_without_raster_dependency(tmp_path):
     assert (tmp_path/outcome['saved'][0]['backup']).read_bytes()==raw
     converted=json.loads(target.read_text())
     assert not list(generated_references(converted))
-    source={'type':'plist_sprite','plist':'./assets/synthetic.plist','sprite':'synthetic_body.png','texture':'external'}
+    source={'type':'plist_sprite','plist':'./assets/synthetic.plist','sprite':'synthetic_body.png'}
     ui=converted['assets']['ui']
     assert ui['image']['left']=={**{k:v for k,v in doc['assets']['ui']['image']['left'].items() if k not in ('file','uv')},'source':source}
     assert ui['button']['start']['state']['idle']=={'source':source}

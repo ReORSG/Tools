@@ -118,7 +118,7 @@ def test_particle_texture_creation_and_repair_invalidate_the_armature_signature(
 
 @pytest.mark.integration
 @pytest.mark.compatibility
-def test_atlas_sprite_reference_records_legacy_texture_mode(tmp_path):
+def test_atlas_sprite_reference_rejects_retired_texture_mode(tmp_path):
     add_fixture(tmp_path)
     native = NativeBridge(tmp_path)
     try:
@@ -131,15 +131,15 @@ def test_atlas_sprite_reference_records_legacy_texture_mode(tmp_path):
         plist.setdefault('metadata', {})['realTextureFileName'] = 'SYNTHETIC.PNG'
         plist_path.write_bytes(plistlib.dumps(plist))
         source = {'type': 'plist_sprite', 'plist': './assets/synthetic.plist',
-                  'sprite': sprite, 'texture': 'external'}
+                  'sprite': sprite}
         preview = scene_image(tmp_path, 'image', {'source': source})
         assert preview['width'] > 0 and preview['height'] > 0
         direct = scene_image(tmp_path, 'image', {'file': './assets/SYNTHETIC.PNG'})
         assert direct['width'] > 0 and direct['height'] > 0
         source['texture'] = 'embedded'
-        with pytest.raises(ValueError, match='格納方式'):
+        with pytest.raises(ValueError, match='参照形式|source.texture'):
             scene_image(tmp_path, 'image', {'source': source})
-        source['texture'] = 'external'
+        del source['texture']
         plist['frames']['broken'] = {'frame': '{invalid}'}
         plist_path.write_bytes(plistlib.dumps(plist))
         with pytest.raises(ValueError, match='Invalid Scene atlas frame geometry'):
@@ -152,7 +152,7 @@ def test_atlas_sprite_reference_records_legacy_texture_mode(tmp_path):
 def test_scene_rejects_mixed_uv_and_plist_descriptor():
     doc = {'version': 2, 'scene': 'test',
            'assets': {'ui': {'image': {'s': {'source': {'type': 'plist_sprite',
-                   'plist': './assets/test.plist', 'sprite': 's', 'texture': 'external'},
+                   'plist': './assets/test.plist', 'sprite': 's'},
                    'file': './assets/test.png', 'uv': {'u0': 0, 'v0': 0, 'u1': 1, 'v1': 1}}},
                    'button': {}}, 'animation': {}},
            'asset_order': ['ui.image.s']}

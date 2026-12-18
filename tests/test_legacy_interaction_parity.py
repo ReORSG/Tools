@@ -373,7 +373,7 @@ def test_scene_image_conversion_edits_png_and_plist_states_before_commit(tmp_pat
     scene=fixture(tmp_path)
     copy_motion(tmp_path)
     source={'type':'plist_sprite','plist':'./assets/synthetic.plist',
-            'sprite':'synthetic_body.png','texture':'external'}
+            'sprite':'synthetic_body.png'}
     ui=scene['assets']['ui']
     image={'source':source,'px':-150,'py':100,'sx':.5,'sy':.5,'rotate':.3,'flip_y':True}
     ui['image']['atlas']=deepcopy(image)
@@ -535,7 +535,7 @@ def test_scene_image_to_nineslice_restrictions(tmp_path):
     ui['image']['frame']=deepcopy(base)
     ui['image']['tiny']={**base,'uv':{'u0':0,'v0':0,'u1':.01,'v1':1}}
     ui['image']['atlas']={'source':{'type':'plist_sprite','plist':'./assets/synthetic.plist',
-        'sprite':'synthetic_body.png','texture':'external'},'px':0,'py':0,'sx':1,'sy':1,'rotate':0}
+        'sprite':'synthetic_body.png'},'px':0,'py':0,'sx':1,'sy':1,'rotate':0}
     ui['image']['iso']={'file':'./assets/ui.png','px':0,'py':0,'sx':1,'sy':1,'rotate':0,
         'isometric':{'x':0,'y':0,'z':0,'tile_width':128,'tile_height':64,'snap':False}}
     scene['asset_order']+=['ui.image.'+key for key in ('frame','tiny','atlas','iso')]

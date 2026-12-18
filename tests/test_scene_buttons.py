@@ -101,7 +101,7 @@ def test_repeat_plist_sources(tmp_path):
     source_dir = Path(__file__).parent / 'fixtures' / 'motion'
     for name in ('synthetic.plist', 'synthetic.png'):
         shutil.copyfile(source_dir / name, tmp_path / 'assets' / name)
-    part = {'source': {'type':'plist_sprite','plist':'./assets/synthetic.plist','sprite':'synthetic_body.png','texture':'external'}}
+    part = {'source': {'type':'plist_sprite','plist':'./assets/synthetic.plist','sprite':'synthetic_body.png'}}
     sprite = unpack_image(scene_image(tmp_path,'image',part))
     button['repeat_width'] = sprite.width * 2 + 3
     button['state'] = {key:{**part,'repeat':copy.deepcopy(part)} for key in ('idle','on push')}
@@ -390,7 +390,7 @@ def test_cap_layout_plist_restored_width(tmp_path):
     source_dir=Path(__file__).parent/'fixtures'/'motion'
     for name in ('synthetic.plist','synthetic.png'):
         shutil.copyfile(source_dir/name,tmp_path/'assets'/name)
-    part={'source':{'type':'plist_sprite','plist':'./assets/synthetic.plist','sprite':'synthetic_body.png','texture':'external'}}
+    part={'source':{'type':'plist_sprite','plist':'./assets/synthetic.plist','sprite':'synthetic_body.png'}}
     sprite=unpack_image(scene_image(tmp_path,'image',part))
     assert sprite.width>=2
     left=sprite.width//2;right=sprite.width-left
@@ -541,7 +541,7 @@ def test_separate_cap_plist_source_and_roundtrip(tmp_path):
     source_dir=Path(__file__).parent/'fixtures'/'motion'
     for name in ('synthetic.plist','synthetic.png'):
         shutil.copyfile(source_dir/name,tmp_path/'assets'/name)
-    part={'source':{'type':'plist_sprite','plist':'./assets/synthetic.plist','sprite':'synthetic_body.png','texture':'external'}}
+    part={'source':{'type':'plist_sprite','plist':'./assets/synthetic.plist','sprite':'synthetic_body.png'}}
     sprite=unpack_image(scene_image(tmp_path,'image',part))
     button['repeat_width']=sprite.width*2+3
     button['state']={k:{**copy.deepcopy(part),'repeat':copy.deepcopy(part),'edge_layout':{'mode':'separate','right':copy.deepcopy(part)}} for k in ('idle','on push')}

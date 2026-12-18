@@ -64,16 +64,13 @@ def window_source_size(root: Path, record: dict, *, suffixes=('.png', '.jpg')) -
 def _source_image(root: Path, record: dict, *, crop: bool = True) -> Image.Image:
     if 'source' in record:
         source = record['source']
-        if not isinstance(source, dict) or source.get('type') != 'plist_sprite':
+        if not isinstance(source, dict) or set(source) != {'type', 'plist', 'sprite'} or source.get('type') != 'plist_sprite':
             raise ValueError('Sprite参照形式が正しくありません。')
         plist = _asset_path(root, source.get('plist'), suffixes=('.plist',))
         sprite = source.get('sprite')
         if not isinstance(sprite, str) or not sprite or len(sprite) > 512:
             raise ValueError('Sprite名が不正です。')
         atlas = _load_source_atlas(root, plist, runtime=True)
-        actual_mode = 'embedded' if atlas.texture_path == atlas.plist_path else 'external'
-        if source.get('texture', actual_mode) != actual_mode:
-            raise ValueError('plistのテクスチャ格納方式が素材と一致しません。')
         frame = next((f for f in atlas.frames if f.name == sprite), None)
         if frame is None:
             raise ValueError('指定したSpriteがplistに存在しません。')
