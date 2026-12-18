@@ -72,9 +72,11 @@ impl SceneEditor {
         let Ok(mut value) =
             tools_core::json::parse(document.text.as_bytes(), tools_platform::read::MAX_READ)
         else {
+            self.audio.stop();
             return;
         };
         let Ok(scene) = SceneDocument::from_value(value.clone(), None) else {
+            self.audio.stop();
             return;
         };
         if let Ok(layout) = scene.layout() {

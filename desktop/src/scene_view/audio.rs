@@ -9,10 +9,12 @@ use scene_logic::{
 use serde_json::{Value, json};
 use std::{io::Cursor, path::Path, sync::mpsc, time::Duration};
 
+type PreparedAudio = Result<(String, Vec<u8>), String>;
+
 struct Pending {
     path: String,
     bgm: bool,
-    result: mpsc::Receiver<Result<(String, Vec<u8>), String>>,
+    result: mpsc::Receiver<PreparedAudio>,
 }
 
 struct Playing {
@@ -226,5 +228,57 @@ impl AudioPanel {
                 Err(error) => self.message = format!("Invalid sound effect: {error:?}"),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Instant;
+
+    fn wave() -> Vec<u8> {
+        let rate = 16_000u32;
+        let samples = rate / 4;
+        let size = samples * 2;
+        let mut bytes = b"RIFF".to_vec();
+        bytes.extend_from_slice(&(36 + size).to_le_bytes());
+        bytes.extend_from_slice(b"WAVEfmt ");
+        bytes.extend_from_slice(&16u32.to_le_bytes());
+        bytes.extend_from_slice(&1u16.to_le_bytes());
+        bytes.extend_from_slice(&1u16.to_le_bytes());
+        bytes.extend_from_slice(&rate.to_le_bytes());
+        bytes.extend_from_slice(&(rate * 2).to_le_bytes());
+        bytes.extend_from_slice(&2u16.to_le_bytes());
+        bytes.extend_from_slice(&16u16.to_le_bytes());
+        bytes.extend_from_slice(b"data");
+        bytes.extend_from_slice(&size.to_le_bytes());
+        for sample in 0..samples {
+            // A 440 Hz sine at 16 kHz, scaled to a quiet 16-bit PCM amplitude.
+            let phase = std::f32::consts::TAU * 440.0 * sample as f32 / rate as f32;
+            bytes.extend_from_slice(&((phase.sin() * 2000.0) as i16).to_le_bytes());
+        }
+        bytes
+    }
+
+    #[test]
+    #[ignore = "requires native audio output device"]
+    fn native_audio_output_loops_music_and_finishes_effect() {
+        let mut player = AudioPanel::default();
+        player
+            .start("music.wav".into(), true, "music".into(), wave())
+            .unwrap();
+        player
+            .start("effect.wav".into(), false, "effect".into(), wave())
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !player.effects[0].sink.empty() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(player.effects[0].sink.empty(), "SE did not complete");
+        let music = &player.bgm.as_ref().unwrap().sink;
+        assert!(!music.empty(), "BGM did not loop");
+        assert!(music.get_pos() > Duration::ZERO, "BGM did not advance");
+        player.stop();
+        assert!(player.bgm.is_none() && player.effects.is_empty() && player.stream.is_none());
     }
 }
