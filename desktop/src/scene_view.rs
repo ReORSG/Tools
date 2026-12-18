@@ -967,7 +967,10 @@ impl SceneEditor {
             }
         }
         if let Some(reference) = self.selected.clone() {
-            if shortcuts && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F2)) {
+            if shortcuts
+                && self.selected_roots.len() <= 1
+                && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F2))
+            {
                 self.rename = reference.parts().1.to_owned();
                 self.rename_open = true;
             }

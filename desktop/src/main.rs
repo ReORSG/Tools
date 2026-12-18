@@ -120,6 +120,7 @@ impl App {
                     "Ctrl / Cmd + Shift + Z: やり直す",
                     "Scene: Ctrl / Cmd + A / C / V / D: 選択・コピー・貼り付け・複製",
                     "Scene: Delete / Backspace: 削除",
+                    "Scene: F2: 名前変更",
                     "Scene: 矢印キー: 移動 (Shift: 10倍)",
                     "Motion: Space: 再生・停止、左右キー: フレーム移動",
                     "Escape: ダイアログを閉じる",
