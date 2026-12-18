@@ -174,7 +174,7 @@ impl Browser {
                     self.focus = Some(response.id);
                     if *directory {
                         folder = Some(path);
-                    } else if path != selected {
+                    } else if path != selected || response.clicked() {
                         chosen = Some(path);
                     }
                 }
