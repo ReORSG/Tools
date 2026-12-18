@@ -53,6 +53,31 @@ impl FormationEditor {
             apply_rows(document, rows, self.selected, status);
             return;
         }
+        ui.horizontal(|ui| {
+            let count = rows.as_array().map_or(0, Vec::len);
+            for (label, target) in [
+                ("前へ", self.selected.checked_sub(1)),
+                (
+                    "後へ",
+                    (self.selected + 1 < count).then_some(self.selected + 1),
+                ),
+            ] {
+                if ui
+                    .add_enabled(target.is_some(), egui::Button::new(label))
+                    .clicked()
+                    && let Some(target) = target
+                    && let Some(formations) = rows.as_array_mut()
+                {
+                    formations.swap(self.selected, target);
+                    self.selected = target;
+                    changed = true;
+                }
+            }
+        });
+        if changed {
+            apply_rows(document, rows, self.selected, status);
+            return;
+        }
         let mut name = rows[self.selected]["name"]
             .as_str()
             .unwrap_or_default()
