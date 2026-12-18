@@ -6,6 +6,7 @@ The archives are written next to the project directory, never inside it.
 from __future__ import annotations
 
 import json
+import argparse
 from pathlib import Path
 import subprocess
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
@@ -17,6 +18,7 @@ PROJECT_DIR = Path(__file__).resolve().parent
 OUTPUT_DIR = PROJECT_DIR.parent
 SUITE_FILENAME = "development_tool_suite.zip"
 DOCS_FILENAME = "docs.zip"
+NATIVE_FILENAME = "development_tool_suite_native.zip"
 ARCHIVE_ROOT = "development_tool_suite"
 DOCS_DIRNAME = "docs"
 COMPRESSION_LEVEL = 6
@@ -98,7 +100,34 @@ def build_native(binary: str, manifest: Path) -> Path:
     raise RuntimeError(f'{binary} の実行ファイルが見つかりません。')
 
 
+def create_native_archive(destination: Path, executable: Path) -> int:
+    """Package the native desktop build using only explicitly selected files."""
+    files = [(executable, executable.name, 0o100755),
+             (PROJECT_DIR / 'docs' / 'architecture.md', 'docs/architecture.md', 0o100644),
+             (PROJECT_DIR / 'docs' / 'quality_assurance.md', 'docs/quality_assurance.md', 0o100644)]
+    with ZipFile(destination, 'w', ZIP_DEFLATED, compresslevel=COMPRESSION_LEVEL) as archive:
+        for source, name, mode in files:
+            info = ZipInfo(f'{ARCHIVE_ROOT}/{name}', date_time=ZIP_TIMESTAMP)
+            info.compress_type = ZIP_DEFLATED
+            info.external_attr = mode << 16
+            archive.writestr(info, source.read_bytes(), compresslevel=COMPRESSION_LEVEL)
+        if archive.testzip() is not None:
+            raise RuntimeError('Native distribution ZIP is corrupt')
+    return len(files)
+
+
 def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--native', action='store_true', help='Build a standalone Rust desktop distribution')
+    parser.add_argument('--output', type=Path, help='Destination ZIP for the native distribution')
+    args = parser.parse_args()
+    if args.native:
+        destination = args.output or OUTPUT_DIR / NATIVE_FILENAME
+        count = create_native_archive(destination, build_native('tools-desktop', PROJECT_DIR / 'desktop' / 'Cargo.toml'))
+        print(f'{destination} ({count} files)')
+        return
+    if args.output is not None:
+        parser.error('--output requires --native')
     suite = OUTPUT_DIR / SUITE_FILENAME
     docs = OUTPUT_DIR / DOCS_FILENAME
     count = create_archive(suite, PROJECT_DIR, ARCHIVE_ROOT,
