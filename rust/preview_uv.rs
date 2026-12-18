@@ -4,18 +4,9 @@ use scene_logic::{
 };
 use std::cell::Cell;
 
-const HANDLE_TOLERANCE: f64 = 11.0;
-// Handle indices 0–7 run clockwise from the top-left corner (NW, N, NE, E, SE, S, SW, W).
-const MOVE: usize = 8;
-const DRAW: usize = 9;
-
-#[derive(Clone, Copy)]
-struct UvDrag {
-    texture: TextureSize,
-    rect: PixelRect,
-    start: [u32; 2],
-    mode: usize,
-}
+#[path = "editor_uv.rs"]
+mod editor_uv;
+use editor_uv::{DRAW, HANDLE_TOLERANCE, MOVE, UvDrag, edited_rect, handle_points};
 
 thread_local! {
     static UV_RESULT: Cell<[f64; 8]> = const { Cell::new([0.0; 8]) };
@@ -78,22 +69,6 @@ fn pixel_rect(texture: TextureSize, values: [f64; 4]) -> Option<PixelRect> {
     }
     let [x, y, w, h] = values.map(|n| n as u32);
     PixelRect::new([x, y], [w, h], texture)
-}
-
-fn handle_points(rect: PixelRect) -> [[f64; 2]; 8] {
-    let [x, y] = rect.origin().map(f64::from);
-    let [w, h] = rect.size().map(f64::from);
-    // Corners are origin + extent; the four edge handles are their midpoints.
-    [
-        [x, y],
-        [x + w / 2.0, y],
-        [x + w, y],
-        [x + w, y + h / 2.0],
-        [x + w, y + h],
-        [x + w / 2.0, y + h],
-        [x, y + h],
-        [x, y + h / 2.0],
-    ]
 }
 
 #[unsafe(no_mangle)]
@@ -181,50 +156,6 @@ pub extern "C" fn preview_uv_drag_update(x: u32, y: u32) -> bool {
     let [w, h] = rect.size();
     UV_DRAG_RESULT.set([x, y, w, h]);
     true
-}
-
-fn edited_rect(drag: UvDrag, x: u32, y: u32) -> Option<PixelRect> {
-    let [width, height] = drag.texture.extent().map(|value| value as u32);
-    let [x, y] = [x.min(width), y.min(height)];
-    let [sx, sy] = drag.start;
-    let [mut left, mut top] = drag.rect.origin();
-    let [w, h] = drag.rect.size();
-    let (mut right, mut bottom) = (left + w, top + h);
-    if drag.mode == MOVE {
-        // Preserve crop size while translating: new origin = clamp(original + pointer delta).
-        left =
-            (i64::from(left) + i64::from(x) - i64::from(sx)).clamp(0, i64::from(width - w)) as u32;
-        top =
-            (i64::from(top) + i64::from(y) - i64::from(sy)).clamp(0, i64::from(height - h)) as u32;
-        right = left + w;
-        bottom = top + h;
-    } else if drag.mode == DRAW {
-        // Draw from either direction, keeping at least one pixel even at the far boundary.
-        (left, right) = (sx.min(x), sx.max(x));
-        (top, bottom) = (sy.min(y), sy.max(y));
-        if left == right {
-            right = left.saturating_add(1).min(width);
-            left = right - 1;
-        }
-        if top == bottom {
-            bottom = top.saturating_add(1).min(height);
-            top = bottom - 1;
-        }
-    } else {
-        if matches!(drag.mode, 0 | 6 | 7) {
-            left = x.min(right - 1);
-        }
-        if matches!(drag.mode, 2..=4) {
-            right = x.max(left + 1);
-        }
-        if matches!(drag.mode, 0..=2) {
-            top = y.min(bottom - 1);
-        }
-        if matches!(drag.mode, 4..=6) {
-            bottom = y.max(top + 1);
-        }
-    }
-    PixelRect::new([left, top], [right - left, bottom - top], drag.texture)
 }
 
 #[unsafe(no_mangle)]
