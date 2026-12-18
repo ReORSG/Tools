@@ -16,6 +16,7 @@ pub fn master_ids(raw: &[u8]) -> Result<BTreeSet<u32>> {
         true,
     )?;
     let mut ids = BTreeSet::new();
+    let mut eligible = BTreeSet::new();
     for row in rows {
         // Original gacha reference loader allows signs and checks all fields for integer syntax.
         for (i, s) in row.iter().enumerate() {
@@ -55,11 +56,14 @@ pub fn master_ids(raw: &[u8]) -> Result<BTreeSet<u32>> {
         if !ids.insert(nums[0]) {
             return Err("CharacterID重複".into());
         }
+        if nums[2] != 0 {
+            eligible.insert(nums[0]);
+        }
     }
     if ids.is_empty() {
         return Err("Character Masterは空です".into());
     }
-    Ok(ids)
+    Ok(eligible)
 }
 pub fn validate_table(table: &Value, valid_ids: &BTreeSet<u32>) -> Result<Value> {
     let object = table
@@ -85,9 +89,7 @@ pub fn validate_table(table: &Value, valid_ids: &BTreeSet<u32>) -> Result<Value>
                 ));
             }
             if !valid_ids.contains(&id) {
-                return Err(format!(
-                    "CharacterID {id}は選択したCharacter Master CSVに存在しません。"
-                ));
+                return Err(format!("CharacterID {id}: ガチャ排出対象として存在しません（Master行なし、またはBP=0）"));
             }
         }
     }
@@ -133,7 +135,9 @@ pub fn editor_add(
     for value in values {
         let id = crate::canonical(value, 0, u32::MAX as u64 - 1)?;
         if !allowed.contains(&(id as u32)) {
-            return Err(format!("CharacterID {id}: CSV entry missing"));
+            return Err(format!(
+                "CharacterID {id}: ガチャ排出対象外（Master行なし、またはBP=0）"
+            ));
         }
         if !seen.insert(id) {
             return Err(format!("CharacterID {id}: duplicate candidate"));

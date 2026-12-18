@@ -216,6 +216,11 @@ pub fn collect(
         },
     )?;
     ids.insert("character", values.iter().map(|r| r[0]).collect());
+    let gacha_candidates = values
+        .iter()
+        .filter(|row| row[2] != 0)
+        .map(|row| row[0])
+        .collect();
     add(
         &mut out,
         &mut kinds,
@@ -257,7 +262,7 @@ pub fn collect(
             let raw = read(&path, gacha::MAX_TABLE_BYTES)?;
             gacha::validate_table(
                 &crate::json::parse(raw, gacha::MAX_TABLE_BYTES)?,
-                &ids["character"],
+                &gacha_candidates,
             )?;
             add(
                 &mut out,

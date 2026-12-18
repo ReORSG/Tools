@@ -150,6 +150,34 @@ fn public_bytes_oracle() {
     );
     assert_eq!(got["outputs"], p["outputs"]);
 }
+
+#[test]
+fn public_gacha_rejects_initial_distribution_characters() {
+    let f = fixture();
+    let mut input = f["public"]["input_bytes"].clone();
+    let master = "out/data/character/character_master.csv";
+    let raw: Vec<u8> = serde_json::from_value(input[master].clone()).unwrap();
+    let mut csv = String::from_utf8(raw).unwrap();
+    for (id, bp) in [(1002, 1), (1003, 1), (1004, 1), (1005, 0)] {
+        csv.push_str(&format!("{id},0,{bp},100,10,10,1,1,0,1,0,0,0,0\n"));
+    }
+    input[master] = json!(csv.as_bytes());
+    for kind in ["rare", "normal"] {
+        let path = tools_core::tool_catalog::gacha_path(kind, 0).unwrap();
+        input[path] = json!(json!({"R":[1001],"SR":[1002],"SSR":[1003],"UR":[1004]})
+            .to_string()
+            .as_bytes());
+    }
+    let request = |input: Value| json!({"operation":"public.collect","input":{"input_bytes":input,"assets":[],"options":{"include_gacha":true}}});
+    assert!(tools_core::dispatch::invoke(&request(input.clone())).is_ok());
+    let path = tools_core::tool_catalog::gacha_path("rare", 0).unwrap();
+    input[path] = json!(json!({"R":[1005],"SR":[1002],"SSR":[1003],"UR":[1004]})
+        .to_string()
+        .as_bytes());
+    assert!(tools_core::dispatch::invoke(&request(input))
+        .unwrap_err()
+        .contains("BP=0"));
+}
 #[test]
 fn quest_route_and_draft() {
     let result = call(

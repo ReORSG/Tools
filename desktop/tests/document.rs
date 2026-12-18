@@ -180,7 +180,8 @@ fn gacha_save_checks_character_master_revision() {
         [1000, 0, 10, 100, 20, 30, 32, 0, 0, 0, 0, 0, 0, 0],
         [1001, 0, 10, 100, 20, 30, 32, 0, 0, 0, 0, 0, 0, 0],
         [1002, 0, 10, 100, 20, 30, 32, 0, 0, 0, 0, 0, 0, 0],
-        [1003, 0, 10, 100, 20, 30, 32, 0, 0, 0, 0, 0, 0, 0]
+        [1003, 0, 10, 100, 20, 30, 32, 0, 0, 0, 0, 0, 0, 0],
+        [1004, 0, 0, 100, 20, 30, 32, 0, 0, 0, 0, 0, 0, 0]
     ]);
     let csv = tools_core::character::encode_rows(&rows, Default::default()).unwrap();
     fs::write(root.join(master), &csv).unwrap();
@@ -188,6 +189,10 @@ fn gacha_save_checks_character_master_revision() {
     document.text = json!({"R":[1000],"SR":[1001],"SSR":[1002],"UR":[1003]}).to_string();
     assert!(document.validate().is_err());
     document.set_master(master).unwrap();
+    let valid = document.text.clone();
+    document.text = json!({"R":[1004],"SR":[1001],"SSR":[1002],"UR":[1003]}).to_string();
+    assert!(document.validate().unwrap_err().contains("BP=0"));
+    document.text = valid;
     document.save("20261218_130000").unwrap();
     fs::write(root.join(master), format!("{csv}\n")).unwrap();
     assert!(document.validate().is_err());
