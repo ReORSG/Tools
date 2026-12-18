@@ -85,25 +85,23 @@ def collect(root: Path) -> tuple[dict[str, dict[str, dict[str, Any]]], dict[str,
                        for group in grouped.values() for paths in group.values() if len(paths) > 1
                        for path in paths]
     hashes = hash_files_at(assets, duplicate_paths)
-    dictionaries: dict[str, dict[str, dict[str, Any]]] = {}
-    stats: list[dict[str, Any]] = []
-    for ext in EXTENSIONS:
-        # Hash only duplicate names, as required by the existing dictionary format.
-        # The Rust core owns the record grouping and hash buckets.
-        entries = []
-        for paths in grouped[ext].values():
-            for path in paths:
-                entries.append([path.relative_to(assets).as_posix(),
-                                hashes.get(path.relative_to(assets).as_posix())])
-        relative = f'{OUTPUT_ROOT}/{ext[1:]}/{OUTPUT_NAME}'
-        if entries:
-            result = tools_core.call('resource.dictionary_compact', {'files': entries})
-            dictionaries[ext] = result['outputs'][relative]
-            stats.append(next(row for row in result['summary']['extensions'] if row['extension'] == ext))
+    # Keep each extension within the existing Rust bridge request size limit.
+    # The core also supplies empty dictionary records and their statistics.
+    dictionaries = {}
+    stats = []
+    empty = None
+    for ext, group in grouped.items():
+        relatives = [path.relative_to(assets).as_posix()
+                     for paths in group.values() for path in paths]
+        if relatives:
+            result = tools_core.call('resource.dictionary_compact', {
+                'files': [[relative, hashes.get(relative)] for relative in relatives]})
         else:
-            dictionaries[ext] = {}
-            stats.append({'extension': ext, 'files': 0, 'names': 0, 'duplicates': 0,
-                          'relative_path': relative})
+            if empty is None:
+                empty = tools_core.call('resource.dictionary_compact', {'files': []})
+            result = empty
+        dictionaries[ext] = result['outputs'][f'{OUTPUT_ROOT}/{ext[1:]}/{OUTPUT_NAME}']
+        stats.append(next(row for row in result['summary']['extensions'] if row['extension'] == ext))
     return dictionaries, {'files': scanned, 'extensions': stats}
 
 
