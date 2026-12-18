@@ -1790,7 +1790,7 @@ const SceneStudio=(()=>{
    if(!file.value)return null;
    if(!isPlist(file.value))return {file:'./'+file.value};
    if(!atlas||atlas.path!==file.value||!frames.includes(sprite.value))return null;
-   return {source:{type:'plist_sprite',plist:'./'+file.value,sprite:sprite.value,texture:atlas.mode}};
+   return {source:{type:'plist_sprite',plist:'./'+file.value,sprite:sprite.value}};
   }
   async function preview(){
    const ticket=++generation,entry=candidate();ready=null;image.removeAttribute('src');
@@ -1808,7 +1808,7 @@ const SceneStudio=(()=>{
    status.textContent='plistを読み込み中…';count.textContent='';
    try{const result=await api('/api/atlas/open',{path}, {quiet:true});
     if(ticket!==generation||!active()||file.value!==path)return;
-    atlas={path,mode:result.texture_mode};frames=(result.frames||[]).map(f=>f.name);search.disabled=false;sprite.disabled=false;paintSprites();await preview();
+    atlas={path};frames=(result.frames||[]).map(f=>f.name);search.disabled=false;sprite.disabled=false;paintSprites();await preview();
    }catch(error){if(ticket===generation&&active())status.textContent=error.message;}
   }
   file.addEventListener('change',()=>attempt(load));sprite.onchange=()=>attempt(preview);search.oninput=()=>{if(atlas){paintSprites();attempt(preview);}};
@@ -2483,7 +2483,7 @@ const SceneStudio=(()=>{
   function initial(v){const base=baseOf(v),original=sourceRecord(e,base)||{};const src=partSuffix(v)===BUTTON_REPEAT_SUFFIX?(original.repeat||original):partSuffix(v)===BUTTON_RIGHT_SUFFIX?(original.edge_layout?.mode==='separate'?original.edge_layout.right:original):original;return {
    kind:src.source?.type==='plist_sprite'?'atlas':'image',
    file:String(src.file||'').replace(/^\.\//,''),plist:String(src.source?.plist||'').replace(/^\.\//,''),
-   sprite:String(src.source?.sprite||''),texture:src.source?.texture||'',uv:clone(src.uv||{u0:0,v0:0,u1:1,v1:1}),rect:null};}
+   sprite:String(src.source?.sprite||''),uv:clone(src.uv||{u0:0,v0:0,u1:1,v1:1}),rect:null};}
   const drafts=new Map([...baseVariants,...repeatVariants,...rightVariants].map(v=>[v,initial(v)]));
   const initialScalePercent=Number(((Object.hasOwn(e.item,'press_scale')?buttonPressScale(e.item):BUTTON_DEFAULT_PRESS_SCALE)*100).toPrecision(15));
   function edgeControls(v,i){
@@ -2528,14 +2528,13 @@ const SceneStudio=(()=>{
    for(const v of [...variants]){const d=clone(drafts.get(v));
     if(d.kind==='atlas'){
      if(!d.plist||!d.sprite){throw Error(`${variantLabels()[v]||v}：plistとSpriteを選択してください。`);}
-     // The legacy Scene v2 format records whether an atlas texture is
-     // embedded or external. Resolve this from the actual plist, not a guess.
+     // Verify the sprite against the actual plist before authoring the source.
      const atlas=await api('/api/atlas/open',{path:d.plist},{quiet:!commit});
      if(!atlas.frames?.some(frame=>frame.name===d.sprite)){
       throw Error(`${variantLabels()[v]||v}：指定したSpriteがplistに存在しません。`);
      }
      replacements[v]={source:{type:'plist_sprite',plist:'./'+d.plist,
-      sprite:d.sprite,texture:atlas.texture_mode}};
+      sprite:d.sprite}};
     }else{
      if(!d.file||!d.uv){throw Error(`${variantLabels()[v]||v}：画像とUVを確認してください。`);}
      const canonical=await api('/api/scene/uv',{action:'from_uv',file:'./'+d.file,uv:d.uv},{quiet:!commit});
