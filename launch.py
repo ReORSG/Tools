@@ -17,7 +17,7 @@ def ensure_supported_python(version_info=None):
         raise SystemExit(
             f'Python {current} は非対応です。Python 3.11以降が必要です。\n'
             'Windowsの場合、py -0p でインストール済みバージョンを確認してください。\n'
-            'Python 3.11以降を導入し、setup.bat → launch.batの順に実行してください。'
+            'Python 3.11以降を導入し、setup.bat の後に .venv\\Scripts\\python.exe launch.py を実行してください。'
         )
 
 
@@ -31,7 +31,7 @@ def load_runtime():
             raise
         raise SystemExit(
             f'起動に必要なPythonライブラリがありません: {exc.name}\n'
-            'Windowsの場合はlaunch.batからセットアップしてください。\n'
+            'Windowsの場合はsetup.batで比較用WebView環境を設定してください。\n'
             f'手動で導入する場合: "{sys.executable}" -m pip install '
             f'-r "{APP_DIRECTORY / "requirements.txt"}"'
         ) from exc

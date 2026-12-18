@@ -96,7 +96,12 @@ def build_native(binary: str, manifest: Path) -> Path:
     process = subprocess.run(command, cwd=PROJECT_DIR, check=False, capture_output=True, text=True,
                              encoding='utf-8')
     if process.returncode:
-        raise RuntimeError(f'{binary} のビルドに失敗しました。\n{process.stderr}\n{process.stdout}')
+        diagnostics = []
+        for line in process.stdout.splitlines():
+            message = json.loads(line)
+            if message.get('reason') == 'compiler-message':
+                diagnostics.append(message['message'].get('rendered') or message['message']['message'])
+        raise RuntimeError(f'{binary} のビルドに失敗しました。\n{process.stderr}\n' + '\n'.join(diagnostics))
     for line in process.stdout.splitlines():
         message = json.loads(line)
         if (message.get('reason') == 'compiler-artifact' and message.get('executable')
@@ -123,16 +128,18 @@ def create_native_archive(destination: Path, executable: Path) -> int:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument('--native', action='store_true', help='Build a standalone Rust desktop distribution')
+    variant = parser.add_mutually_exclusive_group()
+    variant.add_argument('--native', action='store_true', help='Build a standalone Rust desktop distribution (default)')
+    variant.add_argument('--webview', action='store_true', help='Build the WebView comparison distribution')
     parser.add_argument('--output', type=Path, help='Destination ZIP for the native distribution')
     args = parser.parse_args()
-    if args.native:
+    if not args.webview:
         destination = args.output or OUTPUT_DIR / NATIVE_FILENAME
         count = create_native_archive(destination, build_native('tools-desktop', PROJECT_DIR / 'desktop' / 'Cargo.toml'))
         print(f'{destination} ({count} files)')
         return
     if args.output is not None:
-        parser.error('--output requires --native')
+        parser.error('--output is only supported for the native distribution')
     suite = OUTPUT_DIR / SUITE_FILENAME
     docs = OUTPUT_DIR / DOCS_FILENAME
     count = create_archive(suite, PROJECT_DIR, ARCHIVE_ROOT,

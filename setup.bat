@@ -75,7 +75,7 @@ if errorlevel 1 goto :failure
 "%VENV_PYTHON%" -c "import webview, PIL"
 if errorlevel 1 goto :failure
 
-echo Setup complete. Run launch.bat to start the application.
+echo Setup complete. Run .venv\Scripts\python.exe launch.py to start the WebView version.
 exit /b 0
 
 :failure

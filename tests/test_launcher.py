@@ -27,7 +27,7 @@ def test_missing_dependencies_produce_actionable_message():
     )
     assert result.returncode != 0
     output = result.stdout + result.stderr
-    assert 'launch.bat' in output
+    assert 'setup.bat' in output
     assert 'requirements.txt' in output
     assert 'ModuleNotFoundError' not in output
 
@@ -50,13 +50,13 @@ def test_python311_and_newer_are_accepted():
 
 
 @pytest.mark.release
-def test_windows_script_package_has_guarded_setup_and_preserves_existing_venv():
-    """Static packaging contract; Windows batch execution remains unverified."""
+def test_windows_script_starts_native_version_and_preserves_legacy_setup():
+    """Static packaging contract for the native launcher and comparison setup."""
     launcher = (ROOT / 'launch.bat').read_text(encoding='utf-8')
     setup = (ROOT / 'setup.bat').read_text(encoding='utf-8')
-    assert 'choice /C YN' in launcher and 'setup.bat' in launcher
-    assert '.venv\\Scripts\\python.exe' in launcher
-    assert 'sys.version_info >= (3, 11)' in launcher
+    assert 'tools-desktop.exe' in launcher
+    assert 'cargo run --offline --locked --manifest-path desktop/Cargo.toml' in launcher
+    assert 'python.exe' not in launcher
     assert 'sys.version_info >= (3, 11)' in setup
     assert 'choice /C YN' in setup
     assert 'ren "%VENV_DIR%" "%BACKUP_NAME%"' in setup
