@@ -1,0 +1,70 @@
+#[path = "../../../rust/editor_nudge.rs"]
+mod editor_nudge;
+use super::*;
+use scene_logic::{document::IsometricBinding, layout::SceneLayout};
+use serde_json::json;
+
+pub(super) fn nudge(
+    ui: &egui::Ui,
+    value: &Value,
+    layout: &SceneLayout<'_, Value>,
+    roots: &std::collections::BTreeSet<AssetRef>,
+    selected: Option<&AssetRef>,
+) -> Option<Result<Value, String>> {
+    let modifiers = ui.input(|i| i.modifiers);
+    if modifiers.command || modifiers.alt {
+        return None;
+    }
+    let direction = [
+        (egui::Key::ArrowLeft, [-1.0, 0.0]),
+        (egui::Key::ArrowRight, [1.0, 0.0]),
+        (egui::Key::ArrowUp, [0.0, 1.0]),
+        (egui::Key::ArrowDown, [0.0, -1.0]),
+    ]
+    .into_iter()
+    .find_map(|(key, direction)| {
+        ui.input_mut(|i| i.consume_key(modifiers, key))
+            .then_some(direction)
+    })?;
+    let references: Vec<_> = if roots.is_empty() {
+        selected.into_iter().collect()
+    } else {
+        roots.iter().collect()
+    };
+    if references.is_empty() {
+        return None;
+    }
+    Some((|| {
+        let mut next = value.clone();
+        let mut rows = Vec::new();
+        for reference in &references {
+            let record =
+                scene::record(&mut next, reference, layout).ok_or("Missing selected asset")?;
+            let iso = IsometricBinding::parse(record)
+                .map_err(|e| format!("{e:?}"))?
+                .map(|binding| {
+                    let [x, y, z] = binding.projection.grid();
+                    let [w, h] = binding.projection.tile();
+                    json!([x, y, z, w, h, binding.projection.snap()])
+                });
+            rows.push(json!({"px":record["px"],"py":record["py"],"iso":iso}));
+        }
+        let updates = editor_nudge::nudge(
+            &json!({"rows":rows}),
+            direction[0],
+            direction[1],
+            modifiers.shift,
+        )
+        .ok_or("選択要素をこの方向へ移動できません。")?;
+        for (reference, update) in references.into_iter().zip(updates) {
+            let record =
+                scene::record(&mut next, reference, layout).ok_or("Missing selected asset")?;
+            let position = [
+                update[0][0].as_f64().ok_or("Invalid position")?,
+                update[0][1].as_f64().ok_or("Invalid position")?,
+            ];
+            scene::move_asset(record, position)?;
+        }
+        Ok(next)
+    })())
+}

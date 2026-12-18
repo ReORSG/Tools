@@ -10,8 +10,10 @@ mod inspector;
 mod navigation;
 mod resources;
 mod scroll;
+mod shortcuts;
 #[cfg(test)]
 mod tests;
+mod uv_editor;
 use eframe::egui;
 use scene_logic::{
     document::{FrameAsset, FrameLabel, FrameState, SceneDocument},
@@ -36,6 +38,10 @@ struct Ready {
 
 #[derive(Default)]
 pub struct SceneEditor {
+    uv_editor: uv_editor::UvEditor,
+    workspace_id: Option<egui::Id>,
+    layer_focus: Option<egui::Id>,
+    rename_open: bool,
     audio: audio::AudioPanel,
     source: String,
     file: String,
@@ -78,6 +84,10 @@ pub struct SceneEditor {
 
 impl SceneEditor {
     pub fn stop_audio(&mut self) {
+        self.uv_editor = Default::default();
+        self.rename_open = false;
+        self.workspace_id = None;
+        self.layer_focus = None;
         self.audio.stop();
         self.destination = None;
         self.preview_origin = None;
@@ -94,10 +104,23 @@ impl SceneEditor {
             Some(self.history_start.take().unwrap_or(previous))
         }
     }
+    pub fn modal_open(&self) -> bool {
+        self.uv_editor.active() || self.rename_open
+    }
+    pub fn workspace_focused(&self, ctx: &egui::Context) -> bool {
+        [self.workspace_id, self.layer_focus]
+            .into_iter()
+            .flatten()
+            .any(|id| ctx.memory(|memory| memory.has_focus(id)))
+    }
     pub fn show(&mut self, ui: &mut egui::Ui, document: &mut Document, status: &mut String) {
         self.dragging = false;
         let origin = (document.root().to_owned(), document.file.clone());
         if self.preview_origin.as_ref() != Some(&origin) {
+            self.uv_editor = Default::default();
+            self.rename_open = false;
+            self.workspace_id = None;
+            self.layer_focus = None;
             if self
                 .preview_origin
                 .as_ref()
@@ -359,6 +382,10 @@ impl SceneEditor {
         }
         let size = egui::vec2(ui.available_width().max(1.0), 300.0);
         let (response, painter) = ui.allocate_painter(size, egui::Sense::click_and_drag());
+        self.workspace_id = Some(response.id);
+        if response.clicked() || response.drag_started() {
+            response.request_focus();
+        }
         let dimensions = [f64::from(size.x), f64::from(size.y)];
         let Some(mut view) = Viewport::show_all(dimensions, [0.0; 4]) else {
             return;
@@ -783,14 +810,14 @@ impl SceneEditor {
             for reference in prepared.layout.nodes.keys() {
                 let root = prepared.layout.nodes[reference].owner.is_none()
                     && prepared.layout.layers.contains(reference);
-                if ui
-                    .selectable_label(
-                        self.selected.as_ref() == Some(reference)
-                            || self.selected_roots.contains(reference),
-                        reference.as_str(),
-                    )
-                    .clicked()
-                {
+                let layer = ui.selectable_label(
+                    self.selected.as_ref() == Some(reference)
+                        || self.selected_roots.contains(reference),
+                    reference.as_str(),
+                );
+                if layer.clicked() {
+                    layer.request_focus();
+                    self.layer_focus = Some(layer.id);
                     if root && ui.input(|input| input.modifiers.command) {
                         if !self.selected_roots.remove(reference) {
                             self.selected_roots.insert(reference.clone());
@@ -808,8 +835,56 @@ impl SceneEditor {
             }
         });
         let mut changed = handle_changed;
+        let shortcuts = self.workspace_focused(ui.ctx())
+            && !self.uv_editor.active()
+            && !self.preview
+            && !self.rename_open;
+        let select_all =
+            shortcuts && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::A));
+        let copy =
+            shortcuts && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::C));
+        let paste =
+            shortcuts && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::V));
+        let delete = shortcuts
+            && ui.input_mut(|i| {
+                i.consume_key(egui::Modifiers::NONE, egui::Key::Delete)
+                    || i.consume_key(egui::Modifiers::NONE, egui::Key::Backspace)
+            });
+        if shortcuts
+            && let Some(result) = shortcuts::nudge(
+                ui,
+                &value,
+                &prepared.layout,
+                &self.selected_roots,
+                self.selected.as_ref(),
+            )
+        {
+            match result {
+                Ok(next) => {
+                    value = next;
+                    changed = true;
+                }
+                Err(error) => *status = error,
+            }
+        }
+        let duplicate =
+            shortcuts && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::D));
+        if duplicate && !self.selected_roots.is_empty() {
+            match clipboard::Clipboard::capture(&scene, &self.selected_roots)
+                .and_then(|mut clipboard| clipboard.paste(&scene))
+                .and_then(|(next, selection)| Ok((scene::edited_value(&value, next)?, selection)))
+            {
+                Ok((next, selection)) => {
+                    value = next;
+                    self.selected = None;
+                    self.selected_roots = selection;
+                    changed = true;
+                }
+                Err(error) => *status = error,
+            }
+        }
         ui.horizontal(|ui| {
-            if ui.button("配置要素を全選択").clicked() {
+            if ui.button("配置要素を全選択").clicked() || select_all {
                 self.selected_roots = prepared
                     .layout
                     .layers
@@ -818,18 +893,21 @@ impl SceneEditor {
                     .cloned()
                     .collect();
             }
-            if ui
+            if (ui
                 .add_enabled(!self.selected_roots.is_empty(), egui::Button::new("コピー"))
                 .clicked()
+                || copy)
+                && !self.selected_roots.is_empty()
             {
                 match clipboard::Clipboard::capture(&scene, &self.selected_roots) {
                     Ok(clipboard) => self.clipboard = Some(clipboard),
                     Err(error) => *status = error,
                 }
             }
-            if ui
+            if (ui
                 .add_enabled(self.clipboard.is_some(), egui::Button::new("貼り付け"))
                 .clicked()
+                || paste)
                 && let Some(clipboard) = self.clipboard.as_mut()
             {
                 match clipboard.paste(&scene).and_then(|(next, selection)| {
@@ -844,12 +922,14 @@ impl SceneEditor {
                     Err(error) => *status = error,
                 }
             }
-            if ui
+            if (ui
                 .add_enabled(
                     !self.selected_roots.is_empty(),
                     egui::Button::new("選択要素を削除"),
                 )
                 .clicked()
+                || delete)
+                && !self.selected_roots.is_empty()
                 && rfd::MessageDialog::new()
                     .set_title("配置要素の削除")
                     .set_description(format!(
@@ -887,6 +967,36 @@ impl SceneEditor {
             }
         }
         if let Some(reference) = self.selected.clone() {
+            if shortcuts && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F2)) {
+                self.rename = reference.parts().1.to_owned();
+                self.rename_open = true;
+            }
+            if self.rename_open {
+                let response =
+                    egui::Modal::new(egui::Id::new("scene-rename")).show(ui.ctx(), |ui| {
+                        ui.heading("名前を変更");
+                        ui.text_edit_singleline(&mut self.rename);
+                        ui.button("適用").clicked()
+                    });
+                if response.inner {
+                    match scene
+                        .rename_asset(&reference, &self.rename)
+                        .map_err(|e| format!("{e:?}"))
+                        .and_then(|next| scene::edited_value(&value, next))
+                    {
+                        Ok(next) => {
+                            value = next;
+                            changed = true;
+                            self.rename_open = false;
+                            self.selected = None;
+                            self.selected_roots.clear();
+                        }
+                        Err(error) => *status = error,
+                    }
+                } else if response.should_close() {
+                    self.rename_open = false;
+                }
+            }
             if !changed
                 && let Some((next, selected)) =
                     conversion::show(ui, document.root(), &scene, &reference, &value, status)
@@ -1024,6 +1134,15 @@ impl SceneEditor {
                 self.selected
                     .as_ref()
                     .is_some_and(|reference| reference.parts().0 == scene_logic::edit::Kind::Image),
+                status,
+            );
+            changed |= self.uv_editor.show(
+                ui,
+                document.root(),
+                record,
+                self.selected
+                    .as_ref()
+                    .is_some_and(|r| r.parts().0 == scene_logic::edit::Kind::Image),
                 status,
             );
             ui.collapsing("Asset properties", |ui| {

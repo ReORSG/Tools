@@ -37,6 +37,10 @@ struct App {
     publication: publication_view::PublicationPanel,
     draft_due: Option<(String, std::time::Instant)>,
     new_name: String,
+    shortcut_help: bool,
+    tool_search: bool,
+    tool_query: String,
+    file_focus: Option<egui::Id>,
 }
 
 impl App {
@@ -62,6 +66,10 @@ impl App {
             publication: Default::default(),
             draft_due: None,
             new_name: String::new(),
+            shortcut_help: false,
+            tool_search: false,
+            tool_query: String::new(),
+            file_focus: None,
         }
     }
 
@@ -91,6 +99,64 @@ impl App {
 }
 
 impl App {
+    fn shortcut_windows(&mut self, ctx: &egui::Context) {
+        if self.scene.modal_open() && self.editor == Editor::Scene {
+            return;
+        }
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F1)) {
+            self.shortcut_help = true;
+        }
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::K)) {
+            self.tool_search = true;
+            self.tool_query.clear();
+        }
+        if self.shortcut_help {
+            let response = egui::Modal::new(egui::Id::new("shortcut-help")).show(ctx, |ui| {
+                ui.heading("キーボード操作");
+                for text in [
+                    "Ctrl / Cmd + K: ツール検索",
+                    "Ctrl / Cmd + S: 保存",
+                    "Ctrl / Cmd + Z / Y: 元に戻す / やり直す",
+                    "Ctrl / Cmd + Shift + Z: やり直す",
+                    "Scene: Ctrl / Cmd + A / C / V / D: 選択・コピー・貼り付け・複製",
+                    "Scene: Delete / Backspace: 削除",
+                    "Scene: 矢印キー: 移動 (Shift: 10倍)",
+                    "Motion: Space: 再生・停止、左右キー: フレーム移動",
+                    "Escape: ダイアログを閉じる",
+                ] {
+                    ui.label(text);
+                }
+                ui.button("閉じる").clicked()
+            });
+            if response.inner || response.should_close() {
+                self.shortcut_help = false;
+            }
+        }
+        if self.tool_search {
+            let response = egui::Modal::new(egui::Id::new("tool-search")).show(ctx, |ui| {
+                ui.heading("ツール検索");
+                ui.text_edit_singleline(&mut self.tool_query);
+                let query = self.tool_query.to_lowercase();
+                Editor::ALL
+                    .into_iter()
+                    .filter(|editor| editor.label().to_lowercase().contains(&query))
+                    .find(|editor| ui.button(editor.label()).clicked())
+            });
+            if let Some(editor) = response.inner {
+                if editor != self.editor && self.allow_leave() {
+                    self.editor = editor;
+                    self.effects = Default::default();
+                    self.draft_due = None;
+                    self.document = None;
+                    self.scene.stop_audio();
+                    self.refresh();
+                }
+                self.tool_search = false;
+            } else if response.should_close() {
+                self.tool_search = false;
+            }
+        }
+    }
     fn menu(&mut self, ctx: &egui::Context) {
         egui::TopBottomPanel::top("menu").show(ctx, |ui| {
             ui.horizontal(|ui| {
@@ -203,12 +269,40 @@ impl App {
                 self.refresh();
             }
             egui::ScrollArea::vertical().show(ui, |ui| {
-                for file in &self.files {
+                let current = self
+                    .document
+                    .as_ref()
+                    .and_then(|doc| self.files.iter().position(|file| *file == doc.file));
+                let navigation = self
+                    .file_focus
+                    .filter(|id| ctx.memory(|m| m.has_focus(*id)))
+                    .and_then(|_| {
+                        let index = current?;
+                        let last = self.files.len().checked_sub(1)?;
+                        [
+                            (egui::Key::ArrowUp, index.saturating_sub(1)),
+                            (egui::Key::ArrowDown, (index + 1).min(last)),
+                            (egui::Key::Home, 0),
+                            (egui::Key::End, last),
+                        ]
+                        .into_iter()
+                        .find_map(|(key, target)| {
+                            ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key))
+                                .then_some(target)
+                        })
+                    });
+                for (index, file) in self.files.iter().enumerate() {
                     let selected = self.document.as_ref().is_some_and(|d| d.file == *file);
-                    if ui.selectable_label(selected, file).clicked()
+                    let response = ui.selectable_label(selected, file);
+                    if (response.clicked() || navigation == Some(index))
                         && !selected
                         && self.allow_leave()
                     {
+                        response.request_focus();
+                        self.file_focus = Some(response.id);
+                        if navigation == Some(index) {
+                            response.scroll_to_me(None);
+                        }
                         if self.editor == Editor::Atlas {
                             if let Err(error) = self.atlas.open(self.root.as_ref().unwrap(), file) {
                                 self.status = error;
@@ -224,6 +318,10 @@ impl App {
                             }
                             Err(error) => self.status = error,
                         }
+                    }
+                    if response.clicked() && selected {
+                        response.request_focus();
+                        self.file_focus = Some(response.id);
                     }
                 }
             });
@@ -268,16 +366,38 @@ impl App {
                         Err(error) => self.status = error,
                     }
                 }
+                let modal_open = self.tool_search
+                    || self.shortcut_help
+                    || document.editor == Editor::Scene && self.scene.modal_open();
+                let text_focused = ctx.wants_keyboard_input()
+                    && !(document.editor == Editor::Scene && self.scene.workspace_focused(ctx));
+                let redo = !modal_open
+                    && !text_focused
+                    && ctx.input_mut(|i| {
+                        i.consume_key(egui::Modifiers::COMMAND, egui::Key::Y)
+                            || i.consume_key(
+                                egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
+                                egui::Key::Z,
+                            )
+                    });
+                let undo = !modal_open
+                    && !text_focused
+                    && !redo
+                    && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Z));
+                let save = !modal_open
+                    && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::S));
                 ui.horizontal(|ui| {
                     if ui
                         .add_enabled(document.can_undo(), egui::Button::new("Undo"))
                         .clicked()
+                        || undo && document.can_undo()
                     {
                         document.undo();
                     }
                     if ui
                         .add_enabled(document.can_redo(), egui::Button::new("Redo"))
                         .clicked()
+                        || redo && document.can_redo()
                     {
                         document.redo();
                     }
@@ -337,12 +457,15 @@ impl App {
                         .map(|_| "検証に成功しました".into())
                         .unwrap_or_else(|e| e);
                 }
-                if ui
+                if (ui
                     .add_enabled(
                         document.dirty() && document.writable(),
                         egui::Button::new("保存"),
                     )
                     .clicked()
+                    || save)
+                    && document.dirty()
+                    && document.writable()
                     && rfd::MessageDialog::new()
                         .set_title("ファイルの保存")
                         .set_description(
@@ -414,6 +537,7 @@ impl App {
 
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        self.shortcut_windows(ctx);
         if ctx.input(|i| i.viewport().close_requested()) && !self.allow_leave() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         }
