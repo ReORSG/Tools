@@ -21,7 +21,7 @@ impl GroupPanel {
         status: &mut String,
     ) -> Option<Value> {
         let mut result = None;
-        ui.collapsing("Scroll groups",|ui|{
+        egui::CollapsingHeader::new("スクロールグループ").default_open(true).show(ui,|ui|{
             ui.horizontal_wrapped(|ui|{if ui.button("New group").clicked(){self.selection=None;self.new_name="scroll_1".into();self.settings=json!({"px":0,"py":0,"width":640,"height":360,"scroll_x":false,"scroll_y":true,"members":[]});}for (name,settings) in &scene.scroll_groups{if ui.selectable_label(self.selection.as_ref()==Some(name),name).clicked(){self.selection=Some(name.clone());self.new_name=name.clone();self.settings=settings.clone();}}});
             if !self.settings.is_object(){return;}
             ui.text_edit_singleline(&mut self.new_name);

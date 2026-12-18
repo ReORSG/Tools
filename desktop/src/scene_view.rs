@@ -3,6 +3,7 @@ mod camera;
 mod clipboard;
 mod conversion;
 mod creation;
+mod event_editor;
 
 mod groups;
 mod handles;
@@ -14,6 +15,8 @@ mod scroll;
 mod shortcuts;
 #[cfg(test)]
 mod tests;
+mod text_editor;
+mod transition_editor;
 mod uv_editor;
 use eframe::egui;
 use scene_logic::{
@@ -30,6 +33,19 @@ use tools_desktop::{
 };
 
 type LabelTexture = (FrameLabel, egui::TextureHandle, scene::Pixels);
+fn kind_label(kind: scene_logic::edit::Kind) -> &'static str {
+    use scene_logic::edit::Kind;
+    match kind {
+        Kind::Image => "画像",
+        Kind::Button => "ボタン",
+        Kind::Toggle => "トグル",
+        Kind::Window => "スライス",
+        Kind::Animation => "アニメーション",
+        Kind::Background => "背景",
+        Kind::Bgm => "BGM",
+        Kind::Se => "SE",
+    }
+}
 struct Ready {
     image: AssetImage,
     key: Value,
@@ -40,6 +56,9 @@ struct Ready {
 #[derive(Default)]
 pub struct SceneEditor {
     uv_editor: uv_editor::UvEditor,
+    transition_editor: transition_editor::TransitionEditor,
+    text_editor: text_editor::TextEditor,
+    event_editor: event_editor::EventEditor,
     workspace_id: Option<egui::Id>,
     layer_focus: Option<egui::Id>,
     rename_open: bool,
@@ -57,6 +76,7 @@ pub struct SceneEditor {
     dragging: bool,
     history_start: Option<String>,
     scroll: scroll::ScrollState,
+    preview_scroll: scroll::ScrollState,
     camera: camera::Camera,
     handles: handles::Handles,
     marquee_start: Option<egui::Pos2>,
@@ -68,6 +88,11 @@ pub struct SceneEditor {
     create_kind: usize,
     create_sprite: String,
     create_picker: material_picker::MaterialPicker,
+    add_open: bool,
+    groups_open: bool,
+    audio_open: bool,
+    layer_search: String,
+    editor_visibility: BTreeMap<String, bool>,
     replace_picker: material_picker::MaterialPicker,
     replace_target: Option<String>,
     animations: BTreeMap<AssetRef, (Value, crate::animation_view::Animation)>,
@@ -84,14 +109,21 @@ pub struct SceneEditor {
     revision: u64,
     gpu: Option<tools_platform::gpu::Renderer>,
     gpu_texture: Option<egui::TextureHandle>,
+    preview_gpu_texture: Option<egui::TextureHandle>,
 }
 
 impl SceneEditor {
     pub fn stop_audio(&mut self) {
         self.uv_editor = Default::default();
+        self.transition_editor = Default::default();
+        self.text_editor = Default::default();
+        self.event_editor = Default::default();
         self.create_picker.close();
         self.replace_picker.close();
         self.rename_open = false;
+        self.add_open = false;
+        self.groups_open = false;
+        self.audio_open = false;
         self.workspace_id = None;
         self.layer_focus = None;
         self.audio.stop();
@@ -112,9 +144,15 @@ impl SceneEditor {
     }
     pub fn modal_open(&self) -> bool {
         self.uv_editor.active()
+            || self.transition_editor.active()
+            || self.text_editor.active()
+            || self.event_editor.active()
             || self.rename_open
             || self.create_picker.active()
             || self.replace_picker.active()
+            || self.add_open
+            || self.groups_open
+            || self.audio_open
     }
     pub fn workspace_focused(&self, ctx: &egui::Context) -> bool {
         [self.workspace_id, self.layer_focus]
@@ -127,6 +165,9 @@ impl SceneEditor {
         let origin = (document.root().to_owned(), document.file.clone());
         if self.preview_origin.as_ref() != Some(&origin) {
             self.uv_editor = Default::default();
+            self.transition_editor = Default::default();
+            self.text_editor = Default::default();
+            self.event_editor = Default::default();
             self.create_picker.close();
             self.replace_picker.close();
             self.replace_target = None;
@@ -135,6 +176,9 @@ impl SceneEditor {
             self.rename_open = false;
             self.workspace_id = None;
             self.layer_focus = None;
+            self.editor_visibility.clear();
+            self.preview_scroll = Default::default();
+            self.layer_search.clear();
             if self
                 .preview_origin
                 .as_ref()
@@ -150,7 +194,10 @@ impl SceneEditor {
         if let Some(mut destination) = self.destination.take() {
             ui.label(&destination.file);
             if !ui.button("編集中のシーンに戻る").clicked() {
-                self.show_scene(ui, &mut destination, status, true);
+                let mode = self.preview;
+                self.preview = true;
+                self.show_scene(ui, &mut destination, status, true, false);
+                self.preview = mode;
                 if self.destination.is_none() {
                     self.destination = Some(destination);
                 }
@@ -159,7 +206,7 @@ impl SceneEditor {
             self.audio.stop();
             self.entering_preview_scene = true;
         }
-        self.show_scene(ui, document, status, false);
+        self.show_scene(ui, document, status, false, false);
     }
 
     fn show_scene(
@@ -168,6 +215,7 @@ impl SceneEditor {
         document: &mut Document,
         status: &mut String,
         destination: bool,
+        embedded: bool,
     ) {
         if self.entering_preview_scene {
             self.audio.begin_scene();
@@ -188,38 +236,87 @@ impl SceneEditor {
             self.audio.stop();
             return;
         };
-        if let Ok(layout) = scene.layout() {
-            self.audio.show(ui, document.root(), &layout);
-        } else {
-            self.audio.stop();
+        self.audio.poll(ui);
+        let mut preview_changed = false;
+        let mut refresh = false;
+        if !embedded {
+            ui.horizontal_wrapped(|ui| {
+                if !destination {
+                    if ui
+                        .add_enabled(!self.preview, egui::Button::new("要素を追加"))
+                        .clicked()
+                    {
+                        self.add_open = true;
+                    }
+                    if ui
+                        .add_enabled(!self.preview, egui::Button::new("スクロール・グループ"))
+                        .clicked()
+                    {
+                        self.groups_open = true;
+                    }
+                    preview_changed = ui.checkbox(&mut self.preview, "操作プレビュー").changed();
+                }
+                if ui.button("音声管理").clicked() {
+                    self.audio_open = true;
+                }
+                refresh = ui.button("素材を再読込").clicked();
+                if self.preview {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.preview_condition)
+                            .hint_text("試験用の遷移条件")
+                            .char_limit(128)
+                            .desired_width(130.0),
+                    );
+                }
+            });
+            if self.audio_open
+                && let Ok(layout) = scene.layout()
+            {
+                let mut open = self.audio_open;
+                egui::Window::new("音声管理")
+                    .open(&mut open)
+                    .vscroll(true)
+                    .show(ui.ctx(), |ui| self.audio.show(ui, document.root(), &layout));
+                self.audio_open = open;
+            }
+            let mut inserted = None;
+            if !destination && self.add_open {
+                let mut open = self.add_open;
+                egui::Window::new("要素を追加")
+                    .open(&mut open)
+                    .default_width(420.0)
+                    .show(ui.ctx(), |ui| {
+                        inserted = self.insert_panel(ui, document, &scene, &value, status);
+                    });
+                self.add_open = open;
+            }
+            if let Some(next) = inserted {
+                match serde_json::to_string_pretty(&next) {
+                    Ok(text) => document.text = text,
+                    Err(error) => *status = error.to_string(),
+                };
+                self.add_open = false;
+                return;
+            }
+            let mut grouped = None;
+            if !destination && self.groups_open {
+                let mut open = self.groups_open;
+                egui::Window::new("スクロール・グループ")
+                    .open(&mut open)
+                    .vscroll(true)
+                    .show(ui.ctx(), |ui| {
+                        grouped = self.group_panel.show(ui, &scene, &value, status);
+                    });
+                self.groups_open = open;
+            }
+            if let Some(next) = grouped {
+                match serde_json::to_string_pretty(&next) {
+                    Ok(text) => document.text = text,
+                    Err(error) => *status = error.to_string(),
+                };
+                return;
+            }
         }
-        if !destination && let Some(next) = self.insert_panel(ui, document, &scene, &value, status)
-        {
-            match serde_json::to_string_pretty(&next) {
-                Ok(text) => document.text = text,
-                Err(error) => *status = error.to_string(),
-            };
-            return;
-        }
-        if !destination && let Some(next) = self.group_panel.show(ui, &scene, &value, status) {
-            match serde_json::to_string_pretty(&next) {
-                Ok(text) => document.text = text,
-                Err(error) => *status = error.to_string(),
-            };
-            return;
-        }
-        let preview_changed = !destination
-            && ui
-                .checkbox(&mut self.preview, "Interaction preview")
-                .changed();
-        if self.preview {
-            ui.add(
-                egui::TextEdit::singleline(&mut self.preview_condition)
-                    .hint_text("試験用の遷移条件")
-                    .char_limit(128),
-            );
-        }
-        let refresh = ui.button("Reload resources").clicked();
         let reload = self.source != document.text
             || self.file != document.file
             || self.root != document.root()
@@ -270,7 +367,7 @@ impl SceneEditor {
         let visibility = graph
             .as_ref()
             .map(|graph| graph.visibility(&active_on, &overrides));
-        let visible = if self.preview {
+        let mut visible = if self.preview {
             visibility
                 .as_ref()
                 .map(|v| v.nodes.iter().map(|name| (*name).to_owned()).collect())
@@ -278,6 +375,15 @@ impl SceneEditor {
         } else {
             prepared.initial_visible.clone()
         };
+        if !self.preview {
+            for (name, shown) in &self.editor_visibility {
+                if *shown {
+                    visible.insert(name.clone());
+                } else {
+                    visible.remove(name);
+                }
+            }
+        }
         let labels = self
             .labels
             .iter()
@@ -391,10 +497,60 @@ impl SceneEditor {
                 },
             );
         }
+        let available = ui.available_size();
+        let (workspace, _) = ui.allocate_exact_size(
+            egui::vec2(
+                available.x.max(1.0),
+                available.y.max(if embedded { 1.0 } else { 160.0 }),
+            ),
+            egui::Sense::hover(),
+        );
+        let gap = 8.0;
+        let inspector_width = if self.preview {
+            0.0
+        } else {
+            (workspace.width() * 0.36)
+                .max(215.0)
+                .min(workspace.width() * 0.48)
+        };
+        let left_rect = egui::Rect::from_min_max(
+            workspace.min,
+            egui::pos2(
+                workspace.right() - inspector_width - if self.preview { 0.0 } else { gap },
+                workspace.bottom(),
+            ),
+        );
+        let right_rect = egui::Rect::from_min_max(
+            egui::pos2(
+                (left_rect.right() + gap).min(workspace.right()),
+                workspace.top(),
+            ),
+            workspace.max,
+        );
+        let mut left = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt("scene-workspace-left")
+                .max_rect(left_rect)
+                .layout(egui::Layout::top_down(egui::Align::Min)),
+        );
+        left.set_clip_rect(left_rect.intersect(ui.clip_rect()));
+        let mut right = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt("scene-workspace-right")
+                .max_rect(right_rect)
+                .layout(egui::Layout::top_down(egui::Align::Min)),
+        );
+        right.set_clip_rect(right_rect.intersect(ui.clip_rect()));
+        let ui = &mut left;
         if !self.preview {
             self.camera.toolbar(ui);
         }
-        let size = egui::vec2(ui.available_width().max(1.0), 300.0);
+        let canvas_height = if self.preview {
+            ui.available_height().max(1.0)
+        } else {
+            (ui.available_height() * 0.57).max(100.0)
+        };
+        let size = egui::vec2(ui.available_width().max(1.0), canvas_height);
         let (response, painter) = ui.allocate_painter(size, egui::Sense::click_and_drag());
         self.workspace_id = Some(response.id);
         if response.clicked() || response.drag_started() {
@@ -820,39 +976,92 @@ impl SceneEditor {
         }
         self.selected_roots
             .retain(|reference| prepared.layout.nodes.contains_key(reference));
-        ui.horizontal_wrapped(|ui| {
-            for reference in prepared.layout.nodes.keys() {
-                let root = prepared.layout.nodes[reference].owner.is_none()
-                    && prepared.layout.layers.contains(reference);
-                let layer = ui.selectable_label(
-                    self.selected.as_ref() == Some(reference)
-                        || self.selected_roots.contains(reference),
-                    reference.as_str(),
-                );
-                if layer.clicked() {
-                    layer.request_focus();
-                    self.layer_focus = Some(layer.id);
-                    if root && ui.input(|input| input.modifiers.command) {
-                        if !self.selected_roots.remove(reference) {
-                            self.selected_roots.insert(reference.clone());
-                        }
-                        self.selected = self.selected_roots.last().cloned();
-                    } else {
-                        self.selected_roots.clear();
-                        if root {
-                            self.selected_roots.insert(reference.clone());
-                        }
-                        self.selected = Some(reference.clone());
-                    }
-                    self.drag_origins.clear();
-                }
-            }
+        ui.horizontal(|ui| {
+            ui.strong("レイヤー");
+            ui.add(
+                egui::TextEdit::singleline(&mut self.layer_search)
+                    .hint_text("名前で検索")
+                    .desired_width(150.0),
+            );
+            ui.label(format!("{}件選択", self.selected_roots.len()));
         });
+        let search = self.layer_search.to_lowercase();
+        let layers = prepared
+            .layout
+            .layers
+            .iter()
+            .collect::<std::collections::BTreeSet<_>>();
+        let references = prepared
+            .layout
+            .layers
+            .iter()
+            .rev()
+            .chain(
+                prepared
+                    .layout
+                    .nodes
+                    .keys()
+                    .filter(|reference| !layers.contains(reference)),
+            )
+            .filter(|reference| reference.as_str().to_lowercase().contains(&search))
+            .collect::<Vec<_>>();
+        egui::ScrollArea::vertical()
+            .id_salt("scene-layers")
+            .max_height((ui.available_height() - 66.0).max(32.0))
+            .show_rows(ui, 26.0, references.len(), |ui, range| {
+                for &reference in &references[range] {
+                    let root = prepared.layout.nodes[reference].owner.is_none()
+                        && prepared.layout.layers.contains(reference);
+                    let (kind, name) = reference.parts();
+                    let selected = self.selected.as_ref() == Some(reference)
+                        || self.selected_roots.contains(reference);
+                    let layer = ui
+                        .horizontal(|ui| {
+                            let shown = visible.contains(reference.as_str());
+                            if ui
+                                .add_sized(
+                                    [36.0, 26.0],
+                                    egui::Button::new(if shown { "表示" } else { "非表示" }),
+                                )
+                                .clicked()
+                            {
+                                self.editor_visibility
+                                    .insert(reference.as_str().to_owned(), !shown);
+                            }
+                            ui.add_sized(
+                                [ui.available_width(), 26.0],
+                                egui::Button::new(format!(
+                                    "{}{}  {name}",
+                                    if root { "" } else { "  " },
+                                    kind_label(kind)
+                                ))
+                                .selected(selected)
+                                .wrap_mode(egui::TextWrapMode::Truncate),
+                            )
+                            .on_hover_text(reference.as_str())
+                        })
+                        .inner;
+                    if layer.clicked() {
+                        layer.request_focus();
+                        self.layer_focus = Some(layer.id);
+                        if root && ui.input(|input| input.modifiers.command) {
+                            if !self.selected_roots.remove(reference) {
+                                self.selected_roots.insert(reference.clone());
+                            }
+                            self.selected = self.selected_roots.last().cloned();
+                        } else {
+                            self.selected_roots.clear();
+                            if root {
+                                self.selected_roots.insert(reference.clone());
+                            }
+                            self.selected = Some(reference.clone());
+                        }
+                        self.drag_origins.clear();
+                    }
+                }
+            });
         let mut changed = handle_changed;
-        let shortcuts = self.workspace_focused(ui.ctx())
-            && !self.uv_editor.active()
-            && !self.preview
-            && !self.rename_open;
+        let shortcuts = self.workspace_focused(ui.ctx()) && !self.modal_open() && !self.preview;
         let select_all =
             shortcuts && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::A));
         let copy =
@@ -897,8 +1106,8 @@ impl SceneEditor {
                 Err(error) => *status = error,
             }
         }
-        ui.horizontal(|ui| {
-            if ui.button("配置要素を全選択").clicked() || select_all {
+        ui.horizontal_wrapped(|ui| {
+            if ui.button("全選択").clicked() || select_all {
                 self.selected_roots = prepared
                     .layout
                     .layers
@@ -937,10 +1146,7 @@ impl SceneEditor {
                 }
             }
             if (ui
-                .add_enabled(
-                    !self.selected_roots.is_empty(),
-                    egui::Button::new("選択要素を削除"),
-                )
+                .add_enabled(!self.selected_roots.is_empty(), egui::Button::new("削除"))
                 .clicked()
                 || delete)
                 && !self.selected_roots.is_empty()
@@ -969,17 +1175,6 @@ impl SceneEditor {
                 }
             }
         });
-        if let Some(reference) = &self.selected
-            && let Some(result) = groups::layer_controls(ui, &scene, &value, reference)
-        {
-            match result {
-                Ok(next) => {
-                    value = next;
-                    changed = true;
-                }
-                Err(error) => *status = error,
-            }
-        }
         if let Some(reference) = self.selected.clone() {
             if shortcuts
                 && self.selected_roots.len() <= 1
@@ -1013,20 +1208,6 @@ impl SceneEditor {
                 } else if response.should_close() {
                     self.rename_open = false;
                 }
-            }
-            if !changed
-                && let Some((next, selected)) =
-                    conversion::show(ui, document.root(), &scene, &reference, &value, status)
-            {
-                match serde_json::to_string_pretty(&next) {
-                    Ok(text) => {
-                        document.text = text;
-                        self.selected_roots = std::collections::BTreeSet::from([selected.clone()]);
-                        self.selected = Some(selected);
-                    }
-                    Err(error) => *status = error.to_string(),
-                }
-                return;
             }
             response.context_menu(|ui| {
                 ui.text_edit_singleline(&mut self.rename);
@@ -1140,46 +1321,147 @@ impl SceneEditor {
                 Err(error) => *status = error,
             }
         }
-        if let Some(record) = self
-            .selected
-            .as_ref()
-            .and_then(|reference| scene::record(&mut value, reference, &prepared.layout))
-        {
-            changed |= inspector::inspector(
-                ui,
-                record,
-                self.selected
-                    .as_ref()
-                    .is_some_and(|reference| reference.parts().0 == scene_logic::edit::Kind::Image),
-                status,
-            );
-            if let Some(kind) = self.selected.as_ref().map(|reference| reference.parts().0) {
-                changed |= self.replace_material(ui, document.root(), record, kind, status);
+        right.horizontal(|ui| {
+            ui.strong("プレビュー");
+            if ui.button("初期状態").clicked() {
+                self.preview_on = prepared.initial_on.clone();
+                self.preview_groups.clear();
+                self.pointer.cancel();
+                self.preview_scroll = Default::default();
             }
-            changed |= self.uv_editor.show(
-                ui,
-                document.root(),
-                record,
-                self.selected
+        });
+        let preview_width = right.available_width().max(1.0);
+        let preview_height =
+            (preview_width * 9.0 / 16.0).min((right.available_height() * 0.45).max(1.0));
+        let (preview_rect, _) = right.allocate_exact_size(
+            egui::vec2(preview_width, preview_height),
+            egui::Sense::hover(),
+        );
+        let mut preview_ui = right.new_child(
+            egui::UiBuilder::new()
+                .id_salt("scene-interactive-preview")
+                .max_rect(preview_rect)
+                .layout(egui::Layout::top_down(egui::Align::Min)),
+        );
+        preview_ui.set_clip_rect(preview_rect);
+        let editor_focus = self.workspace_id;
+        std::mem::swap(&mut self.scroll, &mut self.preview_scroll);
+        std::mem::swap(&mut self.gpu_texture, &mut self.preview_gpu_texture);
+        self.preview = true;
+        self.show_scene(&mut preview_ui, document, status, false, true);
+        self.preview = false;
+        std::mem::swap(&mut self.scroll, &mut self.preview_scroll);
+        std::mem::swap(&mut self.gpu_texture, &mut self.preview_gpu_texture);
+        self.workspace_id = editor_focus;
+        right.separator();
+        right.strong("詳細設定");
+        egui::ScrollArea::vertical()
+            .id_salt("scene-inspector")
+            .show(&mut right, |ui| {
+                if let Some(reference) = self.selected.clone() {
+                    ui.label(egui::RichText::new(reference.as_str()).strong());
+                    if !changed
+                        && let Some(result) = groups::layer_controls(ui, &scene, &value, &reference)
+                    {
+                        match result {
+                            Ok(next) => {
+                                value = next;
+                                changed = true;
+                            }
+                            Err(error) => *status = error,
+                        }
+                    }
+                    if !changed
+                        && let Some((next, selected)) = conversion::show(
+                            ui,
+                            document.root(),
+                            &scene,
+                            &reference,
+                            &value,
+                            status,
+                        )
+                    {
+                        value = next;
+                        self.selected_roots = std::collections::BTreeSet::from([selected.clone()]);
+                        self.selected = Some(selected);
+                        changed = true;
+                        return;
+                    }
+                    if !changed
+                        && let Some(next) = self.event_editor.show(
+                            ui,
+                            document.root(),
+                            &scene,
+                            &value,
+                            &reference,
+                            status,
+                        )
+                    {
+                        value = next;
+                        changed = true;
+                        return;
+                    }
+                } else {
+                    ui.label("キャンバスまたはレイヤーから要素を選択してください。");
+                }
+                if let Some(record) = self
+                    .selected
                     .as_ref()
-                    .is_some_and(|r| r.parts().0 == scene_logic::edit::Kind::Image),
-                status,
-            );
-            ui.collapsing("Asset properties", |ui| {
-                changed |=
-                    crate::json_editor::show(ui, record, ui.id().with("asset-property-tree"));
+                    .and_then(|reference| scene::record(&mut value, reference, &prepared.layout))
+                {
+                    changed |= inspector::inspector(
+                        ui,
+                        record,
+                        self.selected.as_ref().is_some_and(|reference| {
+                            reference.parts().0 == scene_logic::edit::Kind::Image
+                        }),
+                        status,
+                    );
+                    if let Some(kind) = self.selected.as_ref().map(|reference| reference.parts().0)
+                    {
+                        changed |= self.replace_material(ui, document.root(), record, kind, status);
+                        if kind == scene_logic::edit::Kind::Button {
+                            changed |=
+                                self.transition_editor
+                                    .show(ui, document.root(), record, status);
+                        }
+                        if !matches!(
+                            kind,
+                            scene_logic::edit::Kind::Background
+                                | scene_logic::edit::Kind::Bgm
+                                | scene_logic::edit::Kind::Se
+                        ) {
+                            changed |= self.text_editor.show(ui, document.root(), record, status);
+                        }
+                    }
+                    changed |= self.uv_editor.show(
+                        ui,
+                        document.root(),
+                        record,
+                        self.selected
+                            .as_ref()
+                            .is_some_and(|r| r.parts().0 == scene_logic::edit::Kind::Image),
+                        status,
+                    );
+                    ui.collapsing("詳細プロパティ（JSON）", |ui| {
+                        changed |= crate::json_editor::show(
+                            ui,
+                            record,
+                            ui.id().with("asset-property-tree"),
+                        );
+                    });
+                }
+                if !self.error.is_empty() {
+                    ui.collapsing("素材の読み込みエラー", |ui| {
+                        ui.label(&self.error);
+                    });
+                }
             });
-        }
         if changed {
             match serde_json::to_string_pretty(&value) {
                 Ok(text) => document.text = text,
                 Err(error) => *status = error.to_string(),
             }
-        }
-        if !self.error.is_empty() {
-            ui.collapsing("Resource errors", |ui| {
-                ui.label(&self.error);
-            });
         }
     }
 }

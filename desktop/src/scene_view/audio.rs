@@ -136,7 +136,7 @@ impl AudioPanel {
         Ok(())
     }
 
-    fn poll(&mut self, ui: &egui::Ui) {
+    pub(super) fn poll(&mut self, ui: &egui::Ui) {
         self.effects.retain(|effect| !effect.sink.empty());
         for request in std::mem::take(&mut self.pending) {
             let result = match request.result.try_recv() {
@@ -161,45 +161,47 @@ impl AudioPanel {
 
     pub(super) fn show(&mut self, ui: &mut egui::Ui, root: &Path, layout: &SceneLayout<'_, Value>) {
         self.poll(ui);
-        ui.collapsing("Audio playback", |ui| {
-            if ui
-                .checkbox(&mut self.allow_hca, "Allow HCA preview (external decoder)")
-                .changed()
-                && !self.allow_hca
-            {
-                self.stop();
-            }
-            ui.add(egui::Slider::new(&mut self.bgm_volume, 0..=100).text("BGM volume"));
-            ui.add(egui::Slider::new(&mut self.se_volume, 0..=100).text("SE volume"));
-            let (bindings, errors) = AudioBindings::inspect_layout(layout);
-            for error in errors {
-                ui.label(format!("{error:?}"));
-            }
-            for reference in layout.nodes.keys() {
-                let (kind, name) = reference.parts();
-                let registration = match kind {
-                    Kind::Bgm => bindings.bgm(name),
-                    Kind::Se => bindings.effect(name),
-                    _ => continue,
-                };
-                if let Some(registration) = registration
-                    && ui.button(format!("Play {}", reference.as_str())).clicked()
+        egui::CollapsingHeader::new("音声再生")
+            .default_open(true)
+            .show(ui, |ui| {
+                if ui
+                    .checkbox(&mut self.allow_hca, "Allow HCA preview (external decoder)")
+                    .changed()
+                    && !self.allow_hca
                 {
-                    self.request(root, registration.path.relative(), kind == Kind::Bgm);
+                    self.stop();
                 }
-            }
-            ui.horizontal(|ui| {
-                if ui.button("Stop BGM").clicked() {
-                    self.bgm = None;
-                    self.pending.retain(|request| !request.bgm);
+                ui.add(egui::Slider::new(&mut self.bgm_volume, 0..=100).text("BGM volume"));
+                ui.add(egui::Slider::new(&mut self.se_volume, 0..=100).text("SE volume"));
+                let (bindings, errors) = AudioBindings::inspect_layout(layout);
+                for error in errors {
+                    ui.label(format!("{error:?}"));
                 }
-                if ui.button("Stop SE").clicked() {
-                    self.effects.clear();
-                    self.pending.retain(|request| request.bgm);
+                for reference in layout.nodes.keys() {
+                    let (kind, name) = reference.parts();
+                    let registration = match kind {
+                        Kind::Bgm => bindings.bgm(name),
+                        Kind::Se => bindings.effect(name),
+                        _ => continue,
+                    };
+                    if let Some(registration) = registration
+                        && ui.button(format!("Play {}", reference.as_str())).clicked()
+                    {
+                        self.request(root, registration.path.relative(), kind == Kind::Bgm);
+                    }
                 }
+                ui.horizontal(|ui| {
+                    if ui.button("Stop BGM").clicked() {
+                        self.bgm = None;
+                        self.pending.retain(|request| !request.bgm);
+                    }
+                    if ui.button("Stop SE").clicked() {
+                        self.effects.clear();
+                        self.pending.retain(|request| request.bgm);
+                    }
+                });
+                ui.label(&self.message);
             });
-            ui.label(&self.message);
-        });
         if let Some(track) = &self.bgm {
             track
                 .sink

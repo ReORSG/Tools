@@ -13,7 +13,13 @@ fn scene_editor_uploads_texture_and_draws_shared_plan() {
     )
     .unwrap();
     fs::write(root.join("assets/ui/test.png"), png).unwrap();
-    let value = json!({"version":2,"scene":"sample","assets":{"bgm":{},"se":{},"background":{},"animation":{},"ui":{"image":{"test":{"file":"./assets/ui/test.png","px":0,"py":0,"sx":1,"sy":1,"rotate":0}},"button":{},"toggle button":{},"window":{}}},"asset_order":["ui.image.test"],"critical":[],"prefetch":[]});
+    let mut value = json!({"version":2,"scene":"sample","assets":{"bgm":{},"se":{},"background":{},"animation":{},"ui":{"image":{"test":{"file":"./assets/ui/test.png","px":0,"py":0,"sx":1,"sy":1,"rotate":0}},"button":{},"toggle button":{},"window":{}}},"asset_order":["ui.image.test"],"critical":[],"prefetch":[]});
+    let image = json!({"file":"./assets/ui/test.png","uv":{"u0":0,"v0":0,"u1":1,"v1":1}});
+    value["assets"]["ui"]["toggle button"]["switch"] = json!({"px":200,"py":0,"sx":20,"sy":20,"rotate":0,"default":"off","state":{"off":image,"on":image}});
+    value["asset_order"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!("ui.toggle button.switch"));
     fs::write(
         root.join("out/scene/sample.json"),
         serde_json::to_string(&value).unwrap(),
@@ -42,9 +48,56 @@ fn scene_editor_uploads_texture_and_draws_shared_plan() {
         .get(&AssetRef::parse("ui.image.test").unwrap())
         .unwrap();
     let texture = asset.texture.id();
-    assert!(output.shapes.iter().any(|shape|matches!(&shape.shape,egui::Shape::Mesh(mesh) if mesh.texture_id==texture&&mesh.indices.len()==6)));
+    let image_meshes=output.shapes.iter().filter(|shape|matches!(&shape.shape,egui::Shape::Mesh(mesh) if mesh.texture_id==texture&&mesh.indices.len()==6)).count();
+    assert_eq!(
+        image_meshes, 2,
+        "edit canvas and live preview both draw the shared image"
+    );
     assert!(status.is_empty());
     assert!(!document.dirty());
+    let toggle = AssetRef::parse("ui.toggle button.switch").unwrap();
+    let toggle_texture = editor.assets[&toggle].texture.id();
+    let preview_point = output
+        .shapes
+        .iter()
+        .filter_map(|shape| match &shape.shape {
+            egui::Shape::Mesh(mesh) if mesh.texture_id == toggle_texture => {
+                Some(mesh.calc_bounds().center())
+            }
+            _ => None,
+        })
+        .max_by(|a, b| a.x.total_cmp(&b.x))
+        .unwrap();
+    let before = document.text.clone();
+    for pressed in [true, false] {
+        let _ = context.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1100.0, 760.0),
+                )),
+                events: vec![
+                    egui::Event::PointerMoved(preview_point),
+                    egui::Event::PointerButton {
+                        pos: preview_point,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ],
+                ..Default::default()
+            },
+            |ctx| {
+                egui::CentralPanel::default()
+                    .show(ctx, |ui| editor.show(ui, &mut document, &mut status));
+            },
+        );
+    }
+    assert!(
+        editor.preview_on.contains(toggle.as_str()),
+        "right preview activates independently of the editing canvas"
+    );
+    assert_eq!(document.text, before);
     let source = SceneDocument::from_value(value.clone(), None).unwrap();
     let roots = std::collections::BTreeSet::from([AssetRef::parse("ui.image.test").unwrap()]);
     let mut clipboard = clipboard::Clipboard::capture(&source, &roots).unwrap();

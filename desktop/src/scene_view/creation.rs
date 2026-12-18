@@ -26,64 +26,66 @@ impl SceneEditor {
         status: &mut String,
     ) -> Option<Value> {
         let mut result = None;
-        ui.collapsing("Add asset", |ui| {
-            let previous_kind = self.create_kind;
-            egui::ComboBox::from_id_salt("new-kind")
-                .selected_text(KINDS[self.create_kind].0)
-                .show_ui(ui, |ui| {
-                    for (index, (label, _)) in KINDS.iter().enumerate() {
-                        ui.selectable_value(&mut self.create_kind, index, *label);
-                    }
-                });
-            let kind = KINDS[self.create_kind].1;
-            if previous_kind != self.create_kind {
-                self.create_path.clear();
-                self.create_key.clear();
-                self.create_sprite.clear();
-                self.create_name.clear();
-            }
-            if self.create_name.is_empty() && kind != Kind::Background {
-                self.create_name = new_name(scene, kind, KINDS[self.create_kind].0);
-            }
-            if kind != Kind::Background {
+        egui::CollapsingHeader::new("素材と種類")
+            .default_open(true)
+            .show(ui, |ui| {
+                let previous_kind = self.create_kind;
+                egui::ComboBox::from_id_salt("new-kind")
+                    .selected_text(KINDS[self.create_kind].0)
+                    .show_ui(ui, |ui| {
+                        for (index, (label, _)) in KINDS.iter().enumerate() {
+                            ui.selectable_value(&mut self.create_kind, index, *label);
+                        }
+                    });
+                let kind = KINDS[self.create_kind].1;
+                if previous_kind != self.create_kind {
+                    self.create_path.clear();
+                    self.create_key.clear();
+                    self.create_sprite.clear();
+                    self.create_name.clear();
+                }
+                if self.create_name.is_empty() && kind != Kind::Background {
+                    self.create_name = new_name(scene, kind, KINDS[self.create_kind].0);
+                }
+                if kind != Kind::Background {
+                    ui.horizontal(|ui| {
+                        ui.label("Name");
+                        ui.text_edit_singleline(&mut self.create_name);
+                    });
+                }
                 ui.horizontal(|ui| {
-                    ui.label("Name");
-                    ui.text_edit_singleline(&mut self.create_name);
-                });
-            }
-            ui.horizontal(|ui| {
-                if ui.button("素材を選択").clicked() {
-                    self.create_picker
-                        .begin(doc.root(), kind, &self.create_path);
-                }
-                ui.label(&self.create_path);
-            });
-            if let Some(choice) = self.create_picker.show(ui, doc.root()) {
-                self.create_path = choice.path;
-                self.create_key = choice.variant.clone();
-                self.create_sprite = choice.variant;
-            }
-            if kind == Kind::Animation {
-                ui.label("Motion key");
-                ui.label(&self.create_key);
-            } else if self.create_path.to_ascii_lowercase().ends_with(".plist") {
-                ui.label("Sprite name");
-                ui.label(&self.create_sprite);
-            }
-            if ui
-                .add_enabled(!self.create_path.is_empty(), egui::Button::new("Register"))
-                .clicked()
-            {
-                match self.register(doc, scene, value, kind) {
-                    Ok(next) => {
-                        result = Some(next);
-                        self.create_name.clear();
-                        status.clear();
+                    if ui.button("素材を選択").clicked() {
+                        self.create_picker
+                            .begin(doc.root(), kind, &self.create_path);
                     }
-                    Err(error) => *status = error,
+                    ui.label(&self.create_path);
+                });
+                if let Some(choice) = self.create_picker.show(ui, doc.root()) {
+                    self.create_path = choice.path;
+                    self.create_key = choice.variant.clone();
+                    self.create_sprite = choice.variant;
                 }
-            }
-        });
+                if kind == Kind::Animation {
+                    ui.label("Motion key");
+                    ui.label(&self.create_key);
+                } else if self.create_path.to_ascii_lowercase().ends_with(".plist") {
+                    ui.label("Sprite name");
+                    ui.label(&self.create_sprite);
+                }
+                if ui
+                    .add_enabled(!self.create_path.is_empty(), egui::Button::new("Register"))
+                    .clicked()
+                {
+                    match self.register(doc, scene, value, kind) {
+                        Ok(next) => {
+                            result = Some(next);
+                            self.create_name.clear();
+                            status.clear();
+                        }
+                        Err(error) => *status = error,
+                    }
+                }
+            });
         result
     }
 
