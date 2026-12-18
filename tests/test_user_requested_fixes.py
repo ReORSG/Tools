@@ -25,36 +25,6 @@ def result(bridge: NativeBridge, operation: str, data: dict | None = None):
 
 
 @pytest.mark.integration
-@pytest.mark.compatibility
-def test_scene_v1_auto_upgrade_preserves_existing_and_backs_up(tmp_path: Path):
-    bridge = NativeBridge(tmp_path)
-    target = tmp_path/'out/scene/intro.json'
-    target.parent.mkdir(parents=True, exist_ok=True)
-    v1 = {'version': 1, 'scene': 'intro',
-          'assets': {'ui': {'image': {}, 'button': {}}}}
-    original = (json.dumps(v1, ensure_ascii=False) + '\n').encode('utf-8')
-    target.write_bytes(original)
-    try:
-        opened = result(bridge, '/api/document/open',
-                        {'tool': 'scene', 'path': 'out/scene/intro.json'})
-        assert opened['migrated_from'] == 1
-        assert opened['data']['version'] == 2
-        assert opened['data']['assets']['ui']['toggle button'] == {}
-        assert opened['data']['asset_order'] == []
-        assert json.loads(target.read_text(encoding='utf-8')) == opened['data']
-        backups = list(target.parent.glob('intro.json.*.bak'))
-        assert len(backups) == 1
-        assert backups[0].read_bytes() == original
-        # A subsequent open does not repeatedly change the file or add backups.
-        second = result(bridge, '/api/document/open',
-                        {'tool': 'scene', 'path': 'out/scene/intro.json'})
-        assert second['migrated_from'] is None
-        assert len(list(target.parent.glob('intro.json.*.bak'))) == 1
-    finally:
-        bridge._close()
-
-
-@pytest.mark.integration
 def test_directory_enemies_are_ids_and_not_master_records(tmp_path: Path):
     folder = tmp_path/'assets/image/character/sprite'
     folder.mkdir(parents=True)

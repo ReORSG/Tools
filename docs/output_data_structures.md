@@ -757,7 +757,7 @@ Questの確率・配置情報、SceneのUV・レイヤー情報などは、**正
 3. **Motionの時間は整数tickです。** 秒数を浮動小数点で加算して保存しません。キャラクターごとのMotion長は素材から計算します。
 4. **SceneのUVは正規化値、回転はラジアンです。** UI上のピクセル座標・度数表示とは区別します。
 5. **編成CSVのIDは現在の行順に依存します。** 並べ替えるとIDも変わるため、別ファイルがID参照する場合は再確認が必要です。
-6. **古いデータ形式の互換変換は機能ごとに異なります。** Scene v1→v2変換などの対応を除き、現行バリデーターで形式を検証します。
+6. 現行の入力形式をバリデーターで検証します。
 7. **未知フィールドの扱いはツールで異なります。** Questは厳格なキー構造、Sceneは未知フィールドを保持する場合がありますが、完全互換を保証するものではありません。
 
 ## 10. 実装との対応表（一次資料）
@@ -810,9 +810,9 @@ Characterの14列は不変です。IDは `bp_variant * 100000 + character_flag *
 
 根拠：`specifications(5)_revised_v8(1).zip` のCharacter/Ability/Formation CSV仕様、Scene Schema/Manifest、Client通常取込・配布世代契約。
 
-### 旧生成画像からの移行
+### Sceneの素材参照
 
-Sceneの素材参照に `scene_generated` / `.scene_generated` を含めない。plistは元の `source.plist` + `source.sprite`、ExportJsonは元の `file` + `key` で描画する。旧生成PNGを永続素材・辞書収録対象にしない。移行ツール `migrate_scene_sources.py` / シーン編集「旧素材参照を変換」は、旧PNGの復元サイズとRGBA画素のSHA-256が一致したplistフレームへ変換する。旧PNGがない場合は旧生成関数の幅x高さ:とRGBA画素のSHA-256先頭32桁をファイル名と照合する（全体UVまたはUVなしに限定）。複数候補は参照単位で明示選択、候補なし・部分UV・背景/windowなどsource非対応箇所は未解決としてScene単位で保存しない。ファイルの `file` / `uv` を `source` に置き換える以外のv2設定は保持する。既存のExportJsonの正規参照は変更しない。旧PNGや元素材は変更・削除しない。
+Sceneの素材参照に `scene_generated` / `.scene_generated` を含めない。plistは元の `source.plist` + `source.sprite`、ExportJsonは元の `file` + `key` で描画する。旧生成PNGを永続素材・辞書収録対象にしない。
 
 ## ストーリー・Quest遷移辞書（quest_routes.json）
 

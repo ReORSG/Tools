@@ -36,6 +36,6 @@
 - アニメーション画像は原寸・RGBA・PNGとし、フレームを自動で縮小しない。大きいフレームは分割し、寸法上限を超えた場合はエラーを明示する。
 - `tests/test_scene_scroll_clip_wheel.py` はクリッピング領域内外のCanvas画素および縦横ホイール操作を、`tests/test_scene_materials_and_image_quality.py` は実ディレクトリ大量列挙と原寸フレーム画素一致を検査する。
 
-### Scene旧生成PNGの移行
+### Scene元素材参照
 
-旧版で使用していた `generated_sprite_png()` を廃止。現行Sceneの正式スキーマ（`design/client/scene_json_schema.md` 3.1～3.5、3.7）に従い、plistのフレームキーとExportJsonのモーションキーから描画する。既存JSONは `migrate_scene_sources.py` またはシーン編集上部の「旧素材参照を変換」で事前確認して変換する。旧PNGが削除済みの場合は旧 `generated_sprite_png()` のファイル名（幅x高さ: + RGBAのSHA-256先頭32桁）を再計算して照合する。画像または旧識別子で解決できない参照やsource非対応の背景/windowは自動変更しない。Clientのレンダラーの実装変更、本番Scene・素材の全件移行はこの配布物には含まれない。
+現行Scene v2は元plistのフレームキーとExportJsonのモーションキーから描画する。旧Scene形式、旧生成PNGへの参照は拒否する。

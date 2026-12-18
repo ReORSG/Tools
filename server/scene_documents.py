@@ -12,9 +12,10 @@ import os
 import time
 import uuid
 from pathlib import Path
+from typing import Any
 
 from . import scene_logic
-from .storage import StorageError, atomic_write, read_bytes, safe_relative, sha256
+from .storage import MAX_READ, StorageError, atomic_write, read_bytes, safe_relative, sha256
 
 SCENE_NAME_MAX_LENGTH = 120
 SCENE_KEY = re.compile(rf"[a-z][a-z0-9_]{{0,{SCENE_NAME_MAX_LENGTH - 1}}}\Z")
@@ -156,3 +157,45 @@ def _validate_overlays(root: Path, original: Path, target: Path, document: dict)
         scene_logic.call('resolve-scene-overlays', {'root': document, 'scenes': scenes})
     except ValueError as error:
         raise StorageError(str(error)) from error
+
+
+def read_preview_scene(root: Path, name: object) -> dict:
+    from .paths import checked_path
+    path = scene_path(name)
+    checked_path(root, 'scene', path, must_exist=True)
+    source = read_bytes(root, path, MAX_READ).removeprefix(b'\xef\xbb\xbf')
+    preview = scene_logic.call('preview-scene-document', source)
+    if preview['data'].get('scene') != name:
+        raise ValueError('シーン名とファイル名が一致しません。')
+    return preview
+
+
+def generated_references(value: Any, label: str = '$'):
+    """Find material references including nested show events and extension fields."""
+    from engines.json_encoding import compact_json_bytes
+    references = scene_logic.call('generated-document-references', compact_json_bytes(value))
+    orders = {}
+    diagnostics = []
+    for pointer, path in references:
+        position = value
+        location = label
+        order = []
+        for part in _pointer_parts(pointer):
+            if isinstance(position, list):
+                index = int(part)
+                location += f'[{index}]'
+                position = position[index]
+            else:
+                if id(position) not in orders:
+                    orders[id(position)] = {name: index for index, name in enumerate(position)}
+                index = orders[id(position)][part]
+                location += f'[{json.dumps(part, ensure_ascii=False)}]'
+                position = position[part]
+            order.append(index)
+        diagnostics.append((order, location, path))
+    for _, location, path in sorted(diagnostics):
+        yield location, path
+
+
+def _pointer_parts(pointer: str) -> list[str]:
+    return [part.replace('~1', '/').replace('~0', '~') for part in pointer.split('/')[1:]]

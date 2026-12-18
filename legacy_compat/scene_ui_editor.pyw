@@ -8662,52 +8662,40 @@ BGM / SE音量はプレビュー専用で、シーンJSONには出力しませ�
             raise ValueError("シーンJSONがサイズ上限を超えています。")
         with path.open("r", encoding="utf-8-sig") as reader:
             root = json.load(reader)
-        if not isinstance(root, dict) or type(root.get("version")) is not int or root["version"] not in (1, 2, 3):
-            raise ValueError("遷移先のシーンJSONのversionが不正です。")
+        if not isinstance(root, dict) or type(root.get("version")) is not int or root["version"] != 2:
+            raise ValueError("遷移先はScene version 2が必要です。")
         if safe_scene_name(root.get("scene", "")) != name:
             raise ValueError(f"シーンファイル名とscene名が一致しません: {name}")
         resources = root.get("assets")
         if not isinstance(resources, dict):
             raise ValueError("遷移先にassetsがありません。")
-        critical, prefetch = root.get("critical", []), root.get("prefetch", [])
+        critical, prefetch = root.get("critical"), root.get("prefetch")
         if not isinstance(critical, list) or not isinstance(prefetch, list):
             raise ValueError("critical/prefetchは配列にしてください。")
-        strict = root["version"] in (1, 2)
         main, warnings = read_new_scene_assets(resources, set(critical), set(prefetch), path.parent,
-                                                strict_numeric=strict)
+                                                strict_numeric=True)
         all_assets, extra_warnings = read_toggle_events(resources, main, path.parent,
-                                                        strict_numeric=strict)
+                                                        strict_numeric=True)
         warnings.extend(extra_warnings)
         asset_order = root.get("asset_order")
-        if asset_order is not None:
-            if (not isinstance(asset_order, list) or
-                    len(asset_order) != len(set(asset_order)) or
-                    set(asset_order) != {asset.full_key for asset in main}):
-                raise ValueError("遷移先のasset_orderが不正です。")
-            indices = {ref: i for i, ref in enumerate(asset_order)}
-            main.sort(key=lambda a: indices[a.full_key])
-            children = [a for a in all_assets if a.event_owner_uid]
-            ordered: list[Optional[Asset]] = [None] * len(all_assets)
-            for child in children:
-                if child.event_layer is None:
-                    continue
-                if child.event_layer >= len(ordered) or ordered[child.event_layer] is not None:
-                    raise ValueError("遷移先のイベントレイヤーが重複しています。")
-                ordered[child.event_layer] = child
-            remaining = iter(main + [a for a in children if a.event_layer is None])
-            all_assets = [a if a is not None else next(remaining) for a in ordered]
-        if asset_order is None:
-            children = [a for a in all_assets if a.event_owner_uid is not None]
-            if children and all(a.event_layer is not None for a in children):
-                ordered = [None] * len(all_assets)
-                for child in children:
-                    if child.event_layer >= len(ordered) or ordered[child.event_layer] is not None:
-                        raise ValueError("遷移先のイベントレイヤーが重複しています。")
-                    ordered[child.event_layer] = child
-                roots = iter(main)
-                all_assets = [a if a is not None else next(roots) for a in ordered]
+        if (not isinstance(asset_order, list) or
+                len(asset_order) != len(set(asset_order)) or
+                set(asset_order) != {asset.full_key for asset in main}):
+            raise ValueError("遷移先のasset_orderが不正です。")
+        indices = {ref: i for i, ref in enumerate(asset_order)}
+        main.sort(key=lambda a: indices[a.full_key])
+        children = [a for a in all_assets if a.event_owner_uid]
+        ordered: list[Optional[Asset]] = [None] * len(all_assets)
+        for child in children:
+            if child.event_layer is None:
+                raise ValueError("イベントアセットのlayerがありません。")
+            if child.event_layer >= len(ordered) or ordered[child.event_layer] is not None:
+                raise ValueError("遷移先のイベントレイヤーが重複しています。")
+            ordered[child.event_layer] = child
+        remaining = iter(main)
+        all_assets = [a if a is not None else next(remaining) for a in ordered]
         scroll_groups = read_scroll_groups(root.get("scroll_groups"), all_assets,
-                                           strict_numeric=strict)
+                                           strict_numeric=True)
         validate_scroll_toggle_events(all_assets, scroll_groups)
         audio: dict[str, dict[str, dict[str, str]]] = {"bgm": {}, "se": {}}
         for kind in ("bgm", "se"):
@@ -12946,57 +12934,45 @@ BGM / SE音量はプレビュー専用で、シーンJSONには出力しませ�
                 raise ValueError("シーンJSONのサイズ上限を超えています。")
             with path.open("r", encoding="utf-8-sig") as reader:
                 root = json.load(reader)
-            if not isinstance(root, dict) or type(root.get("version")) is not int or root["version"] not in (1, 2, 3):
-                raise ValueError("version: 2 のシーンJSONが必要です（従来のversion: 1 / 3も読み込み可能）。")
-            strict_numeric = root["version"] in (1, 2)
+            if not isinstance(root, dict) or type(root.get("version")) is not int or root["version"] != 2:
+                raise ValueError("Scene version 2が必要です。")
             name = safe_scene_name(root.get("scene", ""))
             resources = root.get("assets")
             if not isinstance(resources, dict):
                 raise ValueError("assets オブジェクトがありません。")
-            critical = set(root.get("critical", []))
-            prefetch = set(root.get("prefetch", []))
-            if not isinstance(root.get("critical", []), list) or not isinstance(root.get("prefetch", []), list):
+            critical = root.get("critical")
+            prefetch = root.get("prefetch")
+            if not isinstance(critical, list) or not isinstance(prefetch, list):
                 raise ValueError("critical / prefetch は配列にしてください。")
-            main_assets, warnings = read_new_scene_assets(resources, critical,
-                                                          prefetch, path.parent,
-                                                          strict_numeric=strict_numeric)
+            main_assets, warnings = read_new_scene_assets(resources, set(critical),
+                                                          set(prefetch), path.parent,
+                                                          strict_numeric=True)
             new_assets, event_warnings = read_toggle_events(resources, main_assets,
-                                                             path.parent, strict_numeric=strict_numeric)
+                                                             path.parent, strict_numeric=True)
             warnings.extend(event_warnings)
             layer_order = root.get("asset_order")
-            if layer_order is not None:
-                if (not isinstance(layer_order, list)
-                        or any(not isinstance(ref, str) for ref in layer_order)
-                        or len(layer_order) != len(set(layer_order))):
-                    raise ValueError("asset_order は重複のない参照名の配列にしてください。")
-                priority = {ref: index for index, ref in enumerate(layer_order)}
-                if set(priority) != {asset.full_key for asset in main_assets}:
-                    raise ValueError("asset_order と配置アセットが一致しません。")
-                main_assets.sort(key=lambda asset: priority[asset.full_key])
-                # Restore full stacking order: main assets via asset_order,
-                # nested event assets via their absolute layer index.
-                children = [asset for asset in new_assets if asset.event_owner_uid is not None]
-                ordered: list[Optional[Asset]] = [None] * len(new_assets)
-                for child in children:
-                    if child.event_layer is None:
-                        continue  # Older event JSONs can omit layer; place in remaining slots.
-                    if child.event_layer >= len(ordered) or ordered[child.event_layer] is not None:
-                        raise ValueError("イベントアセットのレイヤー番号が重複または範囲外です。")
-                    ordered[child.event_layer] = child
-                remaining = iter(main_assets + [a for a in children if a.event_layer is None])
-                new_assets = [item if item is not None else next(remaining) for item in ordered]
-            if layer_order is None:
-                children = [a for a in new_assets if a.event_owner_uid is not None]
-                if children and all(a.event_layer is not None for a in children):
-                    ordered: list[Optional[Asset]] = [None] * len(new_assets)
-                    for child in children:
-                        if child.event_layer >= len(ordered) or ordered[child.event_layer] is not None:
-                            raise ValueError("イベントアセットのレイヤー番号が重複または範囲外です。")
-                        ordered[child.event_layer] = child
-                    roots = iter(main_assets)
-                    new_assets = [a if a is not None else next(roots) for a in ordered]
+            if (not isinstance(layer_order, list)
+                    or any(not isinstance(ref, str) for ref in layer_order)
+                    or len(layer_order) != len(set(layer_order))):
+                raise ValueError("asset_order は重複のない参照名の配列にしてください。")
+            priority = {ref: index for index, ref in enumerate(layer_order)}
+            if set(priority) != {asset.full_key for asset in main_assets}:
+                raise ValueError("asset_order と配置アセットが一致しません。")
+            main_assets.sort(key=lambda asset: priority[asset.full_key])
+            # Restore full stacking order: main assets via asset_order,
+            # nested event assets via their absolute layer index.
+            children = [asset for asset in new_assets if asset.event_owner_uid is not None]
+            ordered: list[Optional[Asset]] = [None] * len(new_assets)
+            for child in children:
+                if child.event_layer is None:
+                    raise ValueError("イベントアセットのlayerがありません。")
+                if child.event_layer >= len(ordered) or ordered[child.event_layer] is not None:
+                    raise ValueError("イベントアセットのレイヤー番号が重複または範囲外です。")
+                ordered[child.event_layer] = child
+            remaining = iter(main_assets)
+            new_assets = [item if item is not None else next(remaining) for item in ordered]
             loaded_scroll_groups = read_scroll_groups(root.get("scroll_groups"), new_assets,
-                                                       strict_numeric=strict_numeric)
+                                                       strict_numeric=True)
             validate_scroll_toggle_events(new_assets, loaded_scroll_groups)
             new_audio: dict[str, dict[str, dict[str, str]]] = {"bgm": {}, "se": {}} 
             new_flags = {}

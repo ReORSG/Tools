@@ -227,9 +227,9 @@ def validate_scene(document: dict) -> list[dict]:
 
     if not isinstance(document, dict):
         return [{'severity': 'error', 'message': 'SceneはJSONオブジェクトで指定してください。'}]
-    from .scene_source_migration import generated_references
+    from .scene_documents import generated_references
     for label, path in generated_references(document):
-        report('error', f'{label}: 生成素材は使用できません。Scene素材参照変換を実行してください: {path}')
+        report('error', f'{label}: 生成素材は使用できません。元素材を指定してください: {path}')
     if type(document.get('version')) is not int or document['version'] != 2:
         report('error', 'Scene version 2が必要です。')
     scene = document.get('scene')
@@ -368,12 +368,11 @@ def validate_scene(document: dict) -> list[dict]:
         if ref == 'background' and 'main' in elements and isinstance(elements['main'], dict):
             image_ref(elements['main'], 'background.main')
     ordering = document.get('asset_order')
-    if ordering is not None:
-        if (not isinstance(ordering, list) or any(not isinstance(x, str) for x in ordering)
-            or len(ordering) != len(set(ordering)) or set(ordering) != set(keys)):
-            report('error', 'asset_orderが要素と一致していません（欠落または重複）。')
+    if (not isinstance(ordering, list) or any(not isinstance(x, str) for x in ordering)
+        or len(ordering) != len(set(ordering)) or set(ordering) != set(keys)):
+        report('error', 'asset_orderが要素と一致していません（欠落または重複）。')
     for label in ('critical', 'prefetch'):
-        records = document.get(label, [])
+        records = document.get(label)
         if not isinstance(records, list) or any(not isinstance(x, str) for x in records):
             report('error', f'{label}はアセット参照の配列で指定してください。')
         elif len(records) != len(set(records)) or any(x not in refs for x in records):

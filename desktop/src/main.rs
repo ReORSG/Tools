@@ -899,6 +899,30 @@ mod editor_tests {
     use super::*;
     use std::fs;
     #[test]
+    fn retired_scene_version_is_rejected_without_rewriting_the_file() {
+        let root = std::env::temp_dir().join(format!("tools-retired-scene-{}", std::process::id()));
+        fs::create_dir_all(root.join("out/scene")).unwrap();
+        fs::create_dir_all(root.join("assets/.scene_generated")).unwrap();
+        let file = "out/scene/sample.json";
+        for version in [1, 3] {
+            let raw =
+                serde_json::json!({"version":version,"scene":"sample","assets":{}}).to_string();
+            fs::write(root.join(file), &raw).unwrap();
+            assert!(Document::open(&root, Editor::Scene, file).is_err());
+            assert_eq!(fs::read_to_string(root.join(file)).unwrap(), raw);
+        }
+        let current = Document::new_document(&root, Editor::Scene, "current").unwrap();
+        fs::write(root.join(&current.file), &current.text).unwrap();
+        assert!(Document::open(&root, Editor::Scene, &current.file).is_ok());
+        fs::write(root.join("assets/.scene_generated/old.png"), b"old").unwrap();
+        fs::write(root.join("assets/current.png"), b"current").unwrap();
+        assert_eq!(
+            tools_desktop::dictionary::preview(&root).unwrap().summary["files"],
+            1
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
     fn fixed_documents_open_without_entering_a_path() {
         let root =
             std::env::temp_dir().join(format!("tools-fixed-documents-{}", std::process::id()));

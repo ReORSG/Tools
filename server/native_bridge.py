@@ -52,7 +52,7 @@ WRITE_OPERATIONS = frozenset({
     '/api/motion/preset', '/api/motion/new', '/api/motion/load', '/api/motion/layout',
     '/api/motion/approve', '/api/motion/save', '/api/motion/export', '/api/viewer/export',
     '/api/gacha/master', '/api/gacha/open', '/api/gacha/validate', '/api/gacha/save', '/api/character-master/open', '/api/character-master/validate', '/api/character-master/save', '/api/character-master/preview', '/api/character-master/statistics', '/api/character-master/apply-id', '/api/master-csv/schema', '/api/master-csv/files', '/api/master-csv/open', '/api/master-csv/validate', '/api/master-csv/save', '/api/master-csv/description-preview', '/api/master-effects/open', '/api/master-effects/save',
-    '/api/scene/source-migration', '/api/scene/rename-references', '/api/scene/rename-asset', '/api/scene/delete-plan', '/api/scene/configure-toggle-group', '/api/scene/scroll-event-plan', '/api/scene/image', '/api/scene/text', '/api/scene/animation-sheet', '/api/scene/uv', '/api/scene/animation-info', '/api/quest/drop-batch', '/api/quest/references', '/api/motion/inspect',
+    '/api/scene/rename-references', '/api/scene/rename-asset', '/api/scene/delete-plan', '/api/scene/configure-toggle-group', '/api/scene/scroll-event-plan', '/api/scene/image', '/api/scene/text', '/api/scene/animation-sheet', '/api/scene/uv', '/api/scene/animation-info', '/api/quest/drop-batch', '/api/quest/references', '/api/motion/inspect',
     '/api/motion/asset', '/api/atlas/open', '/api/quest/reorder', '/api/quest/title', '/api/quest/random/preview', '/api/quest/random/create', '/api/quest/random/presets/change',
 })
 MAX_BRIDGE_REQUEST = 12 * 1024 * 1024
@@ -344,7 +344,7 @@ class NativeBridge:
             return tools_core.call('quest.editor_json_check', {'content': text})
         if operation == '/api/scene/preview-open':
             from .scene_load_diagnostics import planned_resource_findings
-            from .scene_migration import read_preview_scene
+            from .scene_documents import read_preview_scene
 
             preview = read_preview_scene(root, _obj(data).get('name'))
             findings, readiness = planned_resource_findings(root, preview['data'], preview.pop('diagnostics'))
@@ -369,26 +369,15 @@ class NativeBridge:
                 parsed, findings = result['document'], result['findings']
             else:
                 parsed = bridge.parse_json(source)
-                from .scene_migration import upgrade_scene
-                parsed, migrated = upgrade_scene(parsed, original_json=source)
+                _require(isinstance(parsed, dict) and type(parsed.get('version')) is int and parsed['version'] == 2,
+                         'Scene version 2が必要です。')
                 findings = bridge.validate_scene(parsed)
                 from .scene_uv import document_uv_errors
                 findings += [{'severity': 'error', 'message': msg} for msg in document_uv_errors(root, parsed)]
                 from .scene_text import document_text_resource_errors
                 findings += [{'severity': 'error', 'message': msg} for msg in document_text_resource_errors(root, parsed)]
-                if migrated and not any(f['severity'] == 'error' for f in findings):
-                    # Keep a byte-for-byte backup and respect concurrent file edits.
-                    result = atomic_write(root, path, _json_bytes(parsed),
-                                          expected_hash=sha256(source), overwrite=True)
-                    source_hash = result['sha256']
-                else:
-                    source_hash = sha256(source)
-                    if migrated:
-                        findings.append({'severity': 'warning',
-                                         'message': 'Version 1の構造に問題があり、自動更新を保存できませんでした。'})
-            return {'path': path, 'sha256': source_hash if tool == 'scene' else sha256(source),
+            return {'path': path, 'sha256': sha256(source),
                     'data': parsed, 'findings': findings,
-                    'migrated_from': 1 if tool == 'scene' and migrated else None,
                     'entries': bridge.scene_entries(parsed) if tool == 'scene' else []}
 
         if operation == '/api/document/validate':
@@ -762,10 +751,6 @@ class NativeBridge:
             path, name = _q(query, 'path'), _q(query, 'name')
             source = self._checked('atlas', path, must_exist=True)
             return bridge.sprite_png(source, name)
-        if operation == '/api/scene/source-migration':
-            from .scene_source_migration import migrate
-            obj = _obj(data)
-            return migrate(root, choices=obj.get('choices'), expected_plan=obj.get('expected_plan'))
         if operation in ('/api/scene/rename-asset', '/api/scene/rename-references'):
             from . import scene_logic
             obj = _obj(data)

@@ -14,7 +14,7 @@ import pytest
 from server.native_bridge import NativeBridge
 from server.native_html import build_html
 from server.scene_documents import scene_path, valid_scene_name
-from server.scene_migration import read_preview_scene
+from server.scene_documents import read_preview_scene
 from support import fixture, open_browser
 
 

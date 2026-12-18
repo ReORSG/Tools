@@ -140,7 +140,7 @@ Skill計算用補助JSONの有無に依存せず、旧ファイルは公開収�
 
 これらは `specifications(5)_revised_v8(1).zip` の入力・配布契約を基準とします。最終Releaseの全ファイル照合、実素材の登録・Decode・Client Runtime・Windows WebView2の検証とは区別します。
 
-- 旧Scene素材参照変換（`test_scene_studio.py`）：旧生成PNGを描画・保存で拒否、元plistの復元RGBAと照合、通常UI・状態画像・イベント追加画像の変換、元JSONのバックアップ、候補の重複時の明示選択、確認後の原本変更検出、部分UV・未知名/識別子不一致時の保存停止、旧生成PNG削除済み時の旧SHA-256ファイル名による復旧・候補重複・元テクスチャ更新検出、辞書/素材一覧除外、旧PNGの削除後も画像とExportJsonを描画できること、ブラウザでの事前確認→選択→変換。
+- 現行Sceneの検証はSceneLogicおよびネイティブエディターのRust試験で確認する。旧形式・旧生成PNG参照を拒否する。
 
 - Sceneのplist直接配置（`test_scene_studio.py`、`test_scene_materials_and_image_quality.py`）：新規・UV・等角画像、ボタン/トグルの状態、排他トグル、追加表示イベントでplistとSpriteを選択して保存する。素材形式・キー検索、既存素材編集、背景/9スライスの通常画像限定、1,500件超・深階層のplist検索、生成PNGの非作成を検証する。
 

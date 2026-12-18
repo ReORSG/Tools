@@ -13,9 +13,9 @@ mod edit;
 mod fingerprint;
 mod isometric;
 mod load_plan;
-mod migration;
 mod plist;
 mod scene_index;
+mod scene_preview;
 mod scroll_edit;
 mod scroll_policy;
 mod text;
@@ -90,18 +90,12 @@ fn run() -> io::Result<()> {
         Some("read-motion-exportjson" | "animation-movement-layouts")
     ) {
         animation::MOTION_EXPORT_LIMIT
-    } else if matches!(
-        operation.as_deref(),
-        Some("rewrite-generated-sources" | "scene-load-results")
-    ) {
+    } else if matches!(operation.as_deref(), Some("scene-load-results")) {
         SCENE_FILE_LIMIT + 1 + scene_logic::json::MAX_JSON_BYTES
     } else if matches!(
         operation.as_deref(),
-        None | Some(
-            "upgrade-scene"
-                | "preview-scene-document"
-                | "generated-scene-references"
-                | "generated-image-records"
+        Some(
+            "preview-scene-document"
                 | "generated-document-references"
                 | "scene-text-labels"
                 | "quest-scene-buttons"
@@ -175,17 +169,10 @@ fn run() -> io::Result<()> {
         Some("effect-reference-issues") => audio::effect_reference_issues(&input),
         Some("pose-cache-preimage") => fingerprint::pose_preimage(&input),
         Some("compare-animation-revisions") => fingerprint::animation_revision(&input),
-        Some("rewrite-generated-sources") => migration::rewrite_sources(&input, SCENE_FILE_LIMIT),
-        Some("preview-scene-document") => migration::preview_document(&input, limit),
-        Some("generated-scene-references") => migration::generated_references(&input),
-        Some("generated-source-identity") => migration::generated_identity(&input),
-        Some("generated-rgba-headers") => migration::generated_rgba_headers(&input),
-        Some("generated-image-records") => migration::generated_image_records(&input, limit),
+        Some("preview-scene-document") => scene_preview::preview_document(&input, limit),
         Some("generated-document-references") => {
-            migration::generated_document_references(&input, limit)
+            scene_preview::generated_document_references(&input, limit)
         }
-        Some("select-generated-source") => migration::select_generated_source(&input),
-        Some("select-generated-sources") => migration::select_generated_sources(&input),
         Some("animation-raster-frames") => animation::raster_frames(&input),
         Some("animation-movement-layouts") => animation::movement_layouts(&input),
         Some("animation-sheet-plan") => animation_sheet::plan(&input),
@@ -226,12 +213,7 @@ fn run() -> io::Result<()> {
             }),
         Some("configure-toggle-group") => toggle_group::configure(&input),
         Some("set-toggle-initial") => toggle_group::initial(&input),
-        None | Some("upgrade-scene") => {
-            scene_logic::migration::upgrade_document_with_limit(&input, limit)
-                .map(|(document, _)| document.to_string())
-                .map_err(|error| format!("{error:?}"))
-        }
-        Some(_) => Err("Unknown SceneLogic operation".into()),
+        None | Some(_) => Err("Unknown SceneLogic operation".into()),
     }
     .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
     io::stdout().lock().write_all(output.as_bytes())?;

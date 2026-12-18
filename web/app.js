@@ -354,7 +354,7 @@ function drawQuestFiles(){
  });
 }
 
-function renderExplorer(kind){explorerLimit=EXPLORER_BATCH_SIZE;state.files=[];if(kind==='atlas'){state.atlas=null;state.viewerFolder=null;}if(kind==='quest')state.questIndex=null;const description={atlas:'plist/ExportJsonを一覧から選択し、アトラスの構造とスプライトを確認します。',quest:'QuestのWave・敵・Dropを編集します。保存前に既存のQuest検証を実行します。',scene:'Scene v2のUI配置をプレビューし、位置・倍率・回転を調整します。'}[kind];view.innerHTML='<section class="editor-screen">'+titleBar(TITLES[kind],'',kind==='quest'?button('新規クエスト','new-quest')+button('ID指定で新規','new-quest-id','secondary')+button('ランダム生成','quest-random','secondary')+button('プリセット管理','quest-random-presets','ghost')+button('サンプル','demo-quest','ghost'):kind==='scene'?button('新規シーン','new-scene')+button('旧素材参照を変換','scene-source-migration','secondary'):'')+`<div class="split tool-split"><div class="panel file-panel"><div class="panel-heading"><h2>ファイル</h2>${button('更新','refresh-files','ghost mini')}</div><div class="ux-file-search"><input class="filter-input" id="file-filter" placeholder="名前・パスで絞り込む" aria-label="ファイル検索"><button type="button" id="file-filter-clear" class="btn ghost mini" aria-label="ファイル検索を解除" disabled>解除</button></div><div id="file-count" class="muted ux-file-count" role="status">読み込み中</div><div id="file-list" class="select-list" aria-label="ファイル一覧"><div class="blank">ファイル一覧を読み込み中です。</div></div></div><div id="editor" class="panel"><div class="blank">ファイルを選択してください。</div></div></div></section>`;
+function renderExplorer(kind){explorerLimit=EXPLORER_BATCH_SIZE;state.files=[];if(kind==='atlas'){state.atlas=null;state.viewerFolder=null;}if(kind==='quest')state.questIndex=null;const description={atlas:'plist/ExportJsonを一覧から選択し、アトラスの構造とスプライトを確認します。',quest:'QuestのWave・敵・Dropを編集します。保存前に既存のQuest検証を実行します。',scene:'Scene v2のUI配置をプレビューし、位置・倍率・回転を調整します。'}[kind];view.innerHTML='<section class="editor-screen">'+titleBar(TITLES[kind],'',kind==='quest'?button('新規クエスト','new-quest')+button('ID指定で新規','new-quest-id','secondary')+button('ランダム生成','quest-random','secondary')+button('プリセット管理','quest-random-presets','ghost')+button('サンプル','demo-quest','ghost'):kind==='scene'?button('新規シーン','new-scene'):'')+`<div class="split tool-split"><div class="panel file-panel"><div class="panel-heading"><h2>ファイル</h2>${button('更新','refresh-files','ghost mini')}</div><div class="ux-file-search"><input class="filter-input" id="file-filter" placeholder="名前・パスで絞り込む" aria-label="ファイル検索"><button type="button" id="file-filter-clear" class="btn ghost mini" aria-label="ファイル検索を解除" disabled>解除</button></div><div id="file-count" class="muted ux-file-count" role="status">読み込み中</div><div id="file-list" class="select-list" aria-label="ファイル一覧"><div class="blank">ファイル一覧を読み込み中です。</div></div></div><div id="editor" class="panel"><div class="blank">ファイルを選択してください。</div></div></div></section>`;
   $('[data-action=refresh-files]').onclick=()=>attempt(async()=>{const control=$('[data-action=refresh-files]');if(control.disabled)return;control.disabled=true;try{await reloadFileList(kind);if(control.isConnected)notice('ファイル一覧を更新しました。');}finally{if(control.isConnected)control.disabled=false;}});
  const filter=$('#file-filter'),clear=$('#file-filter-clear'),list=$('#file-list');
  filter.oninput=()=>{clear.disabled=!filter.value;explorerLimit=EXPLORER_BATCH_SIZE;drawFileList(kind);list.scrollTop=0;};
@@ -398,7 +398,6 @@ function renderExplorer(kind){explorerLimit=EXPLORER_BATCH_SIZE;state.files=[];i
 
   $('[data-action=demo-quest]').onclick=()=>createQuest(true);
  }
- if(kind==='scene')$('[data-action=scene-source-migration]').onclick=()=>attempt(openSceneSourceMigration);
  if(kind==='scene')$('[data-action=new-scene]').onclick=()=>attempt(async()=>{
   await replaceDocument('scene',async()=>(await api('/api/files?kind=scene')).files,files=>modal('新規シーン',field('new-scene-name','シーン名（同名のJSONファイルとして保存）',''),host=>{
    const name=$('#new-scene-name',host).value.trim();
@@ -410,46 +409,6 @@ function renderExplorer(kind){explorerLimit=EXPLORER_BATCH_SIZE;state.files=[];i
   },'作成'),'現在の未保存の編集内容を破棄して新規作成しますか？');
  });
  attempt(()=>reloadFileList(kind));}
-// Conversion is explicit, previewed and hash-checked. No scene draft or source file is modified.
-async function openSceneSourceMigration(){
- if(state.dirty||state.pendingSceneDraft){notice('編集中のシーンを保存し、未解決の下書きを確認してから変換してください。',true);return;}
- const epoch=routeEpoch;
- const choices=Object.create(null);
- const scan=async()=>api('/api/scene/source-migration',{choices});
- const report=await lockScreen(scan);
- if(!report||!currentRoute(epoch,'scene')||state.dirty||$('#modal-host .dialog'))return;
- function display(plan){
-  const rows=plan.scenes.filter(s=>s.status!=='unchanged');
-  const refChoices=[];
-  const details=rows.map(s=>`<details ${s.status==='blocked'?'open':''}><summary>${esc(s.path)} — ${s.status==='ready'?'変換可能':'要確認'}（${s.references.length}参照）</summary>${s.references.map(r=>{
-   const ix=refChoices.length;refChoices.push(r);
-   const options=r.candidates.map((c,i)=>`<option value="${i}" ${r.selected&&JSON.stringify(r.selected)===JSON.stringify(c)?'selected':''}>${esc(c.plist+' / '+c.sprite)}</option>`).join('');
-   return `<div class="field"><label>${esc(r.label)}</label><div class="muted" style="overflow-wrap:anywhere">${esc(r.file)}</div>${r.match_method==='legacy_filename_sha256'?'<div class="muted">旧生成PNGなし：ファイル名のSHA-256で照合</div>':''}${r.candidates.length?`<select aria-label="元plistとキー" data-migration-choice="${ix}"><option value="">選択してください</option>${options}</select>`:''}${r.error?`<p class="muted">${esc(r.error)}</p>`:''}</div>`;
-  }).join('')}${s.errors.length?`<div class="muted" style="overflow-wrap:anywhere">${s.errors.map(e=>`<div>${esc(e)}</div>`).join('')}</div>`:''}</details>`).join('');
-  const warnings=plan.scan_warnings.length?`<details><summary>素材走査時の通知 ${plan.scan_warnings.length}件</summary>${plan.scan_warnings.map(w=>`<div class="muted" style="overflow-wrap:anywhere">${esc(w)}</div>`).join('')}</details>`:'';
-  modal('旧Scene素材参照の変換',`<p>旧生成PNGと元plistの復元RGBAを照合します。旧PNGがない場合は旧ファイル名のSHA-256から元plistを照合します。変換可能なSceneだけをバックアップ付きで更新し、生成PNGは作成・削除しません。候補を選択した場合は再検証してください。</p><p><strong>変換可能 ${plan.ready}件 ／ 要確認 ${plan.blocked}件 ／ 変更不要 ${plan.unchanged}件</strong></p><div class="actions">${button('選択内容を再検証','migration-recheck','secondary')}</div><div class="select-list" style="max-height:45vh;overflow:auto">${details||'<p>変換対象はありません。</p>'}${warnings}</div>`,plan.ready?async()=>{
-   if(state.dirty||state.pendingSceneDraft)throw Error('未保存内容を確認してください。');
-   const result=await api('/api/scene/source-migration',{choices,expected_plan:plan.plan_sha256});
-   if(state.docType==='scene'&&result.saved.some(s=>s.path===state.doc?.path)){
-    const path=state.doc.path;const opened=await api('/api/document/open',{tool:'scene',path});
-    setDocument('scene',opened);rerenderDoc();await offerDraftRecovery('scene',path);
-   }
-   await reloadFileList('scene');
-   modal('変換結果',`<p>変換済み ${result.saved.length}件 ／ 要確認 ${result.blocked}件 ／ 保存失敗 ${result.failed.length}件</p><div class="select-list" style="max-height:45vh;overflow:auto">${result.saved.map(s=>`<div style="overflow-wrap:anywhere">${esc(s.path)}<small>バックアップ: ${esc(s.backup)}</small></div>`).join('')}${result.failed.map(s=>`<div>${esc(s.path+': '+s.error)}</div>`).join('')}</div>`,null,'閉じる');return true;
-  }:null,plan.ready?'変換可能なSceneを更新':'閉じる');
-  const host=$('#modal-host');
-  const submit=host.querySelector('[data-action=submit]');
-  host.querySelectorAll('[data-migration-choice]').forEach(select=>select.onchange=()=>{
-   if(host.querySelector('.dialog')?.getAttribute('aria-busy')==='true')return;
-   const r=refChoices[Number(select.dataset.migrationChoice)];
-   if(select.value==='')delete choices[r.choice_key];else choices[r.choice_key]=r.candidates[Number(select.value)];
-   if(plan.ready)submit.disabled=true;
-  });
-  const check=host.querySelector('[data-action=migration-recheck]');
-  check.onclick=()=>attempt(async()=>{const dialog=host.querySelector('.dialog');if(dialog.getAttribute('aria-busy')==='true')return;check.disabled=true;submit.disabled=true;dialog.setAttribute('aria-busy','true');try{const result=await scan();if(dialog.isConnected)display(result);}finally{if(dialog.isConnected){dialog.removeAttribute('aria-busy');check.disabled=false;submit.disabled=Boolean(plan.ready);}}});
- }
- display(report);
-}
 async function loadViewerFolder(path){
  const epoch=routeEpoch;
  const folder=await api(`/api/viewer/folder?directory=${encodeURIComponent(path)}`);

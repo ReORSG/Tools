@@ -49,7 +49,7 @@
 
 比較検証用のWebView版を起動する場合、WindowsではPython 3.11以降とMicrosoft Edge WebView2 Runtimeが必要です。初回は `setup.bat`、以後は `.venv\Scripts\python.exe launch.py` を実行してください。Linux/macOSでは `python3 -m pip install -r requirements.txt` の後、`python3 launch.py` を実行してください（実機での動作は未検証です）。WebView比較用の配布物は `python -B package_release.py --webview` で作成できます。
 
-旧Sceneの変換と、可変長ボタン・スライス画像の描画計算にはRustのSceneLogicを使用します。ソースから実行する場合は `git submodule update --init -- SceneLogic` で初期化し、`cargo build --locked` で依存を取得してビルドしてください。固定コミットの変更後にも同じ手順で同期し、固定先はClientのSceneLogicと揃えてください。`package_release.py` は実行したOS・アーキテクチャ用のブリッジを同梱するため、同じ環境で配布版を使う場合はCargoのセットアップは不要です。
+Sceneの検証と、可変長ボタン・スライス画像の描画計算にはRustのSceneLogicを使用します。ソースから実行する場合は `git submodule update --init -- SceneLogic` で初期化し、`cargo build --locked` で依存を取得してビルドしてください。固定コミットの変更後にも同じ手順で同期し、固定先はClientのSceneLogicと揃えてください。`package_release.py` は実行したOS・アーキテクチャ用のブリッジを同梱するため、同じ環境で配布版を使う場合はCargoのセットアップは不要です。
 
 Scene プレビュー用 WASM のビルドには Rust の `wasm32-unknown-unknown` ターゲットが必要です。ソースから起動する環境と配布 ZIP を作成する環境では `rustup target add wasm32-unknown-unknown` で追加できます。配布 ZIP にはビルド済みの WASM を同梱します。
 
@@ -311,17 +311,13 @@ Skill CSVの8列からClient/Serverが計算用派生値を決定する。FIXED�
 
 上記の合成CharacterID・Ability被攻撃時3効果・Formation公開ID/文字数・Scene命名/音源参照・辞書/目録の契約は `specifications(5)_revised_v8(1).zip` の `design/game/{character_master_csv,ability_master_csv,formation_master_csv}.md`、`design/client/{client,scene_json_schema,scene_asset_manifest,scene_transition,local_asset_storage}.md`、`design/programming/client/game_assets_loader.md` に基づきます。出力Rootは承認済みの `out/` のままとし、Client側のScene Index・Build ID・Service Worker・配布世代管理は別工程とします。
 
-### 旧Scene素材参照の変換
+### Sceneの元素材参照
 
 画像・ボタン・トグルの新規配置（UV配置・等角配置を含む）、排他トグル、およびトグルの追加表示イベントでは、素材選択で通常画像とplistを同じフォルダーから選べます。「素材形式」でplistに絞り込み、スプライトキーを検索・選択してプレビューを確認します。通常画像のみUVを指定し、plistはスプライト全体を直接参照します。ボタン・トグルの両状態には選択した素材を初期設定し、配置後の「素材・UVを編集」で個別に変更できます。背景と9スライスは通常画像のみ、アニメーションは従来のExportJson・モーションキーを使用します。フォルダーの直接選択と既存素材編集のplist検索は1,500件制限に依存しません。
 
 Sceneは抽出PNGを永続化せず、plistの `source: {type:"plist_sprite", plist:"./assets/...plist", sprite:"フレームキー"}` と、ExportJsonの `file` / `key` を使用します。テクスチャの格納方式は元plistから解決します。プレビューは元素材からメモリ上で描画します。`scene_generated` / `.scene_generated` 配下の素材は新規選択・Scene保存・描画・アセット辞書の対象外です。
 
-シーン編集上部の **旧素材参照を変換** から、`out/scene/` 直下の既存Scene JSONを検査します。旧生成PNGのRGBA画像をplistの復元フレーム（元サイズ・回転・トリム位置を含む）と照合します。候補が複数の場合はScene内の各参照について元plistとキーを明示選択し、再検証してください。変換可能なSceneだけを更新できます。画面の診断を確認した後で実行すると、元JSONのバイト単位バックアップを作り、確認時の内容とのSHA-256照合後に保存します。未解決参照があるSceneは変更しません。既存のScene v1は必要に応じてv2に更新します。
-
-通常画像・既存の正規ExportJson参照・座標・倍率・回転・描画順・イベント・音源・critical/prefetchは維持します。背景・9スライスwindowは元PNG/JPGのみ許容する仕様のため自動的にplist参照へ変換しません。旧PNGが削除済みでも旧ファイル名が32桁の16進SHA-256識別子（旧 `generated_sprite_png()` の `SHA256(ASCIIの幅x高さ: + RGBA画素)[:32]`）の場合は、元plistから復元した画像の識別子で照合します。旧PNGなしで部分UVがある場合、識別子が不明な場合、元plist/テクスチャの欠落・不一致、旧アニメーション画像だけからのモーション名推定は自動変換の対象外です。未解決箇所を元の素材に手動で変更してください。旧生成PNGは移行の照合に限り読み込みますが、移行処理では削除・更新しません。全Sceneの変換後は辞書を再生成してください。
-
-コマンドラインで同じ処理を実行する場合は `python migrate_scene_sources.py` で事前確認し、出力された `plan_sha256` を使って `python migrate_scene_sources.py --apply <plan_sha256>` を実行します。複数候補の明示指定は `--choices 選択.json`（`references[].choice_key` をキー、選択した `candidates[]` のsource Objectを値とする辞書）を両方の実行で指定します。初回の実行は書き込みを行いません。未解決・保存失敗が残ると終了コード1になります。
+Scene v2の現行形式を保存・読込対象とします。旧Scene形式や旧生成PNGへの参照は検証で拒否します。
 
 今回の更新根拠: `specifications_first_clear_rewards(2).zip` の `design/game/quest_json_ai_spec.md`、`specification/game/quest.md`、`design/game/character_master_csv.md`、`design/game/skill_master_csv.md`、`design/game/development_tool_output_contract.md`、`design/programming/client/game_assets_loader.md`。
 

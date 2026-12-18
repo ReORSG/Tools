@@ -42,7 +42,7 @@ def _asset_path(root: Path, raw: Any, *, suffixes: tuple[str, ...] | None = None
 def _load_source_atlas(root: Path, plist: Path, *, decoded=None, geometry=None, runtime: bool = False):
     """Use only original, in-root atlas/texture dependencies."""
     from .storage import safe_relative
-    from .scene_source_migration import is_generated_path
+    from .paths import is_generated_path
     relative = plist.relative_to(root.resolve()).as_posix()
     _asset_path(root, './' + relative, suffixes=('.plist',))
     atlas = bridge.viewer_core.load_atlas(plist, decoded=decoded, geometry=geometry, runtime=runtime)
@@ -166,7 +166,7 @@ def animation_source_signature(root: Path, file: Path) -> tuple[tuple[str, int, 
     else:
         model, signature = bridge._cached_model(file, root / 'assets', '', scene=True, with_signature=True)
         dependencies = bridge.armature_files(file, model)
-    from .scene_source_migration import is_generated_path
+    from .paths import is_generated_path
     if any(is_generated_path(str(dep)) for dep in dependencies):
         raise ValueError('ExportJsonが生成素材を参照しています。元素材を指定してください。')
     return signature

@@ -1,18 +1,20 @@
 use scene_logic::bindings::{BindingError, Control, Controls, InteractiveKind};
 use scene_logic::document::wire_control_index;
-use scene_logic::migration::{DocumentUpgradeError, upgrade_document_with_limit};
+use scene_logic::migration::CURRENT_SCENE_VERSION;
 use std::collections::BTreeSet;
 
 pub fn quest_scene_buttons(input: &str, limit: usize) -> Result<String, String> {
-    // The shared v2 pass-through parser checks duplicate keys at the Tools file limit.
-    let (mut document, upgraded) =
-        upgrade_document_with_limit(input, limit).map_err(|error| match error {
-            DocumentUpgradeError::Json(error) if error.starts_with("duplicate JSON key") => {
+    let mut document =
+        scene_logic::json::parse_value_with_limit(input, limit).map_err(|error| {
+            if error.starts_with("duplicate JSON key") {
                 format!("SceneのJSONキーが重複しています。 {error}")
+            } else {
+                error
             }
-            other => format!("{other:?}"),
         })?;
-    if upgraded || document["scene"] != "quest_select" {
+    if document["version"].as_u64() != Some(u64::from(CURRENT_SCENE_VERSION))
+        || document["scene"] != "quest_select"
+    {
         return Err("quest_selectのScene v2原本が必要です。".into());
     }
     let ui = document["assets"]["ui"]

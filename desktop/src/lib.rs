@@ -212,6 +212,14 @@ impl Document {
         } else {
             String::from_utf8(bytes).map_err(|e| e.to_string())?
         };
+        if editor == Editor::Scene {
+            let value = tools_core::json::parse(text.as_bytes(), write::MAX_WRITE)?;
+            if value["version"].as_u64()
+                != Some(u64::from(scene_logic::migration::CURRENT_SCENE_VERSION))
+            {
+                return Err("Scene version 2 is required".into());
+            }
+        }
         Ok(Self {
             editor,
             file: file.into(),
