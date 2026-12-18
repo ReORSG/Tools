@@ -19,6 +19,14 @@ pub(super) struct ScrollFrame<'a, 'data> {
 }
 
 impl ScrollState {
+    pub(super) fn is_dragging(&self) -> bool {
+        self.drag.is_some()
+    }
+
+    pub(super) fn cancel_drag(&mut self) {
+        self.drag = None;
+    }
+
     pub fn update(
         &mut self,
         ui: &egui::Ui,

@@ -11,6 +11,7 @@ mod handles;
 mod inspector;
 mod material_picker;
 mod navigation;
+mod overlays;
 mod resources;
 mod scroll;
 mod shortcuts;
@@ -124,6 +125,8 @@ pub struct SceneEditor {
     gpu: Option<tools_platform::gpu::Renderer>,
     gpu_texture: crate::gpu_canvas::SceneComposite,
     preview_gpu_texture: crate::gpu_canvas::SceneComposite,
+    overlays: overlays::OverlayPreview,
+    overlay_pass: Option<overlays::OverlayPass>,
 }
 
 impl SceneEditor {
@@ -146,6 +149,7 @@ impl SceneEditor {
         self.audio.stop();
         self.destination = None;
         self.pending_scene = None;
+        self.overlays = Default::default();
         self.preview_origin = None;
         self.clipboard = None;
         self.selected_roots.clear();
@@ -187,6 +191,7 @@ impl SceneEditor {
         self.dragging = false;
         let origin = (document.root().to_owned(), document.file.clone());
         if self.preview_origin.as_ref() != Some(&origin) {
+            self.overlays = Default::default();
             self.uv_editor = Default::default();
             self.source_editor = Default::default();
             self.window_editor = Default::default();
@@ -320,6 +325,18 @@ impl SceneEditor {
                     );
                 }
             });
+            if !destination
+                && !self.preview
+                && self
+                    .overlays
+                    .edit(ui, document.root(), &scene, &mut value, status)
+            {
+                match serde_json::to_string_pretty(&value) {
+                    Ok(text) => document.text = text,
+                    Err(error) => *status = error.to_string(),
+                }
+                return;
+            }
             if self.audio_open
                 && let Ok(layout) = scene.layout()
             {
@@ -384,6 +401,7 @@ impl SceneEditor {
             || self.root != document.root()
             || refresh;
         if refresh {
+            self.overlays = Default::default();
             scene::clear_image_cache();
             self.audio.clear_cache();
             crate::animation_view::clear_asset_names();
@@ -419,6 +437,17 @@ impl SceneEditor {
             self.preview_groups.clear();
             self.pointer.cancel();
             self.revision = self.revision.wrapping_add(1);
+        }
+        if preview_changed || entering_scene {
+            self.overlays.reset(ui.ctx());
+        }
+        if self.overlay_pass.is_none()
+            && self.preview
+            && let Err(error) = self.overlays.sync(ui.ctx(), document.root(), &scene)
+        {
+            ui.colored_label(egui::Color32::LIGHT_RED, &error);
+            *status = error;
+            return;
         }
         let graph = scene.visibility_graph(&prepared.layout).ok();
         let active_on = if self.preview {
@@ -618,7 +647,11 @@ impl SceneEditor {
             (ui.available_height() * 0.57).max(100.0)
         };
         let size = egui::vec2(ui.available_width().max(1.0), canvas_height);
-        let (response, painter) = ui.allocate_painter(size, egui::Sense::click_and_drag());
+        let (response, painter) = if let Some(pass) = &self.overlay_pass {
+            (pass.response.clone(), ui.painter_at(pass.response.rect))
+        } else {
+            ui.allocate_painter(size, egui::Sense::click_and_drag())
+        };
         self.workspace_id = Some(response.id);
         if response.clicked() || response.secondary_clicked() || response.drag_started() {
             response.request_focus();
@@ -626,7 +659,10 @@ impl SceneEditor {
         if !self.preview && response.has_focus() {
             shortcuts::lock_arrow_focus(ui.ctx(), response.id);
         }
-        let dimensions = [f64::from(size.x), f64::from(size.y)];
+        let dimensions = [
+            f64::from(response.rect.width()),
+            f64::from(response.rect.height()),
+        ];
         let Some(mut view) = Viewport::show_all(dimensions, [0.0; 4]) else {
             return;
         };
@@ -655,19 +691,82 @@ impl SceneEditor {
                 .map(|(name, shown)| (name.as_str(), *shown))
                 .collect()
         };
-        if self.scroll.update(
-            ui,
-            &response,
-            view,
-            scroll::ScrollFrame {
-                value: &value,
-                prepared: &prepared,
-                assets: &assets,
-                visible: visible_groups,
-                preview: self.preview,
-            },
-        ) {
+        let mut overlay_batches = Vec::new();
+        let mut input_allowed = true;
+        if self.preview {
+            if let Some(pass) = &mut self.overlay_pass {
+                let position = ui
+                    .input(|input| input.pointer.interact_pos())
+                    .filter(|point| response.rect.contains(*point));
+                let positions = self
+                    .scroll
+                    .positions
+                    .iter()
+                    .map(|(name, position)| (name.as_str(), *position))
+                    .collect();
+                let frame = prepared.frame(
+                    &assets,
+                    &FrameState {
+                        visible: &visible,
+                        scroll_positions: &positions,
+                        pressed: pressed.as_ref(),
+                    },
+                );
+                let hit = position.is_some_and(|point| {
+                    let local = point - response.rect.min;
+                    let point = [f64::from(local.x), f64::from(local.y)];
+                    !frame.hits(view, point).is_empty()
+                        || scene
+                            .assets
+                            .background
+                            .get("main")
+                            .is_some_and(|record| record.get("button").is_some())
+                            && view
+                                .surface_clip(None)
+                                .is_some_and(|rect| rect.contains(point))
+                        || scene_logic::scroll::last_scroll_target(
+                            view,
+                            point,
+                            prepared
+                                .scroll_groups
+                                .iter()
+                                .filter(|(name, _)| visible_groups.get(*name) == Some(&true))
+                                .map(|(name, group)| (*name, group.viewport)),
+                        )
+                        .is_some()
+                });
+                pass.claimed = pass.allowed
+                    && (hit || self.pointer.active_press().is_some() || self.scroll.is_dragging());
+                input_allowed = pass.allowed;
+            } else {
+                let rendered = self
+                    .overlays
+                    .render(ui, &response, status, &self.preview_condition);
+                overlay_batches = rendered.batches;
+                input_allowed = !rendered.claimed;
+                if let Some(next) = rendered.transition {
+                    self.pending_scene = Some(next);
+                }
+            }
+        }
+        if input_allowed
+            && self.scroll.update(
+                ui,
+                &response,
+                view,
+                scroll::ScrollFrame {
+                    value: &value,
+                    prepared: &prepared,
+                    assets: &assets,
+                    visible: visible_groups,
+                    preview: self.preview,
+                },
+            )
+        {
             self.pointer.cancel();
+        }
+        if !input_allowed {
+            self.scroll.cancel_drag();
         }
         let positions = self
             .scroll
@@ -683,82 +782,48 @@ impl SceneEditor {
                 pressed: pressed.as_ref(),
             },
         );
-        painter.rect_filled(response.rect, 0.0, egui::Color32::BLACK);
         let plans = frame.draw_with_resources(view, surface, &labels, &animation_parts);
-        if plans.iter().any(|(_, plan)| {
-            plan.quads
-                .iter()
-                .any(|quad| quad.blend != scene_logic::animation::DEFAULT_BLEND)
-        }) {
-            let pixels: BTreeMap<_, _> = selected_assets
-                .values()
-                .flat_map(|(image, _, _)| {
-                    image
-                        .patches
-                        .iter()
-                        .map(|patch| (patch.texture, &image.pixels))
-                })
-                .chain(self.labels.values().flatten().filter_map(|label| {
-                    label
-                        .as_ref()
-                        .map(|(frame, _, pixels)| (frame.texture, pixels))
-                }))
-                .chain(
-                    self.animations
-                        .values()
-                        .flat_map(|(_, animation)| animation.gpu_pixels()),
-                )
-                .collect();
-            match self.gpu_texture.draw(
+        let pixels = selected_assets
+            .values()
+            .flat_map(|(image, _, _)| {
+                image
+                    .patches
+                    .iter()
+                    .map(|patch| (patch.texture, image.pixels.clone()))
+            })
+            .chain(self.labels.values().flatten().filter_map(|label| {
+                label
+                    .as_ref()
+                    .map(|(frame, _, pixels)| (frame.texture, pixels.clone()))
+            }))
+            .chain(self.animations.values().flat_map(|(_, animation)| {
+                animation
+                    .gpu_pixels()
+                    .map(|(id, pixels)| (id, pixels.clone()))
+            }))
+            .collect();
+        let batch = overlays::DrawBatch {
+            plans: plans
+                .into_iter()
+                .map(|(reference, plan)| (reference.clone(), plan))
+                .collect(),
+            textures,
+            pixels,
+        };
+        if let Some(pass) = &mut self.overlay_pass {
+            pass.batch = Some(batch);
+        } else {
+            painter.rect_filled(response.rect, 0.0, egui::Color32::BLACK);
+            overlay_batches.insert(0, batch);
+            if let Err(error) = overlays::draw_batches(
                 &painter,
                 response.rect,
                 surface,
-                &plans,
-                &pixels,
+                overlay_batches,
+                &mut self.gpu_texture,
                 &mut self.gpu,
             ) {
-                Ok(_) => {}
-                Err(error) => *status = error,
-            }
-        } else {
-            for (_, plan) in plans {
-                let [x, y, w, h] = plan.scissor;
-                let ratio = f64::from(ui.ctx().pixels_per_point());
-                let clip = egui::Rect::from_min_size(
-                    response.rect.min
-                        + egui::vec2(
-                            (x / ratio) as f32,
-                            ((f64::from(surface.framebuffer[1]) - y - h) / ratio) as f32,
-                        ),
-                    egui::vec2((w / ratio) as f32, (h / ratio) as f32),
-                );
-                let painter = painter.with_clip_rect(clip.intersect(response.rect));
-                for quad in plan.quads {
-                    let Some(texture) = textures.get(&quad.texture) else {
-                        continue;
-                    };
-                    let mut mesh = egui::Mesh::with_texture(*texture);
-                    for [x, y, u, v] in quad.vertices {
-                        // Invert the renderer's normalized clip projection to egui surface coordinates.
-                        let pos = response.rect.min
-                            + egui::vec2(
-                                ((x + 1.0) * dimensions[0] / 2.0) as f32,
-                                ((1.0 - y) * dimensions[1] / 2.0) as f32,
-                            );
-                        mesh.vertices.push(egui::epaint::Vertex {
-                            pos,
-                            uv: egui::pos2(u as f32, v as f32),
-                            color: egui::Color32::from_rgba_unmultiplied(
-                                (quad.tint[0] * 255.0).round() as u8,
-                                (quad.tint[1] * 255.0).round() as u8,
-                                (quad.tint[2] * 255.0).round() as u8,
-                                (quad.tint[3] * 255.0).round() as u8,
-                            ),
-                        });
-                    }
-                    mesh.indices.extend(0..6);
-                    painter.add(egui::Shape::mesh(mesh));
-                }
+                *status = error;
             }
         }
         if self.preview {
@@ -767,7 +832,9 @@ impl SceneEditor {
                     scene_instance: 1,
                     layout_revision: self.revision,
                 };
-                let point = ui.input(|input| input.pointer.interact_pos());
+                let point = input_allowed
+                    .then(|| ui.input(|input| input.pointer.interact_pos()))
+                    .flatten();
                 let hits = point
                     .filter(|point| response.rect.contains(*point))
                     .map(|point| {
@@ -823,7 +890,10 @@ impl SceneEditor {
                             None
                         }
                     });
-                if response.hovered() && ui.input(|input| input.pointer.primary_pressed()) {
+                if input_allowed
+                    && response.hovered()
+                    && ui.input(|input| input.pointer.primary_pressed())
+                {
                     self.pointer.press(
                         context,
                         0,
@@ -1818,6 +1888,7 @@ impl SceneEditor {
                 self.preview_groups.clear();
                 self.pointer.cancel();
                 self.preview_scroll = Default::default();
+                self.overlays.reset(ui.ctx());
             }
         });
         let preview_width = right.available_width().max(1.0);
