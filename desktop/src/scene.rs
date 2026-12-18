@@ -203,8 +203,24 @@ fn atlas(
         .frames
         .as_ref()
         .ok_or_else(|| format!("{}: particle plist has no sprite frames", source.relative()))?;
-    let texture =
-        plist_texture(&atlas.plist, source, storage, None, None).map_err(|e| format!("{e:?}"))?;
+    let page = match atlas.plist.as_ref() {
+        scene_logic::plist::Value::Object(fields) => fields.get("frames").and_then(|frames| {
+            let mut pages = scene_logic::atlas::atlas_page_names(frames);
+            let first = pages.next()?;
+            let group = sprite.split_once('/').map(|(group, _)| group);
+            if group == Some(first) || pages.any(|name| Some(name) == group) {
+                group
+            } else if scene_logic::atlas::atlas_page_names(frames).count() == 1 {
+                Some(first)
+            } else {
+                None
+            }
+        }),
+        _ => None,
+    };
+    let page_stem = page.and_then(|name| name.rsplit_once('.').map(|(stem, _)| stem));
+    let texture = plist_texture(&atlas.plist, source, storage, None, page_stem)
+        .map_err(|e| format!("{}: {e:?}", source.relative()))?;
     let image = match texture {
         AtlasTexture::Embedded(bytes) => {
             cached_image(root, source.relative(), || decode(root, &bytes))?

@@ -14,6 +14,7 @@ pub struct AtlasView {
     frames: Vec<String>,
     filter: String,
     selected: String,
+    pending_frame: Option<String>,
     pixels: Option<scene::Pixels>,
     texture: Option<egui::TextureHandle>,
     motions: Vec<(String, String)>,
@@ -113,6 +114,7 @@ impl AtlasView {
                 plist::Kind::Unsupported => return Err(format!("{file}: 未対応のplist構造です")),
             }
         }
+        self.pending_frame = frames.first().cloned();
         self.frames = frames;
         self.motions = motions;
         self.selected_motion = 0;
@@ -156,7 +158,7 @@ impl AtlasView {
             return;
         }
         ui.text_edit_singleline(&mut self.filter);
-        let mut chosen = None;
+        let mut chosen = self.pending_frame.take();
         egui::ScrollArea::vertical()
             .max_height(160.0)
             .show(ui, |ui| {
@@ -286,4 +288,43 @@ fn export(root: &Path, label: &str, pixels: &scene::Pixels) -> Result<String, St
         return Ok(file);
     }
     Err("No free export filename".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn opening_atlas_displays_first_sprite_using_page_texture() {
+        let root = std::env::temp_dir().join(format!("tools-viewer-page-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("assets")).unwrap();
+        let (_, png) = tools_platform::invoke(
+            &serde_json::json!({"root":root,"operation":"image_encode","dimensions":[4,4]}),
+            &[255u8; 64][..],
+        )
+        .unwrap();
+        std::fs::write(root.join("assets/page.png"), png).unwrap();
+        std::fs::write(root.join("assets/atlas.plist"), r#"<plist><dict><key>frames</key><dict><key>page.png</key><dict><key>body.png</key><dict><key>frame</key><string>{{0,0},{4,4}}</string></dict></dict></dict></dict></plist>"#).unwrap();
+        let mut viewer = AtlasView::default();
+        viewer.open(&root, "assets/atlas.plist").unwrap();
+        let mut status = String::new();
+        let ctx = egui::Context::default();
+        let output = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(800.0, 600.0),
+                )),
+                ..Default::default()
+            },
+            |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| viewer.show(ui, &root, &mut status));
+            },
+        );
+        assert!(status.is_empty(), "{status}");
+        let texture = viewer.texture.as_ref().unwrap().id();
+        assert!(ctx.tessellate(output.shapes, output.pixels_per_point).iter().any(|shape| matches!(&shape.primitive, egui::epaint::Primitive::Mesh(mesh) if mesh.texture_id == texture)));
+        assert_eq!(viewer.pixels.as_ref().unwrap().rgba.as_ref(), &[255u8; 64]);
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }
