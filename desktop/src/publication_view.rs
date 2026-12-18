@@ -2,10 +2,40 @@ use eframe::egui;
 use std::{path::Path, sync::mpsc, time::Duration};
 use tools_core::public_data::Options;
 
-#[derive(Default)]
 pub struct PublicationPanel {
     options: Options,
     pending: Option<mpsc::Receiver<Result<usize, String>>>,
+    filename: String,
+}
+
+impl Default for PublicationPanel {
+    fn default() -> Self {
+        Self {
+            options: Default::default(),
+            pending: None,
+            filename: "game_data.zip".into(),
+        }
+    }
+}
+
+fn export_destination(root: &Path, name: &str) -> Result<std::path::PathBuf, String> {
+    let stem = name
+        .strip_suffix(".zip")
+        .ok_or("ZIP名を指定してください。")?;
+    if stem.is_empty()
+        || stem.len() > 80
+        || !stem.as_bytes()[0].is_ascii_alphanumeric()
+        || !stem
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+    {
+        return Err("出力ファイル名は半角英数字・_・-のZIP名を指定してください。".into());
+    }
+    let destination = tools_platform::path::resolve(root, &format!("exports/{name}"), false)
+        .map_err(|error| error.to_string())?;
+    std::fs::create_dir_all(destination.parent().ok_or("Missing export directory")?)
+        .map_err(|error| error.to_string())?;
+    Ok(destination)
 }
 
 impl PublicationPanel {
@@ -41,15 +71,22 @@ impl PublicationPanel {
                     &mut self.options.include_dictionaries,
                     "アセット辞書を含める",
                 );
+                ui.horizontal(|ui| {
+                    ui.label("exports/");
+                    ui.text_edit_singleline(&mut self.filename);
+                });
                 if ui
                     .add_enabled(root.is_some() && clean, egui::Button::new("新規ZIPへ出力"))
                     .clicked()
                     && let Some(root) = root
-                    && let Some(destination) = rfd::FileDialog::new()
-                        .add_filter("ZIP", &["zip"])
-                        .set_file_name("game_assets.zip")
-                        .save_file()
                 {
+                    let destination = match export_destination(root, self.filename.trim()) {
+                        Ok(destination) => destination,
+                        Err(error) => {
+                            *status = error;
+                            return;
+                        }
+                    };
                     let root = root.to_owned();
                     let options = Options {
                         include_quests: self.options.include_quests,
