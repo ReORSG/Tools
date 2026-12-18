@@ -69,7 +69,7 @@ def test_atomic_write_failure_keeps_original_bytes_and_removes_temp(tmp_path, mo
     assert target.read_bytes() == original
     assert not list(target.parent.glob('.old.json.*.tmp'))
     backups = list(target.parent.glob('old.json.*.bak'))
-    assert len(backups) == 1 and backups[0].read_bytes() == original
+    assert not backups
 
 
 @pytest.mark.integration

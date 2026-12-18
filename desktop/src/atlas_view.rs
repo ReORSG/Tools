@@ -275,7 +275,6 @@ fn export(root: &Path, label: &str, pixels: &scene::Pixels) -> Result<String, St
         {
             continue;
         }
-        let stamp = tools_desktop::backup_stamp()?;
         write::atomic_write(
             root,
             &file,
@@ -283,7 +282,6 @@ fn export(root: &Path, label: &str, pixels: &scene::Pixels) -> Result<String, St
             write::WritePolicy::Authored {
                 expected: None,
                 overwrite: false,
-                stamp: &stamp,
             },
         )
         .map_err(|e| e.to_string())?;

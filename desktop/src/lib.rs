@@ -479,7 +479,6 @@ impl Document {
                 write::WritePolicy::Authored {
                     expected: self.hash.as_deref(),
                     overwrite: self.hash.is_some(),
-                    stamp,
                 },
             )
         }

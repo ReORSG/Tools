@@ -148,6 +148,6 @@ def test_skill_editor_api_opens_export_and_saves_eight_columns_with_backup(tmp_p
         assert saved['ok'], saved
         reread = list(csv.reader(io.StringIO(target.read_text(encoding='utf-8'))))
         assert reread == [list(EXTRA_COLUMNS['skill']), original_row]
-        assert (tmp_path / saved['data']['backup']).read_bytes() == original
+        assert saved['data']['backup'] is None
     finally:
         bridge._close()

@@ -168,7 +168,6 @@ pub enum WritePolicy<'a> {
     Authored {
         expected: Option<&'a str>,
         overwrite: bool,
-        stamp: &'a str,
     },
     Recovery,
 }
@@ -261,18 +260,6 @@ pub fn atomic_write(
             "外部で変更されたファイルです。再読込後に保存してください。",
         ));
     }
-    let backup_path = match policy {
-        WritePolicy::Authored { stamp, .. } => old
-            .as_ref()
-            .map(|bytes| backup(parent, &target, stamp, bytes))
-            .transpose()?,
-        WritePolicy::Recovery => None,
-    };
-    if existing(&root, path)? != old {
-        return Err(invalid(
-            "外部で変更されたファイルです。再読込後に保存してください。",
-        ));
-    }
     if old.is_some() {
         fs::rename(&temporary.0, &target)?;
     } else {
@@ -282,7 +269,7 @@ pub fn atomic_write(
     #[cfg(unix)]
     File::open(parent)?.sync_all()?;
     Ok(
-        json!({"path":path,"sha256":digest(content),"backup":backup_path.map(|path| relative(&root,&path)).transpose()?}),
+        json!({"path":path,"sha256":digest(content),"backup":null}),
     )
 }
 

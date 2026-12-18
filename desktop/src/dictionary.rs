@@ -109,7 +109,7 @@ pub fn preview(root: &Path) -> Result<Preview, String> {
     })
 }
 
-pub fn generate(root: &Path, previous: &Preview, stamp: &str) -> Result<(), String> {
+pub fn generate(root: &Path, previous: &Preview, _stamp: &str) -> Result<(), String> {
     let current = preview(root)?;
     if current.outputs != previous.outputs || current.expected != previous.expected {
         return Err("Asset or dictionary contents changed; scan again".into());
@@ -126,7 +126,6 @@ pub fn generate(root: &Path, previous: &Preview, stamp: &str) -> Result<(), Stri
             write::WritePolicy::Authored {
                 expected,
                 overwrite: expected.is_some(),
-                stamp,
             },
         )
         .map_err(|e| e.to_string())?;

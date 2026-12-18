@@ -93,7 +93,7 @@ def test_dictionary_generate_backup_and_unchanged(workspace):
     })
     assert saved['ok']
     backup = saved['data']['written'][0]['backup']
-    assert backup and (root / backup).read_bytes() == before_data
+    assert backup is None
 
 
 @pytest.mark.unit

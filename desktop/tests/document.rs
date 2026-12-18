@@ -21,10 +21,7 @@ fn editor_save_validates_and_preserves_external_changes() {
     document.validate().unwrap();
     document.save("20261218_130000").unwrap();
     assert!(!document.dirty());
-    assert_eq!(
-        fs::read_to_string(folder.join("formation.csv.20261218_130000.00.bak")).unwrap(),
-        original
-    );
+    assert!(!folder.join("formation.csv.20261218_130000.00.bak").exists());
     document.text = document.text.replace("Changed", "Later");
     fs::write(root.join(file), "external").unwrap();
     assert!(document.save("20261218_130001").is_err());

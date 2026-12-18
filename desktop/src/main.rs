@@ -689,18 +689,7 @@ impl App {
                             }
                         });
                 }
-                if save_requested
-                    && document.dirty()
-                    && document.writable()
-                    && rfd::MessageDialog::new()
-                        .set_title("ファイルの保存")
-                        .set_description(
-                            "選択中のファイルを上書きしますか？ バックアップが保存されます。",
-                        )
-                        .set_buttons(rfd::MessageButtons::YesNo)
-                        .show()
-                        == rfd::MessageDialogResult::Yes
-                {
+                if save_requested && document.dirty() && document.writable() {
                     match tools_desktop::backup_stamp().and_then(|stamp| document.save(&stamp)) {
                         Ok(()) => {
                             self.status = "保存しました".into();

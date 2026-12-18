@@ -49,7 +49,6 @@ impl EffectsEditor {
         let content = plan["content"]
             .as_str()
             .ok_or("Missing effect dictionary output")?;
-        let stamp = tools_desktop::backup_stamp()?;
         write::atomic_write(
             doc.root(),
             FILE,
@@ -57,7 +56,6 @@ impl EffectsEditor {
             write::WritePolicy::Authored {
                 expected: self.expected.as_str(),
                 overwrite: self.expected.is_string(),
-                stamp: &stamp,
             },
         )
         .map_err(|e| e.to_string())?;
@@ -82,12 +80,6 @@ impl EffectsEditor {
                 if ui
                     .add_enabled(self.dirty(), egui::Button::new("Save effect dictionary"))
                     .clicked()
-                    && rfd::MessageDialog::new()
-                        .set_title("Save effect dictionary")
-                        .set_description("Update the validated local effect dictionary?")
-                        .set_buttons(rfd::MessageButtons::YesNo)
-                        .show()
-                        == rfd::MessageDialogResult::Yes
                 {
                     *status = self
                         .save(doc, kind)

@@ -110,17 +110,6 @@ fn export(root: &std::path::Path, project: &Value) -> Result<String, String> {
     } else {
         None
     };
-    if expected.is_some()
-        && rfd::MessageDialog::new()
-            .set_title("Overwrite motion library")
-            .set_description("Replace the existing output? A backup will be retained.")
-            .set_buttons(rfd::MessageButtons::YesNo)
-            .show()
-            != rfd::MessageDialogResult::Yes
-    {
-        return Ok("Export canceled".into());
-    }
-    let stamp = tools_desktop::backup_stamp()?;
     write::atomic_write(
         root,
         file,
@@ -128,7 +117,6 @@ fn export(root: &std::path::Path, project: &Value) -> Result<String, String> {
         write::WritePolicy::Authored {
             expected: expected.as_deref(),
             overwrite: expected.is_some(),
-            stamp: &stamp,
         },
     )
     .map_err(|e| e.to_string())?;

@@ -51,8 +51,7 @@ def test_csv_format_round_trip_with_exact_14_integer_columns(app):
     modified[0][11:] = [17, 18, 19]
     result = _unwrap(bridge.request('/api/character-master/save', {
         'path':'out/data/character/char.csv','rows':modified,'expected_sha256':doc['sha256']}))
-    assert result['backup']
-    assert (root/result['backup']).is_file()
+    assert result['backup'] is None
     assert _unwrap(bridge.request('/api/character-master/open',{'path':'out/data/character/char.csv'}))['rows']==modified
     saved = (root/'out/data/character/char.csv').read_text(encoding='utf-8').splitlines()
     assert saved[0] == ','.join(COLUMNS)

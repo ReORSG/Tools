@@ -72,7 +72,7 @@ def test_write_and_backup_conflict(native):
         atomic_write(root, 'out/test.json', b'two', overwrite=True, expected_hash='bad')
     next_result = atomic_write(root, 'out/test.json', b'two', overwrite=True,
                                expected_hash=result['sha256'])
-    assert (root / next_result['backup']).read_bytes() == b'one'
+    assert next_result['backup'] is None
     assert (root / 'out/test.json').read_bytes() == b'two'
 
 
@@ -92,7 +92,7 @@ def test_quest_open_validate_save_and_backup(native):
         'tool': 'quest', 'path': filename, 'data': doc,
         'overwrite': True, 'expected_sha256': opened['data']['sha256'],
     })
-    assert saved['ok'] and saved['data']['backup']
+    assert saved['ok'] and saved['data']['backup'] is None
     assert json.loads((root / filename).read_text())['wave1']['placement']['slots']['1']['id'] == 9010
     raw_json = (root / filename).read_bytes()
     assert raw_json == json.dumps(json.loads(raw_json), ensure_ascii=False, separators=(',', ':')).encode('utf-8')

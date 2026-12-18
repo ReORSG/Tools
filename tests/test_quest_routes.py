@@ -106,7 +106,7 @@ def test_save_validation_conflicts_and_renumber_guard(tmp_path):
         data['scene_sha256']=storage.sha256(source.read_bytes());data['rows']=[['c',110001]]
         result=bridge.request('/api/quest-routes/save',data)
         assert result['ok'],result
-        assert (tmp_path/result['data']['backup']).read_bytes()==b'{"a":11101,"b":11101}'
+        assert result['data']['backup'] is None
         assert target.read_bytes()==b'{"c":110001}'
         index=quest_index.quest_index(tmp_path)
         assert index['reorder_locked']

@@ -61,7 +61,6 @@ fn save(root: &Path, request: &Value) -> Result<Value, String> {
     let plan = quest_presets::change(raw.as_deref(), request)?;
     validate_paths(root, &plan)?;
     let expected = plan["expected_sha256"].as_str();
-    let stamp = tools_desktop::backup_stamp()?;
     write::atomic_write(
         root,
         FILE,
@@ -72,7 +71,6 @@ fn save(root: &Path, request: &Value) -> Result<Value, String> {
         write::WritePolicy::Authored {
             expected,
             overwrite: expected.is_some(),
-            stamp: &stamp,
         },
     )
     .map_err(|error| error.to_string())?;

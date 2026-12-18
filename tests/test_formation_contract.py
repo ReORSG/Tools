@@ -71,9 +71,7 @@ def test_formation_backup_and_concurrent_edit_detection(tmp_path):
             'expected_sha256': prior_sha, 'overwrite': True,
         })
         assert response['ok'], response
-        backup = tmp_path / response['data']['backup']
-        assert backup.is_file()
-        assert b'\xef\xbb\xbf' in backup.read_bytes()
+        assert response['data']['backup'] is None
         refused = bridge.request('/api/document/save', {
             'tool': 'formation', 'path': FORMATION_CSV_PATH, 'csv': CSV,
             'expected_sha256': prior_sha, 'overwrite': True,

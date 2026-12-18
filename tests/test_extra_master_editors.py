@@ -81,7 +81,7 @@ def test_edit_save_reload_and_backup_preserves_source(kind, service):
  modified = [list(VALID[kind])]
  modified[0][1] = '修正名,\n改行'
  result = request(bridge, 'save', kind=kind, path=rel, rows=modified, expected_sha256=doc['sha256'])
- assert result['backup'] and (root/result['backup']).read_bytes() == csv_bytes(kind, [VALID[kind]])
+ assert result['backup'] is None
  assert request(bridge, 'open', kind=kind, path=rel)['rows'] == modified
  assert not bridge.request('/api/master-csv/save', dict(kind=kind, path=rel, rows=modified, expected_sha256=initial['sha256']))['ok']
  assert parse_csv(kind, (root/rel).read_bytes()) == modified
@@ -316,7 +316,7 @@ def test_offline_item_is_fixed_path_and_independent_of_effect_dictionary(service
      'rows':doc['rows'], 'expected_sha256':doc['sha256']})['ok']
  assert source.read_bytes() == before
  saved = request(bridge, 'save', kind=kind, path=OFFLINE_ITEM_PATH, rows=[row], expected_sha256=doc['sha256'])
- assert (root/saved['backup']).read_bytes() == before
+ assert saved['backup'] is None
  assert request(bridge, 'files', kind=kind)['files'] == [{'path':OFFLINE_ITEM_PATH}]
  assert request(bridge, 'open', kind=kind, path=OFFLINE_ITEM_PATH)['rows'] == [row]
  for relative in other_paths:

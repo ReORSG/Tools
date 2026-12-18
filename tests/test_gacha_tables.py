@@ -140,8 +140,7 @@ def test_edit_creates_backup_and_detects_external_conflict(tmp_path):
     altered = table()
     altered['R'] = list(reversed(altered['R']))
     update = save_table(tmp_path, request(master, original=first['sha256'], data=altered))
-    assert update['backup']
-    assert (tmp_path / update['backup']).is_file()
+    assert update['backup'] is None
     assert json.loads((tmp_path / first['path']).read_text(encoding='utf-8')) == altered
     with pytest.raises(ValueError, match='外部で変更された|上書き'):
         save_table(tmp_path, request(master, original=first['sha256']))

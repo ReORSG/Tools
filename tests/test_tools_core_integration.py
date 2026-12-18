@@ -35,7 +35,7 @@ class EffectDictionaryIntegration(unittest.TestCase):
                 dictionary.save(root, 'ability', [rule, rule], saved['sha256'])
             self.assertEqual((root / dictionary.FILE).read_bytes(), original)
             updated = dictionary.save(root, 'ability', [], saved['sha256'])
-            self.assertEqual((root / updated['backup']).read_bytes(), original)
+            self.assertIsNone(updated['backup'])
             self.assertEqual(dictionary.inspect(root, 'ability')['rules'], [])
             self.assertEqual(json.loads(original)['rules']['ability'], [rule])
 
@@ -60,7 +60,7 @@ class QuestPresetIntegration(unittest.TestCase):
             updated = presets.change(root, {**request, 'action': 'update', 'new_name': '更新',
                                              'expected_sha256': saved['sha256']})
             self.assertEqual(updated['presets'][0]['name'], '更新')
-            self.assertEqual((root / updated['backup']).read_bytes(), original)
+            self.assertIsNone(updated['backup'])
             removed = presets.change(root, {'action': 'delete', 'name': '更新',
                                               'expected_sha256': updated['sha256']})
             self.assertEqual(removed['presets'], [])
@@ -362,7 +362,7 @@ class StoragePlatformIntegration(unittest.TestCase):
                 results = list(executor.map(save, [b'first', b'second']))
             succeeded = [result for result in results if result is not None]
             self.assertEqual(len(succeeded), 1)
-            self.assertEqual((root / succeeded[0]['backup']).read_bytes(), original)
+            self.assertIsNone(succeeded[0]['backup'])
             self.assertIn(read_bytes(root, relative), (b'first', b'second'))
             with self.assertRaises(StorageError):
                 read_bytes(root, relative, 1)

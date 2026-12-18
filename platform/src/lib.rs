@@ -100,7 +100,6 @@ pub fn invoke(request: &Value, input: impl Read) -> io::Result<(Value, Vec<u8>)>
                 write::WritePolicy::Authored {
                     expected: request["expected_hash"].as_str(),
                     overwrite: request["overwrite"].as_bool().unwrap_or(false),
-                    stamp: text(request, "stamp")?,
                 }
             } else {
                 write::WritePolicy::Recovery

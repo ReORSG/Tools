@@ -162,7 +162,7 @@ def test_conflict_backup_and_independent_kind_changes(tmp_path):
         obsolete=b.request('/api/master-effects/save',{'kind':'skill','rules':[rule('skill')],'expected_sha256':None})
         assert not obsolete['ok'] and '更新' in obsolete['detail']
         second=invoke(b,'/api/master-effects/save',{'kind':'skill','rules':[rule('skill')],'expected_sha256':first['sha256']})
-        assert second['backup'] and (tmp_path/second['backup']).exists()
+        assert second['backup'] is None
         original=invoke(b,'/api/master-effects/open',{'kind':'ability'})
         assert original['rules'] == [rule('ability')]
         assert invoke(b,'/api/master-effects/open',{'kind':'skill'})['rules'] == [rule('skill')]

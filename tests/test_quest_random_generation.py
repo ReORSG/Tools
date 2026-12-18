@@ -339,7 +339,7 @@ def test_random_presets_persist_validate_and_protect_external_changes(tmp_path):
             assert not change('add', '不正', first['sha256'], conditions=invalid)['ok']
         assert path.read_bytes() == original
         second = response_ok(change('add', '上級', first['sha256'], conditions={**conditions, 'wave_count': 7}))
-        assert (tmp_path/second['backup']).read_bytes() == original
+        assert second['backup'] is None
         assert not change('delete', '初級', first['sha256'])['ok']
         # A valid preset may reference assets not yet installed; generation must still refuse them.
         assert not service.request('/api/quest/random/preview', {**conditions, 'seed': 1, 'quest_count': 1})['ok']
@@ -357,7 +357,7 @@ def test_random_presets_persist_validate_and_protect_external_changes(tmp_path):
         assert path.read_bytes() == before_rename
         renamed = response_ok(change('update', '初級', updated['sha256'], new_name='初級・改', conditions=updated['presets'][0]['conditions']))
         assert [row['name'] for row in renamed['presets']] == ['初級・改', '上級']
-        assert (tmp_path/renamed['backup']).read_bytes() == before_rename
+        assert renamed['backup'] is None
         assert not change('update', '初級', renamed['sha256'], conditions=conditions)['ok']
         deleted = response_ok(change('delete', '上級', renamed['sha256']))
         assert [row['name'] for row in deleted['presets']] == ['初級・改']
