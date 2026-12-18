@@ -1,0 +1,456 @@
+use super::*;
+use scene_logic::{asset::PathUse, edit::Kind, uv::TextureSize};
+use serde_json::json;
+
+#[derive(Default)]
+pub(super) struct SourceEditor {
+    requested: bool,
+    draft: Option<Draft>,
+    picker: material_picker::MaterialPicker,
+    uv: uv_editor::UvEditor,
+}
+
+struct Draft {
+    reference: AssetRef,
+    value: Value,
+    slot: String,
+    legacy_both: bool,
+    rendered: Option<Value>,
+    previews: Vec<egui::TextureHandle>,
+    error: String,
+}
+
+impl SourceEditor {
+    pub(super) fn request_open(&mut self) {
+        self.requested = true;
+    }
+    pub(super) fn active(&self) -> bool {
+        self.requested || self.draft.is_some()
+    }
+
+    pub(super) fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        root: &std::path::Path,
+        reference: &AssetRef,
+        record: &mut Value,
+        status: &mut String,
+    ) -> bool {
+        let kind = reference.parts().0;
+        if !matches!(
+            kind,
+            Kind::Image | Kind::Button | Kind::Toggle | Kind::Window
+        ) {
+            return false;
+        }
+        if std::mem::take(&mut self.requested) || ui.button("素材・UVを編集").clicked() {
+            let mut slots = Vec::new();
+            material_picker::source_slots(record, "", &mut slots);
+            let Some(slot) = slots.into_iter().next() else {
+                *status = "素材が未設定です。".into();
+                return false;
+            };
+            self.draft = Some(Draft {
+                reference: reference.clone(),
+                value: record.clone(),
+                slot,
+                legacy_both: ["idle", "on push"]
+                    .iter()
+                    .any(|state| record["state"][*state]["edge_layout"]["mode"] == "both"),
+                rendered: None,
+                previews: Vec::new(),
+                error: String::new(),
+            });
+            self.picker.close();
+            self.uv = Default::default();
+        }
+        let Some(draft) = self.draft.as_mut() else {
+            return false;
+        };
+        if draft.reference != *reference {
+            self.draft = None;
+            self.picker.close();
+            self.uv = Default::default();
+            return false;
+        }
+        let response =
+            egui::Modal::new(egui::Id::new("scene-source-editor")).show(ui.ctx(), |ui| {
+                ui.heading(if kind == Kind::Button {
+                    "ボタンの画像設定"
+                } else {
+                    "素材・UVを編集"
+                });
+                if kind == Kind::Button {
+                    draft.button_fields(ui, root);
+                }
+                draft.select_slot(ui);
+                if let Some(slot) = draft.value.pointer_mut(&draft.slot) {
+                    let current = slot["file"]
+                        .as_str()
+                        .or_else(|| slot["source"]["plist"].as_str())
+                        .unwrap_or_default();
+                    if ui.button("素材を選択").clicked() {
+                        self.picker.begin(root, kind, current);
+                    }
+                    ui.label(current);
+                    if let Some(choice) = self.picker.show(ui, root)
+                        && let Err(error) = material_picker::replace_slot(slot, kind, &choice)
+                    {
+                        draft.error = error;
+                    }
+                    self.uv.show(ui, root, slot, true, status);
+                }
+                if matches!(kind, Kind::Button | Kind::Toggle)
+                    && ui.button("現在のUV範囲を他の状態へコピー").clicked()
+                {
+                    draft.copy_uv();
+                }
+                draft.update_preview(ui.ctx(), root, kind);
+                ui.horizontal(|ui| {
+                    for (index, texture) in draft.previews.iter().enumerate() {
+                        ui.vertical(|ui| {
+                            if matches!(kind, Kind::Button | Kind::Toggle) {
+                                ui.label(if index == 0 {
+                                    "通常・OFF"
+                                } else {
+                                    "押下・ON"
+                                });
+                            }
+                            let size = texture.size();
+                            let size = egui::vec2(size[0] as f32, size[1] as f32);
+                            // Fit the preview uniformly to the available preview dimensions.
+                            let factor = (260.0 / size.x).min(170.0 / size.y).min(1.0);
+                            let press = if index == 1 {
+                                draft.value["press_scale"].as_f64().unwrap_or(1.0) as f32
+                            } else {
+                                1.0
+                            };
+                            ui.image((texture.id(), size * factor * press));
+                        });
+                    }
+                });
+                if !draft.error.is_empty() {
+                    ui.colored_label(egui::Color32::LIGHT_RED, &draft.error);
+                }
+                ui.horizontal(|ui| {
+                    (
+                        ui.add_enabled(
+                            draft.error.is_empty() && !draft.previews.is_empty(),
+                            egui::Button::new("適用"),
+                        )
+                        .clicked(),
+                        ui.button("キャンセル").clicked(),
+                    )
+                })
+                .inner
+            });
+        if response.inner.0 {
+            *record = draft.candidate(kind);
+            self.draft = None;
+            status.clear();
+            return true;
+        }
+        if response.inner.1 || response.should_close() {
+            self.draft = None;
+            self.picker.close();
+            self.uv = Default::default();
+        }
+        false
+    }
+}
+
+fn image_part(record: &Value) -> Value {
+    Value::Object(
+        ["file", "uv", "source"]
+            .into_iter()
+            .filter_map(|key| record.get(key).map(|value| (key.into(), value.clone())))
+            .collect(),
+    )
+}
+
+impl Draft {
+    fn candidate(&self, kind: Kind) -> Value {
+        let mut value = self.value.clone();
+        if kind == Kind::Button && value.get("press_scale").is_some() {
+            value["state"]["on push"] = value["state"]["idle"].clone();
+        }
+        value
+    }
+
+    fn button_fields(&mut self, ui: &mut egui::Ui, root: &std::path::Path) {
+        let mut repeat = self.value.get("repeat_width").is_some();
+        if ui
+            .checkbox(&mut repeat, "可変長（端＋中央の反復）")
+            .changed()
+        {
+            if repeat {
+                self.value["repeat_width"] = json!(240);
+                for state in ["idle", "on push"] {
+                    let part = image_part(&self.value["state"][state]);
+                    self.value["state"][state]["repeat"] = part;
+                }
+            } else {
+                self.value
+                    .as_object_mut()
+                    .unwrap()
+                    .shift_remove("repeat_width");
+                for state in ["idle", "on push"] {
+                    if let Some(fields) = self.value["state"][state].as_object_mut() {
+                        fields.shift_remove("repeat");
+                        fields.shift_remove("edge_layout");
+                    }
+                }
+            }
+        }
+        if repeat {
+            let mut width = self.value["repeat_width"].as_u64().unwrap_or(240);
+            ui.horizontal(|ui| {
+                ui.label("完成幅（px）");
+                if ui
+                    .add(egui::DragValue::new(&mut width).range(1..=8192))
+                    .changed()
+                {
+                    self.value["repeat_width"] = json!(width);
+                }
+            });
+        }
+        let mut scaled = self.value.get("press_scale").is_some();
+        if ui
+            .checkbox(&mut scaled, "押下時は通常画像を縮小する")
+            .changed()
+        {
+            if scaled {
+                self.value["press_scale"] = json!(0.9);
+            } else {
+                self.value
+                    .as_object_mut()
+                    .unwrap()
+                    .shift_remove("press_scale");
+            }
+        }
+        if scaled {
+            let mut percent = self.value["press_scale"].as_f64().unwrap_or(0.9) * 100.0;
+            ui.horizontal(|ui| {
+                ui.label("押下倍率（%）");
+                if ui
+                    .add(egui::DragValue::new(&mut percent).range(2.0..=100.0))
+                    .changed()
+                {
+                    // Authored press multiplier = percentage / 100.
+                    self.value["press_scale"] = json!(percent / 100.0);
+                }
+            });
+        } else if ui.button("通常の画像一式を押下中にコピー").clicked() {
+            self.value["state"]["on push"] = self.value["state"]["idle"].clone();
+        }
+        if repeat {
+            for state in if scaled {
+                &["idle"][..]
+            } else {
+                &["idle", "on push"][..]
+            } {
+                self.edge_fields(ui, root, state);
+            }
+        }
+    }
+
+    fn edge_fields(&mut self, ui: &mut egui::Ui, root: &std::path::Path, state: &str) {
+        let item = &mut self.value["state"][state];
+        let previous = item["edge_layout"]["mode"]
+            .as_str()
+            .unwrap_or("left")
+            .to_owned();
+        let mut mode = previous.to_owned();
+        ui.push_id(state, |ui| {
+            egui::ComboBox::from_id_salt("edge-layout")
+                .selected_text(format!("{state}: {mode}"))
+                .show_ui(ui, |ui| {
+                    for (value, label) in [
+                        ("left", "左端のみ"),
+                        ("right", "右端のみ"),
+                        ("separate", "左右別指定"),
+                        ("both", "左右一体画像"),
+                    ] {
+                        if value != "both" || self.legacy_both {
+                            ui.selectable_value(&mut mode, value.to_owned(), label);
+                        }
+                    }
+                });
+            if mode != previous {
+                match mode.as_str() {
+                    "left" => {
+                        item.as_object_mut().unwrap().shift_remove("edge_layout");
+                    }
+                    "right" => item["edge_layout"] = json!({"mode":"right"}),
+                    "separate" => {
+                        item["edge_layout"] = json!({"mode":"separate","right":image_part(item)})
+                    }
+                    _ => item["edge_layout"] = json!({"mode":"both","left":1,"right":1}),
+                }
+            }
+            if mode == "both" {
+                for key in ["left", "right"] {
+                    let mut width = item["edge_layout"][key].as_u64().unwrap_or(1);
+                    ui.horizontal(|ui| {
+                        ui.label(key);
+                        if ui
+                            .add(egui::DragValue::new(&mut width).range(1..=8192))
+                            .changed()
+                        {
+                            item["edge_layout"][key] = json!(width);
+                        }
+                    });
+                }
+                if ui.button("左右に均等分割").clicked() {
+                    let width = scene_logic::document::image_source(item, PathUse::Runtime, false)
+                        .ok()
+                        .and_then(|source| scene::image(root, source).ok())
+                        .and_then(|(pixels, uv)| {
+                            uv.pixels(TextureSize::new(pixels.size[0], pixels.size[1])?)
+                        })
+                        .map(|rect| rect.size()[0]);
+                    if let Some(width) = width.filter(|width| *width >= 2) {
+                        // Left half receives floor(width / 2), right receives the remainder.
+                        item["edge_layout"]["left"] = json!(width / 2);
+                        item["edge_layout"]["right"] = json!(width - width / 2);
+                    }
+                }
+            }
+        });
+    }
+
+    fn select_slot(&mut self, ui: &mut egui::Ui) {
+        let mut slots = Vec::new();
+        material_picker::source_slots(&self.value, "", &mut slots);
+        if self.value.get("press_scale").is_some() {
+            slots.retain(|slot| !slot.starts_with("/state/on push"));
+        }
+        if !slots.contains(&self.slot) {
+            self.slot = slots.first().cloned().unwrap_or_default();
+        }
+        egui::ComboBox::from_id_salt("source-slot")
+            .selected_text(if self.slot.is_empty() {
+                "素材"
+            } else {
+                &self.slot
+            })
+            .show_ui(ui, |ui| {
+                for slot in slots {
+                    let label = if slot.is_empty() {
+                        "素材".to_owned()
+                    } else {
+                        slot.clone()
+                    };
+                    ui.selectable_value(&mut self.slot, slot, label);
+                }
+            });
+    }
+
+    fn copy_uv(&mut self) {
+        let counterpart = [
+            ("/state/idle", "/state/on push"),
+            ("/state/on push", "/state/idle"),
+            ("/state/off", "/state/on"),
+            ("/state/on", "/state/off"),
+        ]
+        .into_iter()
+        .find_map(|(from, to)| {
+            self.slot
+                .strip_prefix(from)
+                .map(|suffix| format!("{to}{suffix}"))
+        });
+        let uv = self
+            .value
+            .pointer(&self.slot)
+            .and_then(|source| source.get("uv"))
+            .cloned();
+        if let Some(path) = counterpart
+            && let Some(uv) = uv
+            && let Some(target) = self.value.pointer_mut(&path)
+            && target.get("file").is_some()
+        {
+            target["uv"] = uv;
+        }
+    }
+
+    fn update_preview(&mut self, ctx: &egui::Context, root: &std::path::Path, kind: Kind) {
+        let mut candidate = self.candidate(kind);
+        if kind == Kind::Toggle {
+            candidate["default"] = json!("off");
+        }
+        if self.rendered.as_ref() == Some(&candidate) {
+            return;
+        }
+        self.rendered = Some(candidate.clone());
+        let result = (|| {
+            let primary =
+                scene::resolve_visual(root, kind, &candidate, 0)?.ok_or("Missing image")?;
+            let alternate = if candidate.get("press_scale").is_some() && kind == Kind::Button {
+                Some(primary.pixels.clone())
+            } else {
+                scene::alternate_visual(root, kind, &candidate, 0)?.map(|image| image.pixels)
+            };
+            Ok::<_, String>(
+                std::iter::once(primary.pixels)
+                    .chain(alternate)
+                    .collect::<Vec<_>>(),
+            )
+        })();
+        match result {
+            Ok(images) => {
+                self.previews = images
+                    .iter()
+                    .map(|pixels| {
+                        ctx.load_texture(
+                            "source-preview",
+                            egui::ColorImage::from_rgba_unmultiplied(
+                                pixels.size.map(|n| n as usize),
+                                &pixels.rgba,
+                            ),
+                            egui::TextureOptions::LINEAR,
+                        )
+                    })
+                    .collect();
+                self.error.clear();
+            }
+            Err(error) => {
+                self.previews.clear();
+                self.error = error;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn variable_button_preview_and_scaled_press_share_the_normal_state() {
+        let root = std::env::temp_dir().join(format!("tools-source-editor-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("assets/ui")).unwrap();
+        let (_, png) = tools_platform::invoke(
+            &json!({"root":root,"operation":"image_encode","dimensions":[4,4]}),
+            &[255u8; 64][..],
+        )
+        .unwrap();
+        std::fs::write(root.join("assets/ui/test.png"), png).unwrap();
+        let source = json!({"file":"./assets/ui/test.png","uv":{"u0":0,"v0":0,"u1":1,"v1":1}});
+        let mut draft = Draft {
+            reference: AssetRef::parse("ui.button.test").unwrap(),
+            value: json!({"px":0,"py":0,"sx":1,"sy":1,"rotate":0,"repeat_width":16,"press_scale":0.9,"state":{"idle":{"file":source["file"],"uv":source["uv"],"repeat":source},"on push":source}}),
+            slot: "/state/idle".into(),
+            legacy_both: false,
+            rendered: None,
+            previews: Vec::new(),
+            error: String::new(),
+        };
+        let candidate = draft.candidate(Kind::Button);
+        assert_eq!(candidate["state"]["idle"], candidate["state"]["on push"]);
+        draft.update_preview(&egui::Context::default(), &root, Kind::Button);
+        assert!(draft.error.is_empty(), "{}", draft.error);
+        assert_eq!(draft.previews.len(), 2);
+        assert_eq!(draft.previews[0].size(), [16, 4]);
+        assert_eq!(draft.previews[1].size(), [16, 4]);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}

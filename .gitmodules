@@ -1,0 +1,3 @@
+[submodule "SceneLogic"]
+	path = SceneLogic
+	url = git@github.com:ReORSG/SceneLogic.git

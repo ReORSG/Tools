@@ -1,0 +1,177 @@
+mod drops;
+pub(crate) mod items;
+mod placement;
+use eframe::egui;
+use tools_core::quest;
+use tools_desktop::Document;
+
+#[derive(Default)]
+pub struct WaveEditor {
+    selected: String,
+    placement: placement::PlacementEditor,
+    drops: drops::DropEditor,
+    document: Option<(std::path::PathBuf, String)>,
+    section: usize,
+    reward_items: items::ItemPicker,
+    reward_drafts: std::collections::BTreeMap<usize, items::FieldDraft>,
+}
+
+impl WaveEditor {
+    pub fn show(&mut self, ui: &mut egui::Ui, document: &mut Document, status: &mut String) {
+        let identity = (document.root().to_owned(), document.file.clone());
+        if self.document.as_ref() != Some(&identity) {
+            self.placement = Default::default();
+            self.drops = Default::default();
+            self.selected.clear();
+            self.section = 0;
+            self.reward_items = Default::default();
+            self.reward_drafts.clear();
+            self.document = Some(identity);
+        }
+        let Ok(mut value) = quest::parse(document.text.as_bytes()) else {
+            return;
+        };
+        let waves = quest::editor_wave_keys(&value);
+        if !waves.contains(&self.selected) {
+            self.selected = waves.first().cloned().unwrap_or_default();
+        }
+        let index = waves.iter().position(|wave| wave == &self.selected);
+        ui.horizontal_wrapped(|ui| {
+            for wave in &waves {
+                if ui.selectable_label(&self.selected == wave, wave).clicked() {
+                    self.selected.clone_from(wave);
+                }
+            }
+        });
+        ui.horizontal(|ui| {
+            for (label, action, enabled) in [
+                ("Wave追加", "add", true),
+                ("複製", "copy", index.is_some()),
+                ("上へ", "up", index.is_some_and(|i| i > 0)),
+                ("下へ", "down", index.is_some_and(|i| i + 1 < waves.len())),
+                ("削除", "delete", index.is_some()),
+            ] {
+                if ui.add_enabled(enabled, egui::Button::new(label)).clicked() {
+                    if action == "delete"
+                        && rfd::MessageDialog::new()
+                            .set_title("Delete Wave")
+                            .set_description("Delete the selected Wave?")
+                            .set_buttons(rfd::MessageButtons::YesNo)
+                            .show()
+                            != rfd::MessageDialogResult::Yes
+                    {
+                        continue;
+                    }
+                    match quest::editor_wave_change(&value, &self.selected, action, None) {
+                        Ok(result) => match serde_json::to_string_pretty(&result["document"]) {
+                            Ok(text) => {
+                                document.text = text;
+                                self.selected =
+                                    result["selected"].as_str().unwrap_or_default().to_owned();
+                                status.clear();
+                            }
+                            Err(error) => *status = error.to_string(),
+                        },
+                        Err(error) => *status = error,
+                    }
+                }
+            }
+        });
+        if let Ok(current) = quest::parse(document.text.as_bytes()) {
+            value = current;
+        }
+        let mut changed = false;
+        ui.horizontal(|ui| {
+            for (index, label) in ["敵配置・ステータス", "初回クリア報酬", "Drop一括編集"]
+                .into_iter()
+                .enumerate()
+            {
+                ui.selectable_value(&mut self.section, index, label);
+            }
+        });
+        ui.separator();
+        match self.section {
+            0 if !self.selected.is_empty() => {
+                changed |=
+                    self.placement
+                        .show(ui, document.root(), &mut value, &self.selected, status)
+            }
+            1 => changed |= self.rewards(ui, document.root(), &mut value),
+            2 if !self.selected.is_empty() => {
+                changed |= egui::ScrollArea::vertical()
+                    .show(ui, |ui| {
+                        self.drops.show(ui, &mut value, &self.selected, status)
+                    })
+                    .inner;
+            }
+            _ => {
+                ui.label("Waveを追加してください。");
+            }
+        }
+        if changed {
+            match serde_json::to_string_pretty(&value) {
+                Ok(text) => document.text = text,
+                Err(error) => *status = error.to_string(),
+            }
+        }
+    }
+
+    fn rewards(
+        &mut self,
+        ui: &mut egui::Ui,
+        root: &std::path::Path,
+        value: &mut serde_json::Value,
+    ) -> bool {
+        self.reward_items.ensure_loaded(root);
+        let mut changed = false;
+        if !value["clear_rewards"].is_array() {
+            if ui.button("報酬一覧を作成").clicked() {
+                value["clear_rewards"] = serde_json::json!([]);
+                changed = true;
+            } else {
+                return false;
+            }
+        }
+        let rewards = value["clear_rewards"].as_array_mut().unwrap();
+        if ui.button("報酬を追加").clicked() {
+            self.reward_items.open();
+        }
+        if let Some(id) = self.reward_items.show(ui, root)
+            && let Ok(id) = id.parse::<u32>()
+        {
+            rewards.push(serde_json::json!({"item_id":id,"count":1}));
+            changed = true;
+        }
+        let mut remove = None;
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            egui::Grid::new("clear-rewards")
+                .striped(true)
+                .show(ui, |ui| {
+                    for header in ["Item ID・名前", "個数", ""] {
+                        ui.strong(header);
+                    }
+                    ui.end_row();
+                    for (index, reward) in rewards.iter_mut().enumerate() {
+                        let id = items::text(&reward["item_id"]);
+                        ui.label(format!("{id} {}", self.reward_items.name(&id)));
+                        changed |= self.reward_drafts.entry(index).or_default().show(
+                            ui,
+                            &mut reward["count"],
+                            items::text,
+                            items::count,
+                        );
+                        if ui.button("削除").clicked() {
+                            remove = Some(index);
+                        }
+                        ui.end_row();
+                    }
+                });
+        });
+        if let Some(index) = remove {
+            rewards.remove(index);
+            self.reward_drafts.clear();
+            changed = true;
+        }
+        changed
+    }
+}

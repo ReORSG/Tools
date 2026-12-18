@@ -1,0 +1,9 @@
+out/
+assets/
+__pycache__/
+vgmstream-win64/
+.venv/
+target/
+
+
+

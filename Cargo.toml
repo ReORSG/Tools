@@ -1,0 +1,17 @@
+[package]
+name = "scene-tools-bridge"
+version = "0.1.0"
+edition = "2024"
+default-run = "scene-tools-bridge"
+
+[[bin]]
+name = "scene-tools-bridge"
+path = "rust/main.rs"
+
+[[bin]]
+name = "scene-preview-clock"
+path = "rust/preview_clock.rs"
+
+[dependencies]
+scene_logic = { path = "SceneLogic" }
+serde_json = { version = "1", features = ["float_roundtrip"] }

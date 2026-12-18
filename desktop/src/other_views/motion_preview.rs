@@ -1,0 +1,212 @@
+use eframe::egui;
+use scene_logic::{
+    document::{FrameAsset, FrameState, SceneDocument},
+    drawing::{Rect, Surface},
+    edit::AssetRef,
+    geometry::Viewport,
+};
+use serde_json::{Value, json};
+use std::{collections::BTreeMap, path::PathBuf};
+use tools_desktop::Document;
+
+#[derive(Default)]
+pub struct MotionPreview {
+    root: PathBuf,
+    source: Value,
+    animation: Option<crate::animation_view::Animation>,
+    texture_id: u32,
+    renderer: Option<tools_platform::gpu::Renderer>,
+    texture: Option<egui::TextureHandle>,
+    time: f64,
+    playing: bool,
+    bounds: Option<Rect>,
+    pub pixels: Option<tools_desktop::scene::Pixels>,
+}
+impl MotionPreview {
+    pub fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        doc: &Document,
+        project: &Value,
+        position: (usize, usize, f64),
+        status: &mut String,
+    ) {
+        let result = (|| -> Result<(), String> {
+            let (sequence, stage, seconds) = position;
+            let sequence = &project["sequences"][sequence];
+            let actor = project["actors"]
+                .as_array()
+                .and_then(|rows| {
+                    rows.iter()
+                        .find(|actor| actor["id"] == sequence["actor_id"])
+                })
+                .ok_or("Motion actor missing")?;
+            let asset =
+                &project["assets"][actor["source_ref"].as_str().ok_or("Missing actor source")?];
+            let file = asset["local_path"]
+                .as_str()
+                .ok_or("Missing animation path")?;
+            let file = format!(
+                "./{}",
+                tools_desktop::other_documents::motion_relative(doc.root(), file)?
+            );
+            let key = sequence["stages"][stage]
+                .as_str()
+                .ok_or("Missing stage motion")?;
+            let source = json!({"file":file,"key":key,"armature_name":actor["armature_name"]});
+            self.show_asset_at(ui, doc.root(), source, Some(seconds))
+        })();
+        if let Err(error) = result {
+            *status = error;
+            self.playing = false;
+        }
+    }
+
+    pub fn show_asset(
+        &mut self,
+        ui: &mut egui::Ui,
+        root: &std::path::Path,
+        source: Value,
+    ) -> Result<(), String> {
+        self.show_asset_at(ui, root, source, None)
+    }
+
+    fn show_asset_at(
+        &mut self,
+        ui: &mut egui::Ui,
+        root: &std::path::Path,
+        source: Value,
+        seconds: Option<f64>,
+    ) -> Result<(), String> {
+        if self.root != root || self.source != source || self.animation.is_none() {
+            self.animation = Some(crate::animation_view::Animation::load(root, &source)?);
+            self.root = root.into();
+            self.source = source.clone();
+            self.time = 0.0;
+            self.bounds = None;
+            self.playing = seconds.is_none();
+            self.texture_id = 0;
+        }
+        if let Some(seconds) = seconds {
+            self.time = seconds;
+            self.playing = false;
+        } else {
+            ui.horizontal(|ui| {
+                ui.checkbox(&mut self.playing, "再生");
+                ui.add(
+                    egui::DragValue::new(&mut self.time)
+                        .range(0.0..=f64::MAX)
+                        .speed(1.0 / 60.0)
+                        .suffix(" sec"),
+                );
+            });
+            if !ui.ctx().wants_keyboard_input() {
+                if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Space)) {
+                    self.playing = !self.playing;
+                }
+                let step = if ui
+                    .input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowLeft))
+                {
+                    -1.0
+                } else if ui
+                    .input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowRight))
+                {
+                    1.0
+                } else {
+                    0.0
+                };
+                if step != 0.0 {
+                    self.playing = false;
+                    // One preview frame is 1/60 second, matching the existing time control.
+                    self.time = (self.time + step / 60.0).max(0.0);
+                }
+            }
+            if self.playing {
+                self.time += f64::from(ui.input(|input| input.stable_dt));
+                ui.ctx().request_repaint();
+            }
+        }
+        let animation = self.animation.as_mut().ok_or("Animation not loaded")?;
+        let (parts, bounds) = animation.pose(root, ui.ctx(), self.time, &mut self.texture_id)?;
+        let reference = AssetRef::parse("animation.preview").ok_or("Invalid preview reference")?;
+        // A transient Scene owner lets the same SceneLogic frame projection render the motion.
+        let transient = SceneDocument::from_value(
+            json!({"version":scene_logic::migration::CURRENT_SCENE_VERSION,"scene":"preview","assets":{"bgm":{},"se":{},"background":{},"animation":{"preview":{"file":source["file"],"key":source["key"],"px":0,"py":0,"sx":1,"sy":1,"rotate":0}},"ui":{"image":{},"button":{},"toggle button":{},"window":{}}},"asset_order":["animation.preview"],"critical":[],"prefetch":[]}),
+            None,
+        )?;
+        let prepared = transient
+            .prepare(scene_logic::window::OutputLimits::UNBOUNDED)
+            .map_err(|e| format!("{e:?}"))?;
+        let assets = BTreeMap::from([(
+            reference.clone(),
+            FrameAsset {
+                local_bounds: bounds,
+                patches: &[],
+                enabled: true,
+            },
+        )]);
+        let frame = prepared.frame(
+            &assets,
+            &FrameState {
+                visible: &prepared.initial_visible,
+                scroll_positions: &BTreeMap::new(),
+                pressed: None,
+            },
+        );
+        let size = egui::vec2(ui.available_width().max(1.0), 260.0);
+        let (response, painter) = ui.allocate_painter(size, egui::Sense::hover());
+        let dimensions = [f64::from(size.x), f64::from(size.y)];
+        let view = if parts.is_empty() {
+            Viewport::show_all(dimensions, [0.0; 4]).ok_or("Invalid motion viewport")?
+        } else {
+            let bounds = self.bounds.map_or(bounds, |previous| {
+                let origin =
+                    std::array::from_fn(|axis| previous.origin[axis].min(bounds.origin[axis]));
+                // Accumulate the union of sampled content so framing does not shrink while playing.
+                let size = std::array::from_fn(|axis| {
+                    (previous.origin[axis] + previous.size[axis])
+                        .max(bounds.origin[axis] + bounds.size[axis])
+                        - origin[axis]
+                });
+                Rect { origin, size }
+            });
+            self.bounds = Some(bounds);
+            // Fit the content extent with padding and place its midpoint at the canvas center.
+            let scale = ((dimensions[0] / (bounds.size[0] + 32.0))
+                .min(dimensions[1] / (bounds.size[1] + 32.0)))
+            .min(1.0);
+            let midpoint = std::array::from_fn::<_, 2, _>(|axis| {
+                bounds.origin[axis] + bounds.size[axis] / 2.0
+            });
+            Viewport {
+                scale,
+                center: [
+                    dimensions[0] / 2.0 - midpoint[0] * scale,
+                    dimensions[1] / 2.0 + midpoint[1] * scale,
+                ],
+                origin: [0.0; 2],
+                size: dimensions,
+            }
+        };
+        let surface = Surface::from_css(dimensions, f64::from(ui.ctx().pixels_per_point()))
+            .ok_or("Invalid motion surface")?;
+        let plans = frame.draw_with_resources(
+            view,
+            surface,
+            &BTreeMap::new(),
+            &BTreeMap::from([(reference, parts)]),
+        );
+        let pixels = animation.gpu_pixels().collect();
+        let pixels = crate::gpu_canvas::render_gpu(
+            &painter,
+            response.rect,
+            surface,
+            &plans,
+            &pixels,
+            &mut self.renderer,
+            &mut self.texture,
+        )?;
+        self.pixels = Some(pixels);
+        Ok(())
+    }
+}

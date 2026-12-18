@@ -1,0 +1,13 @@
+use scene_logic::transition::SceneName;
+use std::path::Path;
+use tools_desktop::{Document, Editor, parse_scene, scene};
+
+pub(super) fn load(root: &Path, name: SceneName<'_>) -> Result<Document, String> {
+    let file = format!("out/scene/{}.json", name.as_str());
+    let document = Document::open(root, Editor::Scene, &file)?;
+    let scene = parse_scene(document.text.as_bytes(), Some(name.as_str()))?;
+    scene
+        .prepare(scene::LIMITS)
+        .map_err(|error| format!("{error:?}"))?;
+    Ok(document)
+}
