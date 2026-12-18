@@ -8,9 +8,73 @@ use scene_logic::{
     uv::TextureSize,
 };
 use serde_json::Value;
-use std::{collections::BTreeMap, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+};
 use tools_desktop::{plist, scene};
 use tools_platform::{path, read};
+
+type AssetNames = (PathBuf, Arc<Vec<String>>);
+static ASSET_NAMES: Mutex<Option<AssetNames>> = Mutex::new(None);
+
+pub(crate) fn clear_asset_names() {
+    *ASSET_NAMES.lock().unwrap() = None;
+}
+
+fn asset_names(root: &Path) -> Result<Arc<Vec<String>>, String> {
+    let mut cache = ASSET_NAMES.lock().unwrap();
+    if let Some((previous, names)) = cache.as_ref()
+        && previous == root
+    {
+        return Ok(names.clone());
+    }
+    let assets = path::resolve(root, "assets", false).map_err(|e| e.to_string())?;
+    let files = read::list(
+        &assets,
+        &[".plist".into(), ".png".into(), ".jpg".into()],
+        250_000,
+        64,
+    )
+    .map_err(|e| e.to_string())?;
+    let names: Vec<String> = files
+        .iter()
+        .filter_map(|v| v["path"].as_str())
+        .map(|file| format!("./assets/{file}"))
+        .collect();
+    let names = Arc::new(names);
+    *cache = Some((root.to_owned(), names.clone()));
+    Ok(names)
+}
+// Catalog lookups use the authored filename, or that filename with an image
+// extension. Keep every candidate for those names so ambiguity and tier
+// precedence remain the same when building the catalog for a pose.
+fn referenced_filenames(value: &Value, names: &mut BTreeSet<String>) {
+    match value {
+        Value::String(value) => {
+            let filename = value
+                .rsplit(['/', '\\'])
+                .next()
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+            names.insert(filename.clone());
+            names.insert(format!("{filename}.png"));
+            names.insert(format!("{filename}.jpg"));
+        }
+        Value::Array(values) => {
+            for value in values {
+                referenced_filenames(value, names);
+            }
+        }
+        Value::Object(values) => {
+            for value in values.values() {
+                referenced_filenames(value, names);
+            }
+        }
+        _ => {}
+    }
+}
 
 struct Texture {
     id: u32,
@@ -28,6 +92,7 @@ pub struct Animation {
     owner: Option<String>,
     textures: BTreeMap<String, Texture>,
     emitters: BTreeMap<String, GravityEmitter>,
+    last_pose: Option<(f64, Vec<FrameAnimationPart>, Rect)>,
 }
 
 impl Animation {
@@ -44,19 +109,7 @@ impl Animation {
         )
         .map_err(|e| e.to_string())?;
         let document = tools_desktop::parse_export(&bytes, read::MAX_READ)?;
-        let assets = path::resolve(root, "assets", false).map_err(|e| e.to_string())?;
-        let files = read::list(
-            &assets,
-            &[".plist".into(), ".png".into(), ".jpg".into()],
-            250_000,
-            64,
-        )
-        .map_err(|e| e.to_string())?;
-        let names: Vec<String> = files
-            .iter()
-            .filter_map(|v| v["path"].as_str())
-            .map(|file| format!("./assets/{file}"))
-            .collect();
+        let names = asset_names(root)?;
         let catalog = Catalog::new(
             source,
             names
@@ -67,20 +120,41 @@ impl Animation {
         let dependencies = document
             .dependencies(source, &catalog)
             .map_err(|e| format!("{e:?}"))?;
+        let mut filenames = BTreeSet::new();
+        referenced_filenames(document.raw(), &mut filenames);
+        for dependency in dependencies
+            .atlases
+            .iter()
+            .chain(&dependencies.images)
+            .chain(&dependencies.particles)
+        {
+            if let Some(path) = dependency.path {
+                filenames.insert(
+                    path.relative()
+                        .rsplit('/')
+                        .next()
+                        .unwrap_or_default()
+                        .to_ascii_lowercase(),
+                );
+            }
+        }
+        let names = names
+            .iter()
+            .filter(|name| {
+                filenames.contains(
+                    &name
+                        .rsplit('/')
+                        .next()
+                        .unwrap_or_default()
+                        .to_ascii_lowercase(),
+                )
+            })
+            .cloned()
+            .collect();
         let mut frames = Vec::new();
         for dependency in dependencies.atlases {
             if let Some(atlas) = dependency.path {
-                let bytes = read::read_at(
-                    root,
-                    &format!("assets/{}", atlas.relative()),
-                    read::MAX_READ,
-                )
-                .map_err(|e| e.to_string())?;
-                let parsed = plist::parse(&bytes)?;
-                for name in scene_logic::atlas::plist_frame_geometry(&parsed)
-                    .map_err(|e| format!("{e:?}"))?
-                    .into_keys()
-                {
+                for name in scene::atlas_frame_names(root, atlas.relative())? {
                     frames.push((format!("./assets/{}", atlas.relative()), name));
                 }
             }
@@ -98,6 +172,7 @@ impl Animation {
             owner: value["armature_name"].as_str().map(str::to_owned),
             textures: BTreeMap::new(),
             emitters: BTreeMap::new(),
+            last_pose: None,
         })
     }
 
@@ -119,6 +194,11 @@ impl Animation {
         elapsed: f64,
         next: &mut u32,
     ) -> Result<(Vec<FrameAnimationPart>, Rect), String> {
+        if let Some((previous, parts, bounds)) = &self.last_pose
+            && *previous == elapsed
+        {
+            return Ok((parts.clone(), *bounds));
+        }
         let base = AssetPath::new(&self.base, PathUse::Runtime).map_err(|e| format!("{e:?}"))?;
         let catalog = Catalog::new(
             base,
@@ -255,13 +335,12 @@ impl Animation {
                 }
             }
         }
-        Ok((
-            result,
-            bounds
-                .rect()
-                .map_err(|e| format!("{e:?}"))?
-                .unwrap_or_else(|| scene::centered([1.0, 1.0])),
-        ))
+        let bounds = bounds
+            .rect()
+            .map_err(|e| format!("{e:?}"))?
+            .unwrap_or_else(|| scene::centered([1.0, 1.0]));
+        self.last_pose = Some((elapsed, result.clone(), bounds));
+        Ok((result, bounds))
     }
 }
 

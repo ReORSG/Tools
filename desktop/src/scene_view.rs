@@ -330,6 +330,8 @@ impl SceneEditor {
             || refresh
             || self.entering_preview_scene;
         if refresh {
+            scene::clear_image_cache();
+            crate::animation_view::clear_asset_names();
             self.assets.clear();
             self.animations.clear();
             self.animation_started = ui.input(|input| input.time);
