@@ -268,9 +268,7 @@ pub fn atomic_write(
     }
     #[cfg(unix)]
     File::open(parent)?.sync_all()?;
-    Ok(
-        json!({"path":path,"sha256":digest(content),"backup":null}),
-    )
+    Ok(json!({"path":path,"sha256":digest(content),"backup":null}))
 }
 
 pub fn remove_recovery(root: &Path, path: &str) -> io::Result<()> {
