@@ -1,3 +1,4 @@
+mod browser;
 use eframe::egui;
 use scene_logic::asset::{AssetPath, ImageSource, PathUse};
 use std::path::{Path, PathBuf};
@@ -6,8 +7,10 @@ use tools_platform::{invoke, path, read, write};
 
 #[derive(Default)]
 pub struct AtlasView {
+    browser: browser::Browser,
     root: PathBuf,
     file: String,
+    particle: bool,
     frames: Vec<String>,
     filter: String,
     selected: String,
@@ -18,14 +21,35 @@ pub struct AtlasView {
     selected_motion: usize,
 }
 impl AtlasView {
+    pub fn refresh_browser(&mut self, root: &Path) -> Result<(), String> {
+        if self.browser.root != root {
+            *self = Self::default();
+        }
+        self.browser.refresh(root)
+    }
+
+    pub fn show_browser(&mut self, ui: &mut egui::Ui, root: &Path, status: &mut String) {
+        if self.browser.root != root
+            && let Err(error) = self.refresh_browser(root)
+        {
+            *status = error;
+            return;
+        }
+        if let Some(file) = self.browser.show(ui, root, &self.file, status) {
+            match self.open(root, &file) {
+                Ok(()) => status.clear(),
+                Err(error) => *status = format!("{file}: {error}"),
+            }
+        }
+    }
+
     pub fn open(&mut self, root: &Path, file: &str) -> Result<(), String> {
         let source = format!("./{file}");
         AssetPath::new(&source, PathUse::Authoring).map_err(|e| format!("{e:?}"))?;
         let bytes = read::read_at(root, file, read::MAX_READ).map_err(|e| e.to_string())?;
-        self.motions.clear();
-        self.frames.clear();
-        self.selected_motion = 0;
-        self.animation = Default::default();
+        let mut motions = Vec::new();
+        let mut frames = Vec::new();
+        let mut particle = None;
         if file.to_ascii_lowercase().ends_with(".exportjson") {
             let document = tools_desktop::parse_export(&bytes, read::MAX_READ)?;
             if document.kind() == scene_logic::export::Kind::Widget {
@@ -34,7 +58,7 @@ impl AtlasView {
                     .map_err(|e| format!("{e:?}"))?
                     .keys()
                 {
-                    self.motions.push((String::new(), (*key).to_owned()));
+                    motions.push((String::new(), (*key).to_owned()));
                 }
             } else {
                 for animation in document.raw()["animation_data"]
@@ -46,7 +70,7 @@ impl AtlasView {
                         .as_array()
                         .ok_or("Missing movements")?
                     {
-                        self.motions.push((
+                        motions.push((
                             owner.into(),
                             movement["name"]
                                 .as_str()
@@ -57,26 +81,78 @@ impl AtlasView {
                 }
             }
         } else {
-            self.frames = scene_logic::atlas::plist_frame_geometry(plist::parse(&bytes)?.as_ref())
-                .map_err(|e| format!("{e:?}"))?
-                .into_keys()
-                .collect();
+            let document = plist::parse(&bytes)?;
+            match plist::kind(&document) {
+                plist::Kind::Atlas => {
+                    frames = scene_logic::atlas::plist_frame_geometry(&document)
+                        .map_err(|e| format!("{file}: {e:?}"))?
+                        .into_keys()
+                        .collect();
+                }
+                plist::Kind::Particle => {
+                    let source = AssetPath::new(&source, PathUse::Authoring)
+                        .map_err(|e| format!("{e:?}"))?;
+                    let texture = scene_logic::atlas::particle_texture_source(
+                        &document,
+                        source,
+                        None,
+                        PathUse::Authoring,
+                    )
+                    .map_err(|error| format!("{file}: particle texture: {error:?}"))?;
+                    particle = Some(match texture {
+                        scene_logic::atlas::ParticleTexture::Embedded(bytes) => {
+                            scene::decode(root, &bytes)?
+                        }
+                        scene_logic::atlas::ParticleTexture::External(file) => {
+                            let path = AssetPath::new(&file, PathUse::Authoring)
+                                .map_err(|e| format!("{e:?}"))?;
+                            scene::image(root, ImageSource::File { path, uv: None })?.0
+                        }
+                    });
+                }
+                plist::Kind::Unsupported => return Err(format!("{file}: 未対応のplist構造です")),
+            }
         }
+        self.frames = frames;
+        self.motions = motions;
+        self.selected_motion = 0;
+        self.animation = Default::default();
+        self.particle = particle.is_some();
         self.root = root.into();
         self.file = file.into();
         self.selected.clear();
         self.texture = None;
-        self.pixels = None;
+        self.pixels = particle;
         Ok(())
     }
     pub fn show(&mut self, ui: &mut egui::Ui, root: &Path, status: &mut String) {
         if self.root != root || self.file.is_empty() {
-            ui.label("Select a plist file");
+            ui.label("plist または ExportJson を選択してください。");
             return;
         }
         ui.heading(&self.file);
         if self.file.to_ascii_lowercase().ends_with(".exportjson") {
             self.show_motion(ui, root, status);
+            return;
+        }
+        if self.particle {
+            ui.label("パーティクル設定・参照テクスチャ");
+            if let Some(pixels) = &self.pixels {
+                let texture = self.texture.get_or_insert_with(|| {
+                    ui.ctx().load_texture(
+                        "particle-texture",
+                        egui::ColorImage::from_rgba_unmultiplied(
+                            pixels.size.map(|n| n as usize),
+                            &pixels.rgba,
+                        ),
+                        egui::TextureOptions::LINEAR,
+                    )
+                });
+                ui.label(format!("{} × {} px", pixels.size[0], pixels.size[1]));
+                ui.add(
+                    egui::Image::new(&*texture).max_size(egui::vec2(ui.available_width(), 350.0)),
+                );
+            }
             return;
         }
         ui.text_edit_singleline(&mut self.filter);

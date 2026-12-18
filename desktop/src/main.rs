@@ -1,4 +1,5 @@
 mod animation_view;
+mod asset_browser;
 mod atlas_view;
 mod dictionary_view;
 mod effects_view;
@@ -61,7 +62,6 @@ struct App {
     tool_query: String,
     file_focus: Option<egui::Id>,
     file_search: String,
-    atlas_file: Option<String>,
     publication_open: bool,
     generator_open: bool,
     quest_catalog_open: bool,
@@ -97,7 +97,6 @@ impl App {
             tool_query: String::new(),
             file_focus: None,
             file_search: String::new(),
-            atlas_file: None,
             publication_open: false,
             generator_open: false,
             quest_catalog_open: false,
@@ -109,6 +108,12 @@ impl App {
     fn refresh(&mut self) {
         self.files.clear();
         if let Some(root) = &self.root {
+            if self.editor == Editor::Atlas {
+                if let Err(error) = self.atlas.refresh_browser(root) {
+                    self.status = error;
+                }
+                return;
+            }
             match self.editor.files(root) {
                 Ok(files) => self.files = files,
                 Err(error) => self.status = error,
@@ -141,7 +146,6 @@ impl App {
         self.scene.stop_audio();
         self.file_search.clear();
         self.file_focus = None;
-        self.atlas_file = None;
         self.source_open = false;
         self.effects_open = false;
         self.generator_open = false;
@@ -296,6 +300,12 @@ impl App {
             .width_range(160.0..=320.0)
             .show(ctx, |ui| {
                 ui.heading("ファイル");
+                if self.editor == Editor::Atlas {
+                    if let Some(root) = &self.root {
+                        self.atlas.show_browser(ui, root, &mut self.status);
+                    }
+                    return;
+                }
                 let clean = !self.dirty();
                 if self.editor == Editor::Quest {
                     if ui.button("ランダム生成").clicked() {
@@ -442,7 +452,6 @@ impl App {
                     .document
                     .as_ref()
                     .map(|doc| &doc.file)
-                    .or(self.atlas_file.as_ref())
                     .and_then(|selected| files.iter().position(|file| file == selected));
                 let navigation = self
                     .file_focus
@@ -471,9 +480,7 @@ impl App {
                 list.show_rows(ui, 28.0, files.len(), |ui, range| {
                     for index in range {
                         let file = &files[index];
-                        let selected = self.document.as_ref().is_some_and(|d| d.file == *file)
-                            || self.editor == Editor::Atlas
-                                && self.atlas_file.as_ref() == Some(file);
+                        let selected = self.document.as_ref().is_some_and(|d| d.file == *file);
                         let name = file.rsplit('/').next().unwrap_or(file);
                         let response = ui
                             .add_sized(
@@ -491,16 +498,6 @@ impl App {
                             self.file_focus = Some(response.id);
                             if navigation == Some(index) {
                                 response.scroll_to_me(None);
-                            }
-                            if self.editor == Editor::Atlas {
-                                if let Err(error) =
-                                    self.atlas.open(self.root.as_ref().unwrap(), file)
-                                {
-                                    self.status = error;
-                                } else {
-                                    self.atlas_file = Some(file.clone());
-                                }
-                                continue;
                             }
                             match Document::open(self.root.as_ref().unwrap(), self.editor, file) {
                                 Ok(document) => {

@@ -70,7 +70,7 @@ impl Editor {
                 &folder,
                 &[".plist".into(), ".exportjson".into()],
                 250_000,
-                64,
+                0,
             )
             .map(|files| {
                 files
