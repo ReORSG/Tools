@@ -317,7 +317,15 @@ pub fn collect(
                 if !routes_validated {
                     return Err("SceneLogicでQuest遷移の検証が必要".into());
                 }
-                read("out/scene/quest_select.json", 32 * 1024 * 1024)?;
+                let mut candidates = input.keys().filter(|path| {
+                    path.starts_with("out/scene/")
+                        && path.rsplit('/').next() == Some("quest_select.json")
+                });
+                let path = candidates.next().ok_or("Quest Select Scene missing")?;
+                if candidates.next().is_some() {
+                    return Err("Duplicate Quest Select Scene".into());
+                }
+                read(path, 32 * 1024 * 1024)?;
             }
             add(
                 &mut out,

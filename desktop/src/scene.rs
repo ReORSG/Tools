@@ -414,13 +414,13 @@ pub fn resolve_visual(
 
 pub fn validate(root: &Path, scene: &SceneDocument, original: &str) -> Result<(), String> {
     validate_scene_ids(root, &scene.scene, original)?;
-    let destination = format!("out/scene/{}.json", scene.scene);
-    if original != destination {
+    let renamed = crate::scene_catalog::name(original) != Some(scene.scene.as_str());
+    if renamed {
         validate_overlay_rename(root, original)?;
     }
     let overlays = scene_logic::document::resolve_overlays(scene, |name| {
-        let file = format!("out/scene/{}.json", name.as_str());
-        if original != destination && file == original {
+        let file = crate::scene_catalog::resolve(root, name.as_str())?;
+        if renamed && file == original {
             return Err(format!(
                 "{file}: overlay references the Scene being renamed"
             ));
@@ -437,10 +437,7 @@ pub fn validate(root: &Path, scene: &SceneDocument, original: &str) -> Result<()
 }
 
 fn validate_overlay_rename(root: &Path, original: &str) -> Result<(), String> {
-    let Some(name) = original
-        .strip_prefix("out/scene/")
-        .and_then(|path| path.strip_suffix(".json"))
-    else {
+    let Some(name) = crate::scene_catalog::name(original) else {
         return Ok(());
     };
     for file in crate::Editor::Scene.files(root)? {
@@ -697,16 +694,13 @@ pub fn alternate_visual(
 }
 
 fn validate_scene_ids(root: &Path, name: &str, original: &str) -> Result<(), String> {
-    let files = crate::Editor::Scene.files(root)?;
-    let mut names: std::collections::BTreeSet<_> = files
-        .iter()
-        .filter(|file| file.as_str() != original)
-        .filter_map(|file| file.strip_prefix("out/scene/")?.strip_suffix(".json"))
-        .collect();
-    names.insert(name);
+    let mut names = crate::scene_catalog::catalogue(root, Some(original))?;
+    if names.insert(name.to_owned(), original.to_owned()).is_some() {
+        return Err(format!("Scene名が重複しています: {name}"));
+    }
     let entries = names
-        .into_iter()
-        .filter_map(scene_logic::transition::SceneName::new);
+        .keys()
+        .filter_map(|name| scene_logic::transition::SceneName::new(name));
     scene_logic::index::SceneIndex::build(entries, |bytes| {
         let hash = tools_core::resource::sha256(bytes);
         let mut digest = [0u8; 32];

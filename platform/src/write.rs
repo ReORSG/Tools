@@ -112,6 +112,11 @@ pub(crate) fn quest_root_lock(root: &Path, create: bool) -> io::Result<Option<Fi
     }
 }
 
+/// Hold the workspace output lock while validating and modifying the Scene catalogue.
+pub fn lock_scene_catalogue(root: &Path) -> io::Result<File> {
+    quest_root_lock(root, true)?.ok_or_else(|| invalid("Missing output directory"))
+}
+
 fn quest_scope_lock(root: &Path, path: &str) -> io::Result<Option<File>> {
     if path.starts_with("out/quest/")
         || path == "out/data/quest/quest_routes.json"
@@ -293,8 +298,7 @@ pub fn remove_recovery(root: &Path, path: &str) -> io::Result<()> {
     }
 }
 
-/// Rename an authored Scene within its fixed output directory while preserving the
-/// old revision in a backup and refusing an occupied destination.
+/// Relocate an authored Scene while preserving its old revision and refusing an occupied destination.
 pub fn rename_scene(
     root: &Path,
     source: &str,
@@ -304,8 +308,12 @@ pub fn rename_scene(
     stamp: &str,
 ) -> io::Result<Value> {
     let valid = |file: &str| {
-        file.strip_prefix("out/scene/")
-            .is_some_and(|name| name.ends_with(".json") && !name.contains('/'))
+        file.strip_prefix("out/scene/").is_some_and(|name| {
+            name.ends_with(".json")
+                && name
+                    .split('/')
+                    .all(|part| !part.is_empty() && !part.starts_with('.'))
+        })
     };
     if !valid(source) || !valid(destination) || source == destination || content.len() > MAX_WRITE {
         return Err(invalid("Invalid Scene rename"));
@@ -316,7 +324,18 @@ pub fn rename_scene(
     let parent = original
         .parent()
         .ok_or_else(|| invalid("Invalid Scene parent"))?;
-    let _lock = lock_directory(parent)?;
+    let target_parent = target
+        .parent()
+        .ok_or_else(|| invalid("Invalid Scene destination parent"))?;
+    fs::create_dir_all(target_parent)?;
+    resolve(&root, destination, false)?;
+    let mut parents = vec![parent, target_parent];
+    parents.sort_unstable();
+    parents.dedup();
+    let _locks = parents
+        .into_iter()
+        .map(lock_directory)
+        .collect::<io::Result<Vec<_>>>()?;
     let old = existing(&root, source)?.ok_or_else(|| invalid("Original Scene missing"))?;
     if digest(&old) != expected {
         return Err(invalid("Original Scene changed externally"));
@@ -336,7 +355,12 @@ pub fn rename_scene(
         return Err(error);
     }
     #[cfg(unix)]
-    File::open(parent)?.sync_all()?;
+    {
+        File::open(parent)?.sync_all()?;
+        if target_parent != parent {
+            File::open(target_parent)?.sync_all()?;
+        }
+    }
     debug_assert!(target.is_file());
     Ok(
         json!({"path":destination,"sha256":new_hash,"backup":relative(&root,&backup_path)?,"renamed_from":source}),

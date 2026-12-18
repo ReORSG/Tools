@@ -34,7 +34,8 @@ fn route_scene_names(raw: &[u8]) -> Result<Vec<String>, String> {
 }
 
 pub fn route_candidates(root: &Path) -> Result<Vec<String>, String> {
-    route_scene_names(&read::read_at(root, ROUTE_SCENE, read::MAX_READ).map_err(|e| e.to_string())?)
+    let file = crate::scene_catalog::resolve(root, "quest_select")?;
+    route_scene_names(&read::read_at(root, &file, read::MAX_READ).map_err(|e| e.to_string())?)
 }
 
 pub(crate) fn validate_route_scene(raw: &[u8], routes: &Value) -> Result<(), String> {
@@ -55,8 +56,12 @@ pub fn route_encode(
     let routes = quest_routes::parse(text.as_bytes())?;
     let entries = routes.as_object().ok_or("Invalid route table")?;
     if !entries.is_empty() {
-        let (_, hash) = reference.ok_or("Reload Quest Select Scene")?;
-        let raw = read::read_at(root, ROUTE_SCENE, read::MAX_READ).map_err(|e| e.to_string())?;
+        let (expected_file, hash) = reference.ok_or("Reload Quest Select Scene")?;
+        let file = crate::scene_catalog::resolve(root, "quest_select")?;
+        if &file != expected_file {
+            return Err("Quest Select Scene moved; reopen the document".into());
+        }
+        let raw = read::read_at(root, &file, read::MAX_READ).map_err(|e| e.to_string())?;
         if read::digest(&raw) != *hash {
             return Err("Quest Select Scene changed; reopen the document".into());
         }

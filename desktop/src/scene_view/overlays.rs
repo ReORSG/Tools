@@ -105,20 +105,21 @@ impl OverlayPreview {
                     } else {
                         &self.choice
                     })
-                    .show_ui(ui, |ui| match tools_desktop::Editor::Scene.files(root) {
-                        Ok(files) => {
-                            for file in files {
-                                if let Some(name) = file
-                                    .strip_prefix("out/scene/")
-                                    .and_then(|name| name.strip_suffix(".json"))
-                                    && name != scene.scene
-                                    && !names.iter().any(|item| item == name)
-                                {
-                                    ui.selectable_value(&mut self.choice, name.to_owned(), name);
+                    .show_ui(ui, |ui| {
+                        match tools_desktop::scene_catalog::catalogue(root, None) {
+                            Ok(files) => {
+                                for name in files.keys() {
+                                    if name != &scene.scene && !names.contains(name) {
+                                        ui.selectable_value(
+                                            &mut self.choice,
+                                            name.to_owned(),
+                                            name,
+                                        );
+                                    }
                                 }
                             }
+                            Err(error) => *status = error,
                         }
-                        Err(error) => *status = error,
                     });
                 if ui
                     .add_enabled(!self.choice.is_empty(), egui::Button::new("追加"))
@@ -131,13 +132,14 @@ impl OverlayPreview {
                     {
                         *status = format!("Invalid or duplicate overlay Scene: {name}");
                     } else {
-                        let file = format!("out/scene/{name}.json");
-                        match Document::open(root, tools_desktop::Editor::Scene, &file) {
+                        match tools_desktop::scene_catalog::resolve(root, name).and_then(|file| {
+                            Document::open(root, tools_desktop::Editor::Scene, &file)
+                        }) {
                             Ok(_) => {
                                 names.push(name.into());
                                 self.choice.clear();
                             }
-                            Err(error) => *status = format!("{file}: {error}"),
+                            Err(error) => *status = error,
                         }
                     }
                 }

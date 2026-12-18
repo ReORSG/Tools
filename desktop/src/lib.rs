@@ -5,6 +5,7 @@ pub mod plist;
 pub mod publication;
 pub mod quest_generation;
 pub mod scene;
+pub mod scene_catalog;
 use std::path::{Path, PathBuf};
 use tools_platform::{path, read, write};
 
@@ -61,6 +62,9 @@ impl Editor {
     }
 
     pub fn files(self, root: &Path) -> Result<Vec<String>, String> {
+        if self == Self::Scene {
+            return scene_catalog::files(root);
+        }
         if self == Self::Atlas {
             let folder = path::resolve(root, "assets", false).map_err(|e| e.to_string())?;
             if !folder.exists() {
@@ -116,10 +120,7 @@ impl Editor {
 
     fn accepts(self, file: &str) -> bool {
         match self {
-            Self::Scene => file
-                .strip_prefix("out/scene/")
-                .and_then(|name| name.strip_suffix(".json"))
-                .is_some_and(|name| scene_logic::transition::SceneName::new(name).is_some()),
+            Self::Scene => scene_catalog::name(file).is_some(),
             Self::Quest => file.strip_prefix("out/quest/").is_some_and(|name| {
                 name.strip_suffix(".json").is_some_and(|stem| {
                     !stem.is_empty() && stem.bytes().all(|c| c.is_ascii_digit())
@@ -235,11 +236,22 @@ impl Document {
     }
 
     pub fn new_document(root: &Path, editor: Editor, name: &str) -> Result<Self, String> {
+        if editor == Editor::Scene {
+            let (folder, name) = name.rsplit_once('/').unwrap_or(("", name));
+            let file = scene_catalog::destination(folder, name)?;
+            if scene_catalog::catalogue(root, None)?.contains_key(name) {
+                return Err(format!("Scene名が重複しています: {name}"));
+            }
+            let value = serde_json::json!({"version":scene_logic::migration::CURRENT_SCENE_VERSION,"scene":name,"assets":{"bgm":{},"se":{},"background":{},"animation":{},"ui":{"image":{},"button":{},"toggle button":{},"window":{}}},"asset_order":[],"critical":[],"prefetch":[]});
+            return Self::create(
+                root,
+                editor,
+                &file,
+                serde_json::to_string_pretty(&value).map_err(|e| e.to_string())?,
+            );
+        }
         let (file, value) = match editor {
-            Editor::Scene => (
-                format!("out/scene/{name}.json"),
-                serde_json::json!({"version":scene_logic::migration::CURRENT_SCENE_VERSION,"scene":name,"assets":{"bgm":{},"se":{},"background":{},"animation":{},"ui":{"image":{},"button":{},"toggle button":{},"window":{}}},"asset_order":[],"critical":[],"prefetch":[]}),
-            ),
+            Editor::Scene => unreachable!(),
             Editor::Quest => (
                 format!("out/quest/{name}.json"),
                 tools_core::quest::empty_quest(),
@@ -343,13 +355,11 @@ impl Document {
 
     fn initial_reference(root: &Path, editor: Editor) -> Result<Option<(String, String)>, String> {
         if editor == Editor::QuestRoutes
-            && path::resolve(root, other_documents::ROUTE_SCENE, false)
-                .map_err(|e| e.to_string())?
-                .is_file()
+            && let Some(file) = scene_catalog::catalogue(root, None)?.remove("quest_select")
         {
             return Ok(Some((
-                other_documents::ROUTE_SCENE.into(),
-                read::hash_at(root, other_documents::ROUTE_SCENE).map_err(|e| e.to_string())?,
+                file.clone(),
+                read::hash_at(root, &file).map_err(|e| e.to_string())?,
             )));
         }
         Ok(None)
@@ -446,9 +456,44 @@ impl Document {
     }
 
     pub fn save(&mut self, stamp: &str) -> Result<(), String> {
+        self.save_to(stamp, None)
+    }
+
+    pub fn relocate_scene(&mut self, folder: &str, name: &str, stamp: &str) -> Result<(), String> {
+        if self.editor != Editor::Scene {
+            return Err("Scene専用の操作です。".into());
+        }
+        let destination = scene_catalog::destination(folder, name)?;
+        let mut value = tools_core::json::parse(self.text.as_bytes(), write::MAX_WRITE)?;
+        value["scene"] = serde_json::json!(name);
+        let text = serde_json::to_string_pretty(&value).map_err(|e| e.to_string())?;
+        let previous = std::mem::replace(&mut self.text, text);
+        let previous_file = self.file.clone();
+        let previous_hash = self.hash.clone();
+        match self.save_to(stamp, Some(destination)) {
+            Ok(()) => {
+                self.undo.clear();
+                self.redo.clear();
+                Ok(())
+            }
+            Err(error) => {
+                if self.file == previous_file && self.hash == previous_hash {
+                    self.text = previous;
+                }
+                Err(error)
+            }
+        }
+    }
+
+    fn save_to(&mut self, stamp: &str, requested: Option<String>) -> Result<(), String> {
         if !self.writable() {
             return Err("Read-only source file".into());
         }
+        let _scene_lock = if self.editor == Editor::Scene {
+            Some(write::lock_scene_catalogue(&self.root).map_err(|e| e.to_string())?)
+        } else {
+            None
+        };
         let content = self.encoded()?;
         let editor_text = if self.editor == Editor::Scene {
             let value = tools_core::json::parse(content.as_bytes(), write::MAX_WRITE)?;
@@ -458,7 +503,10 @@ impl Document {
         };
         let destination = if self.editor == Editor::Scene {
             let scene = parse_scene(content.as_bytes(), None)?;
-            format!("out/scene/{}.json", scene.scene)
+            requested.unwrap_or(scene_catalog::destination(
+                scene_catalog::folder(&self.file),
+                &scene.scene,
+            )?)
         } else {
             self.file.clone()
         };

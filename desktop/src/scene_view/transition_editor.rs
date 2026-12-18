@@ -138,16 +138,9 @@ impl TransitionEditor {
 }
 impl Draft {
     fn load(&mut self, root: &std::path::Path) {
-        match tools_desktop::Editor::Scene.files(root) {
+        match tools_desktop::scene_catalog::catalogue(root, None) {
             Ok(files) => {
-                self.candidates = files
-                    .into_iter()
-                    .filter_map(|file| {
-                        file.strip_prefix("out/scene/")?
-                            .strip_suffix(".json")
-                            .map(str::to_owned)
-                    })
-                    .collect();
+                self.candidates = files.into_keys().collect();
                 self.error.clear();
             }
             Err(error) => self.error = error,

@@ -100,17 +100,9 @@ fn inputs(root: &Path, options: &Options) -> Result<BTreeMap<String, Vec<u8>>, S
                 .as_object()
                 .is_some_and(|entries| !entries.is_empty())
             {
-                load(
-                    root,
-                    &mut input,
-                    other_documents::ROUTE_SCENE,
-                    read::MAX_READ,
-                    false,
-                )?;
-                other_documents::validate_route_scene(
-                    &input[other_documents::ROUTE_SCENE],
-                    &routes,
-                )?;
+                let file = crate::scene_catalog::resolve(root, "quest_select")?;
+                load(root, &mut input, &file, read::MAX_READ, false)?;
+                other_documents::validate_route_scene(&input[&file], &routes)?;
             }
         }
     }
@@ -177,6 +169,48 @@ pub fn export(root: &Path, destination: &Path, options: &Options) -> Result<usiz
         return Err("Select a new ZIP file".into());
     }
     let plan = plan(root, options)?;
+    write::publish_new_file(destination, |file| {
+        write_archive(file, &plan).map_err(std::io::Error::other)
+    })
+    .map_err(|e| e.to_string())?;
+    Ok(plan.outputs.len())
+}
+
+/// Export authored Scenes at their public GameAssets paths, independently of their editing folders.
+pub fn export_scenes(root: &Path, destination: &Path) -> Result<usize, String> {
+    let _scene_lock = write::lock_scene_catalogue(root).map_err(|e| e.to_string())?;
+    let catalogue = crate::scene_catalog::catalogue(root, None)?;
+    if catalogue.is_empty() {
+        return Err("出力するSceneがありません。".into());
+    }
+    let mut plan = Plan {
+        outputs: BTreeMap::new(),
+        sources: BTreeMap::new(),
+    };
+    for (name, file) in &catalogue {
+        let raw = read::read_at(root, file, read::MAX_READ).map_err(|e| format!("{file}: {e}"))?;
+        let document = crate::parse_scene(&raw, Some(name))?;
+        crate::scene::validate(root, &document, file).map_err(|e| format!("{file}: {e}"))?;
+        let text = std::str::from_utf8(&raw).map_err(|e| e.to_string())?;
+        let content = crate::scene::encode_scene(root, text)?;
+        plan.sources.insert(file.clone(), read::digest(&raw));
+        plan.outputs
+            .insert(format!("scene/{name}.json"), content.into_bytes());
+    }
+    let current = plan
+        .sources
+        .keys()
+        .map(|file| {
+            Ok((
+                file.clone(),
+                read::hash_at(root, file).map_err(|e| e.to_string())?,
+            ))
+        })
+        .collect::<Result<BTreeMap<_, _>, String>>()?;
+    public_data::check_revisions(&plan, &current)?;
+    if crate::scene_catalog::catalogue(root, None)? != catalogue {
+        return Err("Scene一覧が変更されました。".into());
+    }
     write::publish_new_file(destination, |file| {
         write_archive(file, &plan).map_err(std::io::Error::other)
     })
