@@ -7,7 +7,7 @@ pub(super) fn load(root: &Path, name: SceneName<'_>) -> Result<Document, String>
     let document = Document::open(root, Editor::Scene, &file)?;
     let scene = parse_scene(document.text.as_bytes(), Some(name.as_str()))?;
     scene
-        .prepare(scene::LIMITS)
+        .prepare_editor(scene::LIMITS)
         .map_err(|error| format!("{error:?}"))?;
     Ok(document)
 }

@@ -1,6 +1,93 @@
 use super::*;
 use serde_json::json;
 use std::fs;
+
+#[test]
+fn missing_visuals_are_dashed_and_other_assets_remain_editable() {
+    let root = std::env::temp_dir().join(format!("tools-missing-visual-{}", std::process::id()));
+    fs::create_dir_all(root.join("assets")).unwrap();
+    fs::create_dir_all(root.join("out/scene")).unwrap();
+    let (_, png) = tools_platform::invoke(
+        &json!({"root":root,"operation":"image_encode","dimensions":[4,4]}),
+        &[255u8; 64][..],
+    )
+    .unwrap();
+    fs::write(root.join("assets/good.png"), png).unwrap();
+    let value = json!({"version":2,"scene":"sample","assets":{"bgm":{},"se":{},"background":{},"animation":{},"ui":{"image":{"good":{"file":"./assets/good.png","px":0,"py":0,"sx":1,"sy":1,"rotate":0},"missing":{"file":"./assets/missing.png","px":50,"py":20,"sx":1,"sy":1,"rotate":0},"invalid":{"file":"../bad.png","px":-50,"py":20,"sx":1,"sy":1,"rotate":0}},"button":{},"toggle button":{},"window":{}}},"asset_order":["ui.image.good","ui.image.missing","ui.image.invalid"],"critical":[],"prefetch":[]});
+    let path = "out/scene/sample.json";
+    fs::write(root.join(path), value.to_string()).unwrap();
+    let mut document = Document::open(&root, tools_desktop::Editor::Scene, path).unwrap();
+    let mut editor = SceneEditor::default();
+    let mut status = String::new();
+    let ctx = egui::Context::default();
+    let output = ctx.run(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1100.0, 760.0),
+            )),
+            ..Default::default()
+        },
+        |ctx| {
+            egui::CentralPanel::default()
+                .show(ctx, |ui| editor.show(ui, &mut document, &mut status));
+        },
+    );
+    for name in ["good", "missing", "invalid"] {
+        let reference = AssetRef::parse(&format!("ui.image.{name}")).unwrap();
+        let asset = &editor.assets[&reference];
+        assert_eq!(asset.failed, name != "good");
+        assert!(output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Mesh(mesh) if mesh.texture_id == asset.texture.id())));
+        if asset.failed {
+            assert!(
+                asset
+                    .image
+                    .pixels
+                    .rgba
+                    .chunks_exact(4)
+                    .any(|pixel| pixel[3] == 0)
+            );
+            assert!(
+                asset
+                    .image
+                    .pixels
+                    .rgba
+                    .chunks_exact(4)
+                    .any(|pixel| pixel[3] == 255)
+            );
+        }
+    }
+    assert!(editor.error.contains("ui.image.missing"));
+    assert!(editor.error.contains("ui.image.invalid"));
+    assert!(!document.dirty());
+    assert!(document.validate().is_err());
+    let scene = SceneDocument::from_value(value, None).unwrap();
+    let roots = [AssetRef::parse("ui.image.good").unwrap()]
+        .into_iter()
+        .collect();
+    let mut destination = scene.clone();
+    destination.scene = "other".into();
+    destination.assets.ui.image.clear();
+    destination.asset_order.clear();
+    let (copied, selected) = clipboard::Clipboard::capture(&scene, &roots)
+        .unwrap()
+        .paste(&destination)
+        .unwrap();
+    assert_eq!(selected, roots);
+    assert_eq!(
+        copied.assets.ui.image["good"]["file"],
+        scene.assets.ui.image["good"]["file"]
+    );
+    assert_eq!(
+        copied.assets.ui.image["good"]["px"].as_f64(),
+        scene.assets.ui.image["good"]["px"].as_f64()
+    );
+    assert_eq!(
+        copied.assets.ui.image["good"]["py"].as_f64(),
+        scene.assets.ui.image["good"]["py"].as_f64()
+    );
+    fs::remove_dir_all(root).unwrap();
+}
 #[test]
 fn scene_editor_uploads_texture_and_draws_shared_plan() {
     let root = std::env::temp_dir().join(format!("tools-native-scene-ui-{}", std::process::id()));

@@ -8,6 +8,7 @@ mod event_editor;
 
 mod groups;
 mod handles;
+mod import_scene;
 mod inspector;
 mod material_picker;
 mod navigation;
@@ -55,6 +56,7 @@ struct Ready {
     key: Value,
     texture: egui::TextureHandle,
     alternate: Option<(AssetImage, egui::TextureHandle)>,
+    failed: bool,
 }
 
 #[derive(Default)]
@@ -79,6 +81,7 @@ pub struct SceneEditor {
     selected: Option<AssetRef>,
     selected_roots: std::collections::BTreeSet<AssetRef>,
     clipboard: Option<clipboard::Clipboard>,
+    import_scene: import_scene::ImportScene,
     error: String,
     drag_origins: BTreeMap<AssetRef, [f64; 2]>,
     drag_start: Option<egui::Pos2>,
@@ -131,6 +134,7 @@ pub struct SceneEditor {
 
 impl SceneEditor {
     pub fn stop_audio(&mut self) {
+        self.import_scene = Default::default();
         self.uv_editor = Default::default();
         self.source_editor = Default::default();
         self.window_editor = Default::default();
@@ -174,6 +178,7 @@ impl SceneEditor {
             || self.transition_editor.active()
             || self.text_editor.active()
             || self.event_editor.active()
+            || self.import_scene.active()
             || self.rename_open
             || self.create_picker.active()
             || self.replace_picker.active()
@@ -192,6 +197,7 @@ impl SceneEditor {
         let origin = (document.root().to_owned(), document.file.clone());
         if self.preview_origin.as_ref() != Some(&origin) {
             self.overlays = Default::default();
+            self.import_scene = Default::default();
             self.uv_editor = Default::default();
             self.source_editor = Default::default();
             self.window_editor = Default::default();
@@ -280,15 +286,25 @@ impl SceneEditor {
             }
             self.group_panel = Default::default();
         }
-        let Ok(mut value) =
-            tools_core::json::parse(document.text.as_bytes(), tools_platform::read::MAX_READ)
-        else {
-            self.audio.stop();
-            return;
-        };
-        let Ok(scene) = SceneDocument::from_value(value.clone(), None) else {
-            self.audio.stop();
-            return;
+        let mut value =
+            match tools_core::json::parse(document.text.as_bytes(), tools_platform::read::MAX_READ)
+            {
+                Ok(value) => value,
+                Err(error) => {
+                    self.audio.stop();
+                    ui.colored_label(egui::Color32::LIGHT_RED, &error);
+                    *status = error;
+                    return;
+                }
+            };
+        let scene = match SceneDocument::from_value(value.clone(), None) {
+            Ok(scene) => scene,
+            Err(error) => {
+                self.audio.stop();
+                ui.colored_label(egui::Color32::LIGHT_RED, &error);
+                *status = error;
+                return;
+            }
         };
         self.audio.poll(ui);
         let mut preview_changed = false;
@@ -296,6 +312,13 @@ impl SceneEditor {
         if !embedded {
             ui.horizontal_wrapped(|ui| {
                 if !destination {
+                    if ui
+                        .add_enabled(!self.preview, egui::Button::new("別シーンからコピー"))
+                        .clicked()
+                        && let Err(error) = self.import_scene.open(document)
+                    {
+                        *status = error;
+                    }
                     if ui
                         .add_enabled(!self.preview, egui::Button::new("要素を追加"))
                         .clicked()
@@ -325,6 +348,23 @@ impl SceneEditor {
                     );
                 }
             });
+            if !destination
+                && let Some((next, selected)) =
+                    self.import_scene.show(ui.ctx(), document, &scene, status)
+            {
+                match scene::edited_value(&value, next).and_then(|next| {
+                    serde_json::to_string_pretty(&next).map_err(|error| error.to_string())
+                }) {
+                    Ok(text) => {
+                        document.text = text;
+                        self.selected = selected.last().cloned();
+                        self.selected_roots = selected;
+                        status.clear();
+                    }
+                    Err(error) => *status = error,
+                }
+                return;
+            }
             if !destination
                 && !self.preview
                 && self
@@ -418,9 +458,61 @@ impl SceneEditor {
             self.scroll = Default::default();
             self.animation_started = ui.input(|input| input.time);
         }
-        let Ok(prepared) = scene.prepare(scene::LIMITS) else {
-            return;
+        let (prepared, diagnostics) = match scene.prepare_editor(scene::LIMITS) {
+            Ok(result) => result,
+            Err(error) => {
+                let error = format!("{}: {error:?}", scene.scene);
+                ui.colored_label(egui::Color32::LIGHT_RED, &error);
+                *status = error;
+                return;
+            }
         };
+        if reload {
+            use scene_logic::document::{DocumentLoadError, DocumentPrepareError};
+            for diagnostic in &diagnostics {
+                let reference = match diagnostic {
+                    DocumentPrepareError::Placement(reference, _)
+                    | DocumentPrepareError::Window(reference, _)
+                    | DocumentPrepareError::Animation(reference)
+                    | DocumentPrepareError::Dependency(DocumentLoadError::Asset(reference, _)) => {
+                        reference
+                    }
+                    _ => continue,
+                };
+                if matches!(
+                    reference.parts().0,
+                    scene_logic::edit::Kind::Bgm | scene_logic::edit::Kind::Se
+                ) || self.assets.get(reference).is_some_and(|ready| ready.failed)
+                {
+                    continue;
+                }
+                let node = &prepared.layout.nodes[reference];
+                let id = prepared
+                    .layout
+                    .nodes
+                    .keys()
+                    .position(|key| key == reference)
+                    .unwrap_or_default() as u32;
+                self.animations.remove(reference);
+                self.assets.insert(
+                    reference.clone(),
+                    resources::placeholder(ui.ctx(), reference, node.data, id, node.data.clone()),
+                );
+            }
+        }
+        if !diagnostics.is_empty() || !self.error.is_empty() {
+            ui.collapsing(
+                "素材・Sceneの警告（編集を継続できます）",
+                |ui| {
+                    for diagnostic in &diagnostics {
+                        ui.colored_label(egui::Color32::YELLOW, format!("{diagnostic:?}"));
+                    }
+                    if !self.error.is_empty() {
+                        ui.colored_label(egui::Color32::YELLOW, &self.error);
+                    }
+                },
+            );
+        }
         if reload {
             self.reload_labels(ui.ctx(), document, &prepared);
         }
@@ -447,7 +539,6 @@ impl SceneEditor {
         {
             ui.colored_label(egui::Color32::LIGHT_RED, &error);
             *status = error;
-            return;
         }
         let graph = scene.visibility_graph(&prepared.layout).ok();
         let active_on = if self.preview {
@@ -510,9 +601,31 @@ impl SceneEditor {
                     }
                     Err(error) => {
                         *status = format!("{}: {error}", reference.as_str());
+                        if !self.assets.contains_key(reference) {
+                            let node = &prepared.layout.nodes[reference];
+                            let id = prepared
+                                .layout
+                                .nodes
+                                .keys()
+                                .position(|key| key == reference)
+                                .unwrap_or_default() as u32;
+                            self.assets.insert(
+                                reference.clone(),
+                                resources::placeholder(
+                                    ui.ctx(),
+                                    reference,
+                                    node.data,
+                                    id,
+                                    node.data.clone(),
+                                ),
+                            );
+                        }
                     }
                 }
             }
+        }
+        for reference in animation_parts.keys() {
+            self.assets.remove(reference);
         }
         if !self.animations.is_empty() {
             ui.ctx().request_repaint();
@@ -578,7 +691,7 @@ impl SceneEditor {
                             image.bounds
                         },
                         patches: &image.patches,
-                        enabled: true,
+                        enabled: !self.assets[reference].failed,
                     },
                 )
             })

@@ -37,6 +37,7 @@ impl Clipboard {
         let mut taken: BTreeSet<_> = destination.nodes.keys().cloned().collect();
         let mut names = BTreeMap::new();
         let mut selected = BTreeSet::new();
+        let cross_scene = self.source.scene != scene.scene;
         for reference in &source.layers {
             let mut owner = Some(reference);
             while let Some(current) = owner {
@@ -49,10 +50,14 @@ impl Clipboard {
                 continue;
             }
             let (kind, name) = reference.parts();
-            let copied = (2..=10_000)
-                .filter_map(|index| AssetRef::new(kind, &format!("{name}_{index}")))
-                .find(|candidate| taken.insert(candidate.clone()))
-                .ok_or("No available asset name")?;
+            let copied = if cross_scene && taken.insert(reference.clone()) {
+                reference.clone()
+            } else {
+                (2..=10_000)
+                    .filter_map(|index| AssetRef::new(kind, &format!("{name}_{index}")))
+                    .find(|candidate| taken.insert(candidate.clone()))
+                    .ok_or("No available asset name")?
+            };
             names.insert(reference.clone(), copied.parts().1.to_owned());
             if self.roots.contains(reference) {
                 selected.insert(copied);
@@ -63,7 +68,11 @@ impl Clipboard {
             .checked_add(1)
             .ok_or("Paste count limit exceeded")?;
         // Match the existing editor's 32 logical-pixel displacement for each paste.
-        let distance = f64::from(step) * 32.0;
+        let distance = if cross_scene {
+            0.0
+        } else {
+            f64::from(step) * 32.0
+        };
         let next = scene
             .copy_roots(&self.source, &self.roots, &names, [distance, -distance])
             .map_err(|error| format!("{error:?}"))?;

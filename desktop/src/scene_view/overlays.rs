@@ -204,13 +204,10 @@ impl OverlayPreview {
                 };
                 editor.reload(ctx, &document, &parsed, textures.clone());
                 textures.extend(SceneEditor::texture_pool(&editor.assets));
-                let prepared = parsed
-                    .prepare(scene::LIMITS)
+                let (prepared, _) = parsed
+                    .prepare_editor(scene::LIMITS)
                     .map_err(|error| format!("{}: {error:?}", parsed.scene))?;
                 editor.reload_labels(ctx, &document, &prepared);
-                if !editor.error.is_empty() {
-                    return Err(format!("{}: {}", parsed.scene, editor.error));
-                }
                 editor.preview_on = prepared.initial_on.clone();
                 layers.push(Layer {
                     branch: branch.clone(),

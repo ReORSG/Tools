@@ -1,5 +1,72 @@
 use super::*;
 pub(super) type TexturePool = BTreeMap<usize, (scene::Pixels, egui::TextureHandle)>;
+
+pub(super) fn placeholder(
+    ctx: &egui::Context,
+    reference: &AssetRef,
+    value: &Value,
+    id: u32,
+    key: Value,
+) -> Ready {
+    use scene_logic::{drawing::DrawPatch, edit::Kind, uv::UvRect};
+    const SIDE: u32 = 64;
+    let kind = reference.parts().0;
+    let size = match kind {
+        Kind::Background => [
+            scene_logic::geometry::SCENE_WIDTH,
+            scene_logic::geometry::SCENE_HEIGHT,
+        ],
+        Kind::Window => std::array::from_fn(|axis| {
+            let extent = value["size"][["width", "height"][axis]]
+                .as_f64()
+                .unwrap_or(f64::from(SIDE));
+            let scale = value[["sx", "sy"][axis]].as_f64().unwrap_or(1.0).abs();
+            // Window scaling is applied to local geometry instead of the placement matrix.
+            let result = extent * scale;
+            if result.is_finite() && result > 0.0 {
+                result
+            } else {
+                f64::from(SIDE)
+            }
+        }),
+        _ => [f64::from(SIDE); 2],
+    };
+    let mut rgba = vec![0; (SIDE * SIDE * 4) as usize];
+    for y in 0..SIDE {
+        for x in 0..SIDE {
+            let edge = (!(2..SIDE - 2).contains(&x) && y % 12 < 7)
+                || (!(2..SIDE - 2).contains(&y) && x % 12 < 7);
+            if edge {
+                let index = ((y * SIDE + x) * 4) as usize;
+                rgba[index..index + 4].copy_from_slice(&[255, 184, 64, 255]);
+            }
+        }
+    }
+    let pixels = scene::Pixels::new([SIDE; 2], rgba);
+    let texture = ctx.load_texture(
+        reference.as_str(),
+        egui::ColorImage::from_rgba_unmultiplied([SIDE as usize; 2], &pixels.rgba),
+        egui::TextureOptions::NEAREST,
+    );
+    let bounds = scene::centered(size);
+    Ready {
+        image: AssetImage {
+            pixels,
+            bounds,
+            patches: vec![DrawPatch {
+                texture: id,
+                local: bounds,
+                uv: UvRect::FULL,
+                flip_x: false,
+                repeat: None,
+            }],
+        },
+        key,
+        texture,
+        alternate: None,
+        failed: true,
+    }
+}
 impl SceneEditor {
     pub(super) fn texture_pool(assets: &BTreeMap<AssetRef, Ready>) -> TexturePool {
         let mut textures = BTreeMap::new();
@@ -73,17 +140,24 @@ impl SceneEditor {
                     self.animations.remove(reference);
                     match crate::animation_view::Animation::load(doc.root(), node.data) {
                         Ok(animation) => {
+                            self.assets.remove(reference);
                             self.animations.insert(reference.clone(), (key, animation));
                         }
-                        Err(error) => self
-                            .error
-                            .push_str(&format!("{}: {error}\n", reference.as_str())),
+                        Err(error) => {
+                            self.error
+                                .push_str(&format!("{}: {error}\n", reference.as_str()));
+                            self.assets.insert(
+                                reference.clone(),
+                                placeholder(ctx, reference, node.data, index as u32, key),
+                            );
+                        }
                     }
                 }
                 continue;
             }
             if let Some(ready) = self.assets.get_mut(reference)
                 && ready.key == key
+                && !ready.failed
             {
                 for patch in &mut ready.image.patches {
                     patch.texture = index as u32;
@@ -119,7 +193,11 @@ impl SceneEditor {
                         Err(error) => {
                             self.error
                                 .push_str(&format!("{}: {error}\n", reference.as_str()));
-                            None
+                            self.assets.insert(
+                                reference.clone(),
+                                placeholder(ctx, reference, node.data, index as u32, key),
+                            );
+                            continue;
                         }
                     };
                     self.assets.insert(
@@ -129,6 +207,7 @@ impl SceneEditor {
                             texture,
                             key,
                             alternate,
+                            failed: false,
                         },
                     );
                 }
@@ -136,6 +215,15 @@ impl SceneEditor {
                 Err(error) => {
                     self.error
                         .push_str(&format!("{}: {error}\n", reference.as_str()));
+                    if !matches!(
+                        reference.parts().0,
+                        scene_logic::edit::Kind::Bgm | scene_logic::edit::Kind::Se
+                    ) {
+                        self.assets.insert(
+                            reference.clone(),
+                            placeholder(ctx, reference, node.data, index as u32, key),
+                        );
+                    }
                 }
             }
         }
@@ -268,7 +356,9 @@ impl SceneEditor {
                 let document = navigation::load(&root, name)?;
                 let scene =
                     tools_desktop::parse_scene(document.text.as_bytes(), Some(name.as_str()))?;
-                let prepared = scene.prepare(scene::LIMITS).map_err(|e| format!("{e:?}"))?;
+                let (prepared, _) = scene
+                    .prepare_editor(scene::LIMITS)
+                    .map_err(|e| format!("{e:?}"))?;
                 let mut loader = SceneEditor::default();
                 loader.reload(&ctx, &document, &scene, textures);
                 loader.reload_labels(&ctx, &document, &prepared);
