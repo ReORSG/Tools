@@ -45,5 +45,39 @@ fn scene_editor_uploads_texture_and_draws_shared_plan() {
     assert!(output.shapes.iter().any(|shape|matches!(&shape.shape,egui::Shape::Mesh(mesh) if mesh.texture_id==texture&&mesh.indices.len()==6)));
     assert!(status.is_empty());
     assert!(!document.dirty());
+    let source = SceneDocument::from_value(value.clone(), None).unwrap();
+    let roots = std::collections::BTreeSet::from([AssetRef::parse("ui.image.test").unwrap()]);
+    let mut clipboard = clipboard::Clipboard::capture(&source, &roots).unwrap();
+    let (pasted, selected) = clipboard.paste(&source).unwrap();
+    assert!(selected.contains(&AssetRef::parse("ui.image.test_2").unwrap()));
+    assert_eq!(pasted.assets.ui.image["test_2"]["px"], 32.0);
+    assert_eq!(pasted.assets.ui.image["test_2"]["py"], -32.0);
+    assert_eq!(source.assets.ui.image.len(), 1);
+    let mut next = value.clone();
+    next["scene"] = json!("next");
+    fs::write(root.join("out/scene/next.json"), next.to_string()).unwrap();
+    let original = document.text.clone();
+    editor.preview = true;
+    editor.destination = Some(
+        navigation::load(
+            &root,
+            scene_logic::transition::SceneName::new("next").unwrap(),
+        )
+        .unwrap(),
+    );
+    editor.entering_preview_scene = true;
+    let _ = context.run(egui::RawInput::default(), |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| editor.show(ui, &mut document, &mut status));
+    });
+    assert_eq!(editor.file, "out/scene/next.json");
+    assert_eq!(document.text, original);
+    assert!(!document.dirty());
+    assert!(
+        navigation::load(
+            &root,
+            scene_logic::transition::SceneName::new("missing").unwrap()
+        )
+        .is_err()
+    );
     fs::remove_dir_all(root).unwrap();
 }

@@ -390,7 +390,13 @@ impl App {
                         std::time::Instant::now() + std::time::Duration::from_millis(500),
                     ));
                 }
-                document.remember(previous);
+                if document.editor == Editor::Scene {
+                    if let Some(previous) = self.scene.history_previous(previous) {
+                        document.remember(previous);
+                    }
+                } else {
+                    document.remember(previous);
+                }
             } else {
                 ui.heading("作業フォルダーとファイルを選択してください");
             }

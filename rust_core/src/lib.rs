@@ -3,6 +3,9 @@
 pub mod character;
 pub mod csv;
 pub mod dispatch;
+pub mod editor_camera;
+pub mod editor_snap;
+pub mod editor_transform;
 pub mod effect_dictionary;
 pub mod formation;
 pub mod gacha;

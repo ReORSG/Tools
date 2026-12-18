@@ -1,8 +1,13 @@
 mod audio;
+mod camera;
+mod clipboard;
+mod conversion;
 mod creation;
 
 mod groups;
+mod handles;
 mod inspector;
+mod navigation;
 mod resources;
 mod scroll;
 #[cfg(test)]
@@ -38,9 +43,16 @@ pub struct SceneEditor {
     assets: BTreeMap<AssetRef, Ready>,
     labels: BTreeMap<AssetRef, Vec<Option<LabelTexture>>>,
     selected: Option<AssetRef>,
+    selected_roots: std::collections::BTreeSet<AssetRef>,
+    clipboard: Option<clipboard::Clipboard>,
     error: String,
-    drag_origin: Option<[f64; 2]>,
+    drag_origins: BTreeMap<AssetRef, [f64; 2]>,
+    dragging: bool,
+    history_start: Option<String>,
     scroll: scroll::ScrollState,
+    camera: camera::Camera,
+    handles: handles::Handles,
+    marquee_start: Option<egui::Pos2>,
     group_panel: groups::GroupPanel,
     rename: String,
     create_name: String,
@@ -52,6 +64,10 @@ pub struct SceneEditor {
     next_animation_texture: u32,
     animation_started: f64,
     preview: bool,
+    destination: Option<Document>,
+    preview_origin: Option<(std::path::PathBuf, String)>,
+    preview_condition: String,
+    entering_preview_scene: bool,
     preview_on: std::collections::BTreeSet<String>,
     preview_groups: BTreeMap<String, bool>,
     pointer: scene_logic::input::Input<AssetRef>,
@@ -63,10 +79,66 @@ pub struct SceneEditor {
 impl SceneEditor {
     pub fn stop_audio(&mut self) {
         self.audio.stop();
+        self.destination = None;
+        self.preview_origin = None;
+        self.clipboard = None;
+        self.selected_roots.clear();
+        self.history_start = None;
+        self.dragging = false;
+    }
+    pub fn history_previous(&mut self, previous: String) -> Option<String> {
+        if self.dragging {
+            self.history_start.get_or_insert(previous);
+            None
+        } else {
+            Some(self.history_start.take().unwrap_or(previous))
+        }
     }
     pub fn show(&mut self, ui: &mut egui::Ui, document: &mut Document, status: &mut String) {
-        if self.root != document.root() || self.file != document.file {
+        self.dragging = false;
+        let origin = (document.root().to_owned(), document.file.clone());
+        if self.preview_origin.as_ref() != Some(&origin) {
+            if self
+                .preview_origin
+                .as_ref()
+                .is_some_and(|previous| previous.0 != origin.0)
+            {
+                self.clipboard = None;
+            }
+            self.selected_roots.clear();
+            self.history_start = None;
+            self.destination = None;
+            self.preview_origin = Some(origin);
+        }
+        if let Some(mut destination) = self.destination.take() {
+            ui.label(&destination.file);
+            if !ui.button("編集中のシーンに戻る").clicked() {
+                self.show_scene(ui, &mut destination, status, true);
+                if self.destination.is_none() {
+                    self.destination = Some(destination);
+                }
+                return;
+            }
             self.audio.stop();
+            self.entering_preview_scene = true;
+        }
+        self.show_scene(ui, document, status, false);
+    }
+
+    fn show_scene(
+        &mut self,
+        ui: &mut egui::Ui,
+        document: &mut Document,
+        status: &mut String,
+        destination: bool,
+    ) {
+        if self.entering_preview_scene {
+            self.audio.begin_scene();
+        }
+        if self.root != document.root() || self.file != document.file {
+            if !self.entering_preview_scene {
+                self.audio.stop();
+            }
             self.group_panel = Default::default();
         }
         let Ok(mut value) =
@@ -84,28 +156,38 @@ impl SceneEditor {
         } else {
             self.audio.stop();
         }
-        if let Some(next) = self.insert_panel(ui, document, &scene, &value, status) {
+        if !destination && let Some(next) = self.insert_panel(ui, document, &scene, &value, status)
+        {
             match serde_json::to_string_pretty(&next) {
                 Ok(text) => document.text = text,
                 Err(error) => *status = error.to_string(),
             };
             return;
         }
-        if let Some(next) = self.group_panel.show(ui, &scene, &value, status) {
+        if !destination && let Some(next) = self.group_panel.show(ui, &scene, &value, status) {
             match serde_json::to_string_pretty(&next) {
                 Ok(text) => document.text = text,
                 Err(error) => *status = error.to_string(),
             };
             return;
         }
-        let preview_changed = ui
-            .checkbox(&mut self.preview, "Interaction preview")
-            .changed();
+        let preview_changed = !destination
+            && ui
+                .checkbox(&mut self.preview, "Interaction preview")
+                .changed();
+        if self.preview {
+            ui.add(
+                egui::TextEdit::singleline(&mut self.preview_condition)
+                    .hint_text("試験用の遷移条件")
+                    .char_limit(128),
+            );
+        }
         let refresh = ui.button("Reload resources").clicked();
         let reload = self.source != document.text
             || self.file != document.file
             || self.root != document.root()
-            || refresh;
+            || refresh
+            || self.entering_preview_scene;
         if refresh {
             self.assets.clear();
             self.animations.clear();
@@ -114,13 +196,17 @@ impl SceneEditor {
         if reload {
             self.reload(ui, document, &scene);
         }
+        if self.entering_preview_scene {
+            self.scroll = Default::default();
+            self.animation_started = ui.input(|input| input.time);
+        }
         let Ok(prepared) = scene.prepare(scene::LIMITS) else {
             return;
         };
         if reload {
             self.reload_labels(ui, document, &prepared);
         }
-        if preview_changed {
+        if preview_changed || std::mem::take(&mut self.entering_preview_scene) {
             if self.preview {
                 self.audio.automatic_bgm(document.root(), &prepared.layout);
             } else {
@@ -268,12 +354,18 @@ impl SceneEditor {
                 },
             );
         }
+        if !self.preview {
+            self.camera.toolbar(ui);
+        }
         let size = egui::vec2(ui.available_width().max(1.0), 300.0);
         let (response, painter) = ui.allocate_painter(size, egui::Sense::click_and_drag());
         let dimensions = [f64::from(size.x), f64::from(size.y)];
-        let Some(view) = Viewport::show_all(dimensions, [0.0; 4]) else {
+        let Some(mut view) = Viewport::show_all(dimensions, [0.0; 4]) else {
             return;
         };
+        if !self.preview {
+            view = self.camera.view(ui, &response, view);
+        }
         let Some(surface) = Surface::from_css(dimensions, f64::from(ui.ctx().pixels_per_point()))
         else {
             return;
@@ -498,12 +590,16 @@ impl SceneEditor {
                                         if let Some(next) = intent
                                             .next_scene(
                                                 scene_logic::document::ActionOutcome::NoAction,
-                                                |_| None,
+                                                |condition| {
+                                                    Some(condition == self.preview_condition)
+                                                },
                                             )
                                             .map_err(|e| format!("{e:?}"))?
                                         {
-                                            *status =
-                                                format!("Scene transition: {}", next.as_str());
+                                            self.destination =
+                                                Some(navigation::load(document.root(), next)?);
+                                            self.entering_preview_scene = true;
+                                            ui.ctx().request_repaint();
                                         }
                                     }
                                     Ok(())
@@ -527,34 +623,258 @@ impl SceneEditor {
             }
             return;
         }
-        if (response.clicked() || response.drag_started() || response.secondary_clicked())
+        let (handle_active, handle_changed) = self
+            .selected
+            .as_ref()
+            .and_then(|reference| {
+                if reference.parts().0 == scene_logic::edit::Kind::Background {
+                    return None;
+                }
+                let asset = assets.get(reference)?;
+                let transform = *prepared.matrices.get(reference)?;
+                let record = scene::record(&mut value, reference, &prepared.layout)?;
+                Some(self.handles.show(
+                    ui,
+                    handles::Frame {
+                        reference,
+                        bounds: asset.local_bounds,
+                        transform,
+                        view,
+                        response: &response,
+                        painter: &painter,
+                    },
+                    record,
+                    status,
+                ))
+            })
+            .unwrap_or_default();
+        if handle_active {
+            self.drag_origins.clear();
+        }
+        self.dragging = handle_active && ui.input(|input| input.pointer.primary_down());
+        if !handle_active
+            && (response.clicked()
+                || response.drag_started_by(egui::PointerButton::Primary)
+                || response.secondary_clicked())
             && let Some(point) = response.interact_pointer_pos()
         {
             let local = point - response.rect.min;
-            self.selected = frame
+            let hit = frame
                 .frontmost_visual_path(view, &[[f64::from(local.x), f64::from(local.y)]])
                 .cloned();
-            self.drag_origin = self
-                .selected
-                .as_ref()
-                .and_then(|reference| scene::record(&mut value, reference, &prepared.layout))
-                .and_then(|record| Some([record["px"].as_f64()?, record["py"].as_f64()?]));
+            if hit.is_none()
+                && response.drag_started_by(egui::PointerButton::Primary)
+                && ui.input(|input| input.modifiers.shift)
+            {
+                self.marquee_start = Some(point - response.drag_delta());
+                self.drag_origins.clear();
+            } else {
+                let preserve = (response.secondary_clicked() || response.drag_started())
+                    && hit
+                        .as_ref()
+                        .is_some_and(|reference| self.selected_roots.contains(reference));
+                let extend = response.clicked() && ui.input(|input| input.modifiers.command);
+                self.selected = hit;
+                if !preserve && !extend {
+                    self.selected_roots.clear();
+                }
+                if let Some(reference) = &self.selected
+                    && prepared.layout.nodes[reference].owner.is_none()
+                    && prepared.layout.layers.contains(reference)
+                {
+                    if extend && self.selected_roots.contains(reference) {
+                        self.selected_roots.remove(reference);
+                        self.selected = self.selected_roots.last().cloned();
+                    } else {
+                        self.selected_roots.insert(reference.clone());
+                    }
+                }
+                self.drag_origins.clear();
+                let mut targets = self.selected_roots.clone();
+                if let Some(reference) = &self.selected {
+                    targets.insert(reference.clone());
+                }
+                for reference in targets {
+                    if let Some(position) = scene::record(&mut value, &reference, &prepared.layout)
+                        .and_then(|record| Some([record["px"].as_f64()?, record["py"].as_f64()?]))
+                    {
+                        self.drag_origins.insert(reference, position);
+                    }
+                }
+            }
         }
+        if let Some(start) = self.marquee_start
+            && let Some(end) = ui.input(|input| input.pointer.interact_pos())
+        {
+            let rectangle = egui::Rect::from_two_pos(start, end);
+            painter.rect_stroke(
+                rectangle,
+                0.0,
+                egui::Stroke::new(1.0, egui::Color32::LIGHT_BLUE),
+                egui::StrokeKind::Inside,
+            );
+            if response.drag_stopped_by(egui::PointerButton::Primary) {
+                let near = rectangle.min - response.rect.min;
+                let far = rectangle.max - response.rect.min;
+                for reference in &prepared.layout.layers {
+                    if !visible.contains(reference.as_str())
+                        || prepared.layout.nodes[reference].owner.is_some()
+                    {
+                        continue;
+                    }
+                    let Some(asset) = assets.get(reference) else {
+                        continue;
+                    };
+                    let Some(transform) = prepared.matrices.get(reference) else {
+                        continue;
+                    };
+                    let mut placement = scene_logic::drawing::Placement {
+                        draw: *transform,
+                        input: *transform,
+                        local_bounds: asset.local_bounds,
+                        scroll_clip: None,
+                        visible: true,
+                        enabled: asset.enabled,
+                    };
+                    if let Some((name, group)) = prepared
+                        .scroll_groups
+                        .iter()
+                        .find(|(_, group)| group.members.contains(&reference.as_str()))
+                    {
+                        let offset = positions
+                            .get(name)
+                            .map_or([0.0; 2], |position| position.offset());
+                        let Some(placed) = group.viewport.place(placement, offset) else {
+                            continue;
+                        };
+                        placement = placed;
+                    }
+                    let Some((draw, _)) = placement.draw_on_surface(view) else {
+                        continue;
+                    };
+                    let mut bounds = scene_logic::drawing::ContentBounds::default();
+                    if bounds
+                        .include_transformed(placement.local_bounds, draw)
+                        .is_err()
+                    {
+                        continue;
+                    }
+                    if let Ok(Some(rect)) = bounds.rect()
+                        && tools_core::editor_camera::marquee_intersects(
+                            [f64::from(near.x), f64::from(near.y)],
+                            [f64::from(far.x), f64::from(far.y)],
+                            rect.origin,
+                            rect.size,
+                        )
+                    {
+                        self.selected_roots.insert(reference.clone());
+                        self.selected = Some(reference.clone());
+                    }
+                }
+                self.marquee_start = None;
+            }
+        }
+        if !ui.input(|input| input.pointer.primary_down()) {
+            self.marquee_start = None;
+        }
+        self.selected_roots
+            .retain(|reference| prepared.layout.nodes.contains_key(reference));
         ui.horizontal_wrapped(|ui| {
             for reference in prepared.layout.nodes.keys() {
+                let root = prepared.layout.nodes[reference].owner.is_none()
+                    && prepared.layout.layers.contains(reference);
                 if ui
                     .selectable_label(
-                        self.selected.as_ref() == Some(reference),
+                        self.selected.as_ref() == Some(reference)
+                            || self.selected_roots.contains(reference),
                         reference.as_str(),
                     )
                     .clicked()
                 {
-                    self.selected = Some(reference.clone());
-                    self.drag_origin = None;
+                    if root && ui.input(|input| input.modifiers.command) {
+                        if !self.selected_roots.remove(reference) {
+                            self.selected_roots.insert(reference.clone());
+                        }
+                        self.selected = self.selected_roots.last().cloned();
+                    } else {
+                        self.selected_roots.clear();
+                        if root {
+                            self.selected_roots.insert(reference.clone());
+                        }
+                        self.selected = Some(reference.clone());
+                    }
+                    self.drag_origins.clear();
                 }
             }
         });
-        let mut changed = false;
+        let mut changed = handle_changed;
+        ui.horizontal(|ui| {
+            if ui.button("配置要素を全選択").clicked() {
+                self.selected_roots = prepared
+                    .layout
+                    .layers
+                    .iter()
+                    .filter(|reference| prepared.layout.nodes[*reference].owner.is_none())
+                    .cloned()
+                    .collect();
+            }
+            if ui
+                .add_enabled(!self.selected_roots.is_empty(), egui::Button::new("コピー"))
+                .clicked()
+            {
+                match clipboard::Clipboard::capture(&scene, &self.selected_roots) {
+                    Ok(clipboard) => self.clipboard = Some(clipboard),
+                    Err(error) => *status = error,
+                }
+            }
+            if ui
+                .add_enabled(self.clipboard.is_some(), egui::Button::new("貼り付け"))
+                .clicked()
+                && let Some(clipboard) = self.clipboard.as_mut()
+            {
+                match clipboard.paste(&scene).and_then(|(next, selection)| {
+                    Ok((scene::edited_value(&value, next)?, selection))
+                }) {
+                    Ok((next, selection)) => {
+                        value = next;
+                        self.selected = None;
+                        self.selected_roots = selection;
+                        changed = true;
+                    }
+                    Err(error) => *status = error,
+                }
+            }
+            if ui
+                .add_enabled(
+                    !self.selected_roots.is_empty(),
+                    egui::Button::new("選択要素を削除"),
+                )
+                .clicked()
+                && rfd::MessageDialog::new()
+                    .set_title("配置要素の削除")
+                    .set_description(format!(
+                        "{}件の配置要素を削除しますか？",
+                        self.selected_roots.len()
+                    ))
+                    .set_buttons(rfd::MessageButtons::YesNo)
+                    .show()
+                    == rfd::MessageDialogResult::Yes
+            {
+                match scene
+                    .delete_assets(&self.selected_roots, &BTreeMap::new())
+                    .map_err(|error| format!("{error:?}"))
+                    .and_then(|next| scene::edited_value(&value, next))
+                {
+                    Ok(next) => {
+                        value = next;
+                        self.selected = None;
+                        self.selected_roots.clear();
+                        changed = true;
+                    }
+                    Err(error) => *status = error,
+                }
+            }
+        });
         if let Some(reference) = &self.selected
             && let Some(result) = groups::layer_controls(ui, &scene, &value, reference)
         {
@@ -567,6 +887,20 @@ impl SceneEditor {
             }
         }
         if let Some(reference) = self.selected.clone() {
+            if !changed
+                && let Some((next, selected)) =
+                    conversion::show(ui, document.root(), &scene, &reference, &value, status)
+            {
+                match serde_json::to_string_pretty(&next) {
+                    Ok(text) => {
+                        document.text = text;
+                        self.selected_roots = std::collections::BTreeSet::from([selected.clone()]);
+                        self.selected = Some(selected);
+                    }
+                    Err(error) => *status = error.to_string(),
+                }
+                return;
+            }
             response.context_menu(|ui| {
                 ui.text_edit_singleline(&mut self.rename);
                 for (label, action) in [
@@ -601,27 +935,89 @@ impl SceneEditor {
                 }
             });
         }
+        if !handle_active
+            && response.dragged_by(egui::PointerButton::Primary)
+            && !self.drag_origins.is_empty()
+        {
+            self.dragging = true;
+            let delta = response.drag_delta();
+            // Scene displacement = CSS movement / viewport scale, with the upward Y axis.
+            let mut delta = [
+                f64::from(delta.x) / view.scale,
+                -f64::from(delta.y) / view.scale,
+            ];
+            if let Some(reference) = &self.selected
+                && let Some(origin) = self.drag_origins.get(reference)
+                && let Some(extent) = camera::extent(reference, &prepared, &assets)
+            {
+                let peers = prepared
+                    .layout
+                    .layers
+                    .iter()
+                    .filter(|peer| {
+                        *peer != reference
+                            && visible.contains(peer.as_str())
+                            && prepared.layout.nodes[*peer].owner.is_none()
+                    })
+                    .filter_map(|peer| {
+                        let record = prepared.layout.nodes[peer].data;
+                        Some((
+                            [record["px"].as_f64()?, record["py"].as_f64()?],
+                            camera::extent(peer, &prepared, &assets)?,
+                        ))
+                    })
+                    .collect::<Vec<_>>();
+                let [x, y, guide_x, guide_y] = self.camera.snap_position(
+                    [origin[0] + delta[0], origin[1] + delta[1]],
+                    extent,
+                    &peers,
+                );
+                delta = [x - origin[0], y - origin[1]];
+                let stroke = egui::Stroke::new(1.0, egui::Color32::LIGHT_BLUE);
+                if guide_x.is_finite() {
+                    let x = response.rect.min.x + (view.center[0] + guide_x * view.scale) as f32;
+                    painter.line_segment(
+                        [
+                            egui::pos2(x, response.rect.top()),
+                            egui::pos2(x, response.rect.bottom()),
+                        ],
+                        stroke,
+                    );
+                }
+                if guide_y.is_finite() {
+                    let y = response.rect.min.y + (view.center[1] - guide_y * view.scale) as f32;
+                    painter.line_segment(
+                        [
+                            egui::pos2(response.rect.left(), y),
+                            egui::pos2(response.rect.right(), y),
+                        ],
+                        stroke,
+                    );
+                }
+            }
+            let mut moved = value.clone();
+            let result = (|| -> Result<(), String> {
+                for (reference, origin) in &self.drag_origins {
+                    let record = scene::record(&mut moved, reference, &prepared.layout)
+                        .ok_or("Selected asset disappeared")?;
+                    // Every selected asset moves by the same snapped displacement.
+                    scene::move_asset(record, [origin[0] + delta[0], origin[1] + delta[1]])?;
+                }
+                Ok(())
+            })();
+            match result {
+                Ok(()) => {
+                    value = moved;
+                    changed = true;
+                }
+                Err(error) => *status = error,
+            }
+        }
         if let Some(record) = self
             .selected
             .as_ref()
             .and_then(|reference| scene::record(&mut value, reference, &prepared.layout))
         {
-            if response.dragged()
-                && let Some(origin) = self.drag_origin
-            {
-                let delta = response.drag_delta();
-                // Scene Y is upward; convert pointer displacement by the shared viewport scale.
-                match scene::move_asset(
-                    record,
-                    [
-                        origin[0] + f64::from(delta.x) / view.scale,
-                        origin[1] - f64::from(delta.y) / view.scale,
-                    ],
-                ) {
-                    Ok(()) => changed = true,
-                    Err(error) => *status = error,
-                }
-            }
             changed |= inspector::inspector(
                 ui,
                 record,

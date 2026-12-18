@@ -10,12 +10,7 @@ pub const WORLD_TO_CANVAS: Affine =
 pub const RASTER_TO_LOCAL: Affine = Affine([1.0, 0.0, 0.0, -1.0, 0.0, 0.0]);
 
 pub(crate) fn round_editor(value: f64) -> f64 {
-    // Match Math.round: negative half-integers round toward positive infinity.
-    if value.fract() == -0.5 {
-        value.ceil()
-    } else {
-        value.round()
-    }
+    tools_core::editor_snap::round_editor(value)
 }
 
 pub(crate) fn preview_viewport() -> Option<Viewport> {
@@ -110,25 +105,12 @@ pub extern "C" fn editor_camera_pan(
     let Some(&extent) = [SCENE_WIDTH, SCENE_HEIGHT].get(axis) else {
         return f64::NAN;
     };
-    // Pan = original pan + CSS displacement × logical extent / (CSS extent × zoom).
-    (origin + client_delta * extent / (css_extent * zoom)).clamp(-extent, extent)
+    tools_core::editor_camera::pan(origin, client_delta, css_extent, zoom, extent)
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn editor_camera_zoom(zoom: f64, action: u32) -> f64 {
-    const MIN_ZOOM: f64 = 0.25;
-    const MAX_ZOOM: f64 = 4.0;
-    const BUTTON_FACTOR: f64 = 1.25;
-    const WHEEL_OUT_FACTOR: f64 = 0.9;
-    const WHEEL_IN_FACTOR: f64 = 1.1;
-    // New zoom = current zoom × the input-specific factor, bounded to the editor range.
-    match action {
-        0 => (zoom / BUTTON_FACTOR).max(MIN_ZOOM),
-        1 => (zoom * BUTTON_FACTOR).min(MAX_ZOOM),
-        2 => (zoom * WHEEL_OUT_FACTOR).clamp(MIN_ZOOM, MAX_ZOOM),
-        3 => (zoom * WHEEL_IN_FACTOR).clamp(MIN_ZOOM, MAX_ZOOM),
-        _ => zoom,
-    }
+    tools_core::editor_camera::zoom(zoom, action)
 }
 
 pub(crate) fn editor_canvas_bounds() -> Option<[[f64; 2]; 2]> {
@@ -359,7 +341,6 @@ pub extern "C" fn editor_marquee_pick() -> i32 {
         else {
             return -1;
         };
-        let [near, far] = marquee_bounds(start, end);
         let picked: Vec<_> = nodes
             .into_iter()
             .enumerate()
@@ -373,12 +354,7 @@ pub extern "C" fn editor_marquee_pick() -> i32 {
                     )
                     .ok()?;
                 let rect = bounds.rect().ok()??;
-                // Editor marquee selection includes edge contact and degenerate selection rectangles.
-                (0..2)
-                    .all(|axis| {
-                        rect.origin[axis] <= far[axis]
-                            && rect.origin[axis] + rect.size[axis] >= near[axis]
-                    })
+                tools_core::editor_camera::marquee_intersects(start, end, rect.origin, rect.size)
                     .then_some(index)
             })
             .collect();

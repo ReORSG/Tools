@@ -58,6 +58,11 @@ impl AudioPanel {
         self.message.clear();
     }
 
+    pub(super) fn begin_scene(&mut self) {
+        self.pending.clear();
+        self.effects.clear();
+    }
+
     fn request(&mut self, root: &Path, path: &str, bgm: bool) {
         if path.to_ascii_lowercase().ends_with(".hca") && !self.allow_hca {
             self.message = "Allow the external HCA decoder before playback.".into();
