@@ -404,7 +404,9 @@ pub fn edited_value(previous: &Value, next: SceneDocument) -> Result<Value, Stri
     // Authored scroll registration order controls overlapping input priority.
     if let (Some(old), Some(groups)) = (
         previous["scroll_groups"].as_object(),
-        value["scroll_groups"].as_object_mut(),
+        value
+            .get_mut("scroll_groups")
+            .and_then(Value::as_object_mut),
     ) {
         let mut ordered = serde_json::Map::new();
         for name in old.keys() {
