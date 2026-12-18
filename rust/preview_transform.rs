@@ -1,7 +1,7 @@
+use crate::editor_transform::{MAX_SCALE, MIN_SCALE, TransformDrag};
 use scene_logic::geometry::{SCENE_HEIGHT, SCENE_WIDTH};
 use std::cell::{Cell, RefCell};
 use std::f64::consts::PI;
-use tools_core::editor_transform::{MAX_SCALE, MIN_SCALE, TransformDrag};
 
 const INPUT_LIMIT: f64 = 1_000_000.0;
 const SCALE_WHEEL_STEP: f64 = 0.1;

@@ -10,7 +10,7 @@ pub const WORLD_TO_CANVAS: Affine =
 pub const RASTER_TO_LOCAL: Affine = Affine([1.0, 0.0, 0.0, -1.0, 0.0, 0.0]);
 
 pub(crate) fn round_editor(value: f64) -> f64 {
-    tools_core::editor_snap::round_editor(value)
+    crate::editor_snap::round_editor(value)
 }
 
 pub(crate) fn preview_viewport() -> Option<Viewport> {
@@ -105,12 +105,12 @@ pub extern "C" fn editor_camera_pan(
     let Some(&extent) = [SCENE_WIDTH, SCENE_HEIGHT].get(axis) else {
         return f64::NAN;
     };
-    tools_core::editor_camera::pan(origin, client_delta, css_extent, zoom, extent)
+    crate::editor_camera::pan(origin, client_delta, css_extent, zoom, extent)
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn editor_camera_zoom(zoom: f64, action: u32) -> f64 {
-    tools_core::editor_camera::zoom(zoom, action)
+    crate::editor_camera::zoom(zoom, action)
 }
 
 pub(crate) fn editor_canvas_bounds() -> Option<[[f64; 2]; 2]> {
@@ -354,7 +354,7 @@ pub extern "C" fn editor_marquee_pick() -> i32 {
                     )
                     .ok()?;
                 let rect = bounds.rect().ok()??;
-                tools_core::editor_camera::marquee_intersects(start, end, rect.origin, rect.size)
+                crate::editor_camera::marquee_intersects(start, end, rect.origin, rect.size)
                     .then_some(index)
             })
             .collect();

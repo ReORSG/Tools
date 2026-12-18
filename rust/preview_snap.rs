@@ -1,6 +1,6 @@
+use crate::editor_snap::{self, Extent, Peer};
 use scene_logic::geometry::{SCENE_HEIGHT, SCENE_WIDTH};
 use std::cell::Cell;
-use tools_core::editor_snap::{self, Extent, Peer};
 
 thread_local! {
     static RESULT: Cell<[f64; 4]> = const { Cell::new([f64::NAN; 4]) };

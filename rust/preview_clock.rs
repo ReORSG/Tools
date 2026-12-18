@@ -1,4 +1,13 @@
 #[cfg(target_arch = "wasm32")]
+#[path = "../rust_core/src/editor_camera.rs"]
+mod editor_camera;
+#[cfg(target_arch = "wasm32")]
+#[path = "../rust_core/src/editor_snap.rs"]
+mod editor_snap;
+#[cfg(target_arch = "wasm32")]
+#[path = "../rust_core/src/editor_transform.rs"]
+mod editor_transform;
+#[cfg(target_arch = "wasm32")]
 mod preview_audio;
 
 #[cfg(target_arch = "wasm32")]
