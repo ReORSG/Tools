@@ -4,6 +4,40 @@ use super::*;
 use scene_logic::{document::IsometricBinding, layout::SceneLayout};
 use serde_json::json;
 
+// eframe translates the native clipboard key presses into Copy/Paste events
+// before forwarding input to egui. Keep key events as a fallback.
+pub(super) fn clipboard_events(ui: &egui::Ui) -> (bool, bool) {
+    ui.input_mut(|input| {
+        let mut copy = input.consume_key(egui::Modifiers::COMMAND, egui::Key::C);
+        let mut paste = input.consume_key(egui::Modifiers::COMMAND, egui::Key::V);
+        input.events.retain(|event| match event {
+            egui::Event::Copy => {
+                copy = true;
+                false
+            }
+            egui::Event::Paste(_) => {
+                paste = true;
+                false
+            }
+            _ => true,
+        });
+        (copy, paste)
+    })
+}
+
+pub(super) fn lock_arrow_focus(ctx: &egui::Context, id: egui::Id) {
+    ctx.memory_mut(|memory| {
+        memory.set_focus_lock_filter(
+            id,
+            egui::EventFilter {
+                horizontal_arrows: true,
+                vertical_arrows: true,
+                ..Default::default()
+            },
+        )
+    });
+}
+
 pub(super) fn nudge(
     ui: &egui::Ui,
     value: &Value,

@@ -183,6 +183,52 @@ fn scene_editor_uploads_texture_and_draws_shared_plan() {
     document.undo();
     assert_eq!(document.text, before, "one undo restores the whole drag");
     assert!(!document.can_undo());
+    // Native winit delivers Copy/Paste, rather than Key C/V, to egui.
+    let output = context.run(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1100.0, 760.0),
+            )),
+            events: vec![egui::Event::Copy],
+            ..Default::default()
+        },
+        |ctx| {
+            egui::CentralPanel::default()
+                .show(ctx, |ui| editor.show(ui, &mut document, &mut status));
+        },
+    );
+    assert!(
+        editor.clipboard.is_some(),
+        "native Ctrl+C captures the selected asset"
+    );
+    assert!(output.platform_output.commands.iter().any(
+        |command| matches!(command, egui::OutputCommand::CopyText(text) if text == toggle.as_str())
+    ));
+    let previous = document.text.clone();
+    let _ = context.run(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1100.0, 760.0),
+            )),
+            events: vec![egui::Event::Paste(toggle.as_str().to_owned())],
+            ..Default::default()
+        },
+        |ctx| {
+            egui::CentralPanel::default()
+                .show(ctx, |ui| editor.show(ui, &mut document, &mut status));
+        },
+    );
+    let pasted: Value = serde_json::from_str(&document.text).unwrap();
+    assert!(
+        pasted["assets"]["ui"]["toggle button"]
+            .get("switch_2")
+            .is_some(),
+        "native Ctrl+V creates the copied asset"
+    );
+    document.remember(previous);
+    document.undo();
     let empty = editing_bounds.center() + egui::vec2(-80.0, 35.0);
     let mut menu_visible = false;
     for pressed in [true, false] {

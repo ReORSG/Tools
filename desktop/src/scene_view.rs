@@ -589,8 +589,11 @@ impl SceneEditor {
         let size = egui::vec2(ui.available_width().max(1.0), canvas_height);
         let (response, painter) = ui.allocate_painter(size, egui::Sense::click_and_drag());
         self.workspace_id = Some(response.id);
-        if response.clicked() || response.drag_started() {
+        if response.clicked() || response.secondary_clicked() || response.drag_started() {
             response.request_focus();
+        }
+        if !self.preview && response.has_focus() {
+            shortcuts::lock_arrow_focus(ui.ctx(), response.id);
         }
         let dimensions = [f64::from(size.x), f64::from(size.y)];
         let Some(mut view) = Viewport::show_all(dimensions, [0.0; 4]) else {
@@ -1089,6 +1092,9 @@ impl SceneEditor {
                             .on_hover_text(reference.as_str())
                         })
                         .inner;
+                    if layer.has_focus() {
+                        shortcuts::lock_arrow_focus(ui.ctx(), layer.id);
+                    }
                     if layer.clicked() {
                         layer.request_focus();
                         self.layer_focus = Some(layer.id);
@@ -1112,10 +1118,11 @@ impl SceneEditor {
         let shortcuts = self.workspace_focused(ui.ctx()) && !self.modal_open() && !self.preview;
         let select_all =
             shortcuts && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::A));
-        let copy =
-            shortcuts && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::C));
-        let paste =
-            shortcuts && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::V));
+        let (copy, paste) = if shortcuts {
+            shortcuts::clipboard_events(ui)
+        } else {
+            (false, false)
+        };
         let delete = shortcuts
             && ui.input_mut(|i| {
                 i.consume_key(egui::Modifiers::NONE, egui::Key::Delete)
@@ -1147,9 +1154,10 @@ impl SceneEditor {
             {
                 Ok((next, selection)) => {
                     value = next;
-                    self.selected = None;
+                    self.selected = selection.last().cloned();
                     self.selected_roots = selection;
                     changed = true;
+                    response.request_focus();
                 }
                 Err(error) => *status = error,
             }
@@ -1171,7 +1179,18 @@ impl SceneEditor {
                 && !self.selected_roots.is_empty()
             {
                 match clipboard::Clipboard::capture(&scene, &self.selected_roots) {
-                    Ok(clipboard) => self.clipboard = Some(clipboard),
+                    Ok(clipboard) => {
+                        self.clipboard = Some(clipboard);
+                        // A nonempty system clipboard lets eframe deliver the native Paste event.
+                        ui.ctx().copy_text(
+                            self.selected_roots
+                                .iter()
+                                .map(AssetRef::as_str)
+                                .collect::<Vec<_>>()
+                                .join("\n"),
+                        );
+                        response.request_focus();
+                    }
                     Err(error) => *status = error,
                 }
             }
@@ -1186,9 +1205,10 @@ impl SceneEditor {
                 }) {
                     Ok((next, selection)) => {
                         value = next;
-                        self.selected = None;
+                        self.selected = selection.last().cloned();
                         self.selected_roots = selection;
                         changed = true;
+                        response.request_focus();
                     }
                     Err(error) => *status = error,
                 }
@@ -1293,9 +1313,10 @@ impl SceneEditor {
                 }) {
                     Ok((next, selection)) => {
                         value = next;
-                        self.selected = None;
+                        self.selected = selection.last().cloned();
                         self.selected_roots = selection;
                         changed = true;
+                        response.request_focus();
                     }
                     Err(error) => *status = error,
                 }
@@ -1307,7 +1328,18 @@ impl SceneEditor {
             ui.separator();
             if ui.button("コピー").clicked() {
                 match clipboard::Clipboard::capture(&scene, &self.selected_roots) {
-                    Ok(clipboard) => self.clipboard = Some(clipboard),
+                    Ok(clipboard) => {
+                        self.clipboard = Some(clipboard);
+                        // A nonempty system clipboard lets eframe deliver the native Paste event.
+                        ui.ctx().copy_text(
+                            self.selected_roots
+                                .iter()
+                                .map(AssetRef::as_str)
+                                .collect::<Vec<_>>()
+                                .join("\n"),
+                        );
+                        response.request_focus();
+                    }
                     Err(error) => *status = error,
                 }
                 ui.close_menu();
@@ -1357,9 +1389,10 @@ impl SceneEditor {
                     }) {
                     Ok((next, selection)) => {
                         value = next;
-                        self.selected = None;
+                        self.selected = selection.last().cloned();
                         self.selected_roots = selection;
                         changed = true;
+                        response.request_focus();
                     }
                     Err(error) => *status = error,
                 }
