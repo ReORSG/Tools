@@ -742,7 +742,7 @@ Scene編集で画像／ボタン／トグルを相互変換できる。変換は
 | `./out/.development_tool_suite/formation_state.json` | 編成編集の自動保存 | `version`、`formations`、`activeId`、`selectedGrid`等のUI用状態 |
 | `./out/.development_tool_suite/quest_random_presets.json` | ランダム生成プリセットの登録・更新・名称変更・削除 | `version: 1`、`presets`（`name` と `conditions` の配列）。Quest JSONとは分離 |
 | `./out/.development_tool_suite/ui_preferences.json` | 画面切替状態の保存 | `{"last_tool": "motion"}`など |
-| `<正式ファイル名>.<日時>.<連番>.bak` | 既存ファイルの更新時 | 元の内容のバックアップ。元ファイルと同じディレクトリへ生成 |
+| `<正式ファイル名>.<日時>.<連番>.bak` | Sceneのファイル名変更時 | 元の内容のバックアップ。元ファイルと同じディレクトリへ生成 |
 
 クエスト生成プリセットの `conditions` は `wave_count`、`mode`、`min_count`、`max_count`、`enemy_ids`、`ranges`、`slots`、`attributes`、`drop_rules`、`drop_count`、任意の `item_master_path`、`objecttype`、`animationeffect`、`bosstype` で構成します。分類は生成前に必須の明示値、表示値は整数のみ、未解決は0です。未分類のプリセットは生成前に分類を設定します。旧プリセットの表示値nullは受理しません。`drop_rules` の各要素は `item_id`、`probability_percent`（最小・最大）、`count`（最小・最大）を持ちます。確率は0.01%刻みです。空の `enemy_ids` は全素材からの抽選、空の `drop_rules` はDrop候補なしを表します。`quest_count`、`seed`、出力方式は含めません。名前は一意で1～80文字、最大100件、2MiBまでです。保存時は生成条件の数値・構造を検証し、素材IDとCSVの実在性は生成プレビュー・実行時に検証します。適用範囲は全条件・敵候補と分類（enemy_ids、objecttype、animationeffect）のみ・Drop（枠数、候補、CSV）で、対象欄を置換します。専用管理画面から登録・編集・複製・名称変更・削除できます。複製は明示的な保存までは新規下書きです。名称変更は更新APIの任意の `new_name` で指定し、同名を拒否したうえで条件と同時に保存します。プリセットのバージョン1形式を維持し、Quest JSONは統合後の形式で出力します。実装根拠：`server/quest_random_presets.py`、`server/quest_random.py`。
 
@@ -850,5 +850,5 @@ episode_no はsidの末尾2桁から表示します。章の正式番号や0話�
 ### 照合・保存・公開
 
 - 現時点では正式Runtimeキーの抽出方式が未確定（UI-08）。対応可能な入力を、保存済み`out/scene/quest_select.json` の `assets.ui.button`、およびトグルshowイベントで追加される `button` の一意な名前と正式キーが一致するものに限定します。ネストは既存Sceneの8段制限。同名ボタンは除外、部分一致や自動紐付けはしません。これは編集ツールの暫定的な入力制限であり、ゲーム側の正式キー仕様を定義するものではありません。確認済み対応を選択または一括取込して明示確認後に保存します。
-- 参照検証では固定フォルダー直下の正規10進 `out/quest/<ID>.json` の存在とQuest構造（既存Questバリデーター）を検証します。辞書保存のSHA-256競合検査・Sceneの変更検査・原子的保存・バックアップは既存ストレージに準拠します。既存ファイルは開くだけでは書き換えません。
+- 参照検証では固定フォルダー直下の正規10進 `out/quest/<ID>.json` の存在とQuest構造（既存Questバリデーター）を検証します。辞書保存のSHA-256競合検査・Sceneの変更検査・原子的保存は既存ストレージに準拠します。既存ファイルは開くだけでは書き換えません。
 - 公開時はQuestの既存マスター参照・構造検証に加え、辞書とSceneボタン、同じZIP内QuestIDを再照合。実収録バイト列のSHA-256・size_bytesを目録に追加します。素材辞書10種のハッシュ目録とは独立です。旧仕様書の `out/assets/` 表記は本ツールの現行`out/`リポジトリルートに読み替えます。最終quest ZIPグループの組み立て、同一Active BuildのSceneとQuestの照合・全到達性・正式なキー抽出・実在話確認・Runtime動作は別工程です。ストーリー原本や派生物は出力・実行しません。

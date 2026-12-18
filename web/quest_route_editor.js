@@ -88,7 +88,7 @@ const QuestRouteStudio=(()=>{
   input.onchange=async()=>{const file=input.files?.[0];if(!file)return;if(file.size>MAX_IMPORT_BYTES){notice('取込ファイルは5MiBまでです。',true);return;}try{const decoded=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());if(!text.isConnected||input.files?.[0]!==file)return;text.value=decoded;const ext=file.name.split('.').pop().toLowerCase();if(['json','csv','tsv'].includes(ext))format.value=ext;}catch(error){notice('UTF-8ファイルを読み込めませんでした。',true);}};
  }
  function save(){
-  modal('Quest遷移辞書を保存',`<p>${rows.length}件を検証し、<code>${esc(model.path)}</code> に保存します。既存ファイルはバックアップします。</p><label class="route-confirm"><input type="checkbox" id="route-confirm"> 実Sceneの正式キーと一致し、実在するQuest・ストーリー話への対応であることを確認しました。</label><p class="muted">UI-08 / QUEST-01の正式な対応が未確認の場合は保存しないでください。ストーリー原本・URL・分類情報は出力されません。</p>`,async host=>{
+  modal('Quest遷移辞書を保存',`<p>${rows.length}件を検証し、<code>${esc(model.path)}</code> に保存します。既存ファイルの外部変更を検出します。</p><label class="route-confirm"><input type="checkbox" id="route-confirm"> 実Sceneの正式キーと一致し、実在するQuest・ストーリー話への対応であることを確認しました。</label><p class="muted">UI-08 / QUEST-01の正式な対応が未確認の場合は保存しないでください。ストーリー原本・URL・分類情報は出力されません。</p>`,async host=>{
    if(!$('#route-confirm',host).checked)throw Error('実データとの対応確認が必要です。');
    const result=await api('/api/quest-routes/save',{rows,expected_sha256:model.sha256,scene_sha256:model.scene_sha256,confirmed:true});
    model.sha256=result.sha256;state.dirty=false;notice(`Quest遷移辞書を保存しました（${rows.length}件）。`);return true;

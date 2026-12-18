@@ -12,7 +12,7 @@
 | Tactics | `out/data/tactics/tactics_master.csv` | 10 |
 | Offline Item | `out/data/item/offline_item_master.csv`（固定） | 3 |
 
-Offline Item以外の各マスターの保存先は `out/data/<種別>/` です。旧 `assets/data/` のCSVは読み込み専用で一覧に残し、明示操作で内容を新配置へ複製できます。新旧配置間でCSVを自動移動しません。外部変更との競合検出・バックアップは各編集APIで実施します。効果辞書は別ファイル `out/config/master_effect_dictionary.json` に保存し、マスターCSVの保存操作とは分離します。
+Offline Item以外の各マスターの保存先は `out/data/<種別>/` です。旧 `assets/data/` のCSVは読み込み専用で一覧に残し、明示操作で内容を新配置へ複製できます。新旧配置間でCSVを自動移動しません。外部変更との競合検出は各編集APIで実施します。効果辞書は別ファイル `out/config/master_effect_dictionary.json` に保存し、マスターCSVの保存操作とは分離します。
 
 ## レコード一覧
 
@@ -67,7 +67,7 @@ IDは `bp_variant * 100000 + character_flag * 10000 + base_character_id` の整�
 
 `ID,Name,IconFileName` の3列を使用します。`ID` は1～4294967295の先頭ゼロなし半角整数で、0・負数・小数・非数値・重複IDは保存不可です。新規行には未使用の最小の正のIDを割り当てます。欠番は許容し、既存IDは自動変更しません。ID 1～4のNameは順に聖王石、ゴールド、騎士ポイント、騎士メダルです。ID 5以降のNameは空欄可です。IconFileNameは拡張子付き元ファイル名または空欄で、Path・URL指定は拒否します。
 
-読み書き先は `./out/data/item/offline_item_master.csv` に固定し、`item.csv` や旧配置を読み書きしません。QuestのItem参照も同じOffline Item CSVへ固定します。「CSVを開く」で読み込み、行追加・編集・削除・検証・保存に対応します。既存ファイルの更新には読込時のSHA-256が必要で、バックアップを作成します。構造の不一致は読込拒否、IDなど修正可能な不正値は原本を保持して診断表示します。効果辞書・説明文の効果コード解析は対象外です。UTF-8 CSV（BOM付きの読み込み可）を使用し、ヘッダーと列数を厳密に検証します。行数・サイズ上限は既存マスターと共通です。
+読み書き先は `./out/data/item/offline_item_master.csv` に固定し、`item.csv` や旧配置を読み書きしません。QuestのItem参照も同じOffline Item CSVへ固定します。「CSVを開く」で読み込み、行追加・編集・削除・検証・保存に対応します。既存ファイルの更新には読込時のSHA-256が必要です。構造の不一致は読込拒否、IDなど修正可能な不正値は原本を保持して診断表示します。効果辞書・説明文の効果コード解析は対象外です。UTF-8 CSV（BOM付きの読み込み可）を使用し、ヘッダーと列数を厳密に検証します。行数・サイズ上限は既存マスターと共通です。
 
 ## 説明文解析と効果辞書
 

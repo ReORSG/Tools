@@ -247,7 +247,7 @@ function renderDictionary(){
    if(!generate)return;
    if(!preview.changes.length){notice('辞書は最新です。');return}
    const existing=preview.changes.filter(x=>preview.expected_sha256[x]!==null).length;
-   const text=`${preview.files.toLocaleString('ja-JP')}件のアセットを確認しました。辞書${preview.changes.length}件を保存します。${existing?`既存の辞書${existing}件はバックアップを作成して更新します。`:''}`;
+   const text=`${preview.files.toLocaleString('ja-JP')}件のアセットを確認しました。辞書${preview.changes.length}件を保存します。${existing?`既存の辞書${existing}件は競合確認後に更新します。`:''}`;
    modal('辞書を生成',`<p>${esc(text)}</p><p class="muted">生成時に素材を再確認します。</p><div class="validation-findings">${preview.changes.map(path=>`<p><code>${esc(path)}</code></p>`).join('')}</div>`,async()=>{
     const generated=await api('/api/dictionary/generate',{confirmation:'replace_generated_dictionaries',expected_sha256:preview.expected_sha256});
     if(!currentRoute(epoch,'dictionary'))return true;
@@ -781,7 +781,7 @@ window.addEventListener('message',event=>{
  }
  if(event.data?.type==='formation_save'){
  const csv=event.data.csv;
- modal('編成CSVを保存',`<p>保存先：<code>./${FORMATION_CSV_PATH}</code></p><p class="muted">同名ファイルがある場合は、確認後にバックアップして更新します。</p>`,async()=>{
+ modal('編成CSVを保存',`<p>保存先：<code>./${FORMATION_CSV_PATH}</code></p><p class="muted">同名ファイルがある場合は、競合確認後に更新します。</p>`,async()=>{
   // A previously opened file retains its original hash so external edits are detected.
   let hash=state.formationHash;
   if(hash==null){
