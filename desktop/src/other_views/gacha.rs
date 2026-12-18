@@ -23,6 +23,18 @@ impl GachaEditor {
         let Ok(files) = Editor::Character.files(doc.root()) else {
             return;
         };
+        if doc.reference.is_none() {
+            let preferred = tools_core::tool_catalog::default_master_path("character").ok();
+            let selected = preferred
+                .as_ref()
+                .filter(|path| files.contains(path))
+                .or_else(|| (files.len() == 1).then(|| &files[0]));
+            if let Some(file) = selected
+                && let Err(error) = doc.set_master(file)
+            {
+                *status = error;
+            }
+        }
         let selected = doc
             .reference
             .as_ref()
