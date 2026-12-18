@@ -1,3 +1,5 @@
+mod drops;
+mod placement;
 use eframe::egui;
 use tools_core::quest;
 use tools_desktop::Document;
@@ -5,11 +7,21 @@ use tools_desktop::Document;
 #[derive(Default)]
 pub struct WaveEditor {
     selected: String,
+    placement: placement::PlacementEditor,
+    drops: drops::DropEditor,
+    document: Option<(std::path::PathBuf, String)>,
 }
 
 impl WaveEditor {
     pub fn show(&mut self, ui: &mut egui::Ui, document: &mut Document, status: &mut String) {
-        let Ok(value) = quest::parse(document.text.as_bytes()) else {
+        let identity = (document.root().to_owned(), document.file.clone());
+        if self.document.as_ref() != Some(&identity) {
+            self.placement = Default::default();
+            self.drops = Default::default();
+            self.selected.clear();
+            self.document = Some(identity);
+        }
+        let Ok(mut value) = quest::parse(document.text.as_bytes()) else {
             return;
         };
         let waves = quest::editor_wave_keys(&value);
@@ -58,5 +70,29 @@ impl WaveEditor {
                 }
             }
         });
+        if let Ok(current) = quest::parse(document.text.as_bytes()) {
+            value = current;
+        }
+        let mut changed = false;
+        if !self.selected.is_empty() {
+            changed |= self
+                .placement
+                .show(ui, document.root(), &mut value, &self.selected, status);
+            changed |= self.drops.show(ui, &mut value, &self.selected, status);
+        }
+        ui.collapsing("初回クリア報酬", |ui| {
+            if let Some(rewards) = value.get_mut("clear_rewards") {
+                changed |= crate::json_editor::show(ui, rewards, ui.id().with("clear-rewards"));
+            } else if ui.button("報酬配列を作成").clicked() {
+                value["clear_rewards"] = serde_json::json!([]);
+                changed = true;
+            }
+        });
+        if changed {
+            match serde_json::to_string_pretty(&value) {
+                Ok(text) => document.text = text,
+                Err(error) => *status = error.to_string(),
+            }
+        }
     }
 }

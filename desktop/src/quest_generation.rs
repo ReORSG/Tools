@@ -8,7 +8,7 @@ use tools_core::{masters, quest_index, quest_random, tool_catalog};
 use tools_platform::{invoke, path, read};
 
 type Catalogs = (BTreeSet<u32>, BTreeSet<u32>, BTreeMap<String, String>);
-fn catalogs(root: &Path, config: &Value) -> Result<Catalogs, String> {
+pub fn enemy_catalog(root: &Path) -> Result<Value, String> {
     let folder =
         path::resolve(root, tool_catalog::ENEMY_DIRECTORY, false).map_err(|e| e.to_string())?;
     let mut files = Vec::new();
@@ -29,7 +29,11 @@ fn catalogs(root: &Path, config: &Value) -> Result<Catalogs, String> {
             }
         }
     }
-    let enemies = tool_catalog::enemy_assets(&files, folder.is_dir())?;
+    tool_catalog::enemy_assets(&files, folder.is_dir())
+}
+
+fn catalogs(root: &Path, config: &Value) -> Result<Catalogs, String> {
+    let enemies = enemy_catalog(root)?;
     let enemies = enemies["entries"]
         .as_array()
         .ok_or("Missing enemy catalog")?
