@@ -36,7 +36,7 @@ pub(super) fn extent(
 pub(super) struct Camera {
     zoom: f64,
     pan: [f64; 2],
-    origin: Option<[f64; 2]>,
+    origin: Option<([f64; 2], egui::Pos2)>,
     snap: bool,
     align: bool,
     gap: bool,
@@ -121,13 +121,19 @@ impl Camera {
                 self.zoom = editor_camera::zoom(self.zoom, if wheel > 0.0 { 3 } else { 2 });
             }
         }
-        if response.drag_started_by(egui::PointerButton::Middle) {
-            self.origin = Some(self.pan);
-        }
-        if response.dragged_by(egui::PointerButton::Middle)
-            && let Some(origin) = self.origin
+        if response.drag_started_by(egui::PointerButton::Middle)
+            && let Some(start) = ui.input(|input| input.pointer.press_origin())
         {
-            let delta = response.drag_delta();
+            self.origin = Some((self.pan, start));
+        }
+        if (response.dragged_by(egui::PointerButton::Middle)
+            || response.drag_stopped_by(egui::PointerButton::Middle))
+            && let Some((origin, start)) = self.origin
+            && let Some(point) = response
+                .interact_pointer_pos()
+                .or_else(|| ui.input(|input| input.pointer.interact_pos()))
+        {
+            let delta = point - start;
             self.pan = [
                 editor_camera::pan(
                     origin[0],
@@ -145,7 +151,7 @@ impl Camera {
                 ),
             ];
         }
-        if response.drag_stopped_by(egui::PointerButton::Middle) {
+        if !ui.input(|input| input.pointer.button_down(egui::PointerButton::Middle)) {
             self.origin = None;
         }
         // The camera scales about the fitted scene center and translates by pan × fitted scale × zoom.
