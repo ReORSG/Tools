@@ -403,6 +403,9 @@ impl eframe::App for App {
         }
         self.menu(ctx);
         self.files_panel(ctx);
+        if self.editor != Editor::Scene || self.document.is_none() {
+            self.scene.stop_audio();
+        }
         egui::TopBottomPanel::bottom("status").show(ctx, |ui| {
             ui.label(&self.status);
         });

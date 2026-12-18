@@ -1,3 +1,4 @@
+mod audio;
 mod creation;
 
 mod groups;
@@ -30,6 +31,7 @@ struct Ready {
 
 #[derive(Default)]
 pub struct SceneEditor {
+    audio: audio::AudioPanel,
     source: String,
     file: String,
     root: std::path::PathBuf,
@@ -59,8 +61,12 @@ pub struct SceneEditor {
 }
 
 impl SceneEditor {
+    pub fn stop_audio(&mut self) {
+        self.audio.stop();
+    }
     pub fn show(&mut self, ui: &mut egui::Ui, document: &mut Document, status: &mut String) {
         if self.root != document.root() || self.file != document.file {
+            self.audio.stop();
             self.group_panel = Default::default();
         }
         let Ok(mut value) =
@@ -71,6 +77,11 @@ impl SceneEditor {
         let Ok(scene) = SceneDocument::from_value(value.clone(), None) else {
             return;
         };
+        if let Ok(layout) = scene.layout() {
+            self.audio.show(ui, document.root(), &layout);
+        } else {
+            self.audio.stop();
+        }
         if let Some(next) = self.insert_panel(ui, document, &scene, &value, status) {
             match serde_json::to_string_pretty(&next) {
                 Ok(text) => document.text = text,
@@ -106,6 +117,13 @@ impl SceneEditor {
         };
         if reload {
             self.reload_labels(ui, document, &prepared);
+        }
+        if preview_changed {
+            if self.preview {
+                self.audio.automatic_bgm(document.root(), &prepared.layout);
+            } else {
+                self.audio.stop();
+            }
         }
         if reload || preview_changed {
             self.preview_on = prepared.initial_on.clone();
@@ -437,7 +455,12 @@ impl SceneEditor {
                                 .propose_toggle(reference.as_str(), true, &active_on, visibility)
                             {
                                 Ok(next) => {
-                                    self.preview_on = next.into_iter().map(str::to_owned).collect()
+                                    self.preview_on = next.into_iter().map(str::to_owned).collect();
+                                    self.audio.effect(
+                                        document.root(),
+                                        &prepared.layout,
+                                        &reference,
+                                    );
                                 }
                                 Err(error) => *status = format!("{error:?}"),
                             },
@@ -485,6 +508,12 @@ impl SceneEditor {
                                 })();
                                 if let Err(error) = result {
                                     *status = error;
+                                } else {
+                                    self.audio.effect(
+                                        document.root(),
+                                        &prepared.layout,
+                                        &reference,
+                                    );
                                 }
                             }
                             _ => {}
