@@ -96,7 +96,7 @@ impl MotionPreview {
             return Err(error.clone());
         }
         if self.animation.is_none() {
-            match crate::animation_view::Animation::load(root, &source) {
+            match crate::animation_view::Animation::load_authoring(root, &source) {
                 Ok(animation) => self.animation = Some(animation),
                 Err(error) => {
                     self.playing = false;
@@ -148,6 +148,9 @@ impl MotionPreview {
         let (parts, bounds) = animation
             .pose(root, ui.ctx(), self.time, &mut self.texture_id)
             .inspect_err(|_| self.playing = false)?;
+        for warning in animation.warnings() {
+            ui.colored_label(egui::Color32::YELLOW, warning);
+        }
         let reference = AssetRef::parse("animation.preview").ok_or("Invalid preview reference")?;
         // A transient Scene owner lets the same SceneLogic frame projection render the motion.
         let transient = SceneDocument::from_value(

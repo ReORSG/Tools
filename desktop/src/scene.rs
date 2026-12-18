@@ -214,6 +214,16 @@ fn atlas(
     sprite: &str,
     storage: Option<scene_logic::asset::TextureStorage>,
 ) -> Result<Pixels, String> {
+    atlas_with_image(root, source, sprite, storage, None)
+}
+
+pub fn atlas_with_image(
+    root: &Path,
+    source: AssetPath<'_>,
+    sprite: &str,
+    storage: Option<scene_logic::asset::TextureStorage>,
+    explicit_image: Option<AssetPath<'_>>,
+) -> Result<Pixels, String> {
     use scene_logic::atlas::{AtlasTexture, plist_texture};
     let atlas = parsed_atlas(root, source.relative())?;
     let frames = atlas
@@ -241,6 +251,9 @@ fn atlas(
     let image = match texture {
         AtlasTexture::Embedded(bytes) => {
             cached_image(root, source.relative(), || decode(root, &bytes))?
+        }
+        AtlasTexture::External(_) if explicit_image.is_some() => {
+            file_image(root, explicit_image.unwrap().relative())?
         }
         AtlasTexture::External(paths) => {
             let selected = paths

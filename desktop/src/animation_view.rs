@@ -76,10 +76,12 @@ fn referenced_filenames(value: &Value, names: &mut BTreeSet<String>) {
                 .unwrap_or_default()
                 .to_ascii_lowercase();
             names.insert(filename.clone());
-            names.insert(format!("{filename}.png"));
-            names.insert(format!("{filename}.jpg"));
-            names.insert(format!("{filename}.jpeg"));
-            names.insert(format!("{filename}.webp"));
+            let stem = filename
+                .rsplit_once('.')
+                .map_or(filename.as_str(), |(stem, _)| stem);
+            for extension in ["png", "jpg", "jpeg", "webp"] {
+                names.insert(format!("{stem}.{extension}"));
+            }
         }
         Value::Array(values) => {
             for value in values {
@@ -119,6 +121,33 @@ fn referenced_atlases<'a>(value: &'a Value, names: &mut BTreeSet<&'a str>) {
     }
 }
 
+fn companion_image<'a>(
+    atlas: AssetPath<'a>,
+    atlases: &BTreeSet<AssetPath<'a>>,
+    images: &BTreeSet<AssetPath<'a>>,
+) -> Result<Option<AssetPath<'a>>, String> {
+    let stem = Path::new(atlas.relative())
+        .file_stem()
+        .and_then(|name| name.to_str())
+        .unwrap_or_default();
+    let mut matches = images.iter().copied().filter(|image| {
+        Path::new(image.relative())
+            .file_stem()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.eq_ignore_ascii_case(stem))
+    });
+    if let Some(image) = matches.next() {
+        if matches.next().is_some() {
+            return Err(format!("ambiguous image for atlas {}", atlas.relative()));
+        }
+        return Ok(Some(image));
+    }
+    if atlases.len() == 1 && atlases.contains(&atlas) && images.len() == 1 {
+        return Ok(images.first().copied());
+    }
+    Ok(None)
+}
+
 struct Texture {
     id: u32,
     size: TextureSize,
@@ -129,22 +158,33 @@ struct Texture {
 pub struct Animation {
     document: ExportDocument,
     base: String,
+    usage: PathUse,
     names: Vec<String>,
     frames: Vec<(String, String)>,
+    atlas_images: BTreeMap<String, String>,
     key: String,
     owner: Option<String>,
     textures: BTreeMap<String, Texture>,
     emitters: BTreeMap<String, GravityEmitter>,
+    warnings: BTreeSet<String>,
     last_pose: Option<(f64, Vec<FrameAnimationPart>, Rect)>,
 }
 
 impl Animation {
     pub fn load(root: &Path, value: &Value) -> Result<Self, String> {
+        Self::load_with_usage(root, value, PathUse::Runtime)
+    }
+
+    pub fn load_authoring(root: &Path, value: &Value) -> Result<Self, String> {
+        Self::load_with_usage(root, value, PathUse::Authoring)
+    }
+
+    fn load_with_usage(root: &Path, value: &Value, usage: PathUse) -> Result<Self, String> {
         let base = value["file"]
             .as_str()
             .ok_or("Missing animation file")?
             .to_owned();
-        let source = AssetPath::new(&base, PathUse::Runtime).map_err(|e| format!("{e:?}"))?;
+        let source = AssetPath::new(&base, usage).map_err(|e| format!("{e:?}"))?;
         let bytes = read::read_at(
             root,
             &format!("assets/{}", source.relative()),
@@ -173,13 +213,14 @@ impl Animation {
             source,
             names
                 .iter()
-                .filter_map(|name| AssetPath::new(name, PathUse::Runtime).ok()),
+                .filter_map(|name| AssetPath::new(name, usage).ok()),
         )
         .map_err(|e| format!("{e:?}"))?;
         let dependencies = document
             .dependencies(source, &catalog)
             .map_err(|e| format!("{e:?}"))?;
         let mut frames = Vec::new();
+        let mut atlas_images = BTreeMap::new();
         let mut seen = BTreeSet::new();
         let mut atlas_paths: Vec<_> = dependencies
             .atlases
@@ -196,11 +237,29 @@ impl Animation {
                 atlas_paths.push(atlas);
             }
         }
+        let declared_images: BTreeSet<_> = dependencies
+            .images
+            .iter()
+            .filter_map(|dependency| dependency.path)
+            .collect();
+        let declared_atlases: BTreeSet<_> = dependencies
+            .atlases
+            .iter()
+            .filter_map(|dependency| dependency.path)
+            .collect();
         for atlas in atlas_paths {
             if !seen.insert(atlas.key().into_owned()) {
                 continue;
             }
             if let Some(names) = scene::atlas_frame_names(root, atlas.relative())? {
+                let image = companion_image(atlas, &declared_atlases, &declared_images)
+                    .map_err(|error| format!("{base}: {error}"))?;
+                if let Some(image) = image {
+                    atlas_images.insert(
+                        atlas.relative().to_owned(),
+                        format!("./assets/{}", image.relative()),
+                    );
+                }
                 for name in names {
                     frames.push((format!("./assets/{}", atlas.relative()), name));
                 }
@@ -213,12 +272,15 @@ impl Animation {
         Ok(Self {
             document,
             base,
+            usage,
             names,
             frames,
+            atlas_images,
             key,
             owner: value["armature_name"].as_str().map(str::to_owned),
             textures: BTreeMap::new(),
             emitters: BTreeMap::new(),
+            warnings: BTreeSet::new(),
             last_pose: None,
         })
     }
@@ -234,6 +296,10 @@ impl Animation {
             .map(|texture| (texture.id, texture.handle.id()))
     }
 
+    pub fn warnings(&self) -> impl Iterator<Item = &str> {
+        self.warnings.iter().map(String::as_str)
+    }
+
     pub fn pose(
         &mut self,
         root: &Path,
@@ -246,17 +312,17 @@ impl Animation {
         {
             return Ok((parts.clone(), *bounds));
         }
-        let base = AssetPath::new(&self.base, PathUse::Runtime).map_err(|e| format!("{e:?}"))?;
+        let base = AssetPath::new(&self.base, self.usage).map_err(|e| format!("{e:?}"))?;
         let catalog = Catalog::new(
             base,
             self.names
                 .iter()
-                .filter_map(|name| AssetPath::new(name, PathUse::Runtime).ok()),
+                .filter_map(|name| AssetPath::new(name, self.usage).ok()),
         )
         .map_err(|e| format!("{e:?}"))?;
         let sprites = SpriteIndex::new(self.frames.iter().filter_map(|(name, frame)| {
             Some(Sprite {
-                atlas: AssetPath::new(name, PathUse::Runtime).ok()?,
+                atlas: AssetPath::new(name, self.usage).ok()?,
                 frame,
             })
         }));
@@ -294,10 +360,7 @@ impl Animation {
                         let emitter =
                             GravityEmitter::from_plist(&plist).map_err(|e| format!("{e:?}"))?;
                         let texture = scene_logic::atlas::particle_texture_source(
-                            &plist,
-                            source,
-                            None,
-                            PathUse::Runtime,
+                            &plist, source, None, self.usage,
                         )
                         .map_err(|e| format!("{key}: particle texture: {e:?}"))?;
                         let pixels = match texture {
@@ -305,7 +368,7 @@ impl Animation {
                                 scene::decode(root, &bytes)?
                             }
                             scene_logic::atlas::ParticleTexture::External(file) => {
-                                let path = AssetPath::new(&file, PathUse::Runtime)
+                                let path = AssetPath::new(&file, self.usage)
                                     .map_err(|e| format!("{e:?}"))?;
                                 scene::image(root, ImageSource::File { path, uv: None })?.0
                             }
@@ -338,10 +401,35 @@ impl Animation {
                     }
                     continue;
                 }
-                let binding = resolver
-                    .armature_display(draw.display, &catalog, &sprites, PathUse::Runtime)
-                    .map_err(|e| format!("{e:?}"))?;
-                let texture = resolve_texture(root, ctx, binding.asset, &mut self.textures, next)?;
+                let mut binding = resolver
+                    .armature_display(draw.display, &catalog, &sprites, self.usage)
+                    .map_err(|e| {
+                        format!(
+                            "{}: sprite {:?}, atlas {:?}: {e:?}",
+                            self.base, draw.display.name, draw.display.plist
+                        )
+                    })?;
+                let texture = resolve_texture(
+                    root,
+                    ctx,
+                    binding.asset,
+                    &self.atlas_images,
+                    self.usage,
+                    &mut self.textures,
+                    next,
+                )?;
+                if self.usage == PathUse::Authoring
+                    && binding.validate_extent(texture.size).is_err()
+                {
+                    self.warnings.insert(format!(
+                        "{}: {:?}: texture dimensions {:?} differ from restored {:?}",
+                        self.base,
+                        draw.display.name,
+                        binding.declared_extent,
+                        texture.size.extent()
+                    ));
+                    binding.declared_extent = [None; 2];
+                }
                 if let Some(geometry) = draw
                     .geometry(binding, texture.size, texture.id)
                     .map_err(|e| format!("{e:?}"))?
@@ -363,10 +451,17 @@ impl Animation {
             for node in &model.nodes {
                 if let Some(name) = node.image {
                     let binding = resolver
-                        .resolve(name, None, &catalog, &sprites, PathUse::Runtime)
-                        .map_err(|e| format!("{e:?}"))?;
-                    let texture =
-                        resolve_texture(root, ctx, binding.asset, &mut self.textures, next)?;
+                        .resolve(name, None, &catalog, &sprites, self.usage)
+                        .map_err(|e| format!("{}: widget image {name:?}: {e:?}", self.base))?;
+                    let texture = resolve_texture(
+                        root,
+                        ctx,
+                        binding.asset,
+                        &self.atlas_images,
+                        self.usage,
+                        &mut self.textures,
+                        next,
+                    )?;
                     bindings.insert(name, (texture.id, texture.size));
                 }
             }
@@ -429,6 +524,8 @@ fn resolve_texture<'a>(
     root: &Path,
     ctx: &egui::Context,
     asset: DisplayAsset<'_>,
+    atlas_images: &BTreeMap<String, String>,
+    usage: PathUse,
     textures: &'a mut BTreeMap<String, Texture>,
     next: &mut u32,
 ) -> Result<&'a Texture, String> {
@@ -447,7 +544,18 @@ fn resolve_texture<'a>(
         ),
     };
     if !textures.contains_key(&key) {
-        let (pixels, _) = scene::image(root, source)?;
+        let pixels = match asset {
+            DisplayAsset::Atlas(sprite) => {
+                let explicit = atlas_images
+                    .get(sprite.atlas.relative())
+                    .map(|name| {
+                        AssetPath::new(name, usage).map_err(|error| format!("{name}: {error:?}"))
+                    })
+                    .transpose()?;
+                scene::atlas_with_image(root, sprite.atlas, sprite.frame, None, explicit)?
+            }
+            DisplayAsset::File(_) => scene::image(root, source)?.0,
+        };
         textures.insert(key.clone(), upload(ctx, &key, pixels, next)?);
     }
     Ok(&textures[&key])
@@ -464,27 +572,27 @@ mod tests {
         let root =
             std::env::temp_dir().join(format!("tools-mixed-animation-{}", std::process::id()));
         let folder = root.join("assets/animation");
-        fs::create_dir_all(&folder).unwrap();
+        fs::create_dir_all(folder.join("textures")).unwrap();
         let (_, png) = tools_platform::invoke(
             &json!({"root":root,"operation":"image_encode","dimensions":[64,64]}),
             &[255u8; 64 * 64 * 4][..],
         )
         .unwrap();
-        fs::write(folder.join("hero.png"), png).unwrap();
+        fs::write(folder.join("textures/hero.png"), png).unwrap();
         fs::write(folder.join("hero.plist"), r#"<?xml version="1.0"?><plist version="1.0"><dict>
             <key>frames</key><dict><key>body.png</key><dict><key>frame</key><string>{{0,0},{64,64}}</string></dict></dict>
             <key>metadata</key><dict><key>textureFileName</key><string>hero.png</string></dict>
         </dict></plist>"#).unwrap();
         fs::write(folder.join("spark.plist"), r#"<?xml version="1.0"?><plist version="1.0"><dict>
             <key>emitterType</key><integer>0</integer><key>maxParticles</key><integer>2</integer><key>particleLifespan</key><real>2</real>
-            <key>textureFileName</key><string>hero.png</string>
+            <key>textureFileName</key><string>textures/hero.png</string>
         </dict></plist>"#).unwrap();
         let export = json!({
             "config_file_path":["spark.plist","spark.plist"],
-            "config_png_path":["hero.png"],
+            "config_png_path":["textures/hero.png"],
             "texture_data":[{"name":"body.png","plistFile":""}],
             "armature_data":[{"name":"hero","bone_data":[{"name":"body","display_data":[
-                {"name":"body.png","plist":"hero.plist"},{"name":"spark.plist","plist":"","displayType":2}
+                {"name":"sprites\\BODY.JPG","plist":"hero.plist"},{"name":"spark.plist","plist":"","displayType":2}
             ]}]}],
             "animation_data":[{"name":"hero","mov_data":[{"name":"flash","dr":300,
                 "mov_bone_data":[{"name":"body","frame_data":[{"fi":0,"dI":0,"x":1000},{"fi":60,"dI":1}]}]
@@ -505,6 +613,9 @@ mod tests {
         let (sprite, _) = animation.pose(&root, &ctx, 0.0, &mut next).unwrap();
         assert_eq!(sprite.len(), 1);
         let mut preview = crate::other_views::MotionPreview::default();
+        let mut viewer_export = export.clone();
+        viewer_export["texture_data"][0]["width"] = json!(12);
+        fs::write(folder.join("viewer.ExportJson"), viewer_export.to_string()).unwrap();
         let _ = ctx.run(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
@@ -519,7 +630,7 @@ mod tests {
                         .show_asset(
                             ui,
                             &root,
-                            json!({"file":"./assets/animation/hero.ExportJson","key":"flash"}),
+                            json!({"file":"./assets/animation/viewer.ExportJson","key":"flash"}),
                         )
                         .unwrap();
                 });
