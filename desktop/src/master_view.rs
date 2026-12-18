@@ -4,6 +4,7 @@ use tools_desktop::{Document, master};
 #[derive(Default)]
 pub struct MasterEditor {
     selected: usize,
+    row_focus: Option<egui::Id>,
     search: String,
     variant: u32,
     flag: u32,
@@ -32,15 +33,41 @@ impl MasterEditor {
             .filter(|(_, row)| row.iter().any(|cell| cell.to_lowercase().contains(&search)))
             .map(|(index, _)| index)
             .collect::<Vec<_>>();
-        egui::ScrollArea::vertical()
-            .id_salt("master-rows")
-            .max_height(160.0)
-            .show_rows(ui, 20.0, matches.len(), |ui, range| {
-                for &index in &matches[range] {
-                    let label = rows[index].first().map(String::as_str).unwrap_or("");
-                    ui.selectable_value(&mut self.selected, index, label);
-                }
+        let navigation = self
+            .row_focus
+            .filter(|id| ui.ctx().memory(|m| m.has_focus(*id)))
+            .and_then(|_| {
+                let current = matches.iter().position(|index| *index == self.selected)?;
+                let last = matches.len().checked_sub(1)?;
+                [
+                    (egui::Key::ArrowUp, current.saturating_sub(1)),
+                    (egui::Key::ArrowDown, (current + 1).min(last)),
+                    (egui::Key::Home, 0),
+                    (egui::Key::End, last),
+                ]
+                .into_iter()
+                .find_map(|(key, index)| {
+                    ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key))
+                        .then_some(index)
+                })
             });
+        let mut list = egui::ScrollArea::vertical()
+            .id_salt("master-rows")
+            .max_height(160.0);
+        if let Some(index) = navigation {
+            self.selected = matches[index];
+            list = list.vertical_scroll_offset(index as f32 * (20.0 + ui.spacing().item_spacing.y));
+        }
+        list.show_rows(ui, 20.0, matches.len(), |ui, range| {
+            for &index in &matches[range] {
+                let label = rows[index].first().map(String::as_str).unwrap_or("");
+                let response = ui.selectable_value(&mut self.selected, index, label);
+                if response.clicked() || navigation.is_some() && self.selected == index {
+                    response.request_focus();
+                    self.row_focus = Some(response.id);
+                }
+            }
+        });
         if document.editor == tools_desktop::Editor::Character {
             ui.collapsing("BP別統計", |ui| match tools_core::character::bp_statistics(
                 &serde_json::json!(&rows),

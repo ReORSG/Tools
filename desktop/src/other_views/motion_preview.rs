@@ -83,6 +83,26 @@ impl MotionPreview {
                     .suffix(" sec"),
             );
         });
+        if !ui.ctx().wants_keyboard_input() {
+            if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Space)) {
+                self.playing = !self.playing;
+            }
+            let step = if ui
+                .input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowLeft))
+            {
+                -1.0
+            } else if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowRight))
+            {
+                1.0
+            } else {
+                0.0
+            };
+            if step != 0.0 {
+                self.playing = false;
+                // One preview frame is 1/60 second, matching the existing time control.
+                self.time = (self.time + step / 60.0).max(0.0);
+            }
+        }
         if self.playing {
             self.time += f64::from(ui.input(|input| input.stable_dt));
             ui.ctx().request_repaint();
