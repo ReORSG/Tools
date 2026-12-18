@@ -1,37 +1,25 @@
 use scene_logic::transition::SceneName;
 use std::{collections::BTreeMap, path::Path};
-use tools_platform::{path, read};
+use tools_platform::path;
 
 pub fn name(file: &str) -> Option<&str> {
     let relative = file.strip_prefix("out/scene/")?;
-    if relative.split('/').count() > 33
-        || relative.split('/').any(|part| {
+    let (directory, file) = relative.rsplit_once('/').unwrap_or(("", relative));
+    if relative.contains('/')
+        && directory.split('/').any(|part| {
             part.is_empty()
-                || part.starts_with('.')
-                || part.contains(['\\', ':', '\0', '<', '>', '"', '|', '?', '*'])
+                || !part
+                    .bytes()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_')
         })
     {
         return None;
     }
-    let name = relative.rsplit('/').next()?.strip_suffix(".json")?;
+    let name = file.strip_suffix(".json")?;
     SceneName::new(name).map(SceneName::as_str)
 }
 
 pub fn destination(folder: &str, scene: &str) -> Result<String, String> {
-    // These directory names are excluded by the workspace file enumeration.
-    if folder.split('/').any(|part| {
-        [
-            "node_modules",
-            "__pycache__",
-            "venv",
-            "build",
-            "dist",
-            "scene_generated",
-        ]
-        .contains(&part.to_ascii_lowercase().as_str())
-    }) {
-        return Err("このフォルダー名は編集用の一覧に使用できません。".into());
-    }
     let file = if folder.is_empty() {
         format!("out/scene/{scene}.json")
     } else {
@@ -54,17 +42,35 @@ pub fn files(root: &Path) -> Result<Vec<String>, String> {
     if !directory.exists() {
         return Ok(Vec::new());
     }
-    let entries =
-        read::list(&directory, &[".json".into()], 20_001, 32).map_err(|e| e.to_string())?;
-    if entries.len() > 20_000 {
-        return Err("Sceneファイルが上限を超えています。".into());
+    let mut pending = vec![directory.clone()];
+    let mut files = Vec::new();
+    while let Some(folder) = pending.pop() {
+        for entry in std::fs::read_dir(folder).map_err(|e| e.to_string())? {
+            let entry = entry.map_err(|e| e.to_string())?;
+            let metadata = std::fs::symlink_metadata(entry.path()).map_err(|e| e.to_string())?;
+            if path::is_link(&metadata) {
+                return Err("Sceneフォルダーのリンクは許可されません。".into());
+            }
+            if metadata.is_dir() {
+                pending.push(entry.path());
+                continue;
+            }
+            if !metadata.is_file() || entry.path().extension().is_none_or(|ext| ext != "json") {
+                continue;
+            }
+            let relative = path::relative(&directory, &entry.path()).map_err(|e| e.to_string())?;
+            if relative == "scene_index.json" {
+                continue;
+            }
+            let file = format!("out/scene/{relative}");
+            if name(&file).is_none() {
+                return Err(format!("無効なSceneパス: {file}"));
+            }
+            files.push(file);
+        }
     }
-    Ok(entries
-        .iter()
-        .filter_map(|entry| entry["path"].as_str())
-        .map(|relative| format!("out/scene/{relative}"))
-        .filter(|file| name(file).is_some())
-        .collect())
+    files.sort();
+    Ok(files)
 }
 
 pub fn catalogue(root: &Path, exclude: Option<&str>) -> Result<BTreeMap<String, String>, String> {

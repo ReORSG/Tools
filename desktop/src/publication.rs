@@ -194,8 +194,12 @@ pub fn export_scenes(root: &Path, destination: &Path) -> Result<usize, String> {
         let text = std::str::from_utf8(&raw).map_err(|e| e.to_string())?;
         let content = crate::scene::encode_scene(root, text)?;
         plan.sources.insert(file.clone(), read::digest(&raw));
-        plan.outputs
-            .insert(format!("scene/{name}.json"), content.into_bytes());
+        plan.outputs.insert(
+            file.strip_prefix("out/")
+                .expect("catalogue path")
+                .to_owned(),
+            content.into_bytes(),
+        );
     }
     let current = plan
         .sources
