@@ -80,7 +80,7 @@ impl AudioPanel {
         {
             return;
         }
-        let request = json!({"operation":"audio", "root":root, "path":path, "allow_hca":self.allow_hca, "known_sha256":""});
+        let request = json!({"operation":"audio", "root":root, "path":format!("assets/{path}"), "allow_hca":self.allow_hca, "known_sha256":""});
         let (sender, result) = mpsc::channel();
         std::thread::spawn(move || {
             let prepared = tools_platform::invoke(&request, std::io::empty())
@@ -147,11 +147,12 @@ impl AudioPanel {
                 }
                 Err(mpsc::TryRecvError::Disconnected) => Err("Audio preparation stopped".into()),
             };
+            let path = request.path.clone();
             self.message = match result
                 .and_then(|(hash, bytes)| self.start(request.path, request.bgm, hash, bytes))
             {
                 Ok(()) => "Playing audio".into(),
-                Err(error) => format!("Audio playback failed: {error}"),
+                Err(error) => format!("Audio playback failed: {path}: {error}"),
             };
         }
         if !self.pending.is_empty() || !self.effects.is_empty() {
@@ -265,6 +266,28 @@ mod tests {
             bytes.extend_from_slice(&((phase.sin() * 2000.0) as i16).to_le_bytes());
         }
         bytes
+    }
+
+    #[test]
+    fn registered_audio_reads_from_assets_directory() {
+        let root =
+            std::env::temp_dir().join(format!("tools-audio-registration-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("assets/audio")).unwrap();
+        let bytes = wave();
+        std::fs::write(root.join("assets/audio/test.wav"), &bytes).unwrap();
+        let mut panel = AudioPanel::default();
+        panel.request(&root, "audio/test.wav", true);
+        let (hash, actual) = panel
+            .pending
+            .pop()
+            .unwrap()
+            .result
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap()
+            .unwrap();
+        assert_eq!(hash, tools_platform::read::digest(&bytes));
+        assert_eq!(actual, bytes);
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
