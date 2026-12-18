@@ -173,6 +173,30 @@ pub struct Document {
 }
 
 impl Document {
+    pub fn open_or_new_fixed(root: &Path, editor: Editor, name: &str) -> Result<Self, String> {
+        let file = match editor {
+            Editor::Gacha => tools_core::tool_catalog::gacha_path(name, 0)?,
+            Editor::QuestRoutes => other_documents::ROUTES.to_owned(),
+            Editor::Formation => "out/data/formation/formation.csv".to_owned(),
+            _ => return Err("Invalid fixed editor path".into()),
+        };
+        if path::resolve(root, &file, false)
+            .map_err(|e| e.to_string())?
+            .exists()
+        {
+            return Self::open(root, editor, &file);
+        }
+        if editor == Editor::Formation {
+            let formation = serde_json::from_value(serde_json::json!([{ "id":1,"name":"フォーメーション 1","description":"","positions":[] }])).map_err(|e| e.to_string())?;
+            return Self::create(
+                root,
+                editor,
+                &file,
+                tools_core::formation::editor_csv(formation, false)?,
+            );
+        }
+        Self::new_document(root, editor, name)
+    }
     pub fn open(root: &Path, editor: Editor, file: &str) -> Result<Self, String> {
         if !editor.accepts(file) {
             return Err("Invalid editor path".into());

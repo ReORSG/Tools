@@ -12,6 +12,7 @@ mod quest_catalog;
 mod quest_generator_view;
 mod quest_view;
 mod scene_view;
+mod workspace;
 use eframe::egui;
 use std::path::PathBuf;
 use tools_desktop::{Document, Editor};
@@ -161,16 +162,6 @@ impl App {
     fn menu(&mut self, ctx: &egui::Context) {
         egui::TopBottomPanel::top("menu").show(ctx, |ui| {
             ui.horizontal(|ui| {
-                if ui.button("作業フォルダーを開く").clicked()
-                    && self.allow_leave()
-                    && let Some(root) = rfd::FileDialog::new().pick_folder()
-                {
-                    self.root = Some(root);
-                    self.effects = Default::default();
-                    self.draft_due = None;
-                    self.document = None;
-                    self.refresh();
-                }
                 if let Some(root) = &self.root {
                     ui.label(root.display().to_string());
                 }
@@ -219,14 +210,7 @@ impl App {
                 self.document = None;
                 self.refresh();
             }
-            if matches!(
-                self.editor,
-                Editor::Scene
-                    | Editor::Quest
-                    | Editor::Gacha
-                    | Editor::QuestRoutes
-                    | Editor::Motion
-            ) {
+            if matches!(self.editor, Editor::Scene | Editor::Quest | Editor::Motion) {
                 ui.text_edit_singleline(&mut self.new_name);
                 if ui.button("New document").clicked()
                     && self.allow_leave()
@@ -241,10 +225,36 @@ impl App {
                     }
                 }
             }
+            if matches!(
+                self.editor,
+                Editor::Gacha | Editor::QuestRoutes | Editor::Formation
+            ) {
+                let targets: &[(&str, &str)] = match self.editor {
+                    Editor::Gacha => &[("通常ガチャ", "normal"), ("レアガチャ", "rare")],
+                    Editor::QuestRoutes => &[("Quest遷移辞書", "")],
+                    Editor::Formation => &[("編成CSV", "")],
+                    _ => unreachable!(),
+                };
+                for &(label, name) in targets {
+                    if ui.button(format!("{label}を開く")).clicked()
+                        && self.allow_leave()
+                        && let Some(root) = &self.root
+                    {
+                        match Document::open_or_new_fixed(root, self.editor, name) {
+                            Ok(document) => {
+                                self.document = Some(document);
+                                self.status.clear();
+                                self.draft_due = None;
+                            }
+                            Err(error) => self.status = error,
+                        }
+                    }
+                }
+            }
             if ui
                 .add_enabled(
                     tools_desktop::master::name(self.editor).is_some(),
-                    egui::Button::new("New Master"),
+                    egui::Button::new("標準CSVを開く・新規作成"),
                 )
                 .clicked()
                 && self.allow_leave()
@@ -255,6 +265,12 @@ impl App {
                 )
             {
                 let result = tools_core::tool_catalog::default_master_path(kind).and_then(|file| {
+                    if tools_platform::path::resolve(root, &file, false)
+                        .map_err(|e| e.to_string())?
+                        .exists()
+                    {
+                        return Document::open(root, self.editor, &file);
+                    }
                     tools_core::csv::encode(columns, &[], false, false, tools_core::csv::MAX_BYTES)
                         .and_then(|text| Document::create(root, self.editor, &file, text))
                 });
@@ -594,7 +610,21 @@ fn main() -> eframe::Result<()> {
         },
         Box::new(|creation| {
             configure_fonts(&creation.egui_ctx);
-            Ok(Box::new(App::new()))
+            let mut app = App::new();
+            let source_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .parent()
+                .expect("Tools source root");
+            match std::env::current_exe()
+                .map_err(|error| error.to_string())
+                .and_then(|exe| workspace::prepare(&workspace::application_root(&exe, source_root)))
+            {
+                Ok(root) => {
+                    app.root = Some(root);
+                    app.refresh();
+                }
+                Err(error) => app.status = error,
+            }
+            Ok(Box::new(app))
         }),
     )
 }
@@ -623,6 +653,43 @@ fn configure_fonts(ctx: &egui::Context) {
 mod editor_tests {
     use super::*;
     use std::fs;
+    #[test]
+    fn fixed_documents_open_without_entering_a_path() {
+        let root =
+            std::env::temp_dir().join(format!("tools-fixed-documents-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let root = workspace::prepare(&root).unwrap();
+        let formation = Document::open_or_new_fixed(&root, Editor::Formation, "").unwrap();
+        assert_eq!(formation.file, "out/data/formation/formation.csv");
+        assert_eq!(
+            tools_core::formation::editor_import_draft(&formation.text)
+                .unwrap()
+                .len(),
+            1
+        );
+        assert!(formation.dirty());
+        assert_eq!(
+            Document::open_or_new_fixed(&root, Editor::Gacha, "rare")
+                .unwrap()
+                .file,
+            "assets/gacha/gacha_rare_0.json"
+        );
+        assert_eq!(
+            Document::open_or_new_fixed(&root, Editor::QuestRoutes, "")
+                .unwrap()
+                .file,
+            tools_desktop::other_documents::ROUTES
+        );
+        let existing = root.join("out/data/quest");
+        fs::create_dir_all(&existing).unwrap();
+        fs::write(existing.join("quest_routes.json"), "{}").unwrap();
+        assert!(
+            !Document::open_or_new_fixed(&root, Editor::QuestRoutes, "")
+                .unwrap()
+                .dirty()
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
     #[test]
     fn native_editor_panels_render_without_mutating_open_documents() {
         let root =

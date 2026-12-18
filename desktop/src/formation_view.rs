@@ -19,7 +19,7 @@ impl Default for FormationEditor {
 }
 impl FormationEditor {
     pub fn show(&mut self, ui: &mut egui::Ui, document: &mut Document, status: &mut String) {
-        let Ok(mut formations) = formation::editor_import(&document.text) else {
+        let Ok(mut formations) = formation::editor_import_draft(&document.text) else {
             return;
         };
         self.selected = self.selected.min(formations.len() - 1);

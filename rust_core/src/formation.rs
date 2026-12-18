@@ -306,6 +306,14 @@ pub fn editor_csv(values: Vec<EditorFormation>, bom: bool) -> Result<String> {
 }
 
 pub fn editor_import(text: &str) -> Result<Vec<EditorFormation>> {
+    import_editor(text, true)
+}
+
+pub fn editor_import_draft(text: &str) -> Result<Vec<EditorFormation>> {
+    import_editor(text, false)
+}
+
+fn import_editor(text: &str, required: bool) -> Result<Vec<EditorFormation>> {
     let rows = csv::parse_editor(text, MAX_BYTES, MAX_ROWS)?;
     let mut rows = rows
         .into_iter()
@@ -335,7 +343,7 @@ pub fn editor_import(text: &str) -> Result<Vec<EditorFormation>> {
             description: restore_text(&row[2]),
             positions,
         };
-        value.normalize(true)?;
+        value.normalize(required)?;
         formations.push(value);
     }
     if formations.is_empty() {
