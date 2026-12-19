@@ -1,3 +1,6 @@
 [submodule "SceneLogic"]
 	path = SceneLogic
 	url = git@github.com:ReORSG/SceneLogic.git
+[submodule "GameLogic"]
+	path = GameLogic
+	url = git@github.com:ReORSG/GameLogic.git
