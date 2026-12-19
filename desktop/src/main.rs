@@ -129,6 +129,21 @@ impl App {
     }
 
     fn allow_leave(&self) -> bool {
+        if let Some(document) = &self.document
+            && document.editor == Editor::Formation
+            && document.dirty()
+        {
+            return match document.save_draft() {
+                Ok(()) => true,
+                Err(error) => {
+                    rfd::MessageDialog::new()
+                        .set_title("編成の自動保存に失敗しました")
+                        .set_description(&error)
+                        .show();
+                    false
+                }
+            };
+        }
         !self.dirty()
             || rfd::MessageDialog::new()
                 .set_title("未保存の変更")
@@ -158,7 +173,17 @@ impl App {
             self.formations = Default::default();
             if let Some(root) = &self.root {
                 match Document::open_or_new_fixed(root, editor, "") {
-                    Ok(document) => self.document = Some(document),
+                    Ok(mut document) => {
+                        match document.has_draft() {
+                            Ok(true) => match document.restore_draft() {
+                                Ok(()) => self.status = "編成の自動保存を復元しました。".into(),
+                                Err(error) => self.status = error,
+                            },
+                            Ok(false) => self.status.clear(),
+                            Err(error) => self.status = error,
+                        }
+                        self.document = Some(document);
+                    }
                     Err(error) => self.status = error,
                 }
             }

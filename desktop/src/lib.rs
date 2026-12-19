@@ -426,6 +426,7 @@ impl Document {
             Editor::Scene => Some("scene"),
             Editor::Quest => Some("quest"),
             Editor::Motion => Some("motion"),
+            Editor::Formation => Some("formation"),
             _ => None,
         }
     }
@@ -441,7 +442,11 @@ impl Document {
     }
     pub fn save_draft(&self) -> Result<(), String> {
         let tool = self.draft_tool().ok_or("Drafts not supported")?;
-        let value = tools_core::json::parse(self.text.as_bytes(), tools_core::drafts::MAX_BYTES)?;
+        let value = if self.editor == Editor::Formation {
+            serde_json::json!({"formations":tools_core::formation::editor_import_draft(&self.text)?})
+        } else {
+            tools_core::json::parse(self.text.as_bytes(), tools_core::drafts::MAX_BYTES)?
+        };
         let stamp = backup_stamp()?;
         let timestamp = format!(
             "{}-{}-{}T{}:{}:{}+00:00",
@@ -479,10 +484,23 @@ impl Document {
         if value["source_sha256"].as_str() != self.hash.as_deref() {
             return Err("Draft source changed; reload and verify the original file".into());
         }
-        let text = serde_json::to_string_pretty(&value["data"]).map_err(|e| e.to_string())?;
+        let text = if self.editor == Editor::Formation {
+            let rows = serde_json::from_value(value["data"]["formations"].clone())
+                .map_err(|e| e.to_string())?;
+            let text = tools_core::formation::editor_csv(rows, true)?;
+            tools_core::formation::editor_import_draft(&text)?;
+            text
+        } else {
+            serde_json::to_string_pretty(&value["data"]).map_err(|e| e.to_string())?
+        };
         let previous = std::mem::replace(&mut self.text, text);
         self.remember(previous);
         Ok(())
+    }
+    pub fn has_draft(&self) -> Result<bool, String> {
+        Ok(path::resolve(&self.root, &self.draft_path()?, false)
+            .map_err(|error| error.to_string())?
+            .is_file())
     }
     pub fn discard_draft(&self) -> Result<(), String> {
         write::remove_recovery(&self.root, &self.draft_path()?).map_err(|e| e.to_string())

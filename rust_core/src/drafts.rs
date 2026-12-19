@@ -3,7 +3,8 @@ use crate::{resource, Result};
 use serde_json::{json, Value};
 pub const MAX_BYTES: usize = 12 * 1024 * 1024;
 pub fn name(tool: &str, relative: &str) -> Result<String> {
-    if !["motion", "quest", "scene"].contains(&tool) || relative.chars().count() > 512 {
+    if !["motion", "quest", "scene", "formation"].contains(&tool) || relative.chars().count() > 512
+    {
         return Err("復旧データ識別子不正".into());
     }
     Ok(format!(
