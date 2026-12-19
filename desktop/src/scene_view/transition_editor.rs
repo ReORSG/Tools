@@ -1,5 +1,6 @@
 use super::*;
 use scene_logic::document::TransitionBinding;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Default)]
 pub(super) struct TransitionEditor {
@@ -10,7 +11,11 @@ struct Draft {
     mode: usize,
     scene: String,
     routes: Vec<(String, String)>,
-    candidates: Vec<String>,
+    candidates: BTreeMap<String, String>,
+    folder: String,
+    filter: String,
+    active_route: usize,
+    search_all: bool,
     error: String,
 }
 impl TransitionEditor {
@@ -69,7 +74,11 @@ impl TransitionEditor {
                 mode,
                 scene: current["scene"].as_str().unwrap_or_default().into(),
                 routes,
-                candidates: Vec::new(),
+                candidates: BTreeMap::new(),
+                folder: String::new(),
+                filter: String::new(),
+                active_route: 0,
+                search_all: false,
                 error: String::new(),
             };
             draft.load(root);
@@ -80,6 +89,7 @@ impl TransitionEditor {
         };
         let response =
             egui::Modal::new(egui::Id::new("scene-transition-edit")).show(ui.ctx(), |ui| {
+                ui.set_width((ui.ctx().screen_rect().width() - 48.0).clamp(1.0, 900.0));
                 ui.heading("シーン遷移を編集");
                 ui.horizontal(|ui| {
                     for (mode, label) in ["なし（解除）", "通常遷移", "条件付き遷移"]
@@ -92,11 +102,20 @@ impl TransitionEditor {
                         draft.load(root);
                     }
                 });
-                if draft.mode == 1 {
-                    destination(ui, "normal", &mut draft.scene, &draft.candidates);
-                }
-                if draft.mode == 2 {
-                    draft.route_fields(ui);
+                if draft.mode != 0 {
+                    ui.columns(2, |columns| {
+                        if draft.mode == 1 {
+                            columns[0].label("遷移先");
+                            columns[0].add(
+                                egui::TextEdit::singleline(&mut draft.scene)
+                                    .hint_text("遷移先シーン名")
+                                    .desired_width(f32::INFINITY),
+                            );
+                        } else {
+                            draft.route_fields(&mut columns[0]);
+                        }
+                        draft.destination_browser(&mut columns[1]);
+                    });
                 }
                 if !draft.error.is_empty() {
                     ui.label(&draft.error);
@@ -140,7 +159,18 @@ impl Draft {
     fn load(&mut self, root: &std::path::Path) {
         match tools_desktop::scene_catalog::catalogue(root, None) {
             Ok(files) => {
-                self.candidates = files.into_keys().collect();
+                self.candidates = files;
+                let current = if self.mode == 1 {
+                    &self.scene
+                } else {
+                    self.routes
+                        .get(self.active_route)
+                        .map(|(_, scene)| scene)
+                        .unwrap_or(&self.scene)
+                };
+                if let Some(file) = self.candidates.get(current) {
+                    self.folder = tools_desktop::scene_catalog::folder(file).into();
+                }
                 self.error.clear();
             }
             Err(error) => self.error = error,
@@ -153,6 +183,7 @@ impl Draft {
             .clicked()
         {
             self.routes.push((String::new(), String::new()));
+            self.active_route = self.routes.len() - 1;
         }
         let mut remove = None;
         let mut swap = None;
@@ -182,36 +213,145 @@ impl Draft {
                                 remove = Some(index);
                             }
                         });
-                        destination(ui, index, scene, &self.candidates);
+                        ui.horizontal_wrapped(|ui| {
+                            ui.add(
+                                egui::TextEdit::singleline(scene)
+                                    .hint_text("遷移先シーン名")
+                                    .desired_width(170.0),
+                            );
+                            if ui
+                                .selectable_label(self.active_route == index, "遷移先を選択")
+                                .clicked()
+                            {
+                                self.active_route = index;
+                                if let Some(file) = self.candidates.get(scene) {
+                                    self.folder = tools_desktop::scene_catalog::folder(file).into();
+                                }
+                            }
+                        });
                         ui.separator();
                     });
                 }
             });
         if let Some(index) = remove {
             self.routes.remove(index);
+            if self.active_route > index {
+                self.active_route -= 1;
+            }
+            self.active_route = self.active_route.min(self.routes.len().saturating_sub(1));
         } else if let Some((a, b)) = swap {
             self.routes.swap(a, b);
+            if self.active_route == a {
+                self.active_route = b;
+            } else if self.active_route == b {
+                self.active_route = a;
+            }
         }
     }
-}
-fn destination(
-    ui: &mut egui::Ui,
-    id: impl std::hash::Hash,
-    scene: &mut String,
-    candidates: &[String],
-) {
-    ui.horizontal(|ui| {
-        ui.add(
-            egui::TextEdit::singleline(scene)
-                .hint_text("遷移先シーン名")
-                .desired_width(190.0),
-        );
-        egui::ComboBox::from_id_salt(id)
-            .selected_text("保存済みシーンから選択")
-            .show_ui(ui, |ui| {
-                for name in candidates {
-                    ui.selectable_value(scene, name.clone(), name);
+
+    fn destination_browser(&mut self, ui: &mut egui::Ui) {
+        use tools_desktop::scene_catalog;
+        let Some(selected) = (if self.mode == 1 {
+            Some(&mut self.scene)
+        } else {
+            self.routes
+                .get_mut(self.active_route)
+                .map(|(_, scene)| scene)
+        }) else {
+            ui.label("条件を追加してください。");
+            return;
+        };
+        ui.strong(if self.mode == 1 {
+            "遷移先シーン".to_owned()
+        } else {
+            format!("条件 {} の遷移先", self.active_route + 1)
+        });
+        ui.horizontal_wrapped(|ui| {
+            if ui
+                .add_enabled(!self.folder.is_empty(), egui::Button::new("上へ"))
+                .clicked()
+            {
+                self.folder = self
+                    .folder
+                    .rsplit_once('/')
+                    .map_or("", |(parent, _)| parent)
+                    .to_owned();
+            }
+            ui.label(if self.folder.is_empty() {
+                "scene"
+            } else {
+                &self.folder
+            });
+        });
+        let mut folders = BTreeSet::new();
+        for file in self.candidates.values() {
+            let mut folder = scene_catalog::folder(file);
+            while !folder.is_empty() {
+                let parent = folder.rsplit_once('/').map_or("", |(parent, _)| parent);
+                if parent == self.folder {
+                    folders.insert(folder.to_owned());
+                    break;
+                }
+                folder = parent;
+            }
+        }
+        egui::ScrollArea::vertical()
+            .id_salt("transition-folders")
+            .max_height(100.0)
+            .show(ui, |ui| {
+                for folder in folders {
+                    if ui
+                        .button(format!(
+                            "📁 {}",
+                            folder.rsplit('/').next().unwrap_or_default()
+                        ))
+                        .clicked()
+                    {
+                        self.folder = folder;
+                        self.search_all = false;
+                    }
                 }
             });
-    });
+        ui.add(
+            egui::TextEdit::singleline(&mut self.filter)
+                .hint_text("シーン名を検索")
+                .desired_width(f32::INFINITY),
+        );
+        ui.checkbox(&mut self.search_all, "全フォルダーから検索");
+        let query = self.filter.to_lowercase();
+        let files = self
+            .candidates
+            .iter()
+            .filter(|(name, file)| {
+                (self.search_all || scene_catalog::folder(file) == self.folder)
+                    && (name.to_lowercase().contains(&query)
+                        || file.to_lowercase().contains(&query))
+            })
+            .collect::<Vec<_>>();
+        ui.label(format!("{}件", files.len()));
+        egui::ScrollArea::vertical()
+            .id_salt("transition-scenes")
+            .max_height(280.0)
+            .show_rows(ui, 28.0, files.len(), |ui, range| {
+                for (name, file) in &files[range] {
+                    let label = if self.search_all {
+                        file.strip_prefix("out/scene/").unwrap_or(file)
+                    } else {
+                        name.as_str()
+                    };
+                    if ui
+                        .add_sized(
+                            [ui.available_width(), 28.0],
+                            egui::Button::new(label)
+                                .selected(selected.as_str() == name.as_str())
+                                .wrap_mode(egui::TextWrapMode::Truncate),
+                        )
+                        .on_hover_text(file.as_str())
+                        .clicked()
+                    {
+                        *selected = name.to_string();
+                    }
+                }
+            });
+    }
 }
