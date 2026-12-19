@@ -49,7 +49,7 @@ impl SceneEditor {
                         }
                     });
                 if let Some(position) = self.editing.create_position {
-                    let [x, y] = self.camera.spawn_position(position);
+                    let [x, y] = self.gestures.camera.spawn_position(position);
                     ui.label(format!("配置位置：X {x} / Y {y}"));
                 }
                 let kind = KINDS[self.editing.create_kind].1;
@@ -178,7 +178,7 @@ impl SceneEditor {
         let [x, y] = if self.editing.create_mode == Mode::Exclusive {
             position
         } else {
-            self.camera.spawn_position(position)
+            self.gestures.camera.spawn_position(position)
         };
         let mut record = json!({"px":x,"py":y,"sx":1,"sy":1,"rotate":0});
         let source = if path.is_one_of(&["plist"]) {

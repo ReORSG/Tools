@@ -8,6 +8,7 @@ mod conversion;
 mod creation;
 mod details;
 mod event_editor;
+mod gestures;
 mod layers;
 mod session;
 mod toolbar;
@@ -70,6 +71,7 @@ struct Ready {
 
 #[derive(Default)]
 pub struct SceneEditor {
+    gestures: gestures::Gestures,
     visuals: visuals::Visuals,
     editing: actions::Editing,
     workspace_id: Option<egui::Id>,
@@ -79,20 +81,13 @@ pub struct SceneEditor {
     root: std::path::PathBuf,
     import_scene: import_scene::ImportScene,
     error: String,
-    drag_start: Option<egui::Pos2>,
-    dragging: bool,
     history_start: Option<String>,
     nudge_session: Option<(egui::Key, egui::Id, Vec<AssetRef>)>,
     nudge_repeat: bool,
     scroll: scroll::ScrollState,
     preview_scroll: scroll::ScrollState,
-    camera: camera::Camera,
-    handles: handles::Handles,
-    marquee_start: Option<egui::Pos2>,
     audio_open: bool,
     sync_preview_visibility: bool,
-    move_scroll_frames: bool,
-    frame_drag: scroll::FrameDrag,
     replace_picker: material_picker::MaterialPicker,
     replace_target: Option<String>,
     playback: playback::Playback,
@@ -146,15 +141,15 @@ impl SceneEditor {
         self.history_start = None;
         self.nudge_session = None;
         self.nudge_repeat = false;
-        self.drag_start = None;
+        self.gestures.drag_start = None;
         self.editing.layers.drag_origins.clear();
-        self.dragging = false;
+        self.gestures.dragging = false;
     }
     pub fn history_previous(&mut self, previous: String) -> Option<String> {
         if self.nudge_repeat {
             return None;
         }
-        if self.dragging {
+        if self.gestures.dragging {
             self.history_start.get_or_insert(previous);
             None
         } else {
@@ -184,7 +179,7 @@ impl SceneEditor {
             .any(|id| ctx.memory(|memory| memory.has_focus(id)))
     }
     pub fn show(&mut self, ui: &mut egui::Ui, document: &mut Document, status: &mut String) {
-        self.dragging = false;
+        self.gestures.dragging = false;
         self.nudge_repeat = false;
         let origin = (document.root().to_owned(), document.file.clone());
         if self.preview_origin.as_ref() != Some(&origin) {
@@ -207,8 +202,8 @@ impl SceneEditor {
             self.editing.layers.clear_focus();
             self.editing.layers.editor_visibility.clear();
             self.sync_preview_visibility = false;
-            self.move_scroll_frames = false;
-            self.frame_drag = Default::default();
+            self.gestures.move_scroll_frames = false;
+            self.gestures.frame_drag = Default::default();
             self.editing.layers.layer_drag = None;
             self.preview_scroll = Default::default();
             self.playback = Default::default();
@@ -224,7 +219,7 @@ impl SceneEditor {
             self.editing.layers.selected_roots.clear();
             self.history_start = None;
             self.nudge_session = None;
-            self.drag_start = None;
+            self.gestures.drag_start = None;
             self.editing.layers.drag_origins.clear();
             self.destination = None;
             self.pending_scene = None;
@@ -358,9 +353,9 @@ impl SceneEditor {
         if !self.preview {
             ui.horizontal_wrapped(|ui| {
                 ui.checkbox(&mut self.sync_preview_visibility, "プレビュー表示を同期");
-                ui.checkbox(&mut self.move_scroll_frames, "スクロール枠を移動");
+                ui.checkbox(&mut self.gestures.move_scroll_frames, "スクロール枠を移動");
             });
-            self.camera.toolbar(ui);
+            self.gestures.camera.toolbar(ui);
         }
         let canvas_height = if self.preview {
             ui.available_height().max(1.0)
@@ -391,7 +386,7 @@ impl SceneEditor {
             return;
         };
         if !self.preview {
-            view = self.camera.view(ui, &response, view);
+            view = self.gestures.camera.view(ui, &response, view);
         }
         let Some(surface) = Surface::from_css(dimensions, f64::from(ui.ctx().pixels_per_point()))
         else {
@@ -650,201 +645,29 @@ impl SceneEditor {
             }
             return;
         }
-        self.camera.draw_grid(&painter, response.rect, view);
-        let (scroll_frame_active, scroll_frame_changed) = self.frame_drag.show(
-            ui,
-            scroll::FrameDragInput {
-                response: &response,
-                painter: &painter,
-                view,
-                groups: &prepared.scroll_groups,
-                enabled: self.move_scroll_frames,
-                camera: &self.camera,
-            },
-            &mut value,
-        );
-        let (handle_active, handle_changed) = self
-            .editing
-            .layers
-            .selected
-            .as_ref()
-            .and_then(|reference| {
-                if scroll_frame_active || reference.parts().0 == scene_logic::edit::Kind::Background
-                {
-                    return None;
-                }
-                let asset = assets.get(reference)?;
-                let transform = *prepared.matrices.get(reference)?;
-                let record = scene::record(&mut value, reference, &prepared.layout)?;
-                Some(self.handles.show(
-                    ui,
-                    handles::Frame {
-                        reference,
-                        bounds: asset.local_bounds,
-                        transform,
-                        view,
-                        response: &response,
-                        painter: &painter,
-                    },
-                    record,
-                    status,
-                ))
-            })
-            .unwrap_or_default();
-        if handle_active || scroll_frame_active {
-            self.editing.layers.drag_origins.clear();
-            self.drag_start = None;
-        }
-        self.dragging = (handle_active || scroll_frame_active)
-            && ui.input(|input| input.pointer.primary_down());
-        if !handle_active
-            && !scroll_frame_active
-            && (response.clicked()
-                || response.drag_started_by(egui::PointerButton::Primary)
-                || response.secondary_clicked())
-            && let Some(point) = response.interact_pointer_pos()
-        {
-            let starting_drag = response.drag_started_by(egui::PointerButton::Primary);
-            let start = if starting_drag {
-                ui.input(|input| input.pointer.press_origin())
-                    .unwrap_or(point)
-            } else {
-                point
-            };
-            let local = start - response.rect.min;
-            let hit = frame
-                .frontmost_visual_path(view, &[[f64::from(local.x), f64::from(local.y)]])
-                .cloned();
-            if hit.is_none() && response.drag_started_by(egui::PointerButton::Primary) {
-                if !ui.input(|input| input.modifiers.command || input.modifiers.shift) {
-                    self.editing.layers.selected_roots.clear();
-                    self.editing.layers.selected = None;
-                }
-                self.marquee_start = Some(start);
-                self.editing.layers.drag_origins.clear();
-                self.drag_start = None;
-            } else {
-                let preserve = (response.secondary_clicked() || response.drag_started())
-                    && hit.as_ref().is_some_and(|reference| {
-                        self.editing.layers.selected_roots.contains(reference)
-                    });
-                let extend = response.clicked()
-                    && ui.input(|input| input.modifiers.command || input.modifiers.shift);
-                self.editing.layers.selected = hit;
-                if !preserve && !extend {
-                    self.editing.layers.selected_roots.clear();
-                }
-                if let Some(reference) = &self.editing.layers.selected
-                    && prepared.layout.nodes[reference].owner.is_none()
-                    && prepared.layout.layers.contains(reference)
-                {
-                    if extend && self.editing.layers.selected_roots.contains(reference) {
-                        self.editing.layers.selected_roots.remove(reference);
-                        self.editing.layers.selected =
-                            self.editing.layers.selected_roots.last().cloned();
-                    } else {
-                        self.editing.layers.selected_roots.insert(reference.clone());
-                    }
-                }
-                self.editing.layers.drag_origins.clear();
-                self.drag_start = starting_drag.then_some(start);
-                let mut targets = self.editing.layers.selected_roots.clone();
-                if let Some(reference) = &self.editing.layers.selected {
-                    targets.insert(reference.clone());
-                }
-                for reference in targets
-                    .into_iter()
-                    .filter(|reference| visible.contains(reference.as_str()))
-                {
-                    if let Some(position) = scene::record(&mut value, &reference, &prepared.layout)
-                        .and_then(|record| Some([record["px"].as_f64()?, record["py"].as_f64()?]))
-                    {
-                        self.editing.layers.drag_origins.insert(reference, position);
-                    }
-                }
-            }
-        }
-        if let Some(start) = self.marquee_start
-            && let Some(end) = ui.input(|input| input.pointer.interact_pos())
-        {
-            let rectangle = egui::Rect::from_two_pos(start, end);
-            painter.rect_stroke(
-                rectangle,
-                0.0,
-                egui::Stroke::new(1.0, egui::Color32::LIGHT_BLUE),
-                egui::StrokeKind::Inside,
-            );
-            if response.drag_stopped_by(egui::PointerButton::Primary) {
-                let near = rectangle.min - response.rect.min;
-                let far = rectangle.max - response.rect.min;
-                for reference in &prepared.layout.layers {
-                    if !visible.contains(reference.as_str())
-                        || prepared.layout.nodes[reference].owner.is_some()
-                    {
-                        continue;
-                    }
-                    let Some(asset) = assets.get(reference) else {
-                        continue;
-                    };
-                    let Some(transform) = prepared.matrices.get(reference) else {
-                        continue;
-                    };
-                    let mut placement = scene_logic::drawing::Placement {
-                        draw: *transform,
-                        input: *transform,
-                        local_bounds: asset.local_bounds,
-                        scroll_clip: None,
-                        visible: true,
-                        enabled: asset.enabled,
-                    };
-                    if let Some((name, group)) = prepared
-                        .scroll_groups
-                        .iter()
-                        .find(|(_, group)| group.members.contains(&reference.as_str()))
-                    {
-                        let offset = positions
-                            .get(name)
-                            .map_or([0.0; 2], |position| position.offset());
-                        let Some(placed) = group.viewport.place(placement, offset) else {
-                            continue;
-                        };
-                        placement = placed;
-                    }
-                    let Some((draw, _)) = placement.draw_on_surface(view) else {
-                        continue;
-                    };
-                    let mut bounds = scene_logic::drawing::ContentBounds::default();
-                    if bounds
-                        .include_transformed(placement.local_bounds, draw)
-                        .is_err()
-                    {
-                        continue;
-                    }
-                    if let Ok(Some(rect)) = bounds.rect()
-                        && tools_core::editor_camera::marquee_intersects(
-                            [f64::from(near.x), f64::from(near.y)],
-                            [f64::from(far.x), f64::from(far.y)],
-                            rect.origin,
-                            rect.size,
-                        )
-                    {
-                        self.editing.layers.selected_roots.insert(reference.clone());
-                        self.editing.layers.selected = Some(reference.clone());
-                    }
-                }
-                self.marquee_start = None;
-            }
-        }
-        if !ui.input(|input| input.pointer.primary_down()) {
-            self.marquee_start = None;
-        }
 
+        let canvas = gestures::Canvas {
+            prepared: &prepared,
+            assets: &assets,
+            visible: &visible,
+            view,
+            response: &response,
+            painter: &painter,
+        };
+        let (captured, mut changed) =
+            self.gestures
+                .handles(ui, &canvas, &mut self.editing.layers, &mut value, status);
+        if !captured {
+            self.gestures
+                .select(ui, &canvas, &mut self.editing.layers, &mut value, &frame);
+        }
+        self.gestures
+            .marquee(ui, &canvas, &mut self.editing.layers, &positions);
         let layers::Interaction {
             layer_target,
             layer_menu,
             references,
         } = self.editing.layers.show(ui, &prepared, &visible);
-        let mut changed = handle_changed || scroll_frame_changed;
         if !ui.input(|input| input.pointer.primary_down())
             && let Some(from) = self.editing.layers.layer_drag.take()
             && let Some(to) = layer_target
@@ -951,98 +774,15 @@ impl SceneEditor {
         );
         actions.rename(ui, shortcuts);
         actions.context_menu(layer_menu.as_ref(), view, document);
-        let details::Draft {
-            mut value,
-            mut changed,
-        } = draft;
-        if !handle_active
-            && !scroll_frame_active
-            && (response.dragged_by(egui::PointerButton::Primary)
-                || response.drag_stopped_by(egui::PointerButton::Primary))
-            && !self.editing.layers.drag_origins.is_empty()
-            && let Some(start) = self.drag_start
-            && let Some(point) = response
-                .interact_pointer_pos()
-                .or_else(|| ui.input(|input| input.pointer.interact_pos()))
-        {
-            self.dragging = !response.drag_stopped_by(egui::PointerButton::Primary);
-            let delta = point - start;
-            // Scene displacement = total CSS movement from the press origin / viewport scale, with the upward Y axis.
-            let mut delta = [
-                f64::from(delta.x) / view.scale,
-                -f64::from(delta.y) / view.scale,
-            ];
-            if let Some(reference) = &self.editing.layers.selected
-                && let Some(origin) = self.editing.layers.drag_origins.get(reference)
-                && let Some(extent) = camera::extent(reference, &prepared, &assets)
-            {
-                let peers = prepared
-                    .layout
-                    .layers
-                    .iter()
-                    .filter(|peer| {
-                        !self.editing.layers.drag_origins.contains_key(*peer)
-                            && visible.contains(peer.as_str())
-                            && prepared.layout.nodes[*peer].owner.is_none()
-                    })
-                    .filter_map(|peer| {
-                        let record = prepared.layout.nodes[peer].data;
-                        Some((
-                            [record["px"].as_f64()?, record["py"].as_f64()?],
-                            camera::extent(peer, &prepared, &assets)?,
-                        ))
-                    })
-                    .collect::<Vec<_>>();
-                let [x, y, guide_x, guide_y] = self.camera.snap_position(
-                    [origin[0] + delta[0], origin[1] + delta[1]],
-                    extent,
-                    &peers,
-                );
-                delta = [x - origin[0], y - origin[1]];
-                let stroke = egui::Stroke::new(1.0, egui::Color32::LIGHT_BLUE);
-                if guide_x.is_finite() {
-                    let x = response.rect.min.x + (view.center[0] + guide_x * view.scale) as f32;
-                    painter.line_segment(
-                        [
-                            egui::pos2(x, response.rect.top()),
-                            egui::pos2(x, response.rect.bottom()),
-                        ],
-                        stroke,
-                    );
-                }
-                if guide_y.is_finite() {
-                    let y = response.rect.min.y + (view.center[1] - guide_y * view.scale) as f32;
-                    painter.line_segment(
-                        [
-                            egui::pos2(response.rect.left(), y),
-                            egui::pos2(response.rect.right(), y),
-                        ],
-                        stroke,
-                    );
-                }
-            }
-            let mut moved = value.clone();
-            let result = (|| -> Result<(), String> {
-                for (reference, origin) in &self.editing.layers.drag_origins {
-                    let record = scene::record(&mut moved, reference, &prepared.layout)
-                        .ok_or("Selected asset disappeared")?;
-                    // Every selected asset moves by the same snapped displacement.
-                    scene::move_asset(record, [origin[0] + delta[0], origin[1] + delta[1]])?;
-                }
-                Ok(())
-            })();
-            match result {
-                Ok(()) => {
-                    value = moved;
-                    changed = true;
-                }
-                Err(error) => *status = error,
-            }
-        }
-        if !ui.input(|input| input.pointer.primary_down()) {
-            self.drag_start = None;
-            self.editing.layers.drag_origins.clear();
-        }
+
+        self.gestures.drag(
+            ui,
+            &canvas,
+            &mut self.editing.layers,
+            &mut draft,
+            status,
+            captured,
+        );
         right.horizontal_wrapped(|ui| {
             ui.strong("プレビュー");
             self.playback.controls(ui, &mut self.pointer);
@@ -1077,13 +817,6 @@ impl SceneEditor {
                 self.sync_preview_visibility = false;
             }
         });
-        self.details(
-            &mut right,
-            document,
-            status,
-            &scene,
-            &prepared,
-            details::Draft { value, changed },
-        );
+        self.details(&mut right, document, status, &scene, &prepared, draft);
     }
 }
