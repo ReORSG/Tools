@@ -1,4 +1,4 @@
-#[path = "../../../rust/editor_creation.rs"]
+#[path = "../../../rust/authoring/editor_creation.rs"]
 mod editor_creation;
 use super::*;
 use scene_logic::{

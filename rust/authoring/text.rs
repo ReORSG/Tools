@@ -6,7 +6,7 @@ use scene_logic::text::{
 fn label_style(label: Label<'_>) -> serde_json::Value {
     serde_json::json!({
         "code": 0, "spacing": label.line_spacing(), "rgba": label.rgba(),
-        "raster_key": super::text_label::raster_key_fields(label),
+        "raster_key": crate::presentation::text_label::raster_key_fields(label),
         "font_path": format!("assets/{}", label.font().relative()),
         "font_face": label.font().face(),
         "font_max_bytes": MAX_FONT_BYTES,
@@ -48,7 +48,7 @@ pub fn validate_labels(input: &str) -> Result<String, String> {
     let results: Vec<_> = labels
         .iter()
         .map(|value| {
-            use super::text_label::{error_code, has_label_fields, label};
+            use crate::presentation::text_label::{error_code, has_label_fields, label};
             if !has_label_fields(value) {
                 return serde_json::json!({"code": 1});
             }

@@ -149,7 +149,7 @@ pub fn plan_reference_event(input: &str) -> Result<String, String> {
     match kind {
         Kind::Button => {
             let visible = groups.keys().map(|name| (name.as_str(), false)).collect();
-            super::scroll_policy::command_changes(
+            crate::presentation::scroll_policy::command_changes(
                 &visible,
                 source_group,
                 &serde_json::json!({"events":events}),

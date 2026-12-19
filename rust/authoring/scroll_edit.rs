@@ -1,5 +1,5 @@
-use crate::edit::{asset_edit_response, editable_scene};
-use crate::scroll_policy::command_changes;
+use crate::authoring::edit::{asset_edit_response, editable_scene};
+use crate::presentation::scroll_policy::command_changes;
 use scene_logic::document::{DocumentEditError, SceneDocument, scroll_commands};
 use scene_logic::scroll::{ScrollViewport, membership_index};
 use serde_json::{Value, json};

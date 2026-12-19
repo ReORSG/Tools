@@ -13,22 +13,10 @@ mod editor_snap;
 mod editor_transform;
 
 #[cfg(target_arch = "wasm32")]
-mod animation_sheet;
+mod presentation;
 
 #[cfg(target_arch = "wasm32")]
-mod audio_policy;
-
-#[cfg(target_arch = "wasm32")]
-mod isometric;
-
-#[cfg(target_arch = "wasm32")]
-mod scroll_policy;
-
-#[cfg(target_arch = "wasm32")]
-mod window_raster;
-
-#[cfg(target_arch = "wasm32")]
-mod text_label;
+use presentation::*;
 
 #[cfg(target_arch = "wasm32")]
 mod browser {

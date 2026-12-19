@@ -1,4 +1,4 @@
-use super::audio_policy::{bgm_content_id, selection_index};
+use crate::presentation::audio_policy::{bgm_content_id, selection_index};
 use scene_logic::asset::{AssetPath, PathUse};
 use scene_logic::audio::{Audio, BgmIntent, Track, Volume};
 use scene_logic::document::{SceneDocument, resolve_attached_effect};

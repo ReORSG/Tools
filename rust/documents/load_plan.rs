@@ -164,7 +164,7 @@ fn prepare_plan<'a>(
         .filter(|reference| reference.parts().0 == Kind::Bgm)
         .map(AssetRef::as_str)
         .collect();
-    let bgm = super::audio_policy::selection_index(&bgm_references, None)
+    let bgm = crate::presentation::audio_policy::selection_index(&bgm_references, None)
         .map_err(|error| format!("{error:?}"))?
         .map(|index| bgm_references[index]);
     let ticket = Controller::default()

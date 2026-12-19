@@ -1,4 +1,4 @@
-use crate::window_raster::RasterPatch;
+use crate::presentation::window_raster::RasterPatch;
 use scene_logic::uv::{TextureSize, UvRect};
 use scene_logic::window::{Fill, OutputLimits, SliceMode, Window};
 
