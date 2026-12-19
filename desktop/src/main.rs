@@ -171,7 +171,7 @@ impl App {
         self.document.as_ref().is_some_and(Document::dirty) || self.effects.dirty()
     }
 
-    fn allow_leave(&self) -> bool {
+    fn allow_leave(&mut self) -> bool {
         if let Some(document) = &self.document
             && document.editor == Editor::Formation
             && document.dirty()
@@ -187,13 +187,55 @@ impl App {
                 }
             };
         }
-        !self.dirty()
-            || rfd::MessageDialog::new()
-                .set_title("未保存の変更")
-                .set_description("未保存の変更を破棄しますか？")
-                .set_buttons(rfd::MessageButtons::YesNo)
-                .show()
-                == rfd::MessageDialogResult::Yes
+        if !self.dirty() {
+            return true;
+        }
+        match rfd::MessageDialog::new()
+            .set_title("未保存の変更")
+            .set_description(
+                "変更を保存しますか？
+はい：保存して移動
+いいえ：変更を破棄
+キャンセル：編集を続ける",
+            )
+            .set_buttons(rfd::MessageButtons::YesNoCancel)
+            .show()
+        {
+            rfd::MessageDialogResult::Yes => self.save_before_leaving(),
+            rfd::MessageDialogResult::No => true,
+            _ => false,
+        }
+    }
+
+    fn save_before_leaving(&mut self) -> bool {
+        let result = (|| -> Result<(), String> {
+            let document = self.document.as_mut().ok_or("保存対象の文書がありません")?;
+            self.effects.save_pending(document)?;
+            if document.dirty() {
+                document.save(&tools_desktop::backup_stamp()?)?;
+            }
+            Ok(())
+        })();
+        match result {
+            Ok(()) => {
+                self.status = "保存しました".into();
+                self.refresh();
+                true
+            }
+            Err(error) => {
+                self.status = error;
+                false
+            }
+        }
+    }
+
+    fn adopt_document(&mut self, document: Document) {
+        self.document = Some(document);
+        self.effects = Default::default();
+        self.source_open = false;
+        self.effects_open = false;
+        self.draft_due = None;
+        self.status.clear();
     }
 
     fn change_editor(&mut self, editor: Editor) {
@@ -670,8 +712,7 @@ impl App {
                         };
                         match Document::new_document(root, self.editor, &name) {
                             Ok(document) => {
-                                self.document = Some(document);
-                                self.status.clear();
+                                self.adopt_document(document);
                             }
                             Err(error) => self.status = error,
                         }
@@ -694,9 +735,7 @@ impl App {
                         {
                             match Document::open_or_new_fixed(root, self.editor, name) {
                                 Ok(document) => {
-                                    self.document = Some(document);
-                                    self.status.clear();
-                                    self.draft_due = None;
+                                    self.adopt_document(document);
                                 }
                                 Err(error) => self.status = error,
                             }
@@ -735,8 +774,7 @@ impl App {
                         });
                     match result {
                         Ok(document) => {
-                            self.document = Some(document);
-                            self.status.clear();
+                            self.adopt_document(document);
                         }
                         Err(error) => self.status = error,
                     }
@@ -801,12 +839,7 @@ impl App {
                 {
                     match Document::open(root, self.editor, &file) {
                         Ok(document) => {
-                            self.document = Some(document);
-                            self.effects = Default::default();
-                            self.source_open = false;
-                            self.effects_open = false;
-                            self.draft_due = None;
-                            self.status.clear();
+                            self.adopt_document(document);
                         }
                         Err(error) => self.status = error,
                     }

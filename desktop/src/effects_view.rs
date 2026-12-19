@@ -61,6 +61,17 @@ impl EffectsEditor {
         .map_err(|e| e.to_string())?;
         self.load(doc, kind)
     }
+    pub fn save_pending(&mut self, doc: &Document) -> Result<(), String> {
+        if !self.dirty() {
+            return Ok(());
+        }
+        let kind = self.kind.ok_or("効果辞書の種別が未設定です")?;
+        if self.root != doc.root() || master::kind(doc.editor) != Some(kind) {
+            return Err("効果辞書の編集対象が一致しません".into());
+        }
+        self.save(doc, kind)
+    }
+
     pub fn show(&mut self, ui: &mut egui::Ui, doc: &Document, status: &mut String) {
         let Some(kind) =
             master::kind(doc.editor).filter(|kind| *kind != masters::Kind::OfflineItem)
@@ -78,12 +89,12 @@ impl EffectsEditor {
                 }
                 crate::json_editor::show(ui, &mut self.rules, ui.id().with("effect-dictionary"));
                 if ui
-                    .add_enabled(self.dirty(), egui::Button::new("Save effect dictionary"))
+                    .add_enabled(self.dirty(), egui::Button::new("効果辞書を保存"))
                     .clicked()
                 {
                     *status = self
                         .save(doc, kind)
-                        .map(|_| "Effect dictionary saved".into())
+                        .map(|_| "効果辞書を保存しました".into())
                         .unwrap_or_else(|e| e);
                 }
             });
