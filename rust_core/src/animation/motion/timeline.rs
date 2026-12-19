@@ -76,153 +76,165 @@ pub fn resolve_timeline(project: &Value) -> Timeline {
         return out;
     };
     for seq in sequences {
-        let sid = seq["id"].as_str().unwrap_or("");
-        let aid = seq["actor_id"].as_str().unwrap_or("");
-        let Some(mut cursor) = seq["start_tick"].as_u64().filter(|v| *v <= MAX_TICKS) else {
-            out.issues.push(issue("SEQ_START", sid, "開始Tick不正"));
-            continue;
+        resolve_sequence(project, seq, &mut out);
+    }
+    resolve_markers(project, &mut out);
+    out
+}
+
+fn duration(
+    info: &Value,
+    seq: &Value,
+    i: usize,
+    sid: &str,
+    issues: &mut Vec<Issue>,
+) -> Option<u64> {
+    let Some(mut duration) = info["duration"]
+        .as_u64()
+        .filter(|d| *d > 0 && *d <= MAX_TICKS)
+    else {
+        issues.push(issue("MOTION_DURATION", sid, "motion duration不正"));
+        return None;
+    };
+    if info["loop"] == true {
+        let Some(n) = seq["loop_ends"][i.to_string()]
+            .as_u64()
+            .filter(|n| *n > 0 && *n <= MAX_TICKS)
+        else {
+            issues.push(issue("LOOP_END", sid, "ループ終了Frameが必要"));
+            return None;
         };
-        let Some(stages) = seq["stages"].as_array().filter(|s| s.len() <= MAX_STAGES) else {
-            out.issues.push(issue("STAGE_SHAPE", sid, "stages形式不正"));
-            continue;
-        };
-        let defaults_wait = vec![json!(0); stages.len()];
-        let defaults_moves = vec![Value::Null; stages.len()];
-        let defaults_ids = vec![json!(""); stages.len()];
-        let arrays = (
-            if seq.get("wait_after_ticks").is_some() {
-                seq["wait_after_ticks"].as_array()
-            } else {
-                Some(&defaults_wait)
-            },
-            if seq.get("movement_after").is_some() {
-                seq["movement_after"].as_array()
-            } else {
-                Some(&defaults_moves)
-            },
-            if seq.get("stage_ids").is_some() {
-                seq["stage_ids"].as_array()
-            } else {
-                Some(&defaults_ids)
-            },
-        );
-        let (Some(waits), Some(moves), Some(ids)) = arrays else {
-            out.issues
-                .push(issue("STAGE_SHAPE", sid, "関連配列の形式不正"));
-            continue;
-        };
-        if [waits, moves, ids].iter().any(|s| s.len() != stages.len()) {
-            out.issues
-                .push(issue("STAGE_SHAPE", sid, "関連配列の長さ不一致"));
-            continue;
+        duration = n;
+    }
+    Some(duration)
+}
+
+fn resolve_sequence(project: &Value, seq: &Value, out: &mut Timeline) {
+    let sid = seq["id"].as_str().unwrap_or("");
+    let aid = seq["actor_id"].as_str().unwrap_or("");
+    let Some(mut cursor) = seq["start_tick"].as_u64().filter(|v| *v <= MAX_TICKS) else {
+        out.issues.push(issue("SEQ_START", sid, "開始Tick不正"));
+        return;
+    };
+    let Some(stages) = seq["stages"].as_array().filter(|s| s.len() <= MAX_STAGES) else {
+        out.issues.push(issue("STAGE_SHAPE", sid, "stages形式不正"));
+        return;
+    };
+    let arrays = ["wait_after_ticks", "movement_after", "stage_ids"].map(|key| seq.get(key));
+    if arrays.iter().flatten().any(|value| !value.is_array()) {
+        out.issues
+            .push(issue("STAGE_SHAPE", sid, "関連配列の形式不正"));
+        return;
+    };
+    if arrays
+        .iter()
+        .flatten()
+        .filter_map(|v| v.as_array())
+        .any(|values| values.len() != stages.len())
+    {
+        out.issues
+            .push(issue("STAGE_SHAPE", sid, "関連配列の長さ不一致"));
+        return;
+    }
+    let [waits, moves, ids] = arrays;
+    let Some(a) = actor(project, aid) else {
+        out.issues
+            .push(issue("MOTION_MISSING", sid, "Actor参照不正"));
+        return;
+    };
+    let mut position = match stage_world_position(&project["stage_layout"], a) {
+        Ok(v) => v,
+        Err(e) => {
+            out.issues.push(issue("POSITION", sid, &e));
+            return;
         }
-        let Some(a) = actor(project, aid) else {
+    };
+    for (i, v) in stages.iter().enumerate() {
+        let Some(name) = v.as_str() else {
             out.issues
-                .push(issue("MOTION_MISSING", sid, "Actor参照不正"));
-            continue;
+                .push(issue("MOTION_MISSING", sid, "motion名不正"));
+            break;
         };
-        let mut position = match stage_world_position(&project["stage_layout"], a) {
-            Ok(v) => v,
-            Err(e) => {
-                out.issues.push(issue("POSITION", sid, &e));
-                continue;
+        let Some(info) = motion_info(project, a, name) else {
+            out.issues
+                .push(issue("MOTION_MISSING", sid, "motion参照不正"));
+            break;
+        };
+        let Some(duration) = duration(info, seq, i, sid, &mut out.issues) else {
+            break;
+        };
+        let Some(gap) = waits
+            .map_or(Some(0), |values| values[i].as_u64())
+            .filter(|g| *g <= MAX_TICKS && (i + 1 != stages.len() || *g == 0))
+        else {
+            out.issues.push(issue("STAGE_WAIT", sid, "待機時間不正"));
+            break;
+        };
+        let movement = match parse_movement(moves.map_or(&Value::Null, |values| &values[i])) {
+            Ok(m) if i + 1 != stages.len() || m.is_none() => m,
+            _ => {
+                out.issues.push(issue("MOVE_INVALID", sid, "移動設定不正"));
+                break;
             }
         };
-        for (i, v) in stages.iter().enumerate() {
-            let Some(name) = v.as_str() else {
-                out.issues
-                    .push(issue("MOTION_MISSING", sid, "motion名不正"));
-                break;
-            };
-            let Some(info) = motion_info(project, a, name) else {
-                out.issues
-                    .push(issue("MOTION_MISSING", sid, "motion参照不正"));
-                break;
-            };
-            let Some(mut duration) = info["duration"]
-                .as_u64()
-                .filter(|d| *d > 0 && *d <= MAX_TICKS)
-            else {
-                out.issues
-                    .push(issue("MOTION_DURATION", sid, "motion duration不正"));
-                break;
-            };
-            if info["loop"] == true {
-                let Some(n) = seq["loop_ends"][i.to_string()]
-                    .as_u64()
-                    .filter(|n| *n > 0 && *n <= MAX_TICKS)
-                else {
-                    out.issues
-                        .push(issue("LOOP_END", sid, "ループ終了Frameが必要"));
-                    break;
-                };
-                duration = n;
-            }
-            let Some(gap) = waits[i]
-                .as_u64()
-                .filter(|g| *g <= MAX_TICKS && (i + 1 != stages.len() || *g == 0))
-            else {
-                out.issues.push(issue("STAGE_WAIT", sid, "待機時間不正"));
-                break;
-            };
-            let movement = match parse_movement(&moves[i]) {
-                Ok(m) if i + 1 != stages.len() || m.is_none() => m,
-                _ => {
-                    out.issues.push(issue("MOVE_INVALID", sid, "移動設定不正"));
-                    break;
-                }
-            };
-            let (target, distance, travel) = if let Some(m) = &movement {
-                let distance = (m.target[0] - position[0]).hypot(m.target[1] - position[1]);
-                (Some(m.target), distance, distance / m.speed)
-            } else {
-                (None, 0.0, 0.0)
-            };
-            if !travel.is_finite() || travel > MAX_TICKS as f64 {
-                out.issues
-                    .push(issue("MOVE_DURATION", sid, "移動時間上限超過"));
-                break;
-            }
-            let movement_ticks = if distance > 0.0 {
-                (travel - MOVE_EPSILON).ceil().max(1.0) as u64
-            } else {
-                0
-            };
-            let end = cursor + duration;
-            let move_start = if movement.as_ref().is_some_and(|m| m.start_on_motion_start) {
-                cursor
-            } else {
-                end
-            };
-            let move_end = move_start + movement_ticks;
-            let next = end.max(move_end) + gap;
-            if next > MAX_TICKS {
-                out.issues
-                    .push(issue("SEQ_OVERFLOW", sid, "タイムライン上限超過"));
-                break;
-            }
-            out.intervals.push(Interval {
-                sequence_id: sid.into(),
-                actor_id: aid.into(),
-                stage_index: i,
-                stage_id: ids[i].as_str().unwrap_or("").into(),
-                motion: name.into(),
-                start_tick: cursor,
-                end_tick: end,
-                move_start_tick: move_start,
-                move_end_tick: move_end,
-                movement_start: position,
-                movement_target: target,
-                movement_ticks,
-                wait_after_ticks: gap,
-                next_start_tick: next,
-            });
-            cursor = next;
-            if let Some(p) = target {
-                position = p;
-            }
+        // Travel in ticks = Euclidean distance / speed, rounded up with the editor epsilon.
+        let (target, distance, travel) = if let Some(m) = &movement {
+            let distance = (m.target[0] - position[0]).hypot(m.target[1] - position[1]);
+            (Some(m.target), distance, distance / m.speed)
+        } else {
+            (None, 0.0, 0.0)
+        };
+        if !travel.is_finite() || travel > MAX_TICKS as f64 {
+            out.issues
+                .push(issue("MOVE_DURATION", sid, "移動時間上限超過"));
+            break;
+        }
+        let movement_ticks = if distance > 0.0 {
+            (travel - MOVE_EPSILON).ceil().max(1.0) as u64
+        } else {
+            0
+        };
+        // The next stage follows both the motion and movement, then the authored wait.
+        let end = cursor + duration;
+        let move_start = if movement.as_ref().is_some_and(|m| m.start_on_motion_start) {
+            cursor
+        } else {
+            end
+        };
+        let move_end = move_start + movement_ticks;
+        let next = end.max(move_end) + gap;
+        if next > MAX_TICKS {
+            out.issues
+                .push(issue("SEQ_OVERFLOW", sid, "タイムライン上限超過"));
+            break;
+        }
+        out.intervals.push(Interval {
+            sequence_id: sid.into(),
+            actor_id: aid.into(),
+            stage_index: i,
+            stage_id: ids
+                .and_then(|values| values[i].as_str())
+                .unwrap_or("")
+                .into(),
+            motion: name.into(),
+            start_tick: cursor,
+            end_tick: end,
+            move_start_tick: move_start,
+            move_end_tick: move_end,
+            movement_start: position,
+            movement_target: target,
+            movement_ticks,
+            wait_after_ticks: gap,
+            next_start_tick: next,
+        });
+        cursor = next;
+        if let Some(p) = target {
+            position = p;
         }
     }
+}
+
+fn resolve_markers(project: &Value, out: &mut Timeline) {
     if let Some(markers) = project["markers"].as_array() {
         for marker in markers {
             let mid = marker["id"].as_str().unwrap_or("");
@@ -263,7 +275,6 @@ pub fn resolve_timeline(project: &Value) -> Timeline {
                 .push(json!({"id":mid,"tick":tick as u64,"marker":marker}));
         }
     }
-    out
 }
 
 pub fn position_at_tick(
