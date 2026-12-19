@@ -1,7 +1,14 @@
 # tools_core JSON CLI / WASM 操作一覧
 
-入力は operation と input のJSONオブジェクトです。正確なパラメータ及び型は src/dispatch.rs のマッチ分岐を参照してください。
+入力は operation と input のJSONオブジェクトです。正確なパラメータ及び型は `src/dispatch.rs` と `src/dispatch/` のマッチ分岐を参照してください。
 
+- atlas.fit
+- atlas.sheet
+- formation.editor_reorder
+- gacha.editor_change
+- motion.preview_frame
+- quest.editor_duplicate_skills
+- quest.editor_route_id
 - formation.normalize
 - character.validate
 - character.encode

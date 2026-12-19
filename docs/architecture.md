@@ -20,23 +20,33 @@ cargo run --locked --manifest-path desktop/Cargo.toml
 
 - `desktop/src/scene_view/`：素材の登録、レイヤー選択、位置・倍率・回転・UV・スライス編集、スクロールグループ、トグル設定、入力プレビュー。
 - `desktop/src/scene_view/audio.rs`：Rustの音声取得・デコードとrodioによるOS音声出力。BGMのループ、SEの同時再生、音量調整、停止に対応します。HCAの変換には利用者の許可と外部デコーダーが必要です。
-- `desktop/src/scene.rs` と `animation_view.rs`：画像・plist・フォント・アニメーションを解決し、SceneLogic のフレーム計画を描画します。特殊なBlendは `platform/src/gpu.rs` のGPU描画を使用します。
-- `desktop/src/master.rs`、`master_view.rs`、`effects_view.rs`：各Master CSVと効果辞書の編集・参照検証。
-- `desktop/src/quest_*`、`formation_view.rs`、`other_views/`：Questの編集・再採番・一括生成、編成、ガチャ、Quest遷移辞書、モーション編集。
-- `desktop/src/atlas_view.rs`、`dictionary_view.rs`：plistスプライト閲覧・PNG出力、辞書生成。
-- `desktop/src/publication.rs`、`publication_view.rs`：共通Rustロジックによる公開データの検証・圧縮・Hash照合、新規ZIPの確定保存。旧GUIの公開出力も同じ実行ファイルを呼び出します。
+- `desktop/src/scenes/scene.rs` と `desktop/src/asset_views/animation_view.rs`：画像・plist・フォント・アニメーションを解決し、SceneLogic のフレーム計画を描画します。特殊なBlendは `platform/src/render/gpu.rs` のGPU描画を使用します。
+- `desktop/src/master.rs`、`desktop/src/editors/master_view.rs`、`desktop/src/editors/effects_view.rs`：各Master CSVと効果辞書の編集・参照検証。
+- `desktop/src/quests/`、`desktop/src/editors/formation_view.rs`、`desktop/src/editors/gacha.rs`、`desktop/src/motion/`：Questの編集・再採番・一括生成、編成、ガチャ、Quest遷移辞書、モーション編集。
+- `desktop/src/asset_views/atlas_view.rs`、`desktop/src/publishing/dictionary_view.rs`：plistスプライト閲覧・PNG出力、辞書生成。
+- `desktop/src/distribution/publication.rs`、`desktop/src/publishing/publication_view.rs`：共通Rustロジックによる公開データの検証・圧縮・Hash照合、新規ZIPの確定保存。旧GUIの公開出力も同じ実行ファイルを呼び出します。
 - `desktop/src/lib.rs`：保存、競合検出、Undo/Redo、Scene・Quest・Motionの復旧用下書き管理。
 
 ネイティブ版の画面・保存・GPU描画・BGM/SEのOS音声出力は合成データで検証しています。実素材を含む全既存画面の操作・描画の比較と、HCA実音源の再生確認は未実施です。
 
 ネイティブ版の配布ZIPは `python -B package_release.py --native` で作成できます。ビルド環境のCargoとPython標準ライブラリを使用し、配布先にはRust実行ファイルと関連文書を収録します。展開後は `tools-desktop.exe`（Windows）または `tools-desktop` を起動すると同じディレクトリの素材と編集データを使用します。PythonやWebViewのセットアップは不要です。公開データは上部の「公開データ出力」から必要な範囲を選択し、`exports/` 配下の新規ZIPへ出力できます（初期ファイル名は `game_data.zip`）。コマンドラインからは `tools-desktop --export-public <作業フォルダー> <新規ZIP> [--include-quests] [--include-gacha] [--include-dictionaries]` で同じ処理を実行します。
 
+## Rust の機能境界
+
+- `desktop/src/shell/` は画面選択と共通操作を担当し、各編集画面から `rust_core/src/` のドメイン処理を呼びます。データの読書きは `platform/src/storage/`、画像処理と GPU 描画は `platform/src/render/` が担当します。
+- `rust/cli/` は Scene コマンドと読込上限を管理します。`rust/authoring/` は編集、`rust/documents/` は文書検証、`rust/resources/` はアトラス、`rust/motion/` はアニメーションを担当します。`rust/presentation/` はネイティブと WASM の双方から使います。
+- `rust/preview/` は Scene 専用の WASM 接続です。`rust_core/src/bin/tools-preview.rs` は他の編集操作を `rust_core/src/dispatch/` の機能別ハンドラーに渡します。
+
 ## WebView版の実装構成
+
+- `web/runtime/start.js` が両方の WASM を読み込んでから画面を初期化します。`web/runtime/wasm.js` は操作ごとの JSON 交換と、検索結果を行ごとに1バイトで受け取る処理を担当します。メモリーの参照は次の呼出し前に読み切ります。
+- `web/workspace/` は文書と一覧、`web/quest/` はステータス・報酬・生成・配置・遷移辞書、`web/formation/` は iframe と親画面の接続を担当します。
+- `server/operations/` は許可済みの操作を機能単位で処理します。Scene の保存は `engines/json_encoding.py`、数値変換は `server/scene_uv_coordinates.py` を介して描画処理と分離しています。
 
 - `launch.py`：起動時に`server.native_html.build_html()`でHTML・CSS・JavaScriptをメモリ内に結合し、`pywebview.create_window(html=..., js_api=NativeBridge(...))`へ渡します。HTTPサーバーは起動しません。
 - `server/native_bridge.py`：固定操作だけを公開するJS–Python直接ブリッジ。ファイルパス、入力サイズ、保存先を検証します。
 - `server/storage.py`、`server/paths.py`：アセット参照を`./assets/`、書き出しを`./out/`に制限。出力リポジトリは `./out/` 自体で、旧 `./out/assets/` は作成しません。Quest／Sceneは `out/quest/`・`out/scene/` に固定。原子的保存・SHA-256・バックアップ。
-- `platform/src/quest_store.rs`：Questの一覧・表示名・再採番・一括生成の保存をRustで処理。複数ファイルの更新は共通排他、先行バックアップ、競合確認、失敗時の巻き戻しを伴います。
+- `platform/src/storage/quest_store.rs`：Questの一覧・表示名・再採番・一括生成の保存をRustで処理。複数ファイルの更新は共通排他、先行バックアップ、競合確認、失敗時の巻き戻しを伴います。
 - `server/bridge.py`／`engines/motion/`：ゲーム素材の読み込み、Preset評価、Cocos 1.x Motion姿勢計算、plist画像抽出。
 - `server/scene_buttons.py`：通常ボタンの可変長・押下縮小の追加契約、端画像の片側反転・旧横並び切り出し・別UV／独立右端の解決、反復寸法検証、原寸RGBA合成、イベント追加ボタンの走査。`server/scene_render.py`でプレビュー画像を生成し、`web/scene/editor.js`で押下縮小を一時描画変換として適用します。`server/bridge.py`・`server/scene_uv.py`で構造と実素材を保存前に検証します。
 - `server/scene_render.py`、`server/scene_uv.py`、`server/scene_features.py`：Sceneの画像・直接編集用UV数値変換・スライス画像・Cocos UIアニメーション、イベント・スクロール定義の検証。

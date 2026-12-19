@@ -52,7 +52,7 @@
 |Quest遷移辞書固有部分|server/quest_routes.py|quest_routes.rs：種別の算術分類・CSV/TSV/JSON・QuestID照合。一般Scene参照はS24へ委譲|
 |モーション|engines/motion/core.py|motion_edit.rs：プロジェクト・Actor・Sequence・Marker作成、Stage編集、wait/move、参照修復、全体検証、書出し計画|
 |モーションPreset|engines/motion/presets.py|motion.rs, motion_edit.rs：Base、複製、Preview、差分Override、保存データ、承認検証、公開データ|
-|説明文からコード|web/master_description_parser.js・tests/fixtures/gs_source|description.rs：Skill、Ability、Tactics、辞書テンプレート、段階判定、警告、変更列|
+|説明文からコード|tests/fixtures/master_description_parser.js・tests/fixtures/gs_source|description.rs：Skill、Ability、Tactics、辞書テンプレート、段階判定、警告、変更列|
 |マスター|server/extra_masters.py、master_effect_dictionary.py|masters.rs, effect_dictionary.rs：コード定数、拡張辞書の読み込み・変更、選択肢・メタデータ|
 |キャラクター|web/masters/character.js・server/character_master.py|character.rs：BP別平均・中央値・最大・最小、合成ID、編集中CSV、素材パス、表示名|
 |ガチャ|server/gacha_tables.py|gacha.rs, tool_catalog.rs：既存比率検証、Character Master参照、読込形式・所定パス|
@@ -61,7 +61,7 @@
 |公開データ|server/public_data.py|public_data.rs：マスター、表示用JSON、Quest/Gacha、辞書、SHA-256、manifest、revision照合|
 |復旧下書き|server/drafts.py、quest_index.py|drafts.rs：Draft名、内容検証、生成、再採番時の参照先変更計画|
 |CSV・パス|server/csv_diagnostics.py、master_paths.py|csv.rs, tool_catalog.rs：CSV/TSV、BOM・CP932読み込み、目的別パス|
-|公開API|server/native_bridge.py の入出力契約を参考|dispatch.rs：上記の明示操作。GUIへの組込みは未実施|
+|公開API|server/native_bridge.py の入出力契約を参考|src/dispatch.rs と src/dispatch/ が機能別に処理。WebView の編集操作は WASM または NativeBridge 経由で呼び出す|
 
 ## 比較・検証結果
 
