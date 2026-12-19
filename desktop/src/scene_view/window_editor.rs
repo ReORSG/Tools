@@ -9,6 +9,8 @@ const EDGE_LABELS: [&str; 4] = ["左", "右", "上", "下"];
 pub(super) struct WindowEditor {
     requested: bool,
     draft: Option<Draft>,
+    edge_picker: material_picker::MaterialPicker,
+    edge_target: Option<&'static str>,
 }
 
 struct Draft {
@@ -41,6 +43,8 @@ impl WindowEditor {
     ) -> bool {
         let clicked = ui.button("スライス画像の分割線・完成プレビュー").clicked();
         if std::mem::take(&mut self.requested) || clicked {
+            self.edge_picker.close();
+            self.edge_target = None;
             match Draft::open(ui.ctx(), root, reference, record) {
                 Ok(draft) => self.draft = Some(draft),
                 Err(error) => *status = error,
@@ -51,12 +55,22 @@ impl WindowEditor {
         };
         if draft.reference != *reference {
             self.draft = None;
+            self.edge_picker.close();
+            self.edge_target = None;
             return false;
         }
         let response =
             egui::Modal::new(egui::Id::new("scene-window-slices")).show(ui.ctx(), |ui| {
                 ui.heading("スライス画像の分割線・完成プレビュー");
                 draft.fields(ui);
+                if let Some(edge) = draft.edge_fields(ui) {
+                    let current = draft.value["edge_files"][edge]
+                        .as_str()
+                        .or_else(|| draft.value["file"].as_str())
+                        .unwrap_or_default();
+                    self.edge_picker.begin(root, Kind::Window, current);
+                    self.edge_target = Some(edge);
+                }
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
                         ui.strong("元画像・分割線");
@@ -87,18 +101,34 @@ impl WindowEditor {
                 })
                 .inner
             });
+        let picking = self.edge_picker.active();
+        if let Some(choice) = self.edge_picker.show(ui, root)
+            && let Some(edge) = self.edge_target.take()
+        {
+            draft.value["edge_files"][edge] = json!(choice.path);
+            ui.ctx().request_repaint();
+        }
         if response.inner.0 {
             for key in ["size", "slice", "slice_mode", "fill", "alpha"] {
                 if let Some(value) = draft.value.get(key) {
                     record[key] = value.clone();
                 }
             }
+            if let Some(files) = draft.value.get("edge_files") {
+                record["edge_files"] = files.clone();
+            } else {
+                record.as_object_mut().unwrap().shift_remove("edge_files");
+            }
             self.draft = None;
+            self.edge_picker.close();
+            self.edge_target = None;
             status.clear();
             return true;
         }
-        if response.inner.1 || response.should_close() {
+        if response.inner.1 || !picking && response.should_close() {
             self.draft = None;
+            self.edge_picker.close();
+            self.edge_target = None;
         }
         false
     }
@@ -159,6 +189,10 @@ impl Draft {
         });
         if mode != previous {
             self.value["slice_mode"] = json!(mode);
+            self.value
+                .as_object_mut()
+                .unwrap()
+                .shift_remove("edge_files");
             for (index, active) in self.active_edges().into_iter().enumerate() {
                 let key = EDGES[index];
                 if !active {
@@ -218,6 +252,42 @@ impl Draft {
             ui.selectable_value(&mut fill, "stretch".into(), "伸長");
         });
         self.value["fill"] = json!(fill);
+    }
+
+    fn edge_fields(&mut self, ui: &mut egui::Ui) -> Option<&'static str> {
+        let edges = match self.value["slice_mode"].as_str() {
+            Some("horizontal") => [0, 1],
+            Some("vertical") => [2, 3],
+            _ => return None,
+        };
+        let mut selected = None;
+        ui.label("端の画像（任意）");
+        for index in edges {
+            let key = EDGES[index];
+            ui.horizontal(|ui| {
+                ui.label(EDGE_LABELS[index]);
+                if ui.button("別画像を選択").clicked() {
+                    selected = Some(key);
+                }
+                if self.value["edge_files"][key].is_string() && ui.button("元画像に戻す").clicked()
+                {
+                    let files = self.value["edge_files"].as_object_mut().unwrap();
+                    files.shift_remove(key);
+                    if files.is_empty() {
+                        self.value
+                            .as_object_mut()
+                            .unwrap()
+                            .shift_remove("edge_files");
+                    }
+                }
+                let path = self.value["edge_files"][key]
+                    .as_str()
+                    .unwrap_or("元画像の分割範囲");
+                ui.add(egui::Label::new(path.rsplit('/').next().unwrap_or(path)).truncate())
+                    .on_hover_text(path);
+            });
+        }
+        selected
     }
 
     fn base(&self, axis: usize) -> f64 {
@@ -401,6 +471,23 @@ mod tests {
         draft.update_preview(&ctx, &root);
         assert!(draft.error.is_empty(), "{}", draft.error);
         assert_eq!(draft.preview.as_ref().unwrap().size(), [20, 8]);
+        let colors = [[255, 0, 0, 255], [0, 0, 255, 255]];
+        for (name, color) in ["left", "right"].into_iter().zip(colors) {
+            let (_, png) = tools_platform::invoke(
+                &json!({"root":root,"operation":"image_encode","dimensions":[2,3]}),
+                color.repeat(6).as_slice(),
+            )
+            .unwrap();
+            std::fs::write(root.join(format!("assets/ui/{name}.png")), png).unwrap();
+        }
+        draft.value["edge_files"] =
+            json!({"left":"./assets/ui/left.png","right":"./assets/ui/right.png"});
+        let image = scene::resolve_visual(&root, Kind::Window, &draft.value, 0)
+            .unwrap()
+            .unwrap();
+        assert_eq!(&image.pixels.rgba[..4], &colors[0]);
+        assert_eq!(&image.pixels.rgba[4..8], &[255; 4]);
+        assert_eq!(&image.pixels.rgba[76..80], &colors[1]);
         std::fs::remove_dir_all(root).unwrap();
     }
 }

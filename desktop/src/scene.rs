@@ -326,18 +326,30 @@ pub fn resolve_visual(
     if kind == Kind::Window {
         let binding = scene_logic::document::WindowBinding::parse(value, PathUse::Runtime, LIMITS)
             .map_err(|e| format!("{e:?}"))?;
-        let pixels = file_image(root, binding.path.relative())?;
-        let size =
-            TextureSize::new(pixels.size[0], pixels.size[1]).ok_or("Invalid window texture")?;
-        let geometry = binding
-            .geometry(size, LIMITS)
+        let images = binding
+            .image_parts()
+            .into_iter()
+            .map(|source| image(root, source).map(|(pixels, _)| pixels))
+            .collect::<Result<Vec<_>, _>>()?;
+        let sizes = images
+            .iter()
+            .map(|pixels| {
+                TextureSize::new(pixels.size[0], pixels.size[1]).ok_or("Invalid window texture")
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let output = binding
+            .window
+            .output_size(LIMITS)
+            .map_err(|e| format!("{e:?}"))?;
+        let layers = binding
+            .layers(&sizes, LIMITS)
             .map_err(|e| format!("{e:?}"))?;
         let mut sources = Vec::new();
         let mut data = Vec::new();
         let mut patches = Vec::new();
-        for patch in geometry.patches {
-            let crop = patch.uv.pixels(size).ok_or("Invalid window crop")?;
-            let mut rgba = crop_pixels(&pixels, crop.origin(), crop.size());
+        for (index, patch) in layers {
+            let crop = patch.uv.pixels(sizes[index]).ok_or("Invalid window crop")?;
+            let mut rgba = crop_pixels(&images[index], crop.origin(), crop.size());
             let tile = std::array::from_fn(|axis| {
                 if patch.repetitions[axis] == 1.0 {
                     patch.size[axis]
@@ -358,8 +370,8 @@ pub fn resolve_visual(
             sources.push(tile);
             data.extend(rgba);
         }
-        let (_,rgba)=invoke(&json!({"root":root,"operation":"raster","dimensions":geometry.size,"sources":sources,"patches":patches}),data.as_slice()).map_err(|e|e.to_string())?;
-        return Ok(Some(full_image(Pixels::new(geometry.size, rgba), texture)));
+        let (_,rgba)=invoke(&json!({"root":root,"operation":"raster","dimensions":output,"sources":sources,"patches":patches}),data.as_slice()).map_err(|e|e.to_string())?;
+        return Ok(Some(full_image(Pixels::new(output, rgba), texture)));
     }
     if kind == Kind::Button {
         let appearance = scene_logic::document::button_appearance(value, PathUse::Runtime)
