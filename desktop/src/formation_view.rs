@@ -57,8 +57,8 @@ impl FormationEditor {
             .id_salt("formation-detail-scroll")
             .show(&mut right, |ui| self.detail(ui, &mut rows, status))
             .inner;
-        if changed {
-            apply_rows(document, rows.clone(), self.selected, status);
+        if changed && !apply_rows(document, rows.clone(), self.selected, status) {
+            return;
         }
         self.draft = Some((
             document.root().to_owned(),
@@ -165,21 +165,24 @@ impl FormationEditor {
             })
             .collect::<Vec<_>>();
         let mut reorder = None;
-        egui::ScrollArea::vertical().show_rows(ui, 54.0, filtered.len(), |ui, range| {
+        egui::ScrollArea::vertical().show_rows(ui, 48.0, filtered.len(), |ui, range| {
             for &(index, row) in &filtered[range] {
-                let label = format!(
-                    "{} {}\n{}",
-                    index + 1,
-                    row["name"].as_str().unwrap_or_default(),
-                    mini_board(row)
-                );
-                let response = ui.add_sized(
-                    [ui.available_width(), 54.0],
-                    egui::Button::new(label)
-                        .selected(self.selected == index)
-                        .sense(egui::Sense::click_and_drag())
-                        .wrap_mode(egui::TextWrapMode::Truncate),
-                );
+                let label = format!("{} {}", index + 1, row["name"].as_str().unwrap_or_default());
+                let response = ui
+                    .horizontal(|ui| {
+                        let board = mini_board(ui, row);
+                        let label = ui
+                            .add_sized(
+                                [ui.available_width(), 48.0],
+                                egui::Button::new(&label)
+                                    .selected(self.selected == index)
+                                    .sense(egui::Sense::click_and_drag())
+                                    .wrap_mode(egui::TextWrapMode::Truncate),
+                            )
+                            .on_hover_text(&label);
+                        board.union(label)
+                    })
+                    .inner;
                 response.dnd_set_drag_payload(index);
                 if let Some(source) = response.dnd_release_payload::<usize>()
                     && *source != index
@@ -340,7 +343,11 @@ impl FormationEditor {
                         if target != source {
                             movement = Some((source, target));
                         }
-                        changed |= effect_fields(ui, position, source);
+                        changed |= ui
+                            .push_id((self.selected, source), |ui| {
+                                effect_fields(ui, position, source)
+                            })
+                            .inner;
                         if let Ok(effect) =
                             serde_json::from_value::<formation::EditorEffect>(position.clone())
                             && let Ok(code) = effect.encode()
@@ -432,27 +439,35 @@ fn read_formations(file: &std::path::Path) -> Result<Vec<serde_json::Value>, Str
         .cloned()
         .ok_or_else(|| "編成CSVを読み込めませんでした。".into())
 }
-fn mini_board(row: &serde_json::Value) -> String {
+fn mini_board(ui: &mut egui::Ui, row: &serde_json::Value) -> egui::Response {
     let occupied = row["positions"].as_array().unwrap();
-    [9, 8, 7, 6, 5, 4, 3, 2, 1]
-        .chunks(3)
-        .map(|line| {
-            line.iter()
-                .map(|grid| {
-                    if occupied
-                        .iter()
-                        .any(|position| position["grid"].as_u64() == Some(*grid))
-                    {
-                        "■"
-                    } else {
-                        "□"
-                    }
-                })
-                .collect::<Vec<_>>()
-                .join("")
-        })
-        .collect::<Vec<_>>()
-        .join(" / ")
+    let (response, painter) =
+        ui.allocate_painter(egui::vec2(44.0, 44.0), egui::Sense::click_and_drag());
+    for (index, grid) in [9, 8, 7, 6, 5, 4, 3, 2, 1].into_iter().enumerate() {
+        let filled = occupied
+            .iter()
+            .any(|position| position["grid"].as_u64() == Some(grid));
+        let top_left =
+            response.rect.min + egui::vec2((index % 3) as f32 * 15.0, (index / 3) as f32 * 15.0);
+        let rect = egui::Rect::from_min_size(top_left, egui::vec2(14.0, 14.0));
+        painter.rect_filled(
+            rect,
+            2.0,
+            if filled {
+                ui.visuals().selection.bg_fill
+            } else {
+                ui.visuals().widgets.inactive.bg_fill
+            },
+        );
+        painter.text(
+            rect.center(),
+            egui::Align2::CENTER_CENTER,
+            grid.to_string(),
+            egui::FontId::proportional(10.0),
+            ui.visuals().text_color(),
+        );
+    }
+    response
 }
 fn effect_summary(position: &serde_json::Value) -> String {
     let effects = [
@@ -520,25 +535,42 @@ fn effect_fields(ui: &mut egui::Ui, position: &mut serde_json::Value, grid: u8) 
             }
         });
     position["condition_id"] = serde_json::json!(condition);
-    for (key, label) in [
-        ("attack_correction", "攻撃"),
-        ("defense_correction", "防御"),
-        ("speed_correction", "速度"),
-        ("skill_activation_correction", "スキル発動率"),
-        ("skill_power_correction", "スキル威力"),
-    ] {
-        ui.horizontal(|ui| {
+    egui::Grid::new("formation-effect-values").show(ui, |ui| {
+        for (key, label) in [
+            ("attack_correction", "攻撃"),
+            ("defense_correction", "防御"),
+            ("speed_correction", "速度"),
+            ("skill_activation_correction", "スキル発動率"),
+            ("skill_power_correction", "スキル威力"),
+        ] {
             ui.label(label);
-            let mut value = position[key].as_i64().unwrap_or(0);
-            if ui
-                .add(egui::DragValue::new(&mut value).range(-10..=10))
-                .changed()
-            {
-                position[key] = serde_json::json!(value);
+            let value = position[key].as_i64().unwrap_or(0);
+            let direction_id = ui.id().with(key);
+            let mut down = if value == 0 {
+                ui.data(|data| data.get_temp::<bool>(direction_id))
+                    .unwrap_or(false)
+            } else {
+                value < 0
+            };
+            egui::ComboBox::from_id_salt(key)
+                .width(64.0)
+                .selected_text(if down { "下降" } else { "上昇" })
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut down, false, "上昇");
+                    ui.selectable_value(&mut down, true, "下降");
+                });
+            ui.data_mut(|data| data.insert_temp(direction_id, down));
+            let mut amount = value.abs();
+            ui.add(egui::DragValue::new(&mut amount).range(0..=10));
+            // The CSV effect stores the level with its selected direction as a signed integer.
+            let updated = if down { -amount } else { amount };
+            if updated != value {
+                position[key] = serde_json::json!(updated);
                 changed = true;
             }
-        });
-    }
+            ui.end_row();
+        }
+    });
     changed
 }
 fn apply_rows(
@@ -546,7 +578,7 @@ fn apply_rows(
     rows: serde_json::Value,
     selected: usize,
     status: &mut String,
-) {
+) -> bool {
     let result = serde_json::from_value::<Vec<formation::EditorFormation>>(rows)
         .map_err(|e| e.to_string())
         .and_then(|rows| formation::editor_renumber(rows, Some(selected)))
@@ -558,7 +590,11 @@ fn apply_rows(
         Ok(text) => {
             document.text = text;
             status.clear();
+            true
         }
-        Err(error) => *status = error,
+        Err(error) => {
+            *status = error;
+            false
+        }
     }
 }
