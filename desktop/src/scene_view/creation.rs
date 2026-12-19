@@ -40,64 +40,76 @@ impl SceneEditor {
         egui::CollapsingHeader::new("素材と種類")
             .default_open(true)
             .show(ui, |ui| {
-                let previous_kind = self.create_kind;
+                let previous_kind = self.editing.create_kind;
                 egui::ComboBox::from_id_salt("new-kind")
-                    .selected_text(KINDS[self.create_kind].0)
+                    .selected_text(KINDS[self.editing.create_kind].0)
                     .show_ui(ui, |ui| {
                         for (index, (label, _)) in KINDS.iter().enumerate() {
-                            ui.selectable_value(&mut self.create_kind, index, *label);
+                            ui.selectable_value(&mut self.editing.create_kind, index, *label);
                         }
                     });
-                if let Some(position) = self.create_position {
+                if let Some(position) = self.editing.create_position {
                     let [x, y] = self.camera.spawn_position(position);
                     ui.label(format!("配置位置：X {x} / Y {y}"));
                 }
-                let kind = KINDS[self.create_kind].1;
-                if previous_kind != self.create_kind {
-                    self.create_mode = Mode::Normal;
-                    self.create_path.clear();
-                    self.create_key.clear();
-                    self.create_sprite.clear();
-                    self.create_name.clear();
+                let kind = KINDS[self.editing.create_kind].1;
+                if previous_kind != self.editing.create_kind {
+                    self.editing.create_mode = Mode::Normal;
+                    self.editing.create_path.clear();
+                    self.editing.create_key.clear();
+                    self.editing.create_sprite.clear();
+                    self.editing.create_name.clear();
                 }
-                if self.create_mode == Mode::Exclusive {
+                if self.editing.create_mode == Mode::Exclusive {
                     self.exclusive_fields(ui, scene);
-                } else if self.create_name.is_empty() && kind != Kind::Background {
-                    self.create_name = new_name(scene, kind, KINDS[self.create_kind].0);
+                } else if self.editing.create_name.is_empty() && kind != Kind::Background {
+                    self.editing.create_name =
+                        new_name(scene, kind, KINDS[self.editing.create_kind].0);
                 }
-                if kind != Kind::Background && self.create_mode != Mode::Exclusive {
+                if kind != Kind::Background && self.editing.create_mode != Mode::Exclusive {
                     ui.horizontal(|ui| {
                         ui.label("Name");
-                        ui.text_edit_singleline(&mut self.create_name);
+                        ui.text_edit_singleline(&mut self.editing.create_name);
                     });
                 }
                 ui.horizontal(|ui| {
                     if ui.button("素材を選択").clicked() {
-                        self.create_picker
-                            .begin(doc.root(), kind, &self.create_path);
+                        self.editing.create_picker.begin(
+                            doc.root(),
+                            kind,
+                            &self.editing.create_path,
+                        );
                     }
-                    ui.label(&self.create_path);
+                    ui.label(&self.editing.create_path);
                 });
-                if let Some(choice) = self.create_picker.show(ui, doc.root()) {
-                    self.create_path = choice.path;
-                    self.create_key = choice.variant.clone();
-                    self.create_sprite = choice.variant;
+                if let Some(choice) = self.editing.create_picker.show(ui, doc.root()) {
+                    self.editing.create_path = choice.path;
+                    self.editing.create_key = choice.variant.clone();
+                    self.editing.create_sprite = choice.variant;
                 }
                 if kind == Kind::Animation {
                     ui.label("Motion key");
-                    ui.label(&self.create_key);
-                } else if self.create_path.to_ascii_lowercase().ends_with(".plist") {
+                    ui.label(&self.editing.create_key);
+                } else if self
+                    .editing
+                    .create_path
+                    .to_ascii_lowercase()
+                    .ends_with(".plist")
+                {
                     ui.label("Sprite name");
-                    ui.label(&self.create_sprite);
+                    ui.label(&self.editing.create_sprite);
                 }
                 if ui
-                    .add_enabled(!self.create_path.is_empty(), egui::Button::new("Register"))
+                    .add_enabled(
+                        !self.editing.create_path.is_empty(),
+                        egui::Button::new("Register"),
+                    )
                     .clicked()
                 {
                     match self.register(doc, scene, value, kind) {
                         Ok(next) => {
                             result = Some(next);
-                            self.create_name.clear();
+                            self.editing.create_name.clear();
                             status.clear();
                         }
                         Err(error) => *status = error,
@@ -108,8 +120,8 @@ impl SceneEditor {
     }
 
     fn exclusive_fields(&mut self, ui: &mut egui::Ui, scene: &SceneDocument) {
-        if self.create_group.is_empty() {
-            self.create_group = (1..)
+        if self.editing.create_group.is_empty() {
+            self.editing.create_group = (1..)
                 .map(|index| format!("switch_{index}"))
                 .find(|group| {
                     !scene
@@ -120,23 +132,29 @@ impl SceneEditor {
                         .any(|record| record["group"] == *group)
                 })
                 .unwrap();
-            self.create_name = "switch".into();
-            self.create_count = 2;
-            self.create_initial = 1;
+            self.editing.create_name = "switch".into();
+            self.editing.create_count = 2;
+            self.editing.create_initial = 1;
         }
         egui::Grid::new("exclusive-placement-fields").show(ui, |ui| {
             ui.label("グループ名");
-            ui.text_edit_singleline(&mut self.create_group);
+            ui.text_edit_singleline(&mut self.editing.create_group);
             ui.end_row();
             ui.label("要素名の接頭辞");
-            ui.text_edit_singleline(&mut self.create_name);
+            ui.text_edit_singleline(&mut self.editing.create_name);
             ui.end_row();
             ui.label("個数");
-            ui.add(egui::DragValue::new(&mut self.create_count).range(2..=12));
+            ui.add(egui::DragValue::new(&mut self.editing.create_count).range(2..=12));
             ui.end_row();
-            self.create_initial = self.create_initial.clamp(1, self.create_count);
+            self.editing.create_initial = self
+                .editing
+                .create_initial
+                .clamp(1, self.editing.create_count);
             ui.label("初期ON番号");
-            ui.add(egui::DragValue::new(&mut self.create_initial).range(1..=self.create_count));
+            ui.add(
+                egui::DragValue::new(&mut self.editing.create_initial)
+                    .range(1..=self.editing.create_count),
+            );
             ui.end_row();
         });
     }
@@ -148,43 +166,44 @@ impl SceneEditor {
         value: &Value,
         kind: Kind,
     ) -> Result<Value, String> {
-        let path =
-            AssetPath::new(&self.create_path, PathUse::Runtime).map_err(|e| format!("{e:?}"))?;
+        let path = AssetPath::new(&self.editing.create_path, PathUse::Runtime)
+            .map_err(|e| format!("{e:?}"))?;
         let name = if kind == Kind::Background {
             "main"
         } else {
-            &self.create_name
+            &self.editing.create_name
         };
         let reference = AssetRef::new(kind, name).ok_or("Invalid asset name")?;
-        let position = self.create_position.unwrap_or([0.0; 2]);
-        let [x, y] = if self.create_mode == Mode::Exclusive {
+        let position = self.editing.create_position.unwrap_or([0.0; 2]);
+        let [x, y] = if self.editing.create_mode == Mode::Exclusive {
             position
         } else {
             self.camera.spawn_position(position)
         };
         let mut record = json!({"px":x,"py":y,"sx":1,"sy":1,"rotate":0});
         let source = if path.is_one_of(&["plist"]) {
-            json!({"source":{"type":"plist_sprite","plist":self.create_path,"sprite":self.create_sprite}})
+            json!({"source":{"type":"plist_sprite","plist":self.editing.create_path,"sprite":self.editing.create_sprite}})
         } else {
-            json!({"file":self.create_path,"uv":{"u0":0,"v0":0,"u1":1,"v1":1}})
+            json!({"file":self.editing.create_path,"uv":{"u0":0,"v0":0,"u1":1,"v1":1}})
         };
-        if self.create_mode == Mode::Exclusive {
+        if self.editing.create_mode == Mode::Exclusive {
             let source_ref = scene_logic::document::image_source(&source, PathUse::Runtime, true)
                 .map_err(|error| format!("{error:?}"))?;
             scene::image(doc.root(), source_ref)?;
             let (next, _, selected) = editor_creation::insert_exclusive(
                 scene,
                 editor_creation::ExclusivePlacement {
-                    group: &self.create_group,
-                    prefix: &self.create_name,
-                    count: self.create_count,
-                    initial: self.create_initial,
+                    group: &self.editing.create_group,
+                    prefix: &self.editing.create_name,
+                    count: self.editing.create_count,
+                    initial: self.editing.create_initial,
                     position: [x, y],
                     source: &source,
                 },
             )?;
-            self.layers.selected = AssetRef::new(Kind::Toggle, &selected);
-            self.layers.selected_roots = self.layers.selected.iter().cloned().collect();
+            self.editing.layers.selected = AssetRef::new(Kind::Toggle, &selected);
+            self.editing.layers.selected_roots =
+                self.editing.layers.selected.iter().cloned().collect();
             return scene::edited_value(value, next);
         }
         match kind {
@@ -194,12 +213,12 @@ impl SceneEditor {
                 record["default"] = json!("off");
             }
             Kind::Animation => {
-                record["file"] = json!(self.create_path);
-                record["key"] = json!(self.create_key);
+                record["file"] = json!(self.editing.create_path);
+                record["key"] = json!(self.editing.create_key);
                 crate::animation_view::Animation::load(doc.root(), &record)?;
             }
             Kind::Window => {
-                record["file"] = json!(self.create_path);
+                record["file"] = json!(self.editing.create_path);
                 window_defaults(doc.root(), path, &mut record)?;
             }
             Kind::Image => {
@@ -215,19 +234,19 @@ impl SceneEditor {
                     .get("main")
                     .cloned()
                     .unwrap_or_else(|| json!({}));
-                record["file"] = json!(self.create_path);
+                record["file"] = json!(self.editing.create_path);
             }
             Kind::Bgm | Kind::Se => {
                 if !path.is_one_of(&["hca"]) {
                     return Err("Scene audio requires HCA".into());
                 }
-                record = json!({"file":self.create_path});
+                record = json!({"file":self.editing.create_path});
             }
         }
         if kind != Kind::Animation {
             scene::resolve_visual(doc.root(), kind, &record, 0)?;
         }
-        if self.create_mode == Mode::Isometric {
+        if self.editing.create_mode == Mode::Isometric {
             scene_logic::document::IsometricBinding::initialize([x, y])
                 .and_then(|binding| binding.write(&mut record))
                 .map_err(|error| format!("{error:?}"))?;
@@ -245,15 +264,18 @@ impl SceneEditor {
                 )
                 .map_err(|e| format!("{e:?}"))?
         };
-        if self.create_mode == Mode::Uv && !path.is_one_of(&["plist"]) {
-            self.uv_editor.request_first(&record, kind == Kind::Image);
+        if self.editing.create_mode == Mode::Uv && !path.is_one_of(&["plist"]) {
+            self.editing
+                .uv_editor
+                .request_first(&record, kind == Kind::Image);
         }
-        self.layers.selected = Some(reference.clone());
-        self.layers.selected_roots = if matches!(kind, Kind::Background | Kind::Bgm | Kind::Se) {
-            Default::default()
-        } else {
-            std::collections::BTreeSet::from([reference])
-        };
+        self.editing.layers.selected = Some(reference.clone());
+        self.editing.layers.selected_roots =
+            if matches!(kind, Kind::Background | Kind::Bgm | Kind::Se) {
+                Default::default()
+            } else {
+                std::collections::BTreeSet::from([reference])
+            };
         scene::edited_value(value, next)
     }
 }

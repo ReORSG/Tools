@@ -25,7 +25,7 @@ impl SceneEditor {
         egui::ScrollArea::vertical()
             .id_salt("scene-inspector")
             .show(right, |ui| {
-                if let Some(reference) = self.layers.selected.clone() {
+                if let Some(reference) = self.editing.layers.selected.clone() {
                     ui.label(egui::RichText::new(reference.as_str()).strong());
                     if !changed
                         && let Some(result) = groups::layer_controls(ui, scene, &value, &reference)
@@ -43,14 +43,14 @@ impl SceneEditor {
                             conversion::show(ui, document.root(), scene, &reference, &value, status)
                     {
                         value = next;
-                        self.layers.selected_roots =
+                        self.editing.layers.selected_roots =
                             std::collections::BTreeSet::from([selected.clone()]);
-                        self.layers.selected = Some(selected);
+                        self.editing.layers.selected = Some(selected);
                         changed = true;
                         return;
                     }
                     if !changed
-                        && let Some(next) = self.event_editor.show(
+                        && let Some(next) = self.editing.event_editor.show(
                             ui,
                             document.root(),
                             scene,
@@ -92,6 +92,7 @@ impl SceneEditor {
     ) -> bool {
         let mut changed = false;
         if let Some(record) = self
+            .editing
             .layers
             .selected
             .as_ref()
@@ -100,13 +101,15 @@ impl SceneEditor {
             changed |= inspector::inspector(
                 ui,
                 record,
-                self.layers
+                self.editing
+                    .layers
                     .selected
                     .as_ref()
                     .is_some_and(|reference| reference.parts().0 == scene_logic::edit::Kind::Image),
                 status,
             );
             if let Some(kind) = self
+                .editing
                 .layers
                 .selected
                 .as_ref()
@@ -114,9 +117,10 @@ impl SceneEditor {
             {
                 changed |= self.replace_material(ui, document.root(), record, kind, status);
                 if kind == scene_logic::edit::Kind::Button {
-                    changed |= self
-                        .transition_editor
-                        .show(ui, document.root(), record, status);
+                    changed |=
+                        self.editing
+                            .transition_editor
+                            .show(ui, document.root(), record, status);
                 }
                 if !matches!(
                     kind,
@@ -124,26 +128,32 @@ impl SceneEditor {
                         | scene_logic::edit::Kind::Bgm
                         | scene_logic::edit::Kind::Se
                 ) {
-                    changed |= self.text_editor.show(ui, document.root(), record, status);
+                    changed |= self
+                        .editing
+                        .text_editor
+                        .show(ui, document.root(), record, status);
                 }
             }
-            if let Some(reference) = self.layers.selected.as_ref() {
-                changed |= self
-                    .source_editor
-                    .show(ui, document.root(), reference, record, status);
+            if let Some(reference) = self.editing.layers.selected.as_ref() {
+                changed |=
+                    self.editing
+                        .source_editor
+                        .show(ui, document.root(), reference, record, status);
             }
-            if let Some(reference) = self.layers.selected.as_ref()
+            if let Some(reference) = self.editing.layers.selected.as_ref()
                 && reference.parts().0 == scene_logic::edit::Kind::Window
             {
-                changed |= self
-                    .window_editor
-                    .show(ui, document.root(), reference, record, status);
+                changed |=
+                    self.editing
+                        .window_editor
+                        .show(ui, document.root(), reference, record, status);
             }
-            changed |= self.uv_editor.show(
+            changed |= self.editing.uv_editor.show(
                 ui,
                 document.root(),
                 record,
-                self.layers
+                self.editing
+                    .layers
                     .selected
                     .as_ref()
                     .is_some_and(|r| r.parts().0 == scene_logic::edit::Kind::Image),

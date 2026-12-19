@@ -1,3 +1,4 @@
+mod actions;
 mod audio;
 mod background_editor;
 mod camera;
@@ -67,23 +68,15 @@ struct Ready {
 
 #[derive(Default)]
 pub struct SceneEditor {
-    layers: layers::Layers,
-    uv_editor: uv_editor::UvEditor,
-    source_editor: source_editor::SourceEditor,
-    window_editor: window_editor::WindowEditor,
-    transition_editor: transition_editor::TransitionEditor,
-    text_editor: text_editor::TextEditor,
-    event_editor: event_editor::EventEditor,
+    editing: actions::Editing,
     workspace_id: Option<egui::Id>,
     audio: audio::AudioPanel,
-    background_editor: background_editor::BackgroundEditor,
     source: String,
     file: String,
     root: std::path::PathBuf,
     assets: BTreeMap<AssetRef, Ready>,
     labels: BTreeMap<AssetRef, Vec<Option<LabelTexture>>>,
     label_keys: BTreeMap<AssetRef, Value>,
-    clipboard: Option<clipboard::Clipboard>,
     import_scene: import_scene::ImportScene,
     error: String,
     drag_start: Option<egui::Pos2>,
@@ -96,20 +89,6 @@ pub struct SceneEditor {
     camera: camera::Camera,
     handles: handles::Handles,
     marquee_start: Option<egui::Pos2>,
-    group_panel: groups::GroupPanel,
-    create_name: String,
-    create_path: String,
-    create_key: String,
-    create_kind: usize,
-    create_mode: creation::Mode,
-    create_group: String,
-    create_count: u64,
-    create_initial: u64,
-    create_sprite: String,
-    create_picker: material_picker::MaterialPicker,
-    add_open: bool,
-    create_position: Option<[f64; 2]>,
-    groups_open: bool,
     audio_open: bool,
     sync_preview_visibility: bool,
     move_scroll_frames: bool,
@@ -139,38 +118,38 @@ pub struct SceneEditor {
 
 impl SceneEditor {
     pub fn focus_search(&mut self) {
-        self.layers.focus_layer_search = true;
+        self.editing.layers.focus_layer_search = true;
     }
 
     pub fn stop_audio(&mut self) {
         self.import_scene = Default::default();
-        self.uv_editor = Default::default();
-        self.source_editor = Default::default();
-        self.window_editor = Default::default();
-        self.background_editor = Default::default();
-        self.transition_editor = Default::default();
-        self.text_editor = Default::default();
-        self.event_editor = Default::default();
-        self.create_picker.close();
+        self.editing.uv_editor = Default::default();
+        self.editing.source_editor = Default::default();
+        self.editing.window_editor = Default::default();
+        self.editing.background_editor = Default::default();
+        self.editing.transition_editor = Default::default();
+        self.editing.text_editor = Default::default();
+        self.editing.event_editor = Default::default();
+        self.editing.create_picker.close();
         self.replace_picker.close();
-        self.layers.rename_open = false;
-        self.add_open = false;
-        self.groups_open = false;
+        self.editing.layers.rename_open = false;
+        self.editing.add_open = false;
+        self.editing.groups_open = false;
         self.audio_open = false;
         self.workspace_id = None;
-        self.layers.clear_focus();
+        self.editing.layers.clear_focus();
         self.audio.stop();
         self.destination = None;
         self.pending_scene = None;
         self.overlays = Default::default();
         self.preview_origin = None;
-        self.clipboard = None;
-        self.layers.selected_roots.clear();
+        self.editing.clipboard = None;
+        self.editing.layers.selected_roots.clear();
         self.history_start = None;
         self.nudge_session = None;
         self.nudge_repeat = false;
         self.drag_start = None;
-        self.layers.drag_origins.clear();
+        self.editing.layers.drag_origins.clear();
         self.dragging = false;
     }
     pub fn history_previous(&mut self, previous: String) -> Option<String> {
@@ -185,23 +164,23 @@ impl SceneEditor {
         }
     }
     pub fn modal_open(&self) -> bool {
-        self.uv_editor.active()
-            || self.source_editor.active()
-            || self.window_editor.active()
-            || self.background_editor.active()
-            || self.transition_editor.active()
-            || self.text_editor.active()
-            || self.event_editor.active()
+        self.editing.uv_editor.active()
+            || self.editing.source_editor.active()
+            || self.editing.window_editor.active()
+            || self.editing.background_editor.active()
+            || self.editing.transition_editor.active()
+            || self.editing.text_editor.active()
+            || self.editing.event_editor.active()
             || self.import_scene.active()
-            || self.layers.rename_open
-            || self.create_picker.active()
+            || self.editing.layers.rename_open
+            || self.editing.create_picker.active()
             || self.replace_picker.active()
-            || self.add_open
-            || self.groups_open
+            || self.editing.add_open
+            || self.editing.groups_open
             || self.audio_open
     }
     pub fn workspace_focused(&self, ctx: &egui::Context) -> bool {
-        [self.workspace_id, self.layers.layer_focus]
+        [self.workspace_id, self.editing.layers.layer_focus]
             .into_iter()
             .flatten()
             .any(|id| ctx.memory(|memory| memory.has_focus(id)))
@@ -213,42 +192,42 @@ impl SceneEditor {
         if self.preview_origin.as_ref() != Some(&origin) {
             self.overlays = Default::default();
             self.import_scene = Default::default();
-            self.uv_editor = Default::default();
-            self.source_editor = Default::default();
-            self.window_editor = Default::default();
-            self.background_editor = Default::default();
-            self.transition_editor = Default::default();
-            self.text_editor = Default::default();
-            self.event_editor = Default::default();
-            self.create_picker.close();
+            self.editing.uv_editor = Default::default();
+            self.editing.source_editor = Default::default();
+            self.editing.window_editor = Default::default();
+            self.editing.background_editor = Default::default();
+            self.editing.transition_editor = Default::default();
+            self.editing.text_editor = Default::default();
+            self.editing.event_editor = Default::default();
+            self.editing.create_picker.close();
             self.replace_picker.close();
             self.replace_target = None;
-            self.create_path.clear();
-            self.create_name.clear();
-            self.layers.rename_open = false;
+            self.editing.create_path.clear();
+            self.editing.create_name.clear();
+            self.editing.layers.rename_open = false;
             self.workspace_id = None;
-            self.layers.clear_focus();
-            self.layers.editor_visibility.clear();
+            self.editing.layers.clear_focus();
+            self.editing.layers.editor_visibility.clear();
             self.sync_preview_visibility = false;
             self.move_scroll_frames = false;
             self.frame_drag = Default::default();
-            self.layers.layer_drag = None;
+            self.editing.layers.layer_drag = None;
             self.preview_scroll = Default::default();
             self.playback = Default::default();
             self.entering_preview_scene = true;
-            self.layers.layer_search.clear();
+            self.editing.layers.layer_search.clear();
             if self
                 .preview_origin
                 .as_ref()
                 .is_some_and(|previous| previous.0 != origin.0)
             {
-                self.clipboard = None;
+                self.editing.clipboard = None;
             }
-            self.layers.selected_roots.clear();
+            self.editing.layers.selected_roots.clear();
             self.history_start = None;
             self.nudge_session = None;
             self.drag_start = None;
-            self.layers.drag_origins.clear();
+            self.editing.layers.drag_origins.clear();
             self.destination = None;
             self.pending_scene = None;
             self.preview_origin = Some(origin);
@@ -339,7 +318,7 @@ impl SceneEditor {
             prepared.initial_visible.clone()
         };
         if !self.preview {
-            for (name, shown) in &self.layers.editor_visibility {
+            for (name, shown) in &self.editing.layers.editor_visibility {
                 if *shown && !self.sync_preview_visibility {
                     visible.insert(name.clone());
                 } else if !*shown {
@@ -925,6 +904,7 @@ impl SceneEditor {
             &mut value,
         );
         let (handle_active, handle_changed) = self
+            .editing
             .layers
             .selected
             .as_ref()
@@ -952,7 +932,7 @@ impl SceneEditor {
             })
             .unwrap_or_default();
         if handle_active || scroll_frame_active {
-            self.layers.drag_origins.clear();
+            self.editing.layers.drag_origins.clear();
             self.drag_start = None;
         }
         self.dragging = (handle_active || scroll_frame_active)
@@ -977,38 +957,39 @@ impl SceneEditor {
                 .cloned();
             if hit.is_none() && response.drag_started_by(egui::PointerButton::Primary) {
                 if !ui.input(|input| input.modifiers.command || input.modifiers.shift) {
-                    self.layers.selected_roots.clear();
-                    self.layers.selected = None;
+                    self.editing.layers.selected_roots.clear();
+                    self.editing.layers.selected = None;
                 }
                 self.marquee_start = Some(start);
-                self.layers.drag_origins.clear();
+                self.editing.layers.drag_origins.clear();
                 self.drag_start = None;
             } else {
                 let preserve = (response.secondary_clicked() || response.drag_started())
-                    && hit
-                        .as_ref()
-                        .is_some_and(|reference| self.layers.selected_roots.contains(reference));
+                    && hit.as_ref().is_some_and(|reference| {
+                        self.editing.layers.selected_roots.contains(reference)
+                    });
                 let extend = response.clicked()
                     && ui.input(|input| input.modifiers.command || input.modifiers.shift);
-                self.layers.selected = hit;
+                self.editing.layers.selected = hit;
                 if !preserve && !extend {
-                    self.layers.selected_roots.clear();
+                    self.editing.layers.selected_roots.clear();
                 }
-                if let Some(reference) = &self.layers.selected
+                if let Some(reference) = &self.editing.layers.selected
                     && prepared.layout.nodes[reference].owner.is_none()
                     && prepared.layout.layers.contains(reference)
                 {
-                    if extend && self.layers.selected_roots.contains(reference) {
-                        self.layers.selected_roots.remove(reference);
-                        self.layers.selected = self.layers.selected_roots.last().cloned();
+                    if extend && self.editing.layers.selected_roots.contains(reference) {
+                        self.editing.layers.selected_roots.remove(reference);
+                        self.editing.layers.selected =
+                            self.editing.layers.selected_roots.last().cloned();
                     } else {
-                        self.layers.selected_roots.insert(reference.clone());
+                        self.editing.layers.selected_roots.insert(reference.clone());
                     }
                 }
-                self.layers.drag_origins.clear();
+                self.editing.layers.drag_origins.clear();
                 self.drag_start = starting_drag.then_some(start);
-                let mut targets = self.layers.selected_roots.clone();
-                if let Some(reference) = &self.layers.selected {
+                let mut targets = self.editing.layers.selected_roots.clone();
+                if let Some(reference) = &self.editing.layers.selected {
                     targets.insert(reference.clone());
                 }
                 for reference in targets
@@ -1018,7 +999,7 @@ impl SceneEditor {
                     if let Some(position) = scene::record(&mut value, &reference, &prepared.layout)
                         .and_then(|record| Some([record["px"].as_f64()?, record["py"].as_f64()?]))
                     {
-                        self.layers.drag_origins.insert(reference, position);
+                        self.editing.layers.drag_origins.insert(reference, position);
                     }
                 }
             }
@@ -1087,8 +1068,8 @@ impl SceneEditor {
                             rect.size,
                         )
                     {
-                        self.layers.selected_roots.insert(reference.clone());
-                        self.layers.selected = Some(reference.clone());
+                        self.editing.layers.selected_roots.insert(reference.clone());
+                        self.editing.layers.selected = Some(reference.clone());
                     }
                 }
                 self.marquee_start = None;
@@ -1102,10 +1083,10 @@ impl SceneEditor {
             layer_target,
             layer_menu,
             references,
-        } = self.layers.show(ui, &prepared, &visible);
+        } = self.editing.layers.show(ui, &prepared, &visible);
         let mut changed = handle_changed || scroll_frame_changed;
         if !ui.input(|input| input.pointer.primary_down())
-            && let Some(from) = self.layers.layer_drag.take()
+            && let Some(from) = self.editing.layers.layer_drag.take()
             && let Some(to) = layer_target
             && from != to
         {
@@ -1113,8 +1094,8 @@ impl SceneEditor {
                 Ok(next) => {
                     value = next;
                     changed = true;
-                    self.layers.selected = Some(from.clone());
-                    self.layers.selected_roots = std::collections::BTreeSet::from([from]);
+                    self.editing.layers.selected = Some(from.clone());
+                    self.editing.layers.selected_roots = std::collections::BTreeSet::from([from]);
                 }
                 Err(error) => *status = error,
             }
@@ -1137,10 +1118,10 @@ impl SceneEditor {
                     || i.consume_key(egui::Modifiers::NONE, egui::Key::Backspace)
             });
         let focus = ui.ctx().memory(|memory| memory.focused());
-        let nudge_selection: Vec<_> = if self.layers.selected_roots.is_empty() {
-            self.layers.selected.iter().cloned().collect()
+        let nudge_selection: Vec<_> = if self.editing.layers.selected_roots.is_empty() {
+            self.editing.layers.selected.iter().cloned().collect()
         } else {
-            self.layers.selected_roots.iter().cloned().collect()
+            self.editing.layers.selected_roots.iter().cloned().collect()
         };
         if self
             .nudge_session
@@ -1159,8 +1140,8 @@ impl SceneEditor {
                 ui,
                 &value,
                 &prepared.layout,
-                &self.layers.selected_roots,
-                self.layers.selected.as_ref(),
+                &self.editing.layers.selected_roots,
+                self.editing.layers.selected.as_ref(),
                 &visible,
             )
         {
@@ -1184,547 +1165,41 @@ impl SceneEditor {
         }
         let duplicate =
             shortcuts && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::D));
-        if duplicate && !self.layers.selected_roots.is_empty() {
-            match clipboard::Clipboard::capture(&scene, &self.layers.selected_roots)
-                .and_then(|mut clipboard| clipboard.paste(&scene))
-                .and_then(|(next, selection)| Ok((scene::edited_value(&value, next)?, selection)))
-            {
-                Ok((next, selection)) => {
-                    value = next;
-                    self.layers.selected = selection.last().cloned();
-                    self.layers.selected_roots = selection;
-                    changed = true;
-                    response.request_focus();
-                }
-                Err(error) => *status = error,
-            }
+
+        let mut draft = details::Draft { value, changed };
+        let mut actions = actions::Actions {
+            editor: &mut self.editing,
+            scene: &scene,
+            prepared: &prepared,
+            visible: &visible,
+            response: &response,
+            draft: &mut draft,
+            status,
+        };
+        if duplicate && !actions.editor.layers.selected_roots.is_empty() {
+            actions.duplicate();
         }
-        ui.horizontal_wrapped(|ui| {
-            let movable = self
-                .layers
-                .selected_roots
-                .iter()
-                .chain(self.layers.selected.iter())
-                .any(|reference| {
-                    visible.contains(reference.as_str())
-                        && prepared.layout.nodes.get(reference).is_some_and(|node| {
-                            node.data["px"].is_number() && node.data["py"].is_number()
-                        })
-                });
-            for (label, direction) in [
-                ("←", [-1.0, 0.0]),
-                ("↑", [0.0, 1.0]),
-                ("↓", [0.0, -1.0]),
-                ("→", [1.0, 0.0]),
-            ] {
-                if ui
-                    .add_enabled(movable, egui::Button::new(label))
-                    .on_hover_text("1px移動（Shift併用で10px）")
-                    .clicked()
-                {
-                    let references: Vec<_> = if self.layers.selected_roots.is_empty() {
-                        self.layers.selected.iter().collect()
-                    } else {
-                        self.layers.selected_roots.iter().collect()
-                    };
-                    let references: Vec<_> = references
-                        .into_iter()
-                        .filter(|reference| visible.contains(reference.as_str()))
-                        .collect();
-                    match shortcuts::move_assets(
-                        &value,
-                        &prepared.layout,
-                        &references,
-                        direction,
-                        ui.input(|input| input.modifiers.shift),
-                    ) {
-                        Ok(next) => {
-                            value = next;
-                            changed = true;
-                            response.request_focus();
-                            shortcuts::lock_arrow_focus(ui.ctx(), response.id);
-                        }
-                        Err(error) => *status = error,
-                    }
-                }
-            }
-            if ui.button("全選択").clicked() || select_all {
-                let listed = self
-                    .layers
-                    .layer_focus
-                    .is_some_and(|id| ui.ctx().memory(|memory| memory.has_focus(id)));
-                self.layers.selected_roots = prepared
-                    .layout
-                    .layers
-                    .iter()
-                    .filter(|reference| prepared.layout.nodes[*reference].owner.is_none())
-                    .filter(|reference| {
-                        if listed {
-                            references.contains(reference)
-                        } else {
-                            visible.contains(reference.as_str())
-                        }
-                    })
-                    .cloned()
-                    .collect();
-                self.layers.selected = self.layers.selected_roots.last().cloned();
-                response.request_focus();
-            }
-            if (ui
-                .add_enabled(
-                    !self.layers.selected_roots.is_empty(),
-                    egui::Button::new("コピー"),
-                )
-                .clicked()
-                || copy)
-                && !self.layers.selected_roots.is_empty()
-            {
-                match clipboard::Clipboard::capture(&scene, &self.layers.selected_roots) {
-                    Ok(clipboard) => {
-                        self.clipboard = Some(clipboard);
-                        // A nonempty system clipboard lets eframe deliver the native Paste event.
-                        ui.ctx().copy_text(
-                            self.layers
-                                .selected_roots
-                                .iter()
-                                .map(AssetRef::as_str)
-                                .collect::<Vec<_>>()
-                                .join("\n"),
-                        );
-                        response.request_focus();
-                    }
-                    Err(error) => *status = error,
-                }
-            }
-            if (ui
-                .add_enabled(self.clipboard.is_some(), egui::Button::new("貼り付け"))
-                .clicked()
-                || paste)
-                && let Some(clipboard) = self.clipboard.as_mut()
-            {
-                match clipboard.paste(&scene).and_then(|(next, selection)| {
-                    Ok((scene::edited_value(&value, next)?, selection))
-                }) {
-                    Ok((next, selection)) => {
-                        value = next;
-                        self.layers.selected = selection.last().cloned();
-                        self.layers.selected_roots = selection;
-                        changed = true;
-                        response.request_focus();
-                    }
-                    Err(error) => *status = error,
-                }
-            }
-            if (ui
-                .add_enabled(
-                    !self.layers.selected_roots.is_empty(),
-                    egui::Button::new("削除"),
-                )
-                .clicked()
-                || delete)
-                && !self.layers.selected_roots.is_empty()
-                && rfd::MessageDialog::new()
-                    .set_title("配置要素の削除")
-                    .set_description(format!(
-                        "{}件の配置要素を削除しますか？",
-                        self.layers.selected_roots.len()
-                    ))
-                    .set_buttons(rfd::MessageButtons::YesNo)
-                    .show()
-                    == rfd::MessageDialogResult::Yes
-            {
-                match scene
-                    .delete_assets(
-                        &self.layers.selected_roots,
-                        &groups::initial_choices(&value, &self.layers.selected_roots),
-                    )
-                    .map_err(|error| format!("{error:?}"))
-                    .and_then(|next| scene::edited_value(&value, next))
-                {
-                    Ok(next) => {
-                        value = next;
-                        self.layers.selected = None;
-                        self.layers.selected_roots.clear();
-                        changed = true;
-                    }
-                    Err(error) => *status = error,
-                }
-            }
-        });
-        if let Some(reference) = self.layers.selected.clone() {
-            if shortcuts
-                && self.layers.selected_roots.len() <= 1
-                && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F2))
-            {
-                self.layers.rename = reference.parts().1.to_owned();
-                self.layers.rename_open = true;
-            }
-            if self.layers.rename_open {
-                let response =
-                    egui::Modal::new(egui::Id::new("scene-rename")).show(ui.ctx(), |ui| {
-                        ui.heading("名前を変更");
-                        ui.text_edit_singleline(&mut self.layers.rename);
-                        ui.button("適用").clicked()
-                    });
-                if response.inner {
-                    match scene
-                        .rename_asset(&reference, &self.layers.rename)
-                        .map_err(|e| format!("{e:?}"))
-                        .and_then(|next| scene::edited_value(&value, next))
-                    {
-                        Ok(next) => {
-                            value = next;
-                            changed = true;
-                            self.layers.rename_open = false;
-                            self.layers.selected = None;
-                            self.layers.selected_roots.clear();
-                        }
-                        Err(error) => *status = error,
-                    }
-                } else if response.should_close() {
-                    self.layers.rename_open = false;
-                }
-            }
-        }
-        if response.secondary_clicked()
-            && let Some(point) = response.interact_pointer_pos()
-        {
-            let local = point - response.rect.min;
-            // Scene origin is at the viewport center with an upward Y axis.
-            self.create_position = Some([
-                (f64::from(local.x) - view.center[0]) / view.scale,
-                (view.center[1] - f64::from(local.y)) / view.scale,
-            ]);
-        }
-        let menu_response = layer_menu.as_ref().unwrap_or(&response);
-        menu_response.context_menu(|ui| {
-            use scene_logic::edit::Kind;
-            if layer_menu.is_none() {
-                ui.menu_button("素材を追加", |ui| {
-                    use creation::Mode;
-                    for (label, index, mode) in [
-                        ("画像を配置", 0, Mode::Normal),
-                        ("画像をUVで配置", 0, Mode::Uv),
-                        ("画像を等角投影で配置", 0, Mode::Isometric),
-                        ("ボタンを配置", 1, Mode::Normal),
-                        ("ボタンをUVで配置", 1, Mode::Uv),
-                        ("トグルを配置", 2, Mode::Normal),
-                        ("トグルをUVで配置", 2, Mode::Uv),
-                        ("スライス画像を配置", 3, Mode::Normal),
-                        ("アニメーションを配置", 4, Mode::Normal),
-                        ("排他トグルを配置（個数指定）", 2, Mode::Exclusive),
-                        ("BGMを登録", 6, Mode::Normal),
-                        ("SEを登録", 7, Mode::Normal),
-                    ] {
-                        if ui.button(label).clicked() {
-                            self.create_kind = index;
-                            self.create_mode = mode;
-                            self.create_group.clear();
-                            self.create_path.clear();
-                            self.create_name.clear();
-                            self.create_key.clear();
-                            self.create_sprite.clear();
-                            self.add_open = true;
-                            ui.close_menu();
-                        }
-                    }
-                });
-                if ui.button("スクロール範囲を設定").clicked() {
-                    self.groups_open = true;
-                    ui.close_menu();
-                }
-                if ui.button("背景を設定").clicked() {
-                    self.create_kind = 5;
-                    self.create_mode = creation::Mode::Normal;
-                    self.create_path.clear();
-                    self.create_name.clear();
-                    self.create_key.clear();
-                    self.create_sprite.clear();
-                    self.add_open = true;
-                    ui.close_menu();
-                }
-                if ui
-                    .add_enabled(
-                        scene.assets.background.contains_key("main"),
-                        egui::Button::new("背景全体ボタン"),
-                    )
-                    .clicked()
-                {
-                    self.background_editor.request_open();
-                    ui.close_menu();
-                }
-            }
-            if ui
-                .add_enabled(self.clipboard.is_some(), egui::Button::new("貼り付け"))
-                .clicked()
-                && let Some(clipboard) = self.clipboard.as_mut()
-            {
-                match clipboard.paste(&scene).and_then(|(next, selection)| {
-                    Ok((scene::edited_value(&value, next)?, selection))
-                }) {
-                    Ok((next, selection)) => {
-                        value = next;
-                        self.layers.selected = selection.last().cloned();
-                        self.layers.selected_roots = selection;
-                        changed = true;
-                        response.request_focus();
-                    }
-                    Err(error) => *status = error,
-                }
-                ui.close_menu();
-            }
-            let selection = if self.layers.selected_roots.is_empty() {
-                self.layers
-                    .selected
-                    .iter()
-                    .filter(|reference| prepared.layout.layers.contains(reference))
-                    .cloned()
-                    .collect()
-            } else {
-                self.layers.selected_roots.clone()
-            };
-            if selection.is_empty() {
-                return;
-            }
-            ui.label(format!("{}件選択中", selection.len()));
-            if !self.layers.selected_roots.is_empty()
-                && selection
-                    .iter()
-                    .all(|reference| reference.parts().0 == Kind::Toggle)
-                && ui.button("排他トグル設定").clicked()
-            {
-                self.group_panel.select_toggles(&scene, &selection);
-                self.groups_open = true;
-                ui.close_menu();
-            }
-            if ui.button("名前をコピー（文字列）").clicked() {
-                ui.ctx().copy_text(
-                    selection
-                        .iter()
-                        .map(|reference| reference.parts().1)
-                        .collect::<Vec<_>>()
-                        .join("\n"),
-                );
-                ui.close_menu();
-            }
-            if ui.button("参照名をコピー（文字列）").clicked() {
-                ui.ctx().copy_text(
-                    selection
-                        .iter()
-                        .map(AssetRef::as_str)
-                        .collect::<Vec<_>>()
-                        .join("\n"),
-                );
-                ui.close_menu();
-            }
-            ui.separator();
-            if ui
-                .add_enabled(
-                    !self.layers.selected_roots.is_empty(),
-                    egui::Button::new("コピー"),
-                )
-                .clicked()
-            {
-                match clipboard::Clipboard::capture(&scene, &self.layers.selected_roots) {
-                    Ok(clipboard) => {
-                        self.clipboard = Some(clipboard);
-                        // A nonempty system clipboard lets eframe deliver the native Paste event.
-                        ui.ctx().copy_text(
-                            self.layers
-                                .selected_roots
-                                .iter()
-                                .map(AssetRef::as_str)
-                                .collect::<Vec<_>>()
-                                .join("\n"),
-                        );
-                        response.request_focus();
-                    }
-                    Err(error) => *status = error,
-                }
-                ui.close_menu();
-            }
-            if selection.len() == 1
-                && let Some(reference) = &self.layers.selected
-                && ui.button("名前を変更").clicked()
-            {
-                self.layers.rename = reference.parts().1.to_owned();
-                self.layers.rename_open = true;
-                ui.close_menu();
-            }
-            if selection.len() == 1
-                && let Some(reference) = &self.layers.selected
-                && let Some(node) = prepared.layout.nodes.get(reference)
-            {
-                let kind = reference.parts().0;
-                let mut slots = Vec::new();
-                material_picker::source_slots(node.data, "", &mut slots);
-                if ui
-                    .add_enabled(
-                        !slots.is_empty(),
-                        egui::Button::new("素材情報をコピー（文字列）"),
-                    )
-                    .clicked()
-                {
-                    let mut details = Vec::new();
-                    for slot in &slots {
-                        if let Some(source) = node.data.pointer(slot) {
-                            for (label, field) in [
-                                ("パス", &source["file"]),
-                                ("plist", &source["source"]["plist"]),
-                                ("スプライトキー", &source["source"]["sprite"]),
-                                ("モーションキー", &source["key"]),
-                            ] {
-                                if let Some(text) = field.as_str() {
-                                    details.push(format!("{slot} {label}: {text}"));
-                                }
-                            }
-                        }
-                    }
-                    for (index, label) in node.data["texts"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .enumerate()
-                    {
-                        if let Some(font) = label["font"].as_str() {
-                            details.push(format!("テキスト {} フォント: {font}", index + 1));
-                        }
-                    }
-                    ui.ctx().copy_text(details.join("\n"));
-                    ui.close_menu();
-                }
-                if matches!(
-                    kind,
-                    Kind::Image | Kind::Button | Kind::Toggle | Kind::Window
-                ) && ui.button("素材・UVを編集").clicked()
-                {
-                    self.source_editor.request_open();
-                    ui.close_menu();
-                }
-                if let Some((next, selected)) =
-                    conversion::show(ui, document.root(), &scene, reference, &value, status)
-                {
-                    value = next;
-                    self.layers.selected_roots =
-                        std::collections::BTreeSet::from([selected.clone()]);
-                    self.layers.selected = Some(selected);
-                    changed = true;
-                    ui.close_menu();
-                    return;
-                }
-                let shown = visible.contains(reference.as_str());
-                if ui
-                    .button(if shown {
-                        "編集画面で非表示"
-                    } else {
-                        "編集画面で表示"
-                    })
-                    .clicked()
-                {
-                    self.layers
-                        .editor_visibility
-                        .insert(reference.as_str().to_owned(), !shown);
-                    ui.close_menu();
-                }
-                if let Some(next) = groups::layer_controls(ui, &scene, &value, reference) {
-                    match next {
-                        Ok(next) => {
-                            value = next;
-                            changed = true;
-                        }
-                        Err(error) => *status = error,
-                    }
-                    ui.close_menu();
-                    return;
-                }
-                if !matches!(kind, Kind::Background | Kind::Bgm | Kind::Se) {
-                    for (label, key) in [("左右反転", "flip_x"), ("上下反転", "flip_y")] {
-                        if ui.button(label).clicked()
-                            && let Some(record) =
-                                scene::record(&mut value, reference, &prepared.layout)
-                        {
-                            record[key] =
-                                serde_json::json!(!record[key].as_bool().unwrap_or(false));
-                            changed = true;
-                            ui.close_menu();
-                        }
-                    }
-                }
-                if !matches!(kind, Kind::Background | Kind::Bgm | Kind::Se)
-                    && ui.button("テキストを編集").clicked()
-                {
-                    self.text_editor.request_open();
-                    ui.close_menu();
-                }
-                if matches!(kind, Kind::Image | Kind::Button | Kind::Toggle) {
-                    ui.menu_button("UV編集", |ui| {
-                        self.uv_editor
-                            .request_menu(ui, node.data, kind == Kind::Image)
-                    });
-                }
-                if kind == Kind::Window
-                    && ui.button("スライス画像の分割線・完成プレビュー").clicked()
-                {
-                    self.window_editor.request_open();
-                    ui.close_menu();
-                }
-                if kind == Kind::Button && ui.button("シーン遷移を編集").clicked() {
-                    self.transition_editor.request_open();
-                    ui.close_menu();
-                }
-                if matches!(kind, Kind::Button | Kind::Toggle)
-                    && node.owner.is_none()
-                    && ui.button("動作・イベントを編集").clicked()
-                {
-                    self.event_editor.request_open();
-                    ui.close_menu();
-                }
-            }
-            if ui
-                .add_enabled(
-                    !self.layers.selected_roots.is_empty(),
-                    egui::Button::new("複製"),
-                )
-                .clicked()
-            {
-                match clipboard::Clipboard::capture(&scene, &self.layers.selected_roots)
-                    .and_then(|mut clipboard| clipboard.paste(&scene))
-                    .and_then(|(next, selection)| {
-                        Ok((scene::edited_value(&value, next)?, selection))
-                    }) {
-                    Ok((next, selection)) => {
-                        value = next;
-                        self.layers.selected = selection.last().cloned();
-                        self.layers.selected_roots = selection;
-                        changed = true;
-                        response.request_focus();
-                    }
-                    Err(error) => *status = error,
-                }
-                ui.close_menu();
-            }
-            if ui.button("削除").clicked() {
-                match scene
-                    .delete_assets(&selection, &groups::initial_choices(&value, &selection))
-                    .map_err(|error| format!("{error:?}"))
-                    .and_then(|next| scene::edited_value(&value, next))
-                {
-                    Ok(next) => {
-                        value = next;
-                        self.layers.selected = None;
-                        self.layers.selected_roots.clear();
-                        changed = true;
-                    }
-                    Err(error) => *status = error,
-                }
-                ui.close_menu();
-            }
-        });
+        actions.bar(
+            ui,
+            &references,
+            actions::Keys {
+                select_all,
+                copy,
+                paste,
+                delete,
+            },
+        );
+        actions.rename(ui, shortcuts);
+        actions.context_menu(layer_menu.as_ref(), view, document);
+        let details::Draft {
+            mut value,
+            mut changed,
+        } = draft;
         if !handle_active
             && !scroll_frame_active
             && (response.dragged_by(egui::PointerButton::Primary)
                 || response.drag_stopped_by(egui::PointerButton::Primary))
-            && !self.layers.drag_origins.is_empty()
+            && !self.editing.layers.drag_origins.is_empty()
             && let Some(start) = self.drag_start
             && let Some(point) = response
                 .interact_pointer_pos()
@@ -1737,8 +1212,8 @@ impl SceneEditor {
                 f64::from(delta.x) / view.scale,
                 -f64::from(delta.y) / view.scale,
             ];
-            if let Some(reference) = &self.layers.selected
-                && let Some(origin) = self.layers.drag_origins.get(reference)
+            if let Some(reference) = &self.editing.layers.selected
+                && let Some(origin) = self.editing.layers.drag_origins.get(reference)
                 && let Some(extent) = camera::extent(reference, &prepared, &assets)
             {
                 let peers = prepared
@@ -1746,7 +1221,7 @@ impl SceneEditor {
                     .layers
                     .iter()
                     .filter(|peer| {
-                        !self.layers.drag_origins.contains_key(*peer)
+                        !self.editing.layers.drag_origins.contains_key(*peer)
                             && visible.contains(peer.as_str())
                             && prepared.layout.nodes[*peer].owner.is_none()
                     })
@@ -1788,7 +1263,7 @@ impl SceneEditor {
             }
             let mut moved = value.clone();
             let result = (|| -> Result<(), String> {
-                for (reference, origin) in &self.layers.drag_origins {
+                for (reference, origin) in &self.editing.layers.drag_origins {
                     let record = scene::record(&mut moved, reference, &prepared.layout)
                         .ok_or("Selected asset disappeared")?;
                     // Every selected asset moves by the same snapped displacement.
@@ -1806,7 +1281,7 @@ impl SceneEditor {
         }
         if !ui.input(|input| input.pointer.primary_down()) {
             self.drag_start = None;
-            self.layers.drag_origins.clear();
+            self.editing.layers.drag_origins.clear();
         }
         right.horizontal_wrapped(|ui| {
             ui.strong("プレビュー");
@@ -1829,7 +1304,7 @@ impl SceneEditor {
                     .map(|(name, visible)| (name.as_str(), *visible))
                     .collect();
                 let shown = graph.visibility(&on, &overrides);
-                self.layers.editor_visibility = prepared
+                self.editing.layers.editor_visibility = prepared
                     .layout
                     .draw_order()
                     .map(|reference| {

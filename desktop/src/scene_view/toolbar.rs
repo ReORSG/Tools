@@ -30,15 +30,15 @@ impl SceneEditor {
                         .add_enabled(!self.preview, egui::Button::new("要素を追加"))
                         .clicked()
                     {
-                        self.create_position = None;
-                        self.create_mode = creation::Mode::Normal;
-                        self.add_open = true;
+                        self.editing.create_position = None;
+                        self.editing.create_mode = creation::Mode::Normal;
+                        self.editing.add_open = true;
                     }
                     if ui
                         .add_enabled(!self.preview, egui::Button::new("スクロール・グループ"))
                         .clicked()
                     {
-                        self.groups_open = true;
+                        self.editing.groups_open = true;
                     }
                     preview_changed = ui.checkbox(&mut self.preview, "操作プレビュー").changed();
                 }
@@ -65,8 +65,8 @@ impl SceneEditor {
                 }) {
                     Ok(text) => {
                         document.text = text;
-                        self.layers.selected = selected.last().cloned();
-                        self.layers.selected_roots = selected;
+                        self.editing.layers.selected = selected.last().cloned();
+                        self.editing.layers.selected_roots = selected;
                         status.clear();
                     }
                     Err(error) => *status = error,
@@ -96,26 +96,27 @@ impl SceneEditor {
                 self.audio_open = open;
             }
             let mut inserted = None;
-            if !destination && self.add_open {
-                let mut open = self.add_open;
+            if !destination && self.editing.add_open {
+                let mut open = self.editing.add_open;
                 egui::Window::new("要素を追加")
                     .open(&mut open)
                     .default_width(420.0)
                     .show(ui.ctx(), |ui| {
                         inserted = self.insert_panel(ui, document, scene, value, status);
                     });
-                self.add_open = open;
+                self.editing.add_open = open;
             }
             if let Some(next) = inserted {
                 match serde_json::to_string_pretty(&next) {
                     Ok(text) => document.text = text,
                     Err(error) => *status = error.to_string(),
                 };
-                self.add_open = false;
+                self.editing.add_open = false;
                 return None;
             }
             if !destination
                 && self
+                    .editing
                     .background_editor
                     .show(ui, document.root(), scene, value, status)
             {
@@ -126,15 +127,15 @@ impl SceneEditor {
                 return None;
             }
             let mut grouped = None;
-            if !destination && self.groups_open {
-                let mut open = self.groups_open;
+            if !destination && self.editing.groups_open {
+                let mut open = self.editing.groups_open;
                 egui::Window::new("スクロール・グループ")
                     .open(&mut open)
                     .vscroll(true)
                     .show(ui.ctx(), |ui| {
-                        grouped = self.group_panel.show(ui, scene, value, status);
+                        grouped = self.editing.group_panel.show(ui, scene, value, status);
                     });
-                self.groups_open = open;
+                self.editing.groups_open = open;
             }
             if let Some(next) = grouped {
                 match serde_json::to_string_pretty(&next) {

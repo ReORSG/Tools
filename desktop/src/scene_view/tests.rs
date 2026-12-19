@@ -253,7 +253,7 @@ fn scene_editor_uploads_texture_and_draws_shared_plan() {
         ));
     }
     assert_eq!(
-        editor.layers.selected.as_ref(),
+        editor.editing.layers.selected.as_ref(),
         Some(&toggle),
         "drag selects the asset at the press origin even if the first movement leaves it"
     );
@@ -286,7 +286,7 @@ fn scene_editor_uploads_texture_and_draws_shared_plan() {
         },
     );
     assert!(
-        editor.clipboard.is_some(),
+        editor.editing.clipboard.is_some(),
         "native Ctrl+C captures the selected asset"
     );
     assert!(output.platform_output.commands.iter().any(
@@ -413,7 +413,7 @@ fn scene_editor_uploads_texture_and_draws_shared_plan() {
     );
     menu_visible |= output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text().contains("素材を追加")));
     assert!(
-        editor.create_position.is_some(),
+        editor.editing.create_position.is_some(),
         "right click records the placement point"
     );
     assert!(menu_visible, "right click on the canvas opens the add menu");
@@ -479,7 +479,7 @@ fn scene_editor_uploads_texture_and_draws_shared_plan() {
                 .show(ctx, |ui| editor.show(ui, &mut document, &mut status));
         },
     );
-    assert_eq!(editor.layers.selected.as_ref(), Some(&toggle));
+    assert_eq!(editor.editing.layers.selected.as_ref(), Some(&toggle));
     for label in [
         "素材・UVを編集",
         "排他トグル設定",

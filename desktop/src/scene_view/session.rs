@@ -31,7 +31,7 @@ impl SceneEditor {
             if !self.entering_preview_scene {
                 self.audio.stop();
             }
-            self.group_panel = Default::default();
+            self.editing.group_panel = Default::default();
         }
         let parsed =
             tools_core::json::parse(document.text.as_bytes(), tools_platform::read::MAX_READ)
