@@ -24,7 +24,7 @@ pub(crate) fn clear_asset_names() {
     *ASSET_NAMES.lock().unwrap() = None;
 }
 
-fn asset_names(root: &Path) -> Result<Arc<NamesByFilename>, String> {
+pub(crate) fn asset_names(root: &Path) -> Result<Arc<NamesByFilename>, String> {
     let mut cache = ASSET_NAMES.lock().unwrap();
     if let Some((previous, names)) = cache.as_ref()
         && previous == root

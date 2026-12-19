@@ -15,10 +15,17 @@ pub struct MasterEditor {
     character_preview: crate::atlas_view::AtlasView,
     preview_identity: Option<(std::path::PathBuf, String)>,
     preview_error: String,
+    icon_preview: Option<MasterIcon>,
     sub_effect: String,
     tactic_target: String,
     tactic_effect: String,
     tactic_level: String,
+}
+
+struct MasterIcon {
+    root: std::path::PathBuf,
+    name: String,
+    texture: Result<egui::TextureHandle, String>,
 }
 
 struct MasterRows {
@@ -302,6 +309,9 @@ impl MasterEditor {
         };
         ui.heading(format!("ID: {}", row[0]));
         let mut changed = false;
+        if let Some(index) = columns.iter().position(|column| *column == "IconID") {
+            self.show_icon(ui, document, &row[index]);
+        }
         let choices = &self.selections["choices"];
         egui::Grid::new("master-fields")
             .num_columns(2)
@@ -466,6 +476,43 @@ impl MasterEditor {
         changed
     }
 
+    fn show_icon(&mut self, ui: &mut egui::Ui, document: &Document, value: &str) {
+        let Ok(id) = value.parse::<u32>() else {
+            self.icon_preview = None;
+            return;
+        };
+        let name = match document.editor {
+            Editor::Skill => format!("skill_icon_{id:04}.png"),
+            Editor::Tactics => format!("tactics_icon{id:05}_0.png"),
+            _ => return,
+        };
+        let root = document.root();
+        if self
+            .icon_preview
+            .as_ref()
+            .is_none_or(|preview| preview.root != root || preview.name != name)
+        {
+            let texture = load_master_icon(ui.ctx(), root, &name);
+            self.icon_preview = Some(MasterIcon {
+                root: root.to_owned(),
+                name,
+                texture,
+            });
+        }
+        if let Some(preview) = &self.icon_preview {
+            ui.horizontal(|ui| {
+                match &preview.texture {
+                    Ok(texture) => {
+                        ui.add(egui::Image::new(texture).max_size(egui::vec2(96.0, 96.0)));
+                    }
+                    Err(error) => {
+                        ui.label(error).on_hover_text(&preview.name);
+                    }
+                }
+                ui.label(&preview.name);
+            });
+        }
+    }
     fn preview(&mut self, ui: &mut egui::Ui, document: &Document, id: &str, status: &mut String) {
         ui.separator();
         ui.strong("キャラクター素材プレビュー");
@@ -508,6 +555,25 @@ fn options(metadata: &Value, column: &str) -> Vec<(String, String)> {
         .filter_map(Value::as_str)
         .map(|v| (v.to_owned(), v.to_owned()))
         .collect()
+}
+fn load_master_icon(
+    ctx: &egui::Context,
+    root: &std::path::Path,
+    name: &str,
+) -> Result<egui::TextureHandle, String> {
+    use scene_logic::asset::{AssetPath, ImageSource, PathUse};
+    let names = crate::animation_view::asset_names(root)?;
+    let paths = names.get(name).ok_or("アイコン素材が見つかりません")?;
+    let [file] = paths.as_slice() else {
+        return Err("同名のアイコン素材が複数あります".into());
+    };
+    let path = AssetPath::new(file, PathUse::Authoring).map_err(|e| format!("{e:?}"))?;
+    let (pixels, _) = tools_desktop::scene::image(root, ImageSource::File { path, uv: None })?;
+    Ok(ctx.load_texture(
+        name,
+        egui::ColorImage::from_rgba_unmultiplied(pixels.size.map(|n| n as usize), &pixels.rgba),
+        egui::TextureOptions::LINEAR,
+    ))
 }
 fn choose(ui: &mut egui::Ui, id: &str, cell: &mut String, values: &[(String, String)]) -> bool {
     let previous = cell.clone();
@@ -617,9 +683,9 @@ fn new_row(
         row[3] = "1".into();
     } else {
         for &index in match editor {
-            Editor::Skill => &[5, 6, 7][..],
+            Editor::Skill => &[5, 6, 7, 8][..],
             Editor::Ability => &[5][..],
-            Editor::Tactics => &[3, 6, 8, 9][..],
+            Editor::Tactics => &[3, 6, 8, 9, 10][..],
             _ => &[],
         } {
             row[index] = "0".into();
