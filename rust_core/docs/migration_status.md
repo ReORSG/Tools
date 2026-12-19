@@ -44,15 +44,15 @@
 |機能|移行元|Rustファイル・対応|
 |---|---|---|
 |精密JSON|engines/quest/quest_core.py、engines/json_encoding.py|json.rs, decimal.rs：重複キー、正確な十進数、f32範囲、固定小数出力|
-|Quest編集|engines/quest/quest_core.py、drop_batch.py|quest.rs：既存の構造検証、Drop編集に加え、配置・占有、整数フィールド、報酬count診断|
-|Quest乱数・生成前確認|server/quest_random.py|quest_random.rs：従来のMT19937、条件検証、Pool revision、Preview・Create計画|
+|Quest編集|engines/quest/quest_core.py、drop_batch.py|quests/quest/：既存の構造検証、Drop編集に加え、配置・占有、整数フィールド、報酬count診断|
+|Quest乱数・生成前確認|server/quest_random.py|quests/quest_random/：従来のMT19937、条件検証、Pool revision、Preview・Create計画|
 |Quest生成Preset|server/quest_random_presets.py|quest_presets.rs：登録情報検証、追加、更新、削除、競合検出|
 |Quest一覧・タイトル|server/quest_index.py|quest_index.rs：一覧、タイトル、revision、次ID、再採番・タイトル更新計画|
 |Quest素材・Item|server/quest_assets.py、quest_item_master.py|tool_catalog.rs：素材名からID抽出・Itemカタログ・固定Path|
 |Quest遷移辞書固有部分|server/quest_routes.py|quest_routes.rs：種別の算術分類・CSV/TSV/JSON・QuestID照合。一般Scene参照はS24へ委譲|
-|モーション|engines/motion/core.py|motion_edit.rs：プロジェクト・Actor・Sequence・Marker作成、Stage編集、wait/move、参照修復、全体検証、書出し計画|
-|モーションPreset|engines/motion/presets.py|motion.rs, motion_edit.rs：Base、複製、Preview、差分Override、保存データ、承認検証、公開データ|
-|説明文からコード|tests/fixtures/master_description_parser.js・tests/fixtures/gs_source|description.rs：Skill、Ability、Tactics、辞書テンプレート、段階判定、警告、変更列|
+|モーション|engines/motion/core.py|animation/motion_edit/：プロジェクト・Actor・Sequence・Marker作成、Stage編集、wait/move、参照修復、全体検証、書出し計画|
+|モーションPreset|engines/motion/presets.py|animation/motion/、animation/motion_edit/：Base、複製、Preview、差分Override、保存データ、承認検証、公開データ|
+|説明文からコード|tests/fixtures/master_description_parser.js・tests/fixtures/gs_source|master_data/description/：Skill、Ability、Tactics、辞書テンプレート、段階判定、警告、変更列|
 |マスター|server/extra_masters.py、master_effect_dictionary.py|masters.rs, effect_dictionary.rs：コード定数、拡張辞書の読み込み・変更、選択肢・メタデータ|
 |キャラクター|web/masters/character.js・server/character_master.py|character.rs：BP別平均・中央値・最大・最小、合成ID、編集中CSV、素材パス、表示名|
 |ガチャ|server/gacha_tables.py|gacha.rs, tool_catalog.rs：既存比率検証、Character Master参照、読込形式・所定パス|

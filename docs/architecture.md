@@ -37,6 +37,9 @@ cargo run --locked --manifest-path desktop/Cargo.toml
 
 - `desktop/src/widgets/` は JSON ツリーや一覧などの共通部品を提供します。素材ビューアー、Scene、Motion が利用する再生画面は `desktop/src/asset_views/motion_preview.rs` にあります。
 - `desktop/src/shell/` は画面選択と共通操作を担当し、各編集画面から `rust_core/src/` のドメイン処理を呼びます。データの読書きは `platform/src/storage/`、画像処理と GPU 描画は `platform/src/render/` が担当します。
+- `rust_core/src/quests/quest/` は編集、配置検証、報酬、参照、保存形式を扱い、`quest_random/` は生成条件、抽選、個別生成、一括生成の計画を分担します。
+- `rust_core/src/animation/motion/` は時間と座標の計算を行い、`motion_edit/` は入力変更、検証、書出しを担当します。各マスターの説明文は `rust_core/src/master_data/description/` で解釈し、固定パターンと編集可能なルールの準備を分けています。
+- `web/runtime/wasm.js` は Atlas の矩形をシートごとに初回だけ転送します。シートが切り替わると WASM の配列を再利用し、クリック時には表示範囲と座標を渡して元の配列の添字を受け取ります。選択後の表示と DOM イベントは WebView が担当します。
 - `rust/cli/` は Scene コマンドと読込上限を管理します。`rust/authoring/` は編集、`rust/documents/` は文書検証、`rust/resources/` はアトラス、`rust/motion/` はアニメーションを担当します。`rust/presentation/` はネイティブと WASM の双方から使います。
 - `rust/preview/` は Scene 専用の WASM 接続です。authoring はレイヤーや UV 編集、canvas は座標とスクロール、interaction は入力と遷移、playback は時刻と音声、render はテキストとスライス画像を扱います。入力バッファーは input_buffer.rs に集約しています。`rust_core/src/bin/tools-preview.rs` は他の編集操作を `rust_core/src/dispatch/` の機能別ハンドラーに渡します。
 
