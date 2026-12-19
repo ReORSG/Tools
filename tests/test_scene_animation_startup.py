@@ -106,6 +106,7 @@ class SceneAnimationStartupTests(unittest.TestCase):
         directory = TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.tmp_path = Path(directory.name)
+        self.patch_cache_directory()
 
     def patch_attribute(self, target, attribute, value):
         change = patch.object(target, attribute, value)
@@ -113,10 +114,8 @@ class SceneAnimationStartupTests(unittest.TestCase):
         self.addCleanup(change.stop)
 
     def patch_cache_directory(self):
-        cache = str(self.tmp_path / 'cache')
-        change = patch.dict(os.environ, {'LOCALAPPDATA': cache, 'XDG_CACHE_HOME': cache})
-        change.start()
-        self.addCleanup(change.stop)
+        # The cache location must not change the profile directory of native child processes.
+        self.patch_attribute(batch, '_cache_directory', lambda: self.tmp_path / 'cache')
 
     def assert_vector_close(self, actual, expected):
         self.assertEqual(len(actual), len(expected))
@@ -237,6 +236,15 @@ class SceneAnimationStartupTests(unittest.TestCase):
         tmp_path = self.tmp_path
         from engines.motion.animation import viewer_core
 
+        # The GPU path bypasses the per-sprite CPU hook. Check the filter at both boundaries.
+        render = viewer_core.render_armature
+        armature_filters = []
+
+        def capture_armature(*args, **kwargs):
+            armature_filters.append(kwargs.get('resample'))
+            return render(*args, **kwargs)
+
+        self.patch_attribute(viewer_core, 'render_armature', capture_armature)
         scene_sampling_filters = self.capture_sampling_filters(viewer_core)
 
         entry = motion_asset(tmp_path)
@@ -270,6 +278,12 @@ class SceneAnimationStartupTests(unittest.TestCase):
                 assert reference.size == actual.size
                 assert reference.tobytes() == actual.tobytes(), f'Frame {index} changed pixels'
         assert sheet['bounds'] == frame['bounds']
+        assert set(armature_filters) == {Image.Resampling.BILINEAR}
+        # Exercise CPU sampling even on a host that rendered every frame on the GPU.
+        from server import gpu_preview
+        self.patch_attribute(gpu_preview, 'render', lambda *args, **kwargs: None)
+        with render_animation_raster(prepared, 0) as cpu_frame:
+            assert cpu_frame.size == reference.size
         assert set(scene_sampling_filters) == {Image.Resampling.BILINEAR}
 
 
@@ -401,7 +415,6 @@ class SceneAnimationStartupTests(unittest.TestCase):
     def test_disk_cache_reuses_frames_and_invalidates_on_png_change(self):
         tmp_path = self.tmp_path
 
-        self.patch_cache_directory()
         entry = motion_asset(tmp_path)
         file = tmp_path / 'assets/synthetic.ExportJson'
         key = (str(file), batch.animation_source_signature(tmp_path, file), entry['key'], 0, 1)
@@ -489,7 +502,6 @@ class SceneAnimationStartupTests(unittest.TestCase):
 
     def test_corrupt_disk_cache_is_regenerated(self):
         tmp_path = self.tmp_path
-        self.patch_cache_directory()
         entry = motion_asset(tmp_path)
         file = tmp_path / 'assets/synthetic.ExportJson'
         key = (str(file), batch.animation_source_signature(tmp_path, file), entry['key'], 0, 1)
