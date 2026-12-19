@@ -177,7 +177,18 @@ impl MotionPreview {
             },
         );
         let size = egui::vec2(ui.available_width().max(1.0), 260.0);
-        let (response, painter) = ui.allocate_painter(size, egui::Sense::hover());
+        let (response, painter) = ui.allocate_painter(
+            size,
+            if seconds.is_none() {
+                egui::Sense::click()
+            } else {
+                egui::Sense::hover()
+            },
+        );
+        if seconds.is_none() && response.clicked() {
+            self.playing = !self.playing;
+            ui.ctx().request_repaint();
+        }
         let dimensions = [f64::from(size.x), f64::from(size.y)];
         let view = if parts.is_empty() {
             Viewport::show_all(dimensions, [0.0; 4]).ok_or("Invalid motion viewport")?

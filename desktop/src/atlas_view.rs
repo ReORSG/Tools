@@ -132,7 +132,8 @@ impl AtlasView {
             ui.label("plist または ExportJson を選択してください。");
             return;
         }
-        ui.heading(&self.file);
+        ui.heading(self.file.rsplit('/').next().unwrap_or(&self.file))
+            .on_hover_text(&self.file);
         if self.file.to_ascii_lowercase().ends_with(".exportjson") {
             self.show_motion(ui, root, status);
             return;
