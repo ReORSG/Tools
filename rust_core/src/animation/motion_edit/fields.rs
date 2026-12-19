@@ -1,5 +1,9 @@
 //! Draft values have a wider range than publishable motion data.
-use super::{arr_mut, check_stage_arrays, finish_preview, obj_mut};
+use super::{
+    preview::finish_preview,
+    schema::{arr_mut, obj_mut},
+    sequence::check_stage_arrays,
+};
 use crate::{motion, Result};
 use serde::Deserialize;
 use serde_json::{json, Value};
