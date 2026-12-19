@@ -613,7 +613,7 @@ mod tests {
         let mut next = 0;
         let (sprite, _) = animation.pose(&root, &ctx, 0.0, &mut next).unwrap();
         assert_eq!(sprite.len(), 1);
-        let mut preview = crate::motion::MotionPreview::default();
+        let mut preview = crate::asset_views::MotionPreview::default();
         let mut viewer_export = export.clone();
         viewer_export["texture_data"][0]["width"] = json!(12);
         fs::write(folder.join("viewer.ExportJson"), viewer_export.to_string()).unwrap();

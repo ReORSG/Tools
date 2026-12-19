@@ -19,7 +19,7 @@ pub struct AtlasView {
     pixels: Option<scene::Pixels>,
     texture: Option<egui::TextureHandle>,
     motions: Vec<(String, String)>,
-    animation: crate::motion::MotionPreview,
+    animation: crate::asset_views::MotionPreview,
     selected_motion: usize,
 }
 impl AtlasView {

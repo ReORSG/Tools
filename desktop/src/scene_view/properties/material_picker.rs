@@ -20,7 +20,7 @@ pub(in crate::scene_view) struct MaterialPicker {
     preview_identity: Option<(String, String)>,
     preview_texture: Option<egui::TextureHandle>,
     preview_error: String,
-    motion_preview: crate::motion::MotionPreview,
+    motion_preview: crate::asset_views::MotionPreview,
 }
 
 pub(in crate::scene_view) struct Choice {
@@ -631,7 +631,7 @@ impl SceneEditor {
             let source = next.pointer_mut(&target).ok_or("Missing material slot")?;
             replace_slot(source, kind, &choice)?;
             if kind == Kind::Animation {
-                crate::animation_view::Animation::load(root, &next)?;
+                crate::asset_views::animation_view::Animation::load(root, &next)?;
             } else if matches!(kind, Kind::Image | Kind::Button | Kind::Toggle) {
                 let source = next.pointer(&target).ok_or("Missing material slot")?;
                 let image = scene_logic::document::image_source(source, PathUse::Runtime, true)

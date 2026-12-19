@@ -13,7 +13,7 @@ use tools_desktop::Document;
 pub struct MotionPreview {
     root: PathBuf,
     source: Value,
-    animation: Option<crate::animation_view::Animation>,
+    animation: Option<crate::asset_views::animation_view::Animation>,
     load_error: Option<String>,
     texture_id: u32,
     renderer: Option<tools_platform::gpu::Renderer>,
@@ -96,7 +96,7 @@ impl MotionPreview {
             return Err(error.clone());
         }
         if self.animation.is_none() {
-            match crate::animation_view::Animation::load_authoring(root, &source) {
+            match crate::asset_views::animation_view::Animation::load_authoring(root, &source) {
                 Ok(animation) => self.animation = Some(animation),
                 Err(error) => {
                     self.playing = false;
@@ -237,7 +237,7 @@ impl MotionPreview {
         });
         self.pixels = if custom_blend {
             let pixels = animation.gpu_pixels().collect();
-            Some(crate::gpu_canvas::render_gpu(
+            Some(crate::asset_views::gpu_canvas::render_gpu(
                 &painter,
                 response.rect,
                 surface,
@@ -247,7 +247,7 @@ impl MotionPreview {
                 &mut self.texture,
             )?)
         } else {
-            crate::gpu_canvas::draw_meshes(
+            crate::asset_views::gpu_canvas::draw_meshes(
                 &painter,
                 response.rect,
                 surface,
@@ -277,7 +277,7 @@ impl MotionPreview {
             .iter()
             .map(|(reference, plan)| (reference, plan.clone()))
             .collect::<Vec<_>>();
-        crate::gpu_canvas::render_pixels(
+        crate::asset_views::gpu_canvas::render_pixels(
             *surface,
             &plans,
             &animation.gpu_pixels().collect(),

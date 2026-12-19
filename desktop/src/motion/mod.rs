@@ -1,9 +1,8 @@
 mod motion_actors;
 mod motion_presets;
-mod motion_preview;
+use crate::asset_views::MotionPreview;
 use crate::json_form::set_text;
 use eframe::egui;
-pub(crate) use motion_preview::MotionPreview;
 use serde_json::{Value, json};
 use tools_desktop::Document;
 
@@ -17,7 +16,7 @@ pub struct MotionEditor {
     new_motion: String,
     marker: String,
     identity: Option<(std::path::PathBuf, String)>,
-    preview: motion_preview::MotionPreview,
+    preview: MotionPreview,
     actors: motion_actors::ActorPanel,
     presets: motion_presets::PresetPanel,
 }
