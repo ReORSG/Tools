@@ -6,7 +6,11 @@ use crate::{
 };
 use regex::{Captures, Regex};
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::{
+    cell::{OnceCell, RefCell},
+    collections::{BTreeMap, HashMap},
+    sync::Arc,
+};
 use unicode_normalization::UnicodeNormalization;
 const POWER: &[&str] = &[
     "小",
@@ -20,10 +24,19 @@ const POWER: &[&str] = &[
 ];
 const PROB: &[&str] = &["低", "中", "高", "超高", "超超高"];
 const MAX_DESCRIPTION: usize = 16384;
-fn re(s: &str) -> Regex {
-    Regex::new(s).expect("static description pattern")
+// All callers use fixed authored patterns; each thread compiles each pattern once.
+thread_local! {
+    static STATIC_PATTERNS: RefCell<HashMap<&'static str, Arc<Regex>>> = RefCell::new(HashMap::new());
 }
-fn has(s: &str, p: &str) -> bool {
+fn re(s: &'static str) -> Arc<Regex> {
+    STATIC_PATTERNS.with_borrow_mut(|patterns| {
+        patterns
+            .entry(s)
+            .or_insert_with(|| Arc::new(Regex::new(s).expect("static description pattern")))
+            .clone()
+    })
+}
+fn has(s: &str, p: &'static str) -> bool {
     re(p).is_match(s)
 }
 fn cap<'a>(c: &Captures<'a>, n: usize) -> &'a str {
@@ -613,7 +626,67 @@ pub fn tactic(input: &str) -> Value {
 fn csv_text(v: &Value) -> String {
     v.as_str().map_or_else(|| v.to_string(), str::to_owned)
 }
-fn custom(kind: Kind, description: &str, rules: &[Rule]) -> Result<Option<Value>> {
+struct PreparedRule {
+    rule: Rule,
+    compiled: OnceCell<Result<CompiledRule>>,
+}
+
+struct CompiledRule {
+    regex: Regex,
+    names: Vec<(&'static str, &'static [&'static str])>,
+}
+
+impl PreparedRule {
+    fn compiled(&self, kind: Kind) -> Result<&CompiledRule> {
+        self.compiled
+            .get_or_init(|| compile_rule(kind, &self.rule))
+            .as_ref()
+            .map_err(Clone::clone)
+    }
+}
+
+fn compile_rule(kind: Kind, rule: &Rule) -> Result<CompiledRule> {
+    let tokens = re(r"\{(power2|power|probability)\}");
+    let pattern = normalize(&rule.phrase);
+    let mut names = vec![];
+    let mut expr = String::from("^");
+    let mut last = 0;
+    for c in tokens.captures_iter(&pattern) {
+        let Some(m) = c.get(0) else { continue };
+        expr.push_str(&regex::escape(&pattern[last..m.start()]));
+        let key = match cap(&c, 1) {
+            "power" => "power",
+            "power2" => "power2",
+            "probability" => "probability",
+            _ => unreachable!("fixed token pattern"),
+        };
+        let labels = if key == "probability" {
+            PROB
+        } else if kind == Kind::Skill {
+            POWER
+        } else {
+            &POWER[..7]
+        };
+        let mut ordered = labels.to_vec();
+        ordered.sort_by_key(|x| std::cmp::Reverse(x.len()));
+        expr.push_str(&format!(
+            "({})",
+            ordered
+                .iter()
+                .map(|x| regex::escape(x))
+                .collect::<Vec<_>>()
+                .join("|")
+        ));
+        names.push((key, labels));
+        last = m.end();
+    }
+    expr.push_str(&regex::escape(&pattern[last..]));
+    expr.push('$');
+    let regex = Regex::new(&expr).map_err(|error| error.to_string())?;
+    Ok(CompiledRule { regex, names })
+}
+
+fn custom(kind: Kind, description: &str, rules: &[PreparedRule]) -> Result<Option<Value>> {
     let fields: &[&str] = match kind {
         Kind::Skill => &[
             "MainEffect",
@@ -633,46 +706,18 @@ fn custom(kind: Kind, description: &str, rules: &[Rule]) -> Result<Option<Value>
         ],
         _ => return Err("辞書種別不正".into()),
     };
-    let tokens = re(r"\{(power2|power|probability)\}");
+    if rules.is_empty() {
+        return Ok(None);
+    }
     let text = normalize(description);
     for rule in rules {
-        let pattern = normalize(&rule.phrase);
-        let mut names = vec![];
-        let mut expr = String::from("^");
-        let mut last = 0;
-        for c in tokens.captures_iter(&pattern) {
-            let Some(m) = c.get(0) else { continue };
-            expr.push_str(&regex::escape(&pattern[last..m.start()]));
-            let key = cap(&c, 1);
-            let labels = if key == "probability" {
-                PROB
-            } else if kind == Kind::Skill {
-                POWER
-            } else {
-                &POWER[..7]
-            };
-            let mut ordered = labels.to_vec();
-            ordered.sort_by_key(|x| std::cmp::Reverse(x.len()));
-            expr.push_str(&format!(
-                "({})",
-                ordered
-                    .iter()
-                    .map(|x| regex::escape(x))
-                    .collect::<Vec<_>>()
-                    .join("|")
-            ));
-            names.push((key, labels));
-            last = m.end();
-        }
-        expr.push_str(&regex::escape(&pattern[last..]));
-        expr.push('$');
-        let regex = Regex::new(&expr).map_err(|e| e.to_string())?;
-        let Some(c) = regex.captures(&text) else {
+        let compiled = rule.compiled(kind)?;
+        let Some(c) = compiled.regex.captures(&text) else {
             continue;
         };
         let mut levels = BTreeMap::new();
         let mut invalid = false;
-        for (i, (name, labels)) in names.iter().enumerate() {
+        for (i, (name, labels)) in compiled.names.iter().enumerate() {
             let n = level(cap(&c, i + 1), labels);
             if levels.insert(*name, n).is_some_and(|old| old != n) {
                 invalid = true;
@@ -684,7 +729,7 @@ fn custom(kind: Kind, description: &str, rules: &[Rule]) -> Result<Option<Value>
         let row: Vec<_> = fields
             .iter()
             .map(|f| {
-                let mut v = rule.values.get(*f).cloned().unwrap_or_default();
+                let mut v = rule.rule.values.get(*f).cloned().unwrap_or_default();
                 for name in ["power", "power2", "probability"] {
                     v = v.replace(
                         &format!("{{{name}}}"),
@@ -721,11 +766,17 @@ pub fn analyze_batch(kind: Kind, rows: &[Vec<String>], schema: &Value) -> Result
         .collect()
 }
 
-fn validated_rules(kind: Kind, schema: &Value) -> Result<Vec<Rule>> {
+fn validated_rules(kind: Kind, schema: &Value) -> Result<Vec<PreparedRule>> {
     let rules: Vec<Rule> =
         serde_json::from_value(schema.get("dictionary_rules").cloned().unwrap_or(json!([])))
             .map_err(|e| e.to_string())?;
-    crate::effect_dictionary::validate_rules(kind, &rules)
+    Ok(crate::effect_dictionary::validate_rules(kind, &rules)?
+        .into_iter()
+        .map(|rule| PreparedRule {
+            rule,
+            compiled: OnceCell::new(),
+        })
+        .collect())
 }
 
 fn analyze_with_rules(
@@ -733,7 +784,7 @@ fn analyze_with_rules(
     description: &str,
     row: &[String],
     schema: &Value,
-    rules: &[Rule],
+    rules: &[PreparedRule],
 ) -> Result<Value> {
     if description.len() > MAX_DESCRIPTION || row.len() != kind.columns().len() {
         return Err("説明文長またはCSV列数不正".into());
