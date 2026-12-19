@@ -66,7 +66,7 @@ impl SceneEditor {
                 self.visuals.animations.remove(reference);
                 self.visuals.assets.insert(
                     reference.clone(),
-                    resources::missing_visual(ui.ctx(), prepared, reference),
+                    placeholder::missing_visual(ui.ctx(), prepared, reference),
                 );
             }
         }

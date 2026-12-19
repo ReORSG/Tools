@@ -19,7 +19,9 @@ cargo run --locked --manifest-path desktop/Cargo.toml
 - 編成はグリッドのクリックで配置を追加し、ドラッグで移動します。ガチャは候補数・固定確率・候補ごとの確率を表示します。モーションは共通Tickタイムラインから選択・再生・編集します。
 
 - `desktop/src/scene_view/`：素材の登録、レイヤー選択、位置・倍率・回転・UV・スライス編集、スクロールグループ、トグル設定、入力プレビュー。
-- `desktop/src/scene_view/audio.rs`：Rustの音声取得・デコードとrodioによるOS音声出力。BGMのループ、SEの同時再生、音量調整、停止に対応します。HCAの変換には利用者の許可と外部デコーダーが必要です。
+  - commands は選択・複製・貼り付けとショートカット、canvas は座標変換とドラッグ操作を扱います。
+  - properties は素材と各種プロパティの編集、rendering は描画資源と再生時刻、preview は入力判定・遷移・重ね合わせと音声を扱います。
+- `desktop/src/scene_view/preview/audio.rs`：Rustの音声取得・デコードとrodioによるOS音声出力。BGMのループ、SEの同時再生、音量調整、停止に対応します。HCAの変換には利用者の許可と外部デコーダーが必要です。
 - `desktop/src/scenes/scene.rs` と `desktop/src/asset_views/animation_view.rs`：画像・plist・フォント・アニメーションを解決し、SceneLogic のフレーム計画を描画します。特殊なBlendは `platform/src/render/gpu.rs` のGPU描画を使用します。
 - `desktop/src/master.rs`、`desktop/src/editors/master_view.rs`、`desktop/src/editors/effects_view.rs`：各Master CSVと効果辞書の編集・参照検証。
 - `desktop/src/quests/`、`desktop/src/editors/formation_view.rs`、`desktop/src/editors/gacha.rs`、`desktop/src/motion/`：Questの編集・再採番・一括生成、編成、ガチャ、Quest遷移辞書、モーション編集。

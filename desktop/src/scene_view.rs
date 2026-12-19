@@ -1,39 +1,21 @@
-mod actions;
-mod activation;
-mod audio;
-mod background_editor;
-mod camera;
-mod clipboard;
-mod conversion;
-mod creation;
-mod details;
-mod event_editor;
-mod gestures;
-mod layers;
+mod canvas;
+mod commands;
+mod preview;
+mod properties;
+mod rendering;
 mod session;
 mod toolbar;
-mod visuals;
 mod workspace;
 
-mod groups;
-mod handles;
-mod import_scene;
-mod inspector;
-mod material_picker;
-mod navigation;
-mod overlays;
-mod playback;
-mod resources;
-mod scroll;
-mod shortcuts;
-mod source_editor;
 #[cfg(test)]
 mod tests;
-mod text_editor;
-mod transition_editor;
-mod uv_editor;
-mod window_editor;
+use canvas::{gestures, scroll};
+use commands::{actions, creation, groups, import_scene, layers, shortcuts};
 use eframe::egui;
+use preview::{activation, audio, overlays};
+use properties::material_picker;
+use rendering::{placeholder, playback, resources, visuals};
+
 use scene_logic::{
     document::{FrameAsset, FrameLabel, FrameState, SceneDocument},
     drawing::Surface,
@@ -46,6 +28,11 @@ use tools_desktop::{
     Document,
     scene::{self, AssetImage},
 };
+
+struct Draft {
+    value: Value,
+    changed: bool,
+}
 
 type LabelTexture = (FrameLabel, egui::TextureHandle, scene::Pixels);
 fn kind_label(kind: scene_logic::edit::Kind) -> &'static str {
@@ -643,7 +630,7 @@ impl SceneEditor {
             && !self.preview
             && !response.context_menu_opened()
             && layer_menu.is_none();
-        let mut draft = details::Draft { value, changed };
+        let mut draft = Draft { value, changed };
         let mut actions = actions::Actions {
             editor: &mut self.editing,
             scene: &scene,
