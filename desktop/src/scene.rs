@@ -72,16 +72,76 @@ pub fn encode_scene(root: &Path, text: &str) -> Result<String, String> {
 
 // Keep decoded pixels shared across scene changes, with a bounded LRU cache.
 const IMAGE_CACHE_BYTES: usize = 128 * 1024 * 1024;
-struct CachedImage {
+type Revision = (u64, SystemTime);
+
+struct CacheEntry<T> {
     path: PathBuf,
-    revision: (u64, SystemTime),
-    pixels: Pixels,
+    revision: Revision,
+    value: T,
+    bytes: u64,
 }
-static IMAGE_CACHE: Mutex<VecDeque<CachedImage>> = Mutex::new(VecDeque::new());
+
+struct ResourceCache<T> {
+    entries: VecDeque<CacheEntry<T>>,
+    bytes: u64,
+    byte_limit: u64,
+    entry_limit: usize,
+}
+
+impl<T: Clone> ResourceCache<T> {
+    const fn new(byte_limit: u64, entry_limit: usize) -> Self {
+        Self {
+            entries: VecDeque::new(),
+            bytes: 0,
+            byte_limit,
+            entry_limit,
+        }
+    }
+
+    fn clear(&mut self) {
+        self.entries.clear();
+        self.bytes = 0;
+    }
+
+    fn get(&mut self, path: &Path, revision: Revision) -> Option<T> {
+        let index = self.entries.iter().position(|entry| entry.path == path)?;
+        let entry = self.entries.remove(index)?;
+        if entry.revision != revision {
+            self.bytes -= entry.bytes;
+            return None;
+        }
+        let value = entry.value.clone();
+        self.entries.push_back(entry);
+        Some(value)
+    }
+
+    fn insert(&mut self, path: PathBuf, revision: Revision, value: T, bytes: u64) {
+        if bytes >= self.byte_limit {
+            return;
+        }
+        while self.bytes + bytes > self.byte_limit || self.entries.len() >= self.entry_limit {
+            let evicted = self
+                .entries
+                .pop_front()
+                .expect("nonempty cache exceeds its limit");
+            self.bytes -= evicted.bytes;
+        }
+        self.entries.push_back(CacheEntry {
+            path,
+            revision,
+            value,
+            bytes,
+        });
+        self.bytes += bytes;
+    }
+}
+
+static IMAGE_CACHE: Mutex<ResourceCache<Pixels>> =
+    Mutex::new(ResourceCache::new(IMAGE_CACHE_BYTES as u64, usize::MAX));
 
 pub fn clear_image_cache() {
     IMAGE_CACHE.lock().unwrap().clear();
-    ATLAS_CACHE.with_borrow_mut(VecDeque::clear);
+    ATLAS_CACHE.with_borrow_mut(ResourceCache::clear);
 }
 
 fn file_image(root: &Path, relative: &str) -> Result<Pixels, String> {
@@ -103,32 +163,11 @@ fn cached_image(
         metadata.modified().map_err(|e| e.to_string())?,
     );
     let mut cache = IMAGE_CACHE.lock().unwrap();
-    if let Some(index) = cache.iter().position(|entry| entry.path == path) {
-        let entry = cache.remove(index).unwrap();
-        if entry.revision == revision {
-            let pixels = entry.pixels.clone();
-            cache.push_back(entry);
-            return Ok(pixels);
-        }
+    if let Some(pixels) = cache.get(&path, revision) {
+        return Ok(pixels);
     }
     let pixels = load()?;
-    let bytes = pixels.rgba.len();
-    if bytes < IMAGE_CACHE_BYTES {
-        while cache
-            .iter()
-            .map(|entry| entry.pixels.rgba.len())
-            .sum::<usize>()
-            + bytes
-            > IMAGE_CACHE_BYTES
-        {
-            cache.pop_front();
-        }
-        cache.push_back(CachedImage {
-            path,
-            revision,
-            pixels: pixels.clone(),
-        });
-    }
+    cache.insert(path, revision, pixels.clone(), pixels.rgba.len() as u64);
     Ok(pixels)
 }
 
@@ -147,9 +186,10 @@ struct ParsedAtlas {
     frames: Option<BTreeMap<String, scene_logic::atlas::FrameGeometry>>,
 }
 
-type AtlasEntry = (PathBuf, (u64, SystemTime), Rc<ParsedAtlas>);
+const ATLAS_CACHE_BYTES: u64 = 32 * 1024 * 1024;
 thread_local! {
-    static ATLAS_CACHE: RefCell<VecDeque<AtlasEntry>> = const { RefCell::new(VecDeque::new()) };
+    static ATLAS_CACHE: RefCell<ResourceCache<Rc<ParsedAtlas>>> =
+        const { RefCell::new(ResourceCache::new(ATLAS_CACHE_BYTES, 32)) };
 }
 
 fn parsed_atlas(root: &Path, relative: &str) -> Result<Rc<ParsedAtlas>, String> {
@@ -161,13 +201,8 @@ fn parsed_atlas(root: &Path, relative: &str) -> Result<Rc<ParsedAtlas>, String> 
         metadata.modified().map_err(|e| e.to_string())?,
     );
     ATLAS_CACHE.with_borrow_mut(|cache| {
-        if let Some(index) = cache.iter().position(|entry| entry.0 == path) {
-            let entry = cache.remove(index).unwrap();
-            if entry.1 == revision {
-                let atlas = entry.2.clone();
-                cache.push_back(entry);
-                return Ok(atlas);
-            }
+        if let Some(atlas) = cache.get(&path, revision) {
+            return Ok(atlas);
         }
         let raw = asset_bytes(root, relative)?;
         let plist = crate::plist::parse(&raw).map_err(|e| format!("{file}: {e}"))?;
@@ -184,15 +219,7 @@ fn parsed_atlas(root: &Path, relative: &str) -> Result<Rc<ParsedAtlas>, String> 
             }
         };
         let atlas = Rc::new(ParsedAtlas { plist, frames });
-        const ATLAS_CACHE_BYTES: u64 = 32 * 1024 * 1024;
-        if revision.0 < ATLAS_CACHE_BYTES {
-            while cache.iter().map(|entry| entry.1.0).sum::<u64>() + revision.0 > ATLAS_CACHE_BYTES
-                || cache.len() >= 32
-            {
-                cache.pop_front();
-            }
-            cache.push_back((path, revision, atlas.clone()));
-        }
+        cache.insert(path, revision, atlas.clone(), revision.0);
         Ok(atlas)
     })
 }
