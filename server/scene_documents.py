@@ -18,16 +18,17 @@ from . import scene_logic
 from .storage import MAX_READ, StorageError, atomic_write, read_bytes, safe_relative, sha256
 
 SCENE_NAME_MAX_LENGTH = 120
-SCENE_KEY = re.compile(rf"[a-z][a-z0-9_]{{0,{SCENE_NAME_MAX_LENGTH - 1}}}\Z")
-SCENE_NAME_FORMAT = f'半角小文字英字で始まる英小文字・数字・_（1～{SCENE_NAME_MAX_LENGTH}文字、scene_indexは予約名）'
+SCENE_KEY = re.compile(r"(?:[a-z0-9_]+/)*[a-z][a-z0-9_]*\Z")
+SCENE_NAME_FORMAT = f'scene配下の相対パス（拡張子なし、1～{SCENE_NAME_MAX_LENGTH}文字、scene_indexは予約名）'
 WINDOWS_RESERVED = re.compile(r"^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)", re.I)
 SCENE_FOLDER = 'out/scene'
 
 
 def valid_scene_name(name: object) -> bool:
-    return (isinstance(name, str) and SCENE_KEY.fullmatch(name) is not None
-            and name != 'scene_index'
-            and not WINDOWS_RESERVED.match(name))
+    return (isinstance(name, str) and len(name) <= SCENE_NAME_MAX_LENGTH
+            and SCENE_KEY.fullmatch(name) is not None
+            and name.rsplit('/', 1)[-1] != 'scene_index'
+            and not any(WINDOWS_RESERVED.match(part) for part in name.split('/')))
 
 
 def scene_path(name: object) -> str:
@@ -38,13 +39,13 @@ def scene_path(name: object) -> str:
 
 def _assert_unique_target(folder: Path, target: Path, original: Path) -> None:
     """Check the new name and the resulting saved Scene IDs."""
-    names = [target.stem]
-    for candidate in sorted(folder.iterdir()):
-        if candidate.name.casefold() == target.name.casefold() and candidate != original:
+    names = [target.relative_to(folder).with_suffix('').as_posix()]
+    for candidate in sorted(folder.rglob('*.json')):
+        if candidate.relative_to(folder).as_posix().casefold() == target.relative_to(folder).as_posix().casefold() and candidate != original:
             raise StorageError('同名のシーンファイルが既に存在します。別のシーン名を指定してください。')
-        if (candidate != original and candidate.suffix == '.json'
-                and valid_scene_name(candidate.stem) and candidate.is_file()):
-            names.append(candidate.stem)
+        name = candidate.relative_to(folder).with_suffix('').as_posix()
+        if candidate != original and valid_scene_name(name) and candidate.is_file():
+            names.append(name)
     try:
         scene_logic.call('validate-scene-ids', [
             (name, list(scene_name_digest(name.encode('utf-8')).digest())) for name in names
@@ -61,7 +62,7 @@ def save_scene_document(root: Path, original_relative: str, document: dict, *,
     original = safe_relative(root, original_relative)
     if original.parent != target.parent or original.suffix.lower() != '.json':
         raise StorageError('シーンの保存先が不正です。')
-    _assert_unique_target(target.parent, target, original)
+    _assert_unique_target(safe_relative(root, SCENE_FOLDER), target, original)
     validate_output_fields(document)
     _validate_overlays(root, original, target, document)
     background = document['assets']['background'].get('main')
@@ -138,13 +139,16 @@ def validate_output_fields(document: dict) -> None:
 
 def _validate_overlays(root: Path, original: Path, target: Path, document: dict) -> None:
     if original != target and original.is_file():
-        for candidate in original.parent.iterdir():
-            if candidate == original or candidate.suffix != '.json' or not valid_scene_name(candidate.stem):
+        folder = safe_relative(root, SCENE_FOLDER)
+        original_name = original.relative_to(folder).with_suffix('').as_posix()
+        for candidate in folder.rglob('*.json'):
+            name = candidate.relative_to(folder).with_suffix('').as_posix()
+            if candidate == original or not valid_scene_name(name):
                 continue
-            raw = read_bytes(root, f'{SCENE_FOLDER}/{candidate.name}')
+            raw = read_bytes(root, scene_path(name))
             value = json.loads(raw)
-            if isinstance(value, dict) and isinstance(value.get('overlays'), list) and original.stem in value['overlays']:
-                raise StorageError(f'{candidate.stem} -> {original.stem}: rename would leave an unresolved overlay Scene')
+            if isinstance(value, dict) and isinstance(value.get('overlays'), list) and original_name in value['overlays']:
+                raise StorageError(f'{name} -> {original_name}: rename would leave an unresolved overlay Scene')
     if 'overlays' not in document:
         return
     scenes: dict[str, str] = {}
