@@ -4,79 +4,58 @@ use std::path::Path;
 use tools_platform::{path, read};
 impl Editor {
     pub fn files(self, root: &Path) -> Result<Vec<String>, String> {
-        if self == Self::Scene {
-            return scene_catalog::files(root);
-        }
-        if self == Self::Atlas {
-            let folder = path::resolve(root, "assets", false).map_err(|e| e.to_string())?;
-            if !folder.exists() {
-                return Ok(Vec::new());
-            }
-            return read::list(
-                &folder,
-                &[".plist".into(), ".exportjson".into()],
-                250_000,
-                0,
-            )
-            .map(|files| {
-                files
-                    .iter()
-                    .filter_map(|file| file["path"].as_str())
-                    .map(|file| format!("assets/{file}"))
-                    .collect()
-            })
-            .map_err(|e| e.to_string());
-        }
-        if self == Self::Dictionary {
-            return Ok(Vec::new());
-        }
-        if self == Self::Gacha {
-            let mut files = Vec::new();
-            for folder in ["out/gacha", "assets/gacha"] {
-                let directory = path::resolve(root, folder, false).map_err(|e| e.to_string())?;
-                if directory.is_dir() {
-                    for entry in read::list(&directory, &[".json".into()], 20_000, 0)
-                        .map_err(|e| e.to_string())?
-                    {
-                        if let Some(name) = entry["path"].as_str() {
-                            let file = format!("{folder}/{name}");
-                            if self.accepts(&file) {
-                                files.push(file);
-                            }
-                        }
+        match self {
+            Self::Scene => scene_catalog::files(root),
+            Self::Dictionary => Ok(Vec::new()),
+            Self::Atlas => atlas_files(root),
+            Self::Gacha => {
+                let mut files = Vec::new();
+                for folder in ["out/gacha", "assets/gacha"] {
+                    let directory =
+                        path::resolve(root, folder, false).map_err(|e| e.to_string())?;
+                    if directory.is_dir() {
+                        self.collect_files(&directory, folder, ".json", &mut files)?;
                     }
                 }
+                Ok(files)
             }
-            return Ok(files);
+            Self::Character | Self::Skill | Self::Ability | Self::Tactics | Self::OfflineItem => {
+                master::files(root, self)
+            }
+            Self::Quest => self.list_folder(root, "out/quest", ".json"),
+            Self::Formation => self.list_folder(root, "out/data/formation", ".csv"),
+            Self::QuestRoutes => self.list_folder(root, "out/data/quest", ".json"),
+            Self::Motion => self.list_folder(root, "out", ".json"),
         }
-        if master::name(self).is_some() {
-            return master::files(root, self);
-        }
-        let folder = match self {
-            Self::Scene => "out/scene",
-            Self::Quest => "out/quest",
-            Self::Formation => "out/data/formation",
-            Self::Gacha => "assets/gacha",
-            Self::QuestRoutes => "out/data/quest",
-            Self::Motion => "out",
-            _ => unreachable!(),
-        };
+    }
+
+    fn list_folder(self, root: &Path, folder: &str, suffix: &str) -> Result<Vec<String>, String> {
         let directory = path::resolve(root, folder, false).map_err(|e| e.to_string())?;
-        if !directory.exists() {
-            return Ok(Vec::new());
+        let mut files = Vec::new();
+        if directory.exists() {
+            self.collect_files(&directory, folder, suffix, &mut files)?;
         }
-        let suffix = match self {
-            Self::Scene | Self::Quest | Self::Gacha | Self::QuestRoutes | Self::Motion => ".json",
-            _ => ".csv",
-        };
-        let files =
-            read::list(&directory, &[suffix.into()], 20_000, 0).map_err(|e| e.to_string())?;
-        Ok(files
-            .iter()
-            .filter_map(|v| v["path"].as_str())
-            .map(|name| format!("{folder}/{name}"))
-            .filter(|name| self.accepts(name))
-            .collect())
+        Ok(files)
+    }
+
+    fn collect_files(
+        self,
+        directory: &Path,
+        folder: &str,
+        suffix: &str,
+        files: &mut Vec<String>,
+    ) -> Result<(), String> {
+        const DOCUMENT_LIMIT: usize = 20_000;
+        let entries = read::list(directory, &[suffix.into()], DOCUMENT_LIMIT, 0)
+            .map_err(|e| e.to_string())?;
+        files.extend(
+            entries
+                .iter()
+                .filter_map(|entry| entry["path"].as_str())
+                .map(|name| format!("{folder}/{name}"))
+                .filter(|file| self.accepts(file)),
+        );
+        Ok(())
     }
 
     pub(super) fn accepts(self, file: &str) -> bool {
@@ -108,4 +87,26 @@ impl Editor {
             }),
         }
     }
+}
+
+fn atlas_files(root: &Path) -> Result<Vec<String>, String> {
+    const ATLAS_LIMIT: usize = 250_000;
+    let folder = path::resolve(root, "assets", false).map_err(|e| e.to_string())?;
+    if !folder.exists() {
+        return Ok(Vec::new());
+    }
+    read::list(
+        &folder,
+        &[".plist".into(), ".exportjson".into()],
+        ATLAS_LIMIT,
+        0,
+    )
+    .map(|files| {
+        files
+            .iter()
+            .filter_map(|file| file["path"].as_str())
+            .map(|file| format!("assets/{file}"))
+            .collect()
+    })
+    .map_err(|e| e.to_string())
 }
