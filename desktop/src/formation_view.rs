@@ -7,21 +7,32 @@ pub struct FormationEditor {
     selected: usize,
     source: Option<u8>,
     search: String,
+    copied_effect: Option<serde_json::Value>,
+    draft: Option<(std::path::PathBuf, String, String, serde_json::Value)>,
 }
 
 impl FormationEditor {
     pub fn show(&mut self, ui: &mut egui::Ui, document: &mut Document, status: &mut String) {
-        let formations = match formation::editor_import_draft(&document.text) {
-            Ok(rows) => rows,
-            Err(error) => {
-                ui.label(error);
-                return;
+        let key = (
+            document.root().to_owned(),
+            document.file.clone(),
+            document.text.clone(),
+        );
+        let mut rows = match self.draft.take() {
+            Some((root, file, text, rows)) if (&root, &file, &text) == (&key.0, &key.1, &key.2) => {
+                rows
             }
+            _ => match formation::editor_import_draft(&document.text)
+                .and_then(|rows| serde_json::to_value(rows).map_err(|error| error.to_string()))
+            {
+                Ok(rows) => rows,
+                Err(error) => {
+                    ui.label(error);
+                    return;
+                }
+            },
         };
-        self.selected = self.selected.min(formations.len() - 1);
-        let Ok(mut rows) = serde_json::to_value(&formations) else {
-            return;
-        };
+        self.selected = self.selected.min(rows.as_array().unwrap().len() - 1);
         let (rect, _) = ui.allocate_exact_size(ui.available_size(), egui::Sense::hover());
         let list_width = (rect.width() * 0.24).max(160.0).min(rect.width() * 0.40);
         let left_rect = egui::Rect::from_min_size(rect.min, egui::vec2(list_width, rect.height()));
@@ -41,22 +52,35 @@ impl FormationEditor {
                 .layout(egui::Layout::top_down(egui::Align::Min)),
         );
         right.set_clip_rect(right_rect.intersect(ui.clip_rect()));
-        let mut changed = self.list(&mut left, &mut rows);
+        let mut changed = self.list(&mut left, &mut rows, status);
         changed |= egui::ScrollArea::vertical()
             .id_salt("formation-detail-scroll")
             .show(&mut right, |ui| self.detail(ui, &mut rows, status))
             .inner;
         if changed {
-            apply_rows(document, rows, self.selected, status);
+            apply_rows(document, rows.clone(), self.selected, status);
         }
+        self.draft = Some((
+            document.root().to_owned(),
+            document.file.clone(),
+            document.text.clone(),
+            rows,
+        ));
     }
 
-    fn list(&mut self, ui: &mut egui::Ui, rows: &mut serde_json::Value) -> bool {
+    fn list(
+        &mut self,
+        ui: &mut egui::Ui,
+        rows: &mut serde_json::Value,
+        status: &mut String,
+    ) -> bool {
         let formations = rows.as_array_mut().unwrap();
         let mut changed = false;
         ui.strong(format!("編成一覧 {}件", formations.len()));
+        let new_shortcut = !ui.ctx().wants_keyboard_input()
+            && ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::N));
         ui.horizontal_wrapped(|ui| {
-            if ui.button("新規").clicked(){let id=formations.len()+1;formations.push(serde_json::json!({"id":id,"name":format!("フォーメーション {id}"),"description":"","positions":[]}));self.selected=id-1;self.source=None;self.search.clear();changed=true;}
+            if ui.button("新規").clicked() || new_shortcut {let id=formations.len()+1;formations.push(serde_json::json!({"id":id,"name":format!("フォーメーション {id}"),"description":"","positions":[]}));self.selected=id-1;self.source=None;self.search.clear();changed=true;}
             if ui.button("複製").clicked(){let mut copy=formations[self.selected].clone();let name=copy["name"].as_str().unwrap_or_default();let suffix=" のコピー";let mut prefix=String::new();for ch in name.chars(){if prefix.encode_utf16().count()+ch.len_utf16()+suffix.encode_utf16().count()>20{break;}prefix.push(ch);}copy["name"]=serde_json::json!(format!("{prefix}{suffix}"));copy["id"]=serde_json::json!(formations.len()+1);formations.push(copy);self.selected=formations.len()-1;self.source=None;changed=true;}
             if ui.add_enabled(formations.len()>1,egui::Button::new("削除")).clicked()&&rfd::MessageDialog::new().set_title("編成削除").set_description("選択中の編成を削除しますか？").set_buttons(rfd::MessageButtons::YesNo).show()==rfd::MessageDialogResult::Yes{formations.remove(self.selected);self.selected=self.selected.min(formations.len()-1);self.source=None;changed=true;}
         });
@@ -79,6 +103,49 @@ impl FormationEditor {
                 }
             }
         });
+        ui.horizontal_wrapped(|ui| {
+            ui.menu_button("CSV取込", |ui| {
+                for (label, append) in [("追加", true), ("置き換え", false)] {
+                    if ui.button(label).clicked() {
+                        ui.close_menu();
+                        if let Some(file) = rfd::FileDialog::new()
+                            .add_filter("CSV", &["csv"])
+                            .pick_file()
+                        {
+                            match read_formations(&file) {
+                                Ok(imported) => {
+                                    if !append {
+                                        formations.clear();
+                                    }
+                                    self.selected = formations.len();
+                                    formations.extend(imported);
+                                    self.source = None;
+                                    self.search.clear();
+                                    changed = true;
+                                }
+                                Err(error) => *status = error,
+                            }
+                        }
+                    }
+                }
+            });
+            if ui.button("CSVをコピー").clicked() {
+                let result = serde_json::from_value::<Vec<formation::EditorFormation>>(
+                    serde_json::json!(formations),
+                )
+                .map_err(|error| error.to_string())
+                .and_then(|rows| formation::editor_renumber(rows, None))
+                .and_then(|result| {
+                    serde_json::from_value(result["formations"].clone())
+                        .map_err(|error| error.to_string())
+                })
+                .and_then(|rows| formation::editor_csv(rows, false));
+                match result {
+                    Ok(csv) => ui.ctx().copy_text(csv),
+                    Err(error) => *status = error,
+                }
+            }
+        });
         ui.add(
             egui::TextEdit::singleline(&mut self.search)
                 .hint_text("編成名を検索")
@@ -88,36 +155,53 @@ impl FormationEditor {
         let filtered = formations
             .iter()
             .enumerate()
-            .filter(|(_, row)| {
+            .filter(|(index, row)| {
                 row["name"]
                     .as_str()
                     .unwrap_or_default()
                     .to_lowercase()
                     .contains(&query)
+                    || (index + 1).to_string().contains(&query)
             })
             .collect::<Vec<_>>();
-        egui::ScrollArea::vertical().show_rows(ui, 42.0, filtered.len(), |ui, range| {
+        let mut reorder = None;
+        egui::ScrollArea::vertical().show_rows(ui, 54.0, filtered.len(), |ui, range| {
             for &(index, row) in &filtered[range] {
                 let label = format!(
-                    "{}  {}\n{} / 5マス",
+                    "{} {}\n{}",
                     index + 1,
                     row["name"].as_str().unwrap_or_default(),
-                    row["positions"].as_array().map_or(0, Vec::len)
+                    mini_board(row)
                 );
-                if ui
-                    .add_sized(
-                        [ui.available_width(), 42.0],
-                        egui::Button::new(label)
-                            .selected(self.selected == index)
-                            .wrap_mode(egui::TextWrapMode::Truncate),
-                    )
-                    .clicked()
+                let response = ui.add_sized(
+                    [ui.available_width(), 54.0],
+                    egui::Button::new(label)
+                        .selected(self.selected == index)
+                        .sense(egui::Sense::click_and_drag())
+                        .wrap_mode(egui::TextWrapMode::Truncate),
+                );
+                response.dnd_set_drag_payload(index);
+                if let Some(source) = response.dnd_release_payload::<usize>()
+                    && *source != index
                 {
+                    reorder = Some((*source, index));
+                }
+                if response.clicked() {
                     self.selected = index;
-                    self.source = None;
+                    self.source = row["positions"]
+                        .as_array()
+                        .and_then(|positions| positions.first())
+                        .and_then(|position| position["grid"].as_u64())
+                        .map(|grid| grid as u8);
                 }
             }
         });
+        if let Some((source, target)) = reorder {
+            let moved = formations.remove(source);
+            formations.insert(target, moved);
+            self.selected = target;
+            changed = true;
+        }
         changed
     }
 
@@ -129,17 +213,22 @@ impl FormationEditor {
     ) -> bool {
         let row = &mut rows[self.selected];
         let mut changed = false;
-        ui.heading(format!("編成 {}", self.selected + 1));
+        ui.strong(format!("編成 {}", self.selected + 1));
         egui::Grid::new("formation-metadata").show(ui, |ui| {
             for (key, label, limit) in [("name", "名前", 20), ("description", "説明", 256)] {
                 let mut text = row[key].as_str().unwrap_or_default().to_owned();
                 ui.label(label);
                 let response = if key == "name" {
-                    ui.add(egui::TextEdit::singleline(&mut text).desired_width(400.0))
+                    ui.add(
+                        egui::TextEdit::singleline(&mut text)
+                            .desired_width(260.0)
+                            .char_limit(limit),
+                    )
                 } else {
                     ui.add(
                         egui::TextEdit::multiline(&mut text)
-                            .desired_width(400.0)
+                            .desired_width(260.0)
+                            .char_limit(limit)
                             .desired_rows(2),
                     )
                 };
@@ -154,33 +243,44 @@ impl FormationEditor {
         ui.separator();
         let slots = row["positions"].as_array().unwrap().clone();
         let count = slots.len();
-        if self.source.is_some_and(|grid| {
+        if self.source.is_none_or(|grid| {
             !slots
                 .iter()
                 .any(|position| position["grid"].as_u64() == Some(u64::from(grid)))
         }) {
-            self.source = None;
+            self.source = slots
+                .first()
+                .and_then(|position| position["grid"].as_u64())
+                .map(|grid| grid as u8);
         }
         let mut add = None;
         let mut movement = None;
-        ui.horizontal_top(|ui| {
-            ui.vertical(|ui| {
+        let mut remove = self.source.is_some()
+            && !ui.ctx().wants_keyboard_input()
+            && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Delete));
+        ui.columns(2, |panels| {
+            panels[0].vertical(|ui| {
                 ui.strong(format!("配置 {count} / 5"));
-                let size = (ui.available_width() * 0.48 / 3.0).clamp(55.0, 110.0);
+                let size = ((ui.available_width() - 16.0) / 3.0).clamp(35.0, 100.0);
                 egui::Grid::new("formation-board").show(ui, |ui| {
                     for row in [[9, 8, 7], [6, 5, 4], [3, 2, 1]] {
                         for grid in row {
-                            let occupied = slots
-                                .iter()
-                                .any(|position| position["grid"].as_u64() == Some(u64::from(grid)));
+                            let position = slots.iter().find(|position| {
+                                position["grid"].as_u64() == Some(u64::from(grid))
+                            });
+                            let occupied = position.is_some();
+                            let summary =
+                                position.map_or_else(|| "空き".to_owned(), effect_summary);
                             let response = ui.add_sized(
                                 [size, size],
-                                egui::Button::new(format!(
-                                    "{grid}\n{}",
-                                    if occupied { "配置済み" } else { "空き" }
-                                ))
-                                .selected(self.source == Some(grid))
-                                .sense(egui::Sense::click_and_drag()),
+                                egui::Button::new(format!("{grid}\n{summary}"))
+                                    .selected(self.source == Some(grid))
+                                    .fill(if occupied {
+                                        ui.visuals().selection.bg_fill.gamma_multiply(0.7)
+                                    } else {
+                                        ui.visuals().widgets.inactive.bg_fill
+                                    })
+                                    .sense(egui::Sense::click_and_drag()),
                             );
                             if occupied {
                                 response.dnd_set_drag_payload(grid);
@@ -199,14 +299,28 @@ impl FormationEditor {
                                     *status = "配置できるのは5マスまでです。".into();
                                 }
                             }
+                            if occupied {
+                                response.context_menu(|ui| {
+                                    if ui.button("配置解除").clicked() {
+                                        self.source = Some(grid);
+                                        remove = true;
+                                        ui.close_menu();
+                                    }
+                                });
+                            }
                         }
                         ui.end_row();
                     }
                 });
-                ui.label("空きマスをクリックして追加・配置済みマスをドラッグして移動");
+                ui.horizontal_wrapped(|ui| {
+                    for position in &slots {
+                        let grid = position["grid"].as_u64().unwrap_or_default() as u8;
+                        ui.selectable_value(&mut self.source, Some(grid), format!("マス {grid}"));
+                    }
+                });
+                ui.label("クリックで追加・ドラッグで移動／交換");
             });
-            ui.separator();
-            ui.vertical(|ui| {
+            panels[1].vertical(|ui| {
                 ui.strong("配置効果");
                 if let Some(source) = self.source {
                     if let Some(position) = row["positions"].as_array_mut().and_then(|positions| {
@@ -215,7 +329,53 @@ impl FormationEditor {
                             .find(|position| position["grid"].as_u64() == Some(u64::from(source)))
                     }) {
                         ui.label(format!("選択中のマス {source}"));
+                        let mut target = source;
+                        egui::ComboBox::from_id_salt("formation-position-destination")
+                            .selected_text(format!("マス {source}"))
+                            .show_ui(ui, |ui| {
+                                for grid in 1..=9 {
+                                    ui.selectable_value(&mut target, grid, format!("マス {grid}"));
+                                }
+                            });
+                        if target != source {
+                            movement = Some((source, target));
+                        }
                         changed |= effect_fields(ui, position, source);
+                        if let Ok(effect) =
+                            serde_json::from_value::<formation::EditorEffect>(position.clone())
+                            && let Ok(code) = effect.encode()
+                        {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.monospace(&code);
+                                if ui.button("コードをコピー").clicked() {
+                                    ui.ctx().copy_text(code);
+                                }
+                            });
+                        }
+                        ui.horizontal_wrapped(|ui| {
+                            if ui.button("効果をコピー").clicked() {
+                                self.copied_effect = Some(position.clone());
+                            }
+                            if ui
+                                .add_enabled(
+                                    self.copied_effect.is_some(),
+                                    egui::Button::new("貼り付け"),
+                                )
+                                .clicked()
+                                && let Some(effect) = &self.copied_effect
+                            {
+                                *position = effect.clone();
+                                position["grid"] = serde_json::json!(source);
+                                changed = true;
+                            }
+                            if ui.button("効果なし").clicked() {
+                                *position = default_position(source);
+                                changed = true;
+                            }
+                            if ui.button("配置解除").clicked() {
+                                remove = true;
+                            }
+                        });
                     }
                 } else {
                     ui.label("マスを選択すると効果を編集できます。");
@@ -244,7 +404,7 @@ impl FormationEditor {
             }
         }
         if let Some(source) = self.source
-            && ui.button("選択マスの配置解除").clicked()
+            && remove
         {
             row["positions"]
                 .as_array_mut()
@@ -256,12 +416,71 @@ impl FormationEditor {
         changed
     }
 }
+fn read_formations(file: &std::path::Path) -> Result<Vec<serde_json::Value>, String> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    std::fs::File::open(file)
+        .map_err(|error| error.to_string())?
+        .take(formation::MAX_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| error.to_string())?;
+    let text = tools_core::csv::decode(&bytes, true, formation::MAX_BYTES)?;
+    let rows = formation::editor_import(&text)?;
+    serde_json::to_value(rows)
+        .map_err(|error| error.to_string())?
+        .as_array()
+        .cloned()
+        .ok_or_else(|| "編成CSVを読み込めませんでした。".into())
+}
+fn mini_board(row: &serde_json::Value) -> String {
+    let occupied = row["positions"].as_array().unwrap();
+    [9, 8, 7, 6, 5, 4, 3, 2, 1]
+        .chunks(3)
+        .map(|line| {
+            line.iter()
+                .map(|grid| {
+                    if occupied
+                        .iter()
+                        .any(|position| position["grid"].as_u64() == Some(*grid))
+                    {
+                        "■"
+                    } else {
+                        "□"
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("")
+        })
+        .collect::<Vec<_>>()
+        .join(" / ")
+}
+fn effect_summary(position: &serde_json::Value) -> String {
+    let effects = [
+        ("attack_correction", "攻"),
+        ("defense_correction", "防"),
+        ("speed_correction", "速"),
+        ("skill_activation_correction", "発"),
+        ("skill_power_correction", "威"),
+    ];
+    let labels = effects
+        .into_iter()
+        .filter_map(|(key, label)| {
+            let value = position[key].as_i64().unwrap_or(0);
+            (value != 0).then(|| format!("{label}{value:+}"))
+        })
+        .collect::<Vec<_>>();
+    if labels.is_empty() {
+        "配置済み".into()
+    } else {
+        labels.join(" ")
+    }
+}
 fn default_position(grid: u8) -> serde_json::Value {
     serde_json::json!({"grid":grid,"enabled":false,"scope":"BATTLE","condition_id":0,"attack_correction":0,"defense_correction":0,"speed_correction":0,"skill_activation_correction":0,"skill_power_correction":0})
 }
 fn effect_fields(ui: &mut egui::Ui, position: &mut serde_json::Value, grid: u8) -> bool {
     let mut enabled = position["enabled"] == true;
-    let mut changed = ui.checkbox(&mut enabled, "Enable effect").changed();
+    let mut changed = ui.checkbox(&mut enabled, "補正効果を有効にする").changed();
     if changed {
         if !enabled {
             *position = default_position(grid);
@@ -274,17 +493,25 @@ fn effect_fields(ui: &mut egui::Ui, position: &mut serde_json::Value, grid: u8) 
     }
     let mut scope = position["scope"].as_str().unwrap_or("BATTLE").to_owned();
     egui::ComboBox::from_id_salt("scope")
-        .selected_text(&scope)
+        .selected_text(match scope.as_str() {
+            "CB" => "CB時のみ",
+            "BOTH" => "戦闘中・CB時",
+            _ => "戦闘中のみ",
+        })
         .show_ui(ui, |ui| {
-            for value in ["BATTLE", "CB", "BOTH"] {
+            for (value, label) in [
+                ("BATTLE", "戦闘中のみ"),
+                ("CB", "CB時のみ"),
+                ("BOTH", "戦闘中・CB時"),
+            ] {
                 changed |= ui
-                    .selectable_value(&mut scope, value.into(), value)
+                    .selectable_value(&mut scope, value.into(), label)
                     .changed();
             }
         });
     position["scope"] = serde_json::json!(scope);
     let mut condition = position["condition_id"].as_u64().unwrap_or(0) as usize;
-    let conditions = ["ALL", "SLASH", "PIERCE", "STRIKE", "RANGED"];
+    let conditions = ["全属性", "斬属性", "突属性", "打属性", "遠属性"];
     egui::ComboBox::from_id_salt("condition")
         .selected_text(conditions[condition.min(4)])
         .show_ui(ui, |ui| {
@@ -293,15 +520,15 @@ fn effect_fields(ui: &mut egui::Ui, position: &mut serde_json::Value, grid: u8) 
             }
         });
     position["condition_id"] = serde_json::json!(condition);
-    for key in [
-        "attack_correction",
-        "defense_correction",
-        "speed_correction",
-        "skill_activation_correction",
-        "skill_power_correction",
+    for (key, label) in [
+        ("attack_correction", "攻撃"),
+        ("defense_correction", "防御"),
+        ("speed_correction", "速度"),
+        ("skill_activation_correction", "スキル発動率"),
+        ("skill_power_correction", "スキル威力"),
     ] {
         ui.horizontal(|ui| {
-            ui.label(key);
+            ui.label(label);
             let mut value = position[key].as_i64().unwrap_or(0);
             if ui
                 .add(egui::DragValue::new(&mut value).range(-10..=10))

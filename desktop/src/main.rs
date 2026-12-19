@@ -154,6 +154,15 @@ impl App {
         self.generator_open = false;
         self.quest_catalog_open = false;
         self.refresh();
+        if editor == Editor::Formation {
+            self.formations = Default::default();
+            if let Some(root) = &self.root {
+                match Document::open_or_new_fixed(root, editor, "") {
+                    Ok(document) => self.document = Some(document),
+                    Err(error) => self.status = error,
+                }
+            }
+        }
     }
 }
 
