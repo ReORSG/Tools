@@ -306,7 +306,7 @@ def test_public_export_and_metadata_preserve_editing_sources(tmp_path):
             assert e['size_bytes']==len(raw) and e['sha256']==storage.sha256(raw)
         # Route mapping is a separate manifest kind, not one of the ten user dictionaries.
         from server import quest_routes
-        scene_file = put(quest_routes.SCENE_PATH, b'{"version":2,"scene":"quest_select","assets":{"ui":{"button":{"button_a":{},"button_b":{}}}}}')
+        scene_file = put(quest_routes.SCENE_PATH, b'{"version":2,"scene":"quest/quest_select","assets":{"ui":{"button":{"button_a":{},"button_b":{}}}}}')
         route_file = put(quest_routes.ROUTE_PATH, b'{"button_a":7,"button_b":7}')
         routed = public_data.collect(tmp_path, include_quests=True, include_dictionaries=True)
         route_name = 'data/quest/quest_routes.json'
@@ -315,7 +315,7 @@ def test_public_export_and_metadata_preserve_editing_sources(tmp_path):
         assert route_entry == {'path':'./assets/'+route_name,'kind':'quest_routes_json','size_bytes':len(routed[route_name]),'sha256':storage.sha256(routed[route_name])}
         assert routed['asset_dictionary_sha256.json'] == bundle['asset_dictionary_sha256.json']
         assert route_name not in public_data.collect(tmp_path)
-        assert 'scene/quest_select.json' not in routed
+        assert 'scene/quest/quest_select.json' not in routed
         route_file.write_bytes(b'{"button_a":999}')
         with pytest.raises(ValueError, match='Quest 999'):
             public_data.collect(tmp_path, include_quests=True)

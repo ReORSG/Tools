@@ -4,11 +4,11 @@ use std::path::Path;
 use tools_core::{quest, quest_routes};
 use tools_platform::read;
 pub const ROUTES: &str = "out/data/quest/quest_routes.json";
-pub const ROUTE_SCENE: &str = "out/scene/quest_select.json";
+pub const ROUTE_SCENE: &str = "out/scene/quest/quest_select.json";
 
 fn route_scene_names(raw: &[u8]) -> Result<Vec<String>, String> {
     let mut scene = tools_core::json::parse(raw, read::MAX_READ)?;
-    if scene["version"] != 2 || scene["scene"] != "quest_select" {
+    if scene["version"] != 2 || scene["scene"] != "quest/quest_select" {
         return Err("quest_selectのScene v2原本が必要です。".into());
     }
     let ui = scene["assets"]["ui"]
@@ -34,7 +34,7 @@ fn route_scene_names(raw: &[u8]) -> Result<Vec<String>, String> {
 }
 
 pub fn route_candidates(root: &Path) -> Result<Vec<String>, String> {
-    let file = crate::scene_catalog::resolve(root, "quest_select")?;
+    let file = crate::scene_catalog::resolve(root, "quest/quest_select")?;
     route_scene_names(&read::read_at(root, &file, read::MAX_READ).map_err(|e| e.to_string())?)
 }
 
@@ -57,7 +57,7 @@ pub fn route_encode(
     let entries = routes.as_object().ok_or("Invalid route table")?;
     if !entries.is_empty() {
         let (expected_file, hash) = reference.ok_or("Reload Quest Select Scene")?;
-        let file = crate::scene_catalog::resolve(root, "quest_select")?;
+        let file = crate::scene_catalog::resolve(root, "quest/quest_select")?;
         if &file != expected_file {
             return Err("Quest Select Scene moved; reopen the document".into());
         }

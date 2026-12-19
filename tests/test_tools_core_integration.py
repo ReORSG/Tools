@@ -234,7 +234,7 @@ class QuestRoutesIntegration(unittest.TestCase):
             root = Path(directory)
             scene = root / quest_routes.SCENE_PATH
             scene.parent.mkdir(parents=True)
-            scene.write_text(json.dumps({'version': 2, 'scene': 'quest_select',
+            scene.write_text(json.dumps({'version': 2, 'scene': 'quest/quest_select',
                                          'assets': {'ui': {'button': {'route': {}}}}}), encoding='utf-8')
             folder = root / 'out/quest'
             folder.mkdir(parents=True)

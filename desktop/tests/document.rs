@@ -430,10 +430,10 @@ fn native_publication_preserves_sources_and_verifies_zip() {
     assert_eq!(fs::read(&destination).unwrap(), original_zip);
     let routes = root.join("out/data/quest/quest_routes.json");
     fs::create_dir_all(routes.parent().unwrap()).unwrap();
-    fs::create_dir_all(root.join("out/scene")).unwrap();
+    fs::create_dir_all(root.join("out/scene/quest")).unwrap();
     fs::write(
-        root.join("out/scene/quest_select.json"),
-        br#"{"version":2,"scene":"quest_select","assets":{"ui":{"button":{"start":{}}}}}"#,
+        root.join("out/scene/quest/quest_select.json"),
+        br#"{"version":2,"scene":"quest/quest_select","assets":{"ui":{"button":{"start":{}}}}}"#,
     )
     .unwrap();
     fs::write(&routes, br#"{"start":1}"#).unwrap();

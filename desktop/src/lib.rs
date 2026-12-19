@@ -390,7 +390,7 @@ impl Document {
 
     fn initial_reference(root: &Path, editor: Editor) -> Result<Option<(String, String)>, String> {
         if editor == Editor::QuestRoutes
-            && let Some(file) = scene_catalog::catalogue(root, None)?.remove("quest_select")
+            && let Some(file) = scene_catalog::catalogue(root, None)?.remove("quest/quest_select")
         {
             return Ok(Some((
                 file.clone(),

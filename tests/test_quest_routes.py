@@ -16,7 +16,7 @@ def put(root, relative, raw):
 
 
 def scene(keys, toggles=None):
-    return json.dumps({'version':2, 'scene':'quest_select', 'assets':{'ui':{
+    return json.dumps({'version':2, 'scene':'quest/quest_select', 'assets':{'ui':{
         'button':{key:{} for key in keys}, 'toggle button':toggles or {}}}}, ensure_ascii=False).encode()
 
 
@@ -63,7 +63,7 @@ def test_nested_scene_candidates_and_ambiguous_key():
         {'type':'show','asset':{'group':'toggle button','name':'nested','data':{'events':[{'type':'show','asset':{'group':'button','name':'b','data':{}}}]}}}]}})
     assert routes.scene_buttons(raw)==(['a','b',escaped],['same'])
     with pytest.raises(ValueError,match='重複'):
-        routes.scene_buttons(b'{"scene":"quest_select","scene":"quest_select"}')
+        routes.scene_buttons(b'{"scene":"quest/quest_select","scene":"quest/quest_select"}')
 
 
 @pytest.mark.unit

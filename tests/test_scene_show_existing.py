@@ -23,7 +23,7 @@ def make_scene():
     left = deepcopy(toggle)
     right = deepcopy(toggle)
     right.update(default='off', px=100)
-    return {'scene': 'quest_select', 'version': 2,
+    return {'scene': 'quest/quest_select', 'version': 2,
             'assets': {'background': {}, 'bgm': {}, 'se': {}, 'animation': {},
                        'ui': {'image': {'panel': dict(source, px=10, py=20)},
                               'button': {'quest': {'state': {'idle': source, 'on push': source}}},
@@ -81,7 +81,7 @@ class TestExistingAssetEvents(unittest.TestCase):
 
     def test_native_roundtrip_preserves_normal_asset_settings(self):
         scene = make_scene()
-        path = 'out/scene/quest_select.json'
+        path = 'out/scene/quest/quest_select.json'
         scene['assets']['ui']['toggle button']['right']['events'] = [
             event('ui.image.panel'), event('ui.button.quest')]
         with TemporaryDirectory() as directory:

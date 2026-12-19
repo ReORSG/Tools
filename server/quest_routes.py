@@ -15,7 +15,7 @@ from . import scene_logic, tools_core
 from .storage import MAX_READ, StorageError, atomic_write, read_bytes, safe_relative, sha256
 
 ROUTE_PATH = 'out/data/quest/quest_routes.json'
-SCENE_PATH = 'out/scene/quest_select.json'
+SCENE_PATH = 'out/scene/quest/quest_select.json'
 MAX_ID = 2**32 - 1
 MAX_ROWS = 50_000
 MAX_BYTES = 5 * 1024 * 1024

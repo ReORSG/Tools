@@ -13,7 +13,7 @@ pub fn quest_scene_buttons(input: &str, limit: usize) -> Result<String, String> 
             }
         })?;
     if document["version"].as_u64() != Some(u64::from(CURRENT_SCENE_VERSION))
-        || document["scene"] != "quest_select"
+        || document["scene"] != "quest/quest_select"
     {
         return Err("quest_selectのScene v2原本が必要です。".into());
     }
