@@ -6,7 +6,9 @@ mod effects_view;
 mod formation_view;
 mod gpu_canvas;
 mod json_editor;
+mod list_ui;
 mod master_view;
+mod notice_history;
 mod other_views;
 mod publication_view;
 mod quest_catalog;
@@ -37,12 +39,37 @@ fn editor_title(editor: Editor) -> &'static str {
     }
 }
 
+fn editor_description(editor: Editor) -> &'static str {
+    match editor {
+        Editor::Scene => "UI配置・アニメーション・音声を編集",
+        Editor::Quest => "Wave・敵・報酬・Dropを編集",
+        Editor::Formation => "配置マスと編成効果を編集",
+        Editor::Character => "キャラクターの能力値・参照IDを編集",
+        Editor::Skill => "スキルの説明・効果を編集",
+        Editor::Ability => "Abilityの説明・効果を編集",
+        Editor::Tactics => "タクティクスの説明・効果を編集",
+        Editor::OfflineItem => "アイテムのID・名前・アイコンを編集",
+        Editor::Gacha => "レアリティ別の排出候補を編集",
+        Editor::QuestRoutes => "SceneボタンとQuestID・sidの対応を編集",
+        Editor::Motion => "モーションの時間・イベント・移動を調整",
+        Editor::Dictionary => "素材を走査しアセット辞書を生成",
+        Editor::Atlas => "plist・ExportJson・スプライトを確認",
+    }
+}
+
 struct App {
     root: Option<PathBuf>,
     editor: Editor,
     files: Vec<String>,
     document: Option<Document>,
     status: String,
+    notices: notice_history::NoticeHistory,
+    home: bool,
+    home_query: String,
+    navigation_visible: bool,
+    files_visible: bool,
+    preferences: serde_json::Value,
+    reveal_file: bool,
     waves: quest_view::WaveEditor,
     quest_catalog: quest_catalog::QuestCatalog,
     generator: quest_generator_view::Generator,
@@ -62,7 +89,9 @@ struct App {
     shortcut_help: bool,
     tool_search: bool,
     tool_query: String,
-    file_focus: Option<egui::Id>,
+    file_list: list_ui::ListState,
+    tool_list: list_ui::ListState,
+    focus_tool_search: bool,
     file_search: String,
     publication_open: bool,
     generator_open: bool,
@@ -79,6 +108,13 @@ impl App {
             files: vec![],
             document: None,
             status: String::new(),
+            notices: Default::default(),
+            home: false,
+            home_query: String::new(),
+            navigation_visible: true,
+            files_visible: true,
+            preferences: serde_json::json!({"version":1,"tool":"home","files":{}}),
+            reveal_file: false,
             waves: Default::default(),
             quest_catalog: Default::default(),
             generator: Default::default(),
@@ -98,7 +134,9 @@ impl App {
             shortcut_help: false,
             tool_search: false,
             tool_query: String::new(),
-            file_focus: None,
+            file_list: Default::default(),
+            tool_list: Default::default(),
+            focus_tool_search: false,
             file_search: String::new(),
             publication_open: false,
             generator_open: false,
@@ -120,6 +158,11 @@ impl App {
             match self.editor.files(root) {
                 Ok(files) => self.files = files,
                 Err(error) => self.status = error,
+            }
+            if self.editor == Editor::Quest
+                && let Err(error) = self.quest_catalog.reload(root)
+            {
+                self.status = error;
             }
         }
     }
@@ -154,46 +197,184 @@ impl App {
     }
 
     fn change_editor(&mut self, editor: Editor) {
-        if editor == self.editor || !self.allow_leave() {
+        if !self.home && editor == self.editor || !self.allow_leave() {
             return;
         }
+        self.remember_workspace();
+        self.home = false;
         self.editor = editor;
+        self.reset_tool();
+        self.refresh();
+        self.open_preferred_document();
+        self.files_visible =
+            !(self.document.is_some() && tools_desktop::master::name(editor).is_some());
+    }
+
+    fn reset_tool(&mut self) {
         self.effects = Default::default();
         self.draft_due = None;
         self.document = None;
         self.scene.stop_audio();
         self.file_search.clear();
-        self.file_focus = None;
+        self.file_list = Default::default();
         self.source_open = false;
         self.effects_open = false;
         self.generator_open = false;
         self.quest_catalog_open = false;
-        self.refresh();
+        self.new_name.clear();
+        self.reveal_file = false;
+    }
+
+    fn go_home(&mut self) {
+        if !self.home && self.allow_leave() {
+            self.remember_workspace();
+            self.reset_tool();
+            self.home = true;
+            self.home_query.clear();
+        }
+    }
+
+    fn open_preferred_document(&mut self) {
+        let Some(root) = &self.root else {
+            return;
+        };
+        let editor = self.editor;
         if editor == Editor::Formation {
             self.formations = Default::default();
-            if let Some(root) = &self.root {
-                match Document::open_or_new_fixed(root, editor, "") {
-                    Ok(mut document) => {
-                        match document.has_draft() {
-                            Ok(true) => match document.restore_draft() {
-                                Ok(()) => self.status = "編成の自動保存を復元しました。".into(),
-                                Err(error) => self.status = error,
-                            },
-                            Ok(false) => self.status.clear(),
+            match Document::open_or_new_fixed(root, editor, "") {
+                Ok(mut document) => {
+                    match document.has_draft() {
+                        Ok(true) => match document.restore_draft() {
+                            Ok(()) => self.status = "編成の自動保存を復元しました。".into(),
                             Err(error) => self.status = error,
-                        }
-                        self.document = Some(document);
+                        },
+                        Ok(false) => self.status.clear(),
+                        Err(error) => self.status = error,
                     }
-                    Err(error) => self.status = error,
+                    self.document = Some(document);
+                }
+                Err(error) => self.status = error,
+            }
+            return;
+        }
+        let remembered = self.preferences["files"][editor.label()]
+            .as_str()
+            .filter(|path| self.files.iter().any(|file| file == path));
+        let standard = tools_desktop::master::name(editor)
+            .and_then(|kind| tools_core::tool_catalog::default_master_path(kind).ok());
+        let preferred = remembered
+            .or_else(|| {
+                standard
+                    .as_deref()
+                    .filter(|path| self.files.iter().any(|file| file == path))
+            })
+            .or_else(|| {
+                (tools_desktop::master::name(editor).is_some() && self.files.len() == 1)
+                    .then(|| self.files[0].as_str())
+            });
+        let result = if let Some(file) = preferred {
+            Some(Document::open(root, editor, file))
+        } else {
+            match editor {
+                Editor::QuestRoutes => Some(Document::open_or_new_fixed(root, editor, "")),
+                Editor::Gacha => Some(Document::open_or_new_fixed(root, editor, "rare")),
+                Editor::Motion if self.files.is_empty() => {
+                    self.new_name = "battle_motion_project".into();
+                    None
+                }
+                Editor::Motion => self
+                    .files
+                    .first()
+                    .map(|file| Document::open(root, editor, file)),
+                _ => None,
+            }
+        };
+        if let Some(result) = result {
+            match result {
+                Ok(document) => {
+                    if editor == Editor::Scene {
+                        self.scene_files.folder =
+                            Some(tools_desktop::scene_catalog::folder(&document.file).into());
+                    }
+                    self.document = Some(document);
+                    self.reveal_file = true;
+                    self.status.clear();
+                }
+                Err(error) => self.status = error,
+            }
+        }
+    }
+
+    fn restore_workspace(&mut self) {
+        if let Some(root) = &self.root {
+            match workspace::preferences(root) {
+                Ok(value) => self.preferences = value,
+                Err(error) => {
+                    self.status = format!("作業画面の設定を読み込めませんでした。{error}")
                 }
             }
+        }
+        self.home = true;
+        let editor = Editor::ALL
+            .into_iter()
+            .find(|editor| self.preferences["tool"] == editor.label());
+        let folder = self.preferences["scene_folder"]
+            .as_str()
+            .unwrap_or_default();
+        if tools_desktop::scene_catalog::destination(folder, "sample").is_ok() {
+            self.scene_files.folder = Some(folder.into());
+        }
+        let files_visible = self.preferences["file_panel"].as_bool().unwrap_or(true);
+        self.navigation_visible = self.preferences["navigation"].as_bool().unwrap_or(true);
+        if let Some(editor) = editor {
+            self.home = false;
+            self.editor = editor;
+            self.refresh();
+            self.open_preferred_document();
+            self.files_visible =
+                files_visible || self.document.is_none() && self.editor != Editor::Dictionary;
+        }
+    }
+
+    fn remember_workspace(&mut self) {
+        let Some(root) = &self.root else {
+            return;
+        };
+        let mut next = self.preferences.clone();
+        next["tool"] = serde_json::json!(if self.home {
+            "home"
+        } else {
+            self.editor.label()
+        });
+        next["navigation"] = serde_json::json!(self.navigation_visible);
+        next["file_panel"] = serde_json::json!(self.files_visible);
+        next["scene_folder"] =
+            serde_json::json!(self.scene_files.folder.as_deref().unwrap_or_default());
+        if let Some(document) = &self.document
+            && self.files.contains(&document.file)
+        {
+            next["files"][document.editor.label()] = serde_json::json!(document.file);
+        }
+        if next != self.preferences {
+            if let Err(error) = workspace::save_preferences(root, &next) {
+                self.status = format!("作業画面の設定を保存できませんでした。{error}");
+            }
+            self.preferences = next;
         }
     }
 }
 
 impl App {
     fn shortcut_windows(&mut self, ctx: &egui::Context) {
-        if self.scene.modal_open() && self.editor == Editor::Scene {
+        if self.source_open
+            || self.effects_open
+            || self.publication_open
+            || self.generator_open
+            || self.quest_catalog_open
+            || self.notices.open
+            || self.editor == Editor::Scene
+                && (self.scene.modal_open() || self.scene_files.modal_open())
+        {
             return;
         }
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F1)) {
@@ -202,6 +383,7 @@ impl App {
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::K)) {
             self.tool_search = true;
             self.tool_query.clear();
+            self.focus_tool_search = true;
         }
         if self.shortcut_help {
             let response = egui::Modal::new(egui::Id::new("shortcut-help")).show(ctx, |ui| {
@@ -229,15 +411,67 @@ impl App {
         if self.tool_search {
             let response = egui::Modal::new(egui::Id::new("tool-search")).show(ctx, |ui| {
                 ui.heading("ツール検索");
-                ui.text_edit_singleline(&mut self.tool_query);
-                let query = self.tool_query.to_lowercase();
-                Editor::ALL
+                ui.set_width((ui.ctx().screen_rect().width() - 48.0).clamp(1.0, 620.0));
+                let search = list_ui::search(
+                    ui,
+                    "tool-finder",
+                    &mut self.tool_query,
+                    "名前・機能で検索",
+                    std::mem::take(&mut self.focus_tool_search),
+                    true,
+                );
+                let candidates = Editor::ALL
                     .into_iter()
                     .filter(|editor| {
-                        editor.label().to_lowercase().contains(&query)
-                            || editor_title(*editor).to_lowercase().contains(&query)
+                        list_ui::matches_search(
+                            &format!(
+                                "{} {} {}",
+                                editor_title(*editor),
+                                editor.label(),
+                                editor_description(*editor)
+                            ),
+                            &self.tool_query,
+                        )
                     })
-                    .find(|editor| ui.button(editor_title(*editor)).clicked())
+                    .map(|editor| {
+                        (
+                            editor,
+                            format!(
+                                "{}  —  {}",
+                                editor_title(editor),
+                                editor_description(editor)
+                            ),
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                let entries = candidates
+                    .iter()
+                    .map(|(editor, label)| list_ui::Item {
+                        key: editor.label(),
+                        label,
+                        tooltip: editor_description(*editor),
+                    })
+                    .collect::<Vec<_>>();
+                self.tool_list
+                    .show(
+                        ui,
+                        &entries,
+                        None,
+                        &search,
+                        list_ui::Options {
+                            id: "tool-finder-rows",
+                            row_height: 32.0,
+                            max_height: Some(400.0),
+                            select_on_move: false,
+                            reveal: false,
+                        },
+                    )
+                    .and_then(|key| {
+                        candidates
+                            .into_iter()
+                            .find(|(editor, _)| editor.label() == key)
+                            .map(|(editor, _)| editor)
+                    })
             });
             if let Some(editor) = response.inner {
                 self.change_editor(editor);
@@ -254,7 +488,20 @@ impl App {
                 ui.horizontal(|ui| {
                     ui.heading("制作ツール");
                     ui.separator();
-                    ui.label(editor_title(self.editor));
+                    if ui.button("ホーム").clicked() {
+                        self.go_home();
+                    }
+                    ui.toggle_value(&mut self.navigation_visible, "ツール");
+                    if !self.home && self.editor != Editor::Dictionary {
+                        ui.add_enabled_ui(!self.generator_open && !self.quest_catalog_open, |ui| {
+                            ui.toggle_value(&mut self.files_visible, "ファイル");
+                        });
+                    }
+                    ui.label(if self.home {
+                        "ツール一覧"
+                    } else {
+                        editor_title(self.editor)
+                    });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui.button("公開データ出力").clicked() {
                             self.publication_open = true;
@@ -262,58 +509,64 @@ impl App {
                         if ui.button("操作ヘルプ").clicked() {
                             self.shortcut_help = true;
                         }
+                        if ui.button("通知履歴").clicked() {
+                            self.notices.open = true;
+                        }
                         if ui.button("ツール検索").clicked() {
                             self.tool_search = true;
                             self.tool_query.clear();
+                            self.focus_tool_search = true;
                         }
                     });
                 });
             });
-        egui::SidePanel::left("tool-navigation")
-            .exact_width(156.0)
-            .resizable(false)
-            .show(ctx, |ui| {
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    for (label, editors) in [
-                        ("制作", &[Editor::Scene, Editor::Motion, Editor::Atlas][..]),
-                        (
-                            "ゲーム設計",
-                            &[
-                                Editor::Quest,
-                                Editor::QuestRoutes,
-                                Editor::Formation,
-                                Editor::Gacha,
-                            ][..],
-                        ),
-                        (
-                            "マスターデータ",
-                            &[
-                                Editor::Character,
-                                Editor::Skill,
-                                Editor::Ability,
-                                Editor::Tactics,
-                                Editor::OfflineItem,
-                            ][..],
-                        ),
-                        ("素材管理", &[Editor::Dictionary][..]),
-                    ] {
-                        ui.add_space(10.0);
-                        ui.label(egui::RichText::new(label).weak().small());
-                        for &editor in editors {
-                            if ui
-                                .add_sized(
-                                    [ui.available_width(), 30.0],
-                                    egui::Button::new(editor_title(editor))
-                                        .selected(self.editor == editor),
-                                )
-                                .clicked()
-                            {
-                                self.change_editor(editor);
+        if self.navigation_visible {
+            egui::SidePanel::left("tool-navigation")
+                .exact_width(156.0)
+                .resizable(false)
+                .show(ctx, |ui| {
+                    egui::ScrollArea::vertical().show(ui, |ui| {
+                        for (label, editors) in [
+                            ("制作", &[Editor::Scene, Editor::Motion, Editor::Atlas][..]),
+                            (
+                                "ゲーム設計",
+                                &[
+                                    Editor::Quest,
+                                    Editor::QuestRoutes,
+                                    Editor::Formation,
+                                    Editor::Gacha,
+                                ][..],
+                            ),
+                            (
+                                "マスターデータ",
+                                &[
+                                    Editor::Character,
+                                    Editor::Skill,
+                                    Editor::Ability,
+                                    Editor::Tactics,
+                                    Editor::OfflineItem,
+                                ][..],
+                            ),
+                            ("素材管理", &[Editor::Dictionary][..]),
+                        ] {
+                            ui.add_space(10.0);
+                            ui.label(egui::RichText::new(label).weak().small());
+                            for &editor in editors {
+                                if ui
+                                    .add_sized(
+                                        [ui.available_width(), 30.0],
+                                        egui::Button::new(editor_title(editor))
+                                            .selected(!self.home && self.editor == editor),
+                                    )
+                                    .clicked()
+                                {
+                                    self.change_editor(editor);
+                                }
                             }
                         }
-                    }
+                    });
                 });
-            });
+        }
         if self.publication_open {
             let clean = !self.dirty();
             egui::Window::new("公開データ出力")
@@ -327,7 +580,9 @@ impl App {
     }
 
     fn files_panel(&mut self, ctx: &egui::Context) {
-        if self.editor == Editor::Dictionary
+        if self.home
+            || !self.files_visible
+            || self.editor == Editor::Dictionary
             || self.editor == Editor::Formation && self.document.is_some()
         {
             return;
@@ -399,8 +654,10 @@ impl App {
                     if ui
                         .button(if self.editor == Editor::Scene {
                             "新規シーン"
+                        } else if self.editor == Editor::Quest {
+                            "新規クエスト"
                         } else {
-                            "New document"
+                            "新規プロジェクト"
                         })
                         .clicked()
                         && self.allow_leave()
@@ -488,100 +745,80 @@ impl App {
                     if ui.button("更新").clicked() {
                         self.refresh();
                     }
-                    ui.label(format!("{}件", self.files.len()));
                 });
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.file_search)
-                        .hint_text("ファイル名を検索")
-                        .desired_width(f32::INFINITY),
+                let search = list_ui::search(
+                    ui,
+                    "file-search",
+                    &mut self.file_search,
+                    "ファイル名・パスを検索",
+                    false,
+                    false,
                 );
-                let search = self.file_search.to_lowercase();
                 let files = self
                     .files
                     .iter()
                     .filter(|file| self.editor != Editor::Scene || self.scene_files.includes(file))
-                    .filter(|file| file.to_lowercase().contains(&search))
-                    .cloned()
-                    .collect::<Vec<_>>();
-                let current = self
-                    .document
-                    .as_ref()
-                    .map(|doc| &doc.file)
-                    .and_then(|selected| files.iter().position(|file| file == selected));
-                let navigation = self
-                    .file_focus
-                    .filter(|id| ctx.memory(|m| m.has_focus(*id)))
-                    .and_then(|_| {
-                        let index = current?;
-                        let last = files.len().checked_sub(1)?;
-                        [
-                            (egui::Key::ArrowUp, index.saturating_sub(1)),
-                            (egui::Key::ArrowDown, (index + 1).min(last)),
-                            (egui::Key::Home, 0),
-                            (egui::Key::End, last),
-                        ]
-                        .into_iter()
-                        .find_map(|(key, target)| {
-                            ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key))
-                                .then_some(target)
-                        })
-                    });
-                let mut list = egui::ScrollArea::vertical().id_salt("file-list");
-                if let Some(index) = navigation {
-                    list = list.vertical_scroll_offset(
-                        index as f32 * (28.0 + ui.spacing().item_spacing.y),
-                    );
-                }
-                list.show_rows(ui, 28.0, files.len(), |ui, range| {
-                    for index in range {
-                        let file = &files[index];
-                        let selected = self.document.as_ref().is_some_and(|d| d.file == *file);
-                        let name = if self.editor == Editor::Gacha {
-                            file.as_str()
+                    .filter(|file| {
+                        list_ui::matches_search(file, &self.file_search)
+                            || self.editor == Editor::Quest
+                                && self.quest_catalog.label(file).is_some_and(|label| {
+                                    list_ui::matches_search(label, &self.file_search)
+                                })
+                    })
+                    .map(|file| list_ui::Item {
+                        key: file,
+                        label: if self.editor == Editor::Gacha {
+                            file
+                        } else if self.editor == Editor::Quest {
+                            self.quest_catalog.label(file).unwrap_or(file)
                         } else {
                             file.rsplit('/').next().unwrap_or(file)
-                        };
-                        let response = ui
-                            .add_sized(
-                                [ui.available_width(), 28.0],
-                                egui::Button::new(name)
-                                    .selected(selected)
-                                    .wrap_mode(egui::TextWrapMode::Truncate),
-                            )
-                            .on_hover_text(file);
-                        if (response.clicked() || navigation == Some(index))
-                            && !selected
-                            && self.allow_leave()
-                        {
-                            response.request_focus();
-                            self.file_focus = Some(response.id);
-                            if navigation == Some(index) {
-                                response.scroll_to_me(None);
-                            }
-                            match Document::open(self.root.as_ref().unwrap(), self.editor, file) {
-                                Ok(document) => {
-                                    self.document = Some(document);
-                                    self.effects = Default::default();
-                                    self.source_open = false;
-                                    self.effects_open = false;
-                                    self.draft_due = None;
-                                    self.status.clear();
-                                }
-                                Err(error) => self.status = error,
-                            }
+                        },
+                        tooltip: file,
+                    })
+                    .collect::<Vec<_>>();
+                ui.label(format!("表示 {} / {}件", files.len(), self.files.len()));
+                let selected = self.document.as_ref().map(|doc| doc.file.as_str());
+                let chosen = self.file_list.show(
+                    ui,
+                    &files,
+                    selected,
+                    &search,
+                    list_ui::Options {
+                        id: "file-list",
+                        row_height: 28.0,
+                        max_height: None,
+                        select_on_move: false,
+                        reveal: std::mem::take(&mut self.reveal_file),
+                    },
+                );
+                if let Some(file) = chosen
+                    && selected != Some(file.as_str())
+                    && self.allow_leave()
+                    && let Some(root) = &self.root
+                {
+                    match Document::open(root, self.editor, &file) {
+                        Ok(document) => {
+                            self.document = Some(document);
+                            self.effects = Default::default();
+                            self.source_open = false;
+                            self.effects_open = false;
+                            self.draft_due = None;
+                            self.status.clear();
                         }
-                        if response.clicked() && selected {
-                            response.request_focus();
-                            self.file_focus = Some(response.id);
-                        }
+                        Err(error) => self.status = error,
                     }
-                });
+                }
             });
     }
 
     fn document_panel(&mut self, ctx: &egui::Context) {
         let mut refresh = false;
         egui::CentralPanel::default().show(ctx, |ui| {
+            if self.home {
+                self.home_panel(ui);
+                return;
+            }
             if self.editor == Editor::Atlas
                 && let Some(root) = &self.root
             {
@@ -614,7 +851,7 @@ impl App {
                     }
                 });
                 if !document.writable()
-                    && ui.button("Copy Master to editable output").clicked()
+                    && ui.button("編集用CSVにコピー").clicked()
                     && let Some(kind) = tools_desktop::master::name(document.editor)
                 {
                     let result =
@@ -636,8 +873,12 @@ impl App {
                 }
                 let modal_open = self.tool_search
                     || self.shortcut_help
+                    || self.notices.open
                     || self.source_open
                     || self.publication_open
+                    || self.generator_open
+                    || self.quest_catalog_open
+                    || self.effects_open
                     || document.editor == Editor::Scene
                         && (self.scene.modal_open() || self.scene_files.modal_open());
                 let text_focused = ctx.wants_keyboard_input()
@@ -821,12 +1062,87 @@ impl App {
                     document.remember(previous);
                 }
             } else {
-                ui.heading("作業フォルダーとファイルを選択してください");
+                ui.heading("ファイルを選択してください");
+                if !self.files_visible && ui.button("ファイル一覧を表示").clicked() {
+                    self.files_visible = true;
+                }
             }
         });
         if refresh {
             self.refresh();
-            self.quest_catalog = Default::default();
+        }
+    }
+
+    fn home_panel(&mut self, ui: &mut egui::Ui) {
+        ui.heading("ツール一覧");
+        list_ui::search(
+            ui,
+            "home-tool-search",
+            &mut self.home_query,
+            "名前・機能で検索",
+            false,
+            false,
+        );
+        let mut chosen = None;
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            for (heading, editors) in [
+                ("制作", &[Editor::Scene, Editor::Motion, Editor::Atlas][..]),
+                (
+                    "ゲーム設計",
+                    &[
+                        Editor::Quest,
+                        Editor::QuestRoutes,
+                        Editor::Formation,
+                        Editor::Gacha,
+                    ][..],
+                ),
+                (
+                    "マスターデータ",
+                    &[
+                        Editor::Character,
+                        Editor::Skill,
+                        Editor::Ability,
+                        Editor::Tactics,
+                        Editor::OfflineItem,
+                    ][..],
+                ),
+                ("素材管理", &[Editor::Dictionary][..]),
+            ] {
+                let visible = editors
+                    .iter()
+                    .copied()
+                    .filter(|editor| {
+                        list_ui::matches_search(
+                            &format!(
+                                "{} {} {}",
+                                editor_title(*editor),
+                                editor.label(),
+                                editor_description(*editor)
+                            ),
+                            &self.home_query,
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                if visible.is_empty() {
+                    continue;
+                }
+                ui.add_space(8.0);
+                ui.strong(heading);
+                for editor in visible {
+                    ui.horizontal_wrapped(|ui| {
+                        if ui
+                            .add_sized([190.0, 30.0], egui::Button::new(editor_title(editor)))
+                            .clicked()
+                        {
+                            chosen = Some(editor);
+                        }
+                        ui.label(editor_description(editor));
+                    });
+                }
+            }
+        });
+        if let Some(editor) = chosen {
+            self.change_editor(editor);
         }
     }
 }
@@ -839,12 +1155,25 @@ impl eframe::App for App {
         }
         self.menu(ctx);
         self.files_panel(ctx);
-        if self.editor != Editor::Scene || self.document.is_none() {
-            self.scene.stop_audio();
-        }
-        egui::TopBottomPanel::bottom("status").show(ctx, |ui| {
-            ui.label(&self.status);
-        });
+        egui::TopBottomPanel::bottom("status")
+            .exact_height(28.0)
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    if !self.status.is_empty() && ui.button("閉じる").clicked() {
+                        self.status.clear();
+                    }
+                    let response = ui
+                        .add(
+                            egui::Label::new(&self.status)
+                                .truncate()
+                                .sense(egui::Sense::click()),
+                        )
+                        .on_hover_text(&self.status);
+                    if response.clicked() {
+                        self.notices.open = true;
+                    }
+                });
+            });
         self.document_panel(ctx);
         if let Some((file, due)) = &self.draft_due {
             if let Some(document) = &self.document
@@ -865,6 +1194,9 @@ impl eframe::App for App {
                 self.draft_due = None;
             }
         }
+        self.remember_workspace();
+        self.notices.record(&self.status);
+        self.notices.show(ctx);
     }
 }
 
@@ -903,9 +1235,10 @@ fn main() -> eframe::Result<()> {
                 Ok(root) => {
                     if let Err(error) = tools_desktop::scene_graph::initialize(&root) {
                         app.status = error;
+                        app.notices.record(&app.status);
                     }
                     app.root = Some(root);
-                    app.refresh();
+                    app.restore_workspace();
                 }
                 Err(error) => app.status = error,
             }
