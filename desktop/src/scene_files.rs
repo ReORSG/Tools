@@ -22,46 +22,44 @@ impl SceneFiles {
     }
 
     pub fn select_folder(&mut self, ui: &mut egui::Ui, files: &[String]) {
-        let mut folders = Self::folders(files);
-        if let Some(folder) = &self.folder {
-            folders.insert(folder.clone());
-        }
-        egui::ComboBox::from_id_salt("scene-folder")
-            .selected_text(
-                self.folder
-                    .as_deref()
-                    .map_or("すべてのフォルダー", |folder| {
-                        if folder.is_empty() {
-                            "ルート"
-                        } else {
-                            folder
+        let current = self.folder.clone().unwrap_or_default();
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(!current.is_empty(), egui::Button::new("上へ"))
+                .clicked()
+            {
+                self.folder = Some(
+                    current
+                        .rsplit_once('/')
+                        .map_or("", |(parent, _)| parent)
+                        .into(),
+                );
+            }
+            ui.label(if current.is_empty() {
+                "scene"
+            } else {
+                &current
+            });
+        });
+        egui::ScrollArea::vertical()
+            .id_salt("scene-folder-list")
+            .max_height(160.0)
+            .show(ui, |ui| {
+                for folder in Self::folders(files) {
+                    if !folder.is_empty()
+                        && folder.rsplit_once('/').map_or("", |(parent, _)| parent) == current
+                    {
+                        let name = folder.rsplit('/').next().unwrap_or_default();
+                        if ui.button(format!("📁 {name}")).clicked() {
+                            self.folder = Some(folder);
                         }
-                    }),
-            )
-            .show_ui(ui, |ui| {
-                ui.selectable_value(&mut self.folder, None, "すべてのフォルダー");
-                for folder in folders {
-                    ui.selectable_value(
-                        &mut self.folder,
-                        Some(folder.clone()),
-                        if folder.is_empty() {
-                            "ルート"
-                        } else {
-                            &folder
-                        },
-                    );
+                    }
                 }
             });
     }
 
     pub fn includes(&self, file: &str) -> bool {
-        self.folder.as_ref().is_none_or(|folder| {
-            scene_catalog::folder(file) == folder
-                || (!folder.is_empty()
-                    && scene_catalog::folder(file)
-                        .strip_prefix(folder)
-                        .is_some_and(|tail| tail.starts_with('/')))
-        })
+        scene_catalog::folder(file) == self.folder.as_deref().unwrap_or_default()
     }
 
     pub fn new_name(&self, name: &str) -> String {

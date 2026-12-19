@@ -511,8 +511,8 @@ impl App {
                     for index in range {
                         let file = &files[index];
                         let selected = self.document.as_ref().is_some_and(|d| d.file == *file);
-                        let name = if self.editor == Editor::Scene {
-                            file.strip_prefix("out/scene/").unwrap_or(file)
+                        let name = if self.editor == Editor::Gacha {
+                            file.as_str()
                         } else {
                             file.rsplit('/').next().unwrap_or(file)
                         };
