@@ -1,5 +1,7 @@
 //! Pure motion/preset editing. IDs are supplied by the host, never generated from time.
+mod fields;
 use crate::{motion, Result};
+pub(crate) use fields::{preview_change, Input};
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 pub const MOTIONS: &[&str] = &[
@@ -658,10 +660,17 @@ fn preset_edit(p: &mut Value, op: &str, v: &Value, ids: &mut Ids) -> Result<()> 
 pub fn preview_repair(sequence: &Value, markers: &Value) -> Result<Value> {
     let mut sequence = sequence.clone();
     check_stage_arrays(&mut sequence)?;
+    finish_preview(sequence, markers.clone())
+}
+
+fn finish_preview(mut sequence: Value, markers: Value) -> Result<Value> {
     finish(&mut sequence)?;
-    let mut project = json!({"markers":markers});
+    let mut project = Value::Object(Map::from_iter([("markers".into(), markers)]));
     repair(&mut project, &sequence)?;
-    Ok(json!({"sequence":sequence,"markers":project["markers"]}))
+    Ok(Value::Object(Map::from_iter([
+        ("sequence".into(), sequence),
+        ("markers".into(), project["markers"].take()),
+    ])))
 }
 
 pub fn preview_layout(parameters: &Value) -> Result<Value> {

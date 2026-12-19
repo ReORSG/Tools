@@ -33,3 +33,18 @@ test('WebView refuses a non-advancing module transfer before appending chunks',a
  context.api=async()=>({next:0,total:4,base64:'AAAA'});
  await assert.rejects(context.loadRuntimeModule('tools'),/transfer failed/);
 });
+
+test('motion edits validate draft values and repair marker indices in the same request',()=>{
+ const sequence={id:'s',stages:['wait','wait'],stage_ids:['a','b'],wait_after_ticks:[3,0],
+  movement_after:[{target:[1,2],speed_px_per_tick:4,start_on:'motion_end'},null]};
+ const markers=[{when:{anchor:'stage_start',sequence_id:'s',stage_id:'a',stage_index:0},approved:true}];
+ const edit=(field,value)=>context.toolsPreview('motion.preview_change',{sequence,markers,
+  change:{index:0,field,value,number:value.trim()?Number(value):null}});
+ assert.equal(edit('wait','').previous,3);
+ assert.equal(edit('wait','9007199254740991').sequence.wait_after_ticks[0],Number.MAX_SAFE_INTEGER);
+ assert.equal(edit('speed','0').previous,4);
+ assert.equal(edit('target_x','-100000').sequence.movement_after[0].target[0],-100000);
+ const result=edit('stage_id','b');
+ assert.equal(result.markers[0].when.stage_index,1);
+ assert.equal(result.markers[0].approved,false);
+});

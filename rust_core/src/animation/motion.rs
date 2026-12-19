@@ -10,6 +10,8 @@ pub const DEFAULT_ALLY_ORIGIN: [f64; 2] = [525.0, 325.0];
 pub const DEFAULT_ENEMY_ORIGIN: [f64; 2] = [275.0, 155.0];
 pub const DEFAULT_BASIS_X: [f64; 2] = [57.0, 19.0];
 pub const DEFAULT_BASIS_Y: [f64; 2] = [-57.0, 19.0];
+pub(super) const MAX_TARGET: f64 = 100_000.0;
+pub(super) const MAX_SPEED: f64 = 10_000.0;
 const MOVE_EPSILON: f64 = 1e-9;
 fn pair(v: &Value) -> Option<[f64; 2]> {
     let a = v.as_array().filter(|a| a.len() == 2)?;
@@ -73,11 +75,11 @@ pub fn parse_movement(v: &Value) -> Result<Option<Movement>> {
         return Err("movementに未対応フィールドがあります".into());
     }
     let target = pair(&v["target"])
-        .filter(|p| p.iter().all(|x| x.abs() <= 100000.0))
+        .filter(|p| p.iter().all(|x| x.abs() <= MAX_TARGET))
         .ok_or("移動先不正")?;
     let speed = v["speed_px_per_tick"]
         .as_f64()
-        .filter(|x| *x > 0.0 && *x <= 10000.0)
+        .filter(|x| *x > 0.0 && *x <= MAX_SPEED)
         .ok_or("移動速度不正")?;
     let start = match v.get("start_on") {
         None => false,

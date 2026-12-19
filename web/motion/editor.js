@@ -88,11 +88,21 @@ function updateMotionTimeline(){const holder=$('#motion-timeline');if(!holder)re
    track.onpointercancel=()=>{drag=null;updateMotionTimeline()};
    $('#motion-timeline').querySelectorAll('[data-motion-marker]').forEach(btn=>btn.onclick=()=>{const i=Number(btn.dataset.motionMarker);if(state.motion.markers[i])seekMotion(markerTick(state.motion.markers[i],calcMotionIntervals()))});
   }}
-function repairStageIndices(){
- const result=toolsPreview('motion.preview_repair',{sequence:state.motion.sequence,markers:state.motion.markers});
- state.motion.sequence=result.sequence;state.motion.markers=result.markers;
+function updateMotionField(index, field, control) {
+ const {sequence,markers}=state.motion;
+ const change={index,field,value:control.value,checked:control.checked,
+               number:control.value.trim()?Number(control.value):null};
+ const result=toolsPreview('motion.preview_change',{sequence,markers,change});
+ if(result.invalid){
+  control.value=result.previous;
+  notice(result.invalid,true);
+  return;
+ }
+ changeMotion(()=>{
+  state.motion.sequence=result.sequence;
+  state.motion.markers=result.markers;
+ });
 }
-function editStage(index,callback){changeMotion((seq,markers)=>{callback(seq,index);repairStageIndices()})}
 function editMotionStage(action,parameters,newIds=[]){
  try{
   const sequence=state.motion.sequence;
@@ -105,7 +115,11 @@ function wireMotion(){
  $('[data-action=motion-custom]').onclick=()=>changeMotion(seq=>{seq.action='custom_sequence'});
  $('[data-action=motion-new-preset]').onclick=()=>{if(state.dirty){notice('Presetを複製する前に変更を反映してください。',true);return;}askText('複製','新しいPreset名','custom_attack',v=>attempt(async()=>{const res=await api('/api/motion/preset',{key:v,clone_from:state.motion.key});state.motion=res;state.dirty=false;drawMotion();return true}));};
  $('[data-action=motion-add-stage]').onclick=()=>editMotionStage('insert_stage',{index:state.motion.sequence.stages.length,motion:'wait'},['stage_'+uuid()]);
- document.querySelectorAll('[data-stage]').forEach(row=>{const i=Number(row.dataset.stage);row.querySelectorAll('[data-stage-field]').forEach(control=>{control.onchange=()=>{const key=control.dataset.stageField,value=Number(control.value),raw=control.value.trim(),seq=state.motion.sequence,move=seq.movement_after[i];const invalid=key==='wait'?(!raw||!Number.isSafeInteger(value)||value<0):key==='speed'?(!raw||!Number.isFinite(value)||value<=0||value>MOTION_SPEED_LIMIT):['target_x','target_y'].includes(key)?(!raw||!Number.isFinite(value)||Math.abs(value)>MOTION_TARGET_LIMIT):false;if(invalid){control.value=key==='wait'?seq.wait_after_ticks[i]:key==='speed'?move.speed_px_per_tick:move.target[key==='target_x'?0:1];notice(key==='wait'?'待機時間は0以上の整数で入力してください。':key==='speed'?`移動速度は0より大きく${MOTION_SPEED_LIMIT}以下で入力してください。`:`移動先座標は±${MOTION_TARGET_LIMIT}以内で入力してください。`,true);return;}return editStage(i,(seq,index)=>{const field=control.dataset.stageField;if(field==='motion')seq.stages[index]=control.value;else if(field==='wait')seq.wait_after_ticks[index]=int(control.value);else if(field==='move')seq.movement_after[index]=control.checked?{target:[0,0],speed_px_per_tick:4,start_on:'motion_end'}:null;else{const move=seq.movement_after[index];if(!move)return;if(field==='target_x')move.target[0]=num(control.value);else if(field==='target_y')move.target[1]=num(control.value);else if(field==='speed')move.speed_px_per_tick=num(control.value);else if(field==='start_on')move.start_on=control.value}});};});
+ document.querySelectorAll('[data-stage]').forEach(row=>{
+  const i=Number(row.dataset.stage);
+  row.querySelectorAll('[data-stage-field]').forEach(control=>{
+   control.onchange=()=>updateMotionField(i,control.dataset.stageField,control);
+  });
  for(const action of ['stage-up','stage-down','stage-remove']){
   const b=row.querySelector(`[data-action=${action}]`);
   if(b)b.onclick=()=>action==='stage-remove'?editMotionStage('remove_stage',{index:i}):editMotionStage('reorder_stage',{source_index:i,target_index:i+(action==='stage-up'?-1:1)});
@@ -113,7 +127,14 @@ function wireMotion(){
  });
  function addEvent(type){const seq=state.motion.sequence,intervals=calcMotionIntervals();const current=intervals.find(i=>i.start<=state.motionTick&&state.motionTick<i.next)||intervals[0];if(!current)return;changeMotion((s,markers)=>{markers.push({id:'marker_'+uuid(),type,label:type,target_role:'attacker',track:type,when:{anchor:'stage_start',sequence_id:seq.id,stage_id:current.stage_id,stage_index:current.index,offset_ticks:state.motionTick-current.start},evidence_status:'unverified',approved:false,note:'',settings:type==='voice_request'||type==='se_request'?{voice_identifier:''}:type==='reaction_motion'?{motion:'damage'}:{}})})}
  $('[data-action=motion-add-damage]').onclick=()=>addEvent('damage_number');$('[data-action=motion-add-voice]').onclick=()=>addEvent('voice_request');$('[data-action=motion-add-event]').onclick=()=>modal('イベントを追加',`<div class="field"><label for="new-event-type">種類</label><select id="new-event-type">${labeledOpt(EVENTS,'hit_visual',EVENT_LABELS)}</select></div>`,async host=>{addEvent($('#new-event-type',host).value);return true},'追加');
- document.querySelectorAll('[data-event]').forEach(row=>{const index=Number(row.dataset.event);row.querySelectorAll('[data-event-field]').forEach(control=>control.onchange=()=>changeMotion((seq,markers)=>{const m=markers[index],f=control.dataset.eventField;if(f==='type'){m.type=control.value;m.track=control.value;if(['voice_request','se_request'].includes(m.type))m.settings.voice_identifier||='';if(m.type==='reaction_motion')m.settings.motion||='damage'}else if(f==='label')m.label=control.value;else if(f==='role')m.target_role=control.value;else if(f==='stage_id')m.when.stage_id=control.value;else if(f==='anchor')m.when.anchor=control.value;else if(f==='offset')m.when.offset_ticks=int(control.value);else if(f==='identifier'){if(m.type==='reaction_motion')m.settings.motion=control.value;else m.settings.voice_identifier=control.value}repairStageIndices()}));row.querySelector('[data-action=event-delete]').onclick=()=>changeMotion((seq,markers)=>markers.splice(index,1));row.querySelector('[data-action=event-seek]').onclick=()=>seekMotion(markerTick(state.motion.markers[index],calcMotionIntervals()))});
+ document.querySelectorAll('[data-event]').forEach(row=>{
+  const index=Number(row.dataset.event);
+  row.querySelectorAll('[data-event-field]').forEach(control=>{
+   control.onchange=()=>updateMotionField(index,control.dataset.eventField,control);
+  });
+  row.querySelector('[data-action=event-delete]').onclick=()=>changeMotion((_seq,markers)=>markers.splice(index,1));
+  row.querySelector('[data-action=event-seek]').onclick=()=>seekMotion(markerTick(state.motion.markers[index],calcMotionIntervals()));
+ });
  $('#motion-range').oninput=e=>seekMotionManual(Number(e.target.value));
  $('[data-action=motion-play]').onclick=playMotion;$('[data-action=motion-pause]').onclick=stopMotion;$('[data-action=motion-prev]').onclick=()=>seekMotionManual(state.motionTick-1);$('[data-action=motion-next]').onclick=()=>seekMotionManual(state.motionTick+1);
  $('[data-action=motion-commit]').onclick=()=>attempt(()=>lockScreen(async()=>{const epoch=routeEpoch;const res=await api('/api/motion/edit',{key:state.motion.key,character_id:state.motion.character_id,sequence:state.motion.sequence,markers:state.motion.markers});if(!currentRoute(epoch,'motion'))return;state.motion=res;state.dirty=false;notice('共通設定・個別設定に変更を反映しました。');drawMotion()}));

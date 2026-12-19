@@ -6,6 +6,7 @@
 - atlas.sheet
 - formation.editor_reorder
 - gacha.editor_change
+- motion.preview_change
 - motion.preview_frame
 - quest.editor_duplicate_skills
 - quest.editor_route_id

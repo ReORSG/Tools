@@ -1,6 +1,5 @@
 'use strict';
 const MASTER_LIST_PAGE_SIZE = 50;
-const MOTION_STAGE_LIMIT=64, MOTION_TARGET_LIMIT=100000, MOTION_SPEED_LIMIT=10000;
 const FORMATION_CSV_PATH = 'out/data/formation/formation.csv';
 const PREVIOUS_FORMATION_CSV_PATH = 'out/assets/data/formation/formation.csv';
 const LEGACY_FORMATION_CSV_PATH = 'out/assets/formation/formation.csv';

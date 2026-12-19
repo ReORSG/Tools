@@ -4,6 +4,11 @@ use serde_json::Value;
 
 pub(super) fn handle(op: &str, v: &Value) -> Result<Value> {
     match op {
+        "motion.preview_change" => crate::motion_edit::preview_change(
+            &v["sequence"],
+            &v["markers"],
+            typed::<crate::motion_edit::Input>(&v["change"])?,
+        ),
         "motion.preview_repair" => {
             crate::motion_edit::preview_repair(&v["sequence"], &v["markers"])
         }
