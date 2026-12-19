@@ -1,22 +1,7 @@
 use crate::{csv, unsigned, Result};
+pub use game_logic::master_source::character::HEADER as COLUMNS;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
-pub const COLUMNS: [&str; 14] = [
-    "ID",
-    "Attribute",
-    "BP",
-    "HP",
-    "Attack",
-    "Defence",
-    "Speed",
-    "Skill",
-    "UF",
-    "Tactics1",
-    "Tactics2",
-    "Characteristic",
-    "KnightSkill",
-    "SupportSkill",
-];
 pub const MAX_ROWS: usize = 20_000;
 pub const MAX_ID: u32 = 9_929_999;
 const BASE_RADIX: u32 = 10_000;

@@ -1,6 +1,7 @@
 //! Source-to-public bytes/manifest plan. Scene route parsing/references are provided
 //! by SceneLogic; the host must validate and recheck all input hashes before writes.
 use crate::{character, formation, gacha, masters, quest, resource, tool_catalog, Result};
+use game_logic::master_source as shared;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -38,38 +39,13 @@ fn add(
 fn compact(v: &Value) -> Result<Vec<u8>> {
     serde_json::to_vec(v).map_err(|e| e.to_string())
 }
-fn display(doc: &Value, group: &str, fields: &[&str], ids: &BTreeSet<u32>) -> Result<()> {
-    if doc.as_object().is_none_or(|o| o.len() != 2) || doc["schema_version"].as_u64() != Some(1) {
-        return Err("表示用JSON形式不正".into());
-    }
-    for (id, row) in doc[group].as_object().ok_or("表示用JSON辞書不正")? {
-        let id = crate::canonical(id, 0, u32::MAX as u64)? as u32;
-        if !ids.contains(&id) || row.as_object().is_none_or(|o| o.len() != fields.len()) {
-            return Err("表示用JSONのIDまたは項目不正".into());
-        }
-        for f in fields {
-            let low = if *f == "animationeffect" {
-                i32::MIN as i64
-            } else {
-                0
-            };
-            if !row[*f]
-                .as_i64()
-                .is_some_and(|n| (low..=i32::MAX as i64).contains(&n))
-            {
-                return Err("表示用JSON整数不正".into());
-            }
-        }
-    }
-    Ok(())
-}
 pub fn validate_display(raw: &[u8], kind: &str, ids: &BTreeSet<u32>) -> Result<()> {
-    let (group, fields) = match kind {
-        "character" => ("characters", &["animationeffect"][..]),
-        "skill" => ("skills", &["voice", "skillcost"][..]),
+    let kind = match kind {
+        "character" => shared::display::DisplayKind::Character,
+        "skill" => shared::display::DisplayKind::Skill,
         _ => return Err("Invalid display data kind".into()),
     };
-    display(&quest::parse(raw)?, group, fields, ids)
+    shared::display::read(kind, quest::parse(raw)?, |id| ids.contains(id)).map(|_| ())
 }
 
 pub fn publish_quest(
@@ -173,13 +149,20 @@ pub fn collect(
         if rows.is_empty() {
             return Err(format!("{path}: 空のMaster"));
         }
-        let csv = masters::encode_rows(kind, &rows, &Default::default())?;
-        ids.insert(
-            name,
-            rows.iter()
-                .map(|r| r[0].parse::<u32>().map_err(|_| "Master ID不正".into()))
-                .collect::<Result<_>>()?,
-        );
+        let csv = crate::csv::encode(kind.columns(), &rows, false, false, masters::MAX_BYTES)?;
+        let master_ids = match kind {
+            masters::Kind::Skill => shared::skill::parse_published_csv(&csv)?
+                .into_iter()
+                .map(|record| record.id)
+                .collect(),
+            masters::Kind::Ability => shared::ability::parse(&csv)?.into_keys().collect(),
+            masters::Kind::Tactics => shared::tactics::parse(&csv)?.into_keys().collect(),
+            masters::Kind::OfflineItem => shared::item::parse(&csv)?
+                .into_keys()
+                .map(|id| shared::csv::integer(&id))
+                .collect::<Result<BTreeSet<_>>>()?,
+        };
+        ids.insert(name, master_ids);
         add(
             &mut out,
             &mut kinds,
@@ -215,7 +198,11 @@ pub fn collect(
             require_tactics: true,
         },
     )?;
-    ids.insert("character", values.iter().map(|r| r[0]).collect());
+    let characters = shared::character::parse(&csv)?;
+    for character in characters.values() {
+        character.validate_references(&ids["skill"], &ids["tactics"])?;
+    }
+    ids.insert("character", characters.keys().copied().collect());
     let gacha_candidates = values
         .iter()
         .filter(|row| row[2] != 0)
@@ -232,6 +219,7 @@ pub fn collect(
     let raw = read(path, 32 * 1024 * 1024)?;
     let text = std::str::from_utf8(raw).map_err(|e| e.to_string())?;
     let csv = formation::normalize(text.strip_prefix('\u{feff}').unwrap_or(text), false, false)?;
+    shared::formation::parse(&csv)?;
     add(
         &mut out,
         &mut kinds,
@@ -239,14 +227,11 @@ pub fn collect(
         csv.into_bytes(),
         Some("formation_csv"),
     )?;
-    for (kind, group, fields) in [
-        ("character", "characters", &["animationeffect"][..]),
-        ("skill", "skills", &["voice", "skillcost"][..]),
-    ] {
+    for kind in ["character", "skill"] {
         let path = format!("out/data/{kind}/{kind}_quest_display.json");
         if input.contains_key(&path) {
             let raw = read(&path, quest::MAX_BYTES)?;
-            display(&quest::parse(raw)?, group, fields, &ids[kind])?;
+            validate_display(raw, kind, &ids[kind])?;
             add(
                 &mut out,
                 &mut kinds,

@@ -1,34 +1,6 @@
 use crate::{master_codes::*, unsigned, Result};
-use serde::{Deserialize, Serialize};
+pub use game_logic::master_source::tactics::{effect_kind, EffectKind};
 use std::collections::{BTreeMap, BTreeSet};
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum EffectKind {
-    Strength,
-    Chance,
-    Control,
-}
-pub fn effect_kind(value: &str) -> Option<EffectKind> {
-    let bare = CONDITION_PREFIXES
-        .iter()
-        .find_map(|p| value.strip_prefix(*p))
-        .unwrap_or(value);
-    let base = bare
-        .strip_prefix("BUFF_")
-        .or_else(|| bare.strip_prefix("DEBUFF_"))
-        .is_some_and(|s| BUFF_PARAMETERS.contains(&s))
-        || SPECIAL_EFFECTS.contains(&bare);
-    if !base {
-        return None;
-    }
-    Some(if bare.ends_with("_CHANCE") {
-        EffectKind::Chance
-    } else if CONTROL_EFFECTS.contains(&bare) {
-        EffectKind::Control
-    } else {
-        EffectKind::Strength
-    })
-}
 pub fn validate_limit(kind: &str, value: &str) -> Result<()> {
     let (min, max) = match kind {
         "" => (0, 0),
@@ -85,11 +57,7 @@ pub fn validate_row(
         let kind = effect_kind(effect)
             .or_else(|| extra_effects.get(effect).copied())
             .ok_or_else(|| format!("Effect未定義: {effect}"))?;
-        let max = match kind {
-            EffectKind::Chance => 5,
-            EffectKind::Control => 0,
-            EffectKind::Strength => 7,
-        };
+        let max = kind.maximum_level() as u64;
         unsigned(level, 0, max)?;
         has_self |= target == "SELF";
     }

@@ -23,7 +23,7 @@ SceneLogicのサブモジュール設定や既存GUIの差し替えは工程3の
 
 ## 受入テスト
 
-Rust 1.82以上を想定します。依存クレートの取得が必要です。作成環境にCargoがないためCargo.lockは未生成です。
+Rust 1.89以上を使用します。正式Masterの読込・検証はGameLogicのmaster-source機能を使用するため、ToolsのGameLogicサブモジュールを初期化してください。
 
     cd Tools/rust_core
     cargo fmt --all

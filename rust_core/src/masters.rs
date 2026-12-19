@@ -5,40 +5,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 pub const MAX_ROWS: usize = 20_000;
 pub const MAX_BYTES: usize = 8 * 1024 * 1024;
-pub const SKILL_COLUMNS: [&str; 9] = [
-    "ID",
-    "Name",
-    "Description",
-    "MainEffect",
-    "SubEffect",
-    "MainEffectLevel",
-    "SubEffectLevel",
-    "ProbabilityLevel",
-    "IconID",
-];
-pub const ABILITY_COLUMNS: [&str; 7] = [
-    "ID",
-    "Name",
-    "Description",
-    "Effect",
-    "Condition",
-    "EffectLevel",
-    "Attribute",
-];
-pub const TACTICS_COLUMNS: [&str; 11] = [
-    "ID",
-    "Name",
-    "Description",
-    "TP",
-    "Target",
-    "LimitType",
-    "Limit",
-    "Effect",
-    "EffectLevel",
-    "Talent",
-    "IconID",
-];
-pub const ITEM_COLUMNS: [&str; 3] = ["ID", "Name", "IconFileName"];
+pub use game_logic::master_source::{
+    ability::HEADER as ABILITY_COLUMNS, item::HEADER as ITEM_COLUMNS,
+    skill::HEADER as SKILL_COLUMNS, tactics::HEADER as TACTICS_COLUMNS,
+};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {

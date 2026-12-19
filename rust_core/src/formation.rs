@@ -1,62 +1,13 @@
 use crate::{canonical, csv, Result};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
-pub const HEADERS: [&str; 13] = [
-    "ID",
-    "Name",
-    "Description",
-    "GridID1",
-    "Effect",
-    "GridID2",
-    "Effect",
-    "GridID3",
-    "Effect",
-    "GridID4",
-    "Effect",
-    "GridID5",
-    "Effect",
-];
+pub use game_logic::master_source::formation::HEADER as HEADERS;
 pub const MAX_ROWS: usize = 100_000;
 pub const MAX_BYTES: usize = 10 * 1024 * 1024;
 const KINDS: [&str; 5] = ["ATK", "DEF", "SPD", "SKILLRATE", "SKILLPOWER"];
 
-pub fn normalize_effect(effect: &str) -> Result<String> {
-    if effect == "NONE" {
-        return Ok(effect.to_owned());
-    }
-    let parts: Vec<_> = effect.split('_').collect();
-    if parts.len() != 3
-        || !["BATTLE", "CB", "BOTH"].contains(&parts[0])
-        || !["ALL", "SLASH", "PIERCE", "STRIKE", "RANGED"].contains(&parts[1])
-    {
-        return Err("Effect対象・属性コードが不正です".into());
-    }
-    let mut found = BTreeMap::new();
-    for token in parts[2].split('|') {
-        let (kind, tail) = KINDS
-            .iter()
-            .find_map(|k| token.strip_prefix(*k).map(|tail| (*k, tail)))
-            .ok_or("Effect補正コード不正")?;
-        let mag = tail
-            .strip_prefix("UP")
-            .or_else(|| tail.strip_prefix("DOWN"))
-            .ok_or("Effect方向不正")?;
-        let n = canonical(mag, 0, 10)?;
-        if found.insert(kind, (n, token)).is_some() {
-            return Err("Effect補正種類の重複".into());
-        }
-    }
-    let tokens: Vec<_> = KINDS
-        .iter()
-        .filter_map(|k| found.get(k).filter(|(n, _)| *n != 0).map(|(_, t)| *t))
-        .collect();
-    Ok(if tokens.is_empty() {
-        "NONE".into()
-    } else {
-        format!("{}_{}_{}", parts[0], parts[1], tokens.join("|"))
-    })
-}
+pub use game_logic::master_source::formation::normalize_effect;
 
 pub fn normalize(text: &str, protect_formulas: bool, sequential: bool) -> Result<String> {
     let mut rows = csv::records(text, &HEADERS, MAX_BYTES, MAX_ROWS, false)?;
