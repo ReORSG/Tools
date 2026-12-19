@@ -1,6 +1,6 @@
 use super::*;
 impl App {
-    pub(crate) fn menu(&mut self, ctx: &egui::Context) {
+    pub(super) fn menu(&mut self, ctx: &egui::Context) {
         egui::TopBottomPanel::top("menu")
             .exact_height(38.0)
             .show(ctx, |ui| {

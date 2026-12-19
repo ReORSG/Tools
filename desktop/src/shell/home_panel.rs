@@ -1,6 +1,6 @@
 use super::*;
 impl App {
-    pub(crate) fn home_panel(&mut self, ui: &mut egui::Ui) {
+    pub(super) fn home_panel(&mut self, ui: &mut egui::Ui) {
         ui.heading("ツール一覧");
         list_ui::search(
             ui,

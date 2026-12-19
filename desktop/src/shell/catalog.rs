@@ -1,5 +1,5 @@
 use tools_desktop::Editor;
-pub(crate) fn editor_title(editor: Editor) -> &'static str {
+pub(super) fn editor_title(editor: Editor) -> &'static str {
     match editor {
         Editor::Scene => "シーン編集",
         Editor::Quest => "クエスト編集",
@@ -17,7 +17,7 @@ pub(crate) fn editor_title(editor: Editor) -> &'static str {
     }
 }
 
-pub(crate) fn editor_description(editor: Editor) -> &'static str {
+pub(super) fn editor_description(editor: Editor) -> &'static str {
     match editor {
         Editor::Scene => "UI配置・アニメーション・音声を編集",
         Editor::Quest => "Wave・敵・報酬・Dropを編集",

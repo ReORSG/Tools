@@ -1,6 +1,6 @@
 use super::*;
 impl App {
-    pub(crate) fn shortcut_windows(&mut self, ctx: &egui::Context) {
+    pub(super) fn shortcut_windows(&mut self, ctx: &egui::Context) {
         if self.source_open
             || self.effects_open
             || self.publication_open

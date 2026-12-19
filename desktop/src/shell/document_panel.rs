@@ -1,6 +1,6 @@
 use super::*;
 impl App {
-    pub(crate) fn document_panel(&mut self, ctx: &egui::Context) {
+    pub(super) fn document_panel(&mut self, ctx: &egui::Context) {
         let mut refresh = false;
         egui::CentralPanel::default().show(ctx, |ui| {
             if self.home {

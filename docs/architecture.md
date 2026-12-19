@@ -35,6 +35,7 @@ cargo run --locked --manifest-path desktop/Cargo.toml
 
 ## Rust の機能境界
 
+- `desktop/src/widgets/` は JSON ツリーや一覧などの共通部品を提供します。素材ビューアー、Scene、Motion が利用する再生画面は `desktop/src/asset_views/motion_preview.rs` にあります。
 - `desktop/src/shell/` は画面選択と共通操作を担当し、各編集画面から `rust_core/src/` のドメイン処理を呼びます。データの読書きは `platform/src/storage/`、画像処理と GPU 描画は `platform/src/render/` が担当します。
 - `rust/cli/` は Scene コマンドと読込上限を管理します。`rust/authoring/` は編集、`rust/documents/` は文書検証、`rust/resources/` はアトラス、`rust/motion/` はアニメーションを担当します。`rust/presentation/` はネイティブと WASM の双方から使います。
 - `rust/preview/` は Scene 専用の WASM 接続です。authoring はレイヤーや UV 編集、canvas は座標とスクロール、interaction は入力と遷移、playback は時刻と音声、render はテキストとスライス画像を扱います。入力バッファーは input_buffer.rs に集約しています。`rust_core/src/bin/tools-preview.rs` は他の編集操作を `rust_core/src/dispatch/` の機能別ハンドラーに渡します。

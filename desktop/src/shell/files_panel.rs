@@ -1,6 +1,6 @@
 use super::*;
 impl App {
-    pub(crate) fn files_panel(&mut self, ctx: &egui::Context) {
+    pub(super) fn files_panel(&mut self, ctx: &egui::Context) {
         if self.home
             || !self.files_visible
             || self.editor == Editor::Dictionary
