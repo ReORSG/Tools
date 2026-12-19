@@ -5,6 +5,8 @@ mod clipboard;
 mod conversion;
 mod creation;
 mod event_editor;
+mod toolbar;
+mod workspace;
 
 mod groups;
 mod handles;
@@ -336,136 +338,18 @@ impl SceneEditor {
             }
         };
         self.audio.poll(ui);
-        let mut preview_changed = false;
-        let mut refresh = false;
-        if !embedded {
-            ui.horizontal_wrapped(|ui| {
-                if !destination {
-                    if ui
-                        .add_enabled(!self.preview, egui::Button::new("別シーンからコピー"))
-                        .clicked()
-                        && let Err(error) = self.import_scene.open(document)
-                    {
-                        *status = error;
-                    }
-                    if ui
-                        .add_enabled(!self.preview, egui::Button::new("要素を追加"))
-                        .clicked()
-                    {
-                        self.create_position = None;
-                        self.create_mode = creation::Mode::Normal;
-                        self.add_open = true;
-                    }
-                    if ui
-                        .add_enabled(!self.preview, egui::Button::new("スクロール・グループ"))
-                        .clicked()
-                    {
-                        self.groups_open = true;
-                    }
-                    preview_changed = ui.checkbox(&mut self.preview, "操作プレビュー").changed();
-                }
-                if ui.button("音声管理").clicked() {
-                    self.audio_open = true;
-                }
-                refresh = ui.button("素材を再読込").clicked();
-                if self.preview {
-                    self.playback.controls(ui, &mut self.pointer);
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.preview_condition)
-                            .hint_text("試験用の遷移条件")
-                            .char_limit(128)
-                            .desired_width(130.0),
-                    );
-                }
-            });
-            if !destination
-                && let Some((next, selected)) =
-                    self.import_scene.show(ui.ctx(), document, &scene, status)
-            {
-                match scene::edited_value(&value, next).and_then(|next| {
-                    serde_json::to_string_pretty(&next).map_err(|error| error.to_string())
-                }) {
-                    Ok(text) => {
-                        document.text = text;
-                        self.selected = selected.last().cloned();
-                        self.selected_roots = selected;
-                        status.clear();
-                    }
-                    Err(error) => *status = error,
-                }
+        let toolbar::ToolbarUpdate {
+            preview_changed,
+            refresh,
+        } = if embedded {
+            toolbar::ToolbarUpdate::default()
+        } else {
+            let Some(update) = self.toolbar(ui, document, status, destination, &scene, &mut value)
+            else {
                 return;
-            }
-            if !destination
-                && !self.preview
-                && self
-                    .overlays
-                    .edit(ui, document.root(), &scene, &mut value, status)
-            {
-                match serde_json::to_string_pretty(&value) {
-                    Ok(text) => document.text = text,
-                    Err(error) => *status = error.to_string(),
-                }
-                return;
-            }
-            if self.audio_open
-                && let Ok(layout) = scene.layout()
-            {
-                let mut open = self.audio_open;
-                egui::Window::new("音声管理")
-                    .open(&mut open)
-                    .vscroll(true)
-                    .show(ui.ctx(), |ui| self.audio.show(ui, document.root(), &layout));
-                self.audio_open = open;
-            }
-            let mut inserted = None;
-            if !destination && self.add_open {
-                let mut open = self.add_open;
-                egui::Window::new("要素を追加")
-                    .open(&mut open)
-                    .default_width(420.0)
-                    .show(ui.ctx(), |ui| {
-                        inserted = self.insert_panel(ui, document, &scene, &value, status);
-                    });
-                self.add_open = open;
-            }
-            if let Some(next) = inserted {
-                match serde_json::to_string_pretty(&next) {
-                    Ok(text) => document.text = text,
-                    Err(error) => *status = error.to_string(),
-                };
-                self.add_open = false;
-                return;
-            }
-            if !destination
-                && self
-                    .background_editor
-                    .show(ui, document.root(), &scene, &mut value, status)
-            {
-                match serde_json::to_string_pretty(&value) {
-                    Ok(text) => document.text = text,
-                    Err(error) => *status = error.to_string(),
-                }
-                return;
-            }
-            let mut grouped = None;
-            if !destination && self.groups_open {
-                let mut open = self.groups_open;
-                egui::Window::new("スクロール・グループ")
-                    .open(&mut open)
-                    .vscroll(true)
-                    .show(ui.ctx(), |ui| {
-                        grouped = self.group_panel.show(ui, &scene, &value, status);
-                    });
-                self.groups_open = open;
-            }
-            if let Some(next) = grouped {
-                match serde_json::to_string_pretty(&next) {
-                    Ok(text) => document.text = text,
-                    Err(error) => *status = error.to_string(),
-                };
-                return;
-            }
-        }
+            };
+            update
+        };
         let scene_changed = self.file != document.file || self.root != document.root();
         let reload = self.source != document.text || scene_changed || refresh;
         if refresh {
@@ -752,50 +636,7 @@ impl SceneEditor {
                 },
             );
         }
-        let available = ui.available_size();
-        let (workspace, _) = ui.allocate_exact_size(
-            egui::vec2(
-                available.x.max(1.0),
-                available.y.max(if embedded { 1.0 } else { 160.0 }),
-            ),
-            egui::Sense::hover(),
-        );
-        let gap = 8.0;
-        let inspector_width = if self.preview {
-            0.0
-        } else {
-            (workspace.width() * 0.36)
-                .max(215.0)
-                .min(workspace.width() * 0.48)
-        };
-        let left_rect = egui::Rect::from_min_max(
-            workspace.min,
-            egui::pos2(
-                workspace.right() - inspector_width - if self.preview { 0.0 } else { gap },
-                workspace.bottom(),
-            ),
-        );
-        let right_rect = egui::Rect::from_min_max(
-            egui::pos2(
-                (left_rect.right() + gap).min(workspace.right()),
-                workspace.top(),
-            ),
-            workspace.max,
-        );
-        let mut left = ui.new_child(
-            egui::UiBuilder::new()
-                .id_salt("scene-workspace-left")
-                .max_rect(left_rect)
-                .layout(egui::Layout::top_down(egui::Align::Min)),
-        );
-        left.set_clip_rect(left_rect.intersect(ui.clip_rect()));
-        let mut right = ui.new_child(
-            egui::UiBuilder::new()
-                .id_salt("scene-workspace-right")
-                .max_rect(right_rect)
-                .layout(egui::Layout::top_down(egui::Align::Min)),
-        );
-        right.set_clip_rect(right_rect.intersect(ui.clip_rect()));
+        let (mut left, mut right) = self.panes(ui, embedded);
         let ui = &mut left;
         if !self.preview {
             ui.horizontal_wrapped(|ui| {
@@ -2296,29 +2137,7 @@ impl SceneEditor {
                 self.sync_preview_visibility = false;
             }
         });
-        let preview_width = right.available_width().max(1.0);
-        let preview_height =
-            (preview_width * 9.0 / 16.0).min((right.available_height() * 0.45).max(1.0));
-        let (preview_rect, _) = right.allocate_exact_size(
-            egui::vec2(preview_width, preview_height),
-            egui::Sense::hover(),
-        );
-        let mut preview_ui = right.new_child(
-            egui::UiBuilder::new()
-                .id_salt("scene-interactive-preview")
-                .max_rect(preview_rect)
-                .layout(egui::Layout::top_down(egui::Align::Min)),
-        );
-        preview_ui.set_clip_rect(preview_rect);
-        let editor_focus = self.workspace_id;
-        std::mem::swap(&mut self.scroll, &mut self.preview_scroll);
-        std::mem::swap(&mut self.gpu_texture, &mut self.preview_gpu_texture);
-        self.preview = true;
-        self.show_scene(&mut preview_ui, document, status, false, true);
-        self.preview = false;
-        std::mem::swap(&mut self.scroll, &mut self.preview_scroll);
-        std::mem::swap(&mut self.gpu_texture, &mut self.preview_gpu_texture);
-        self.workspace_id = editor_focus;
+        self.embedded_preview(&mut right, document, status);
         right.separator();
         right.strong("詳細設定");
         egui::ScrollArea::vertical()

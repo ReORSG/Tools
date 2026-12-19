@@ -1,4 +1,4 @@
-use super::set_text;
+use crate::json_form::set_text;
 use eframe::egui;
 use serde_json::json;
 use tools_desktop::Document;

@@ -1,4 +1,4 @@
-#[path = "../../../rust/editor_nudge.rs"]
+#[path = "../../../rust/preview/editor_nudge.rs"]
 mod editor_nudge;
 use super::*;
 use scene_logic::{document::IsometricBinding, layout::SceneLayout};

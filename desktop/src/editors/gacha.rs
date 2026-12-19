@@ -1,4 +1,4 @@
-use super::set_text;
+use crate::json_form::set_text;
 use eframe::egui;
 use std::collections::BTreeSet;
 use tools_desktop::{Document, Editor, other_documents};

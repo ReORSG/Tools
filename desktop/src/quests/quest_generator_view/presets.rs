@@ -197,7 +197,7 @@ mod tests {
             std::env::temp_dir().join(format!("tools-native-presets-{}", std::process::id()));
         std::fs::create_dir(&root).unwrap();
         let baseline: Value = serde_json::from_slice(include_bytes!(
-            "../../../rust_core/tests/fixtures/phase2b_baseline.json"
+            "../../../../rust_core/tests/fixtures/phase2b_baseline.json"
         ))
         .unwrap();
         let request = &baseline["presets"]["request"];

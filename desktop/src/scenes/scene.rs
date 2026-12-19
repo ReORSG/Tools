@@ -16,7 +16,7 @@ use std::{
     time::SystemTime,
 };
 use tools_platform::{invoke, path, read};
-#[path = "../../rust/scene_formal.rs"]
+#[path = "../../../rust/scene_formal.rs"]
 mod scene_formal;
 
 pub const LIMITS: OutputLimits = OutputLimits {

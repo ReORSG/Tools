@@ -20,7 +20,7 @@ pub(super) struct MaterialPicker {
     preview_identity: Option<(String, String)>,
     preview_texture: Option<egui::TextureHandle>,
     preview_error: String,
-    motion_preview: crate::other_views::MotionPreview,
+    motion_preview: crate::motion::MotionPreview,
 }
 
 pub(super) struct Choice {

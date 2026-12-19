@@ -1,0 +1,11 @@
+use serde_json::Value;
+use tools_desktop::Document;
+pub(crate) fn set_text(doc: &mut Document, value: &Value, status: &mut String) {
+    match serde_json::to_string_pretty(value) {
+        Ok(text) => {
+            doc.text = text;
+            status.clear();
+        }
+        Err(error) => *status = error.to_string(),
+    }
+}

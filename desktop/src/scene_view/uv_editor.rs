@@ -1,5 +1,5 @@
 use super::*;
-#[path = "../../../rust/editor_uv.rs"]
+#[path = "../../../rust/preview/editor_uv.rs"]
 mod editor_uv;
 use editor_uv::{DRAW, HANDLE_TOLERANCE, MOVE, UvDrag, edited_rect, handle_points, nudge_rect};
 use scene_logic::{

@@ -1,5 +1,9 @@
-use super::set_text;
+mod motion_actors;
+mod motion_presets;
+mod motion_preview;
+use crate::json_form::set_text;
 use eframe::egui;
+pub(crate) use motion_preview::MotionPreview;
 use serde_json::{Value, json};
 use tools_desktop::Document;
 
@@ -13,9 +17,9 @@ pub struct MotionEditor {
     new_motion: String,
     marker: String,
     identity: Option<(std::path::PathBuf, String)>,
-    preview: super::motion_preview::MotionPreview,
-    actors: super::motion_actors::ActorPanel,
-    presets: super::motion_presets::PresetPanel,
+    preview: motion_preview::MotionPreview,
+    actors: motion_actors::ActorPanel,
+    presets: motion_presets::PresetPanel,
 }
 impl MotionEditor {
     pub fn show(&mut self, ui: &mut egui::Ui, doc: &mut Document, status: &mut String) {
@@ -244,7 +248,7 @@ impl MotionEditor {
                 action = Some((
                     "insert_stage",
                     json!({"sequence_id":id,"index":self.stage+1,"motion":self.new_motion}),
-                    super::motion_actors::new_ids("stage", 1),
+                    motion_actors::new_ids("stage", 1),
                     self.stage + 1,
                 ));
             }
@@ -271,7 +275,7 @@ impl MotionEditor {
                 action = Some((
                     "new_marker",
                     json!({"actor_id":actor_id,"tick":self.tick.round() as u64,"kind":self.marker}),
-                    super::motion_actors::new_ids("marker", 1),
+                    motion_actors::new_ids("marker", 1),
                     self.stage,
                 ));
             }

@@ -1,12 +1,7 @@
-pub mod dictionary;
 pub mod master;
 pub mod other_documents;
 pub mod plist;
-pub mod publication;
 pub mod quest_generation;
-pub mod scene;
-pub mod scene_catalog;
-pub mod scene_graph;
 use std::path::{Path, PathBuf};
 use tools_platform::{path, read, write};
 
@@ -685,3 +680,9 @@ pub fn parse_export(
     let value = tools_core::json::parse(bytes, limit)?;
     scene_logic::export::ExportDocument::from_value(value).map_err(|e| format!("{e:?}"))
 }
+
+mod scenes;
+pub use scenes::{scene, scene_catalog, scene_graph};
+
+mod distribution;
+pub use distribution::{dictionary, publication};
