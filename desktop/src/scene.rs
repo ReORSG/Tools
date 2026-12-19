@@ -16,6 +16,8 @@ use std::{
     time::SystemTime,
 };
 use tools_platform::{invoke, path, read};
+#[path = "../../rust/scene_formal.rs"]
+mod scene_formal;
 
 pub const LIMITS: OutputLimits = OutputLimits {
     max_side: 8192,
@@ -463,7 +465,7 @@ fn validate_overlay_rename(root: &Path, original: &str) -> Result<(), String> {
 }
 
 fn validate_resources(root: &Path, scene: &SceneDocument) -> Result<(), String> {
-    scene.validate_formal_fields()?;
+    scene_formal::validate(scene)?;
     let prepared = scene.prepare(LIMITS).map_err(|e| format!("{e:?}"))?;
     let dependencies = scene_logic::document::asset_dependencies(&prepared.layout)
         .map_err(|e| format!("{e:?}"))?;
@@ -488,6 +490,9 @@ fn validate_resources(root: &Path, scene: &SceneDocument) -> Result<(), String> 
             .map_err(|e| format!("{}: {e}", reference.as_str()))?;
         if let Some(resources) = dependencies.get(reference) {
             for resource in resources {
+                if resource.role == scene_logic::loading::Role::Font {
+                    continue;
+                }
                 path::resolve(root, &format!("assets/{}", resource.path), true)
                     .map_err(|e| format!("{}: {}: {e}", reference.as_str(), resource.path))?;
             }

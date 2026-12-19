@@ -16,6 +16,10 @@ struct Draft {
 }
 
 fn label(value: &Value) -> Result<Label<'_>, String> {
+    let text = value["text"].as_str().ok_or("文字列が不正です。")?;
+    if text.chars().any(|c| c.is_control() && c != '\n') {
+        return Err("テキストに使用できない制御文字があります。".into());
+    }
     let size = value["font_size"]
         .as_u64()
         .and_then(|size| u16::try_from(size).ok())
@@ -27,7 +31,7 @@ fn label(value: &Value) -> Result<Label<'_>, String> {
     )
     .map_err(|e| format!("{e:?}"))?;
     Label::new(
-        value["text"].as_str().ok_or("文字列が不正です。")?,
+        text,
         [
             value["offset_x"].as_f64().ok_or("X座標不正")?,
             value["offset_y"].as_f64().ok_or("Y座標不正")?,
@@ -74,7 +78,6 @@ impl TextEditor {
         let response =
             egui::Modal::new(egui::Id::new("scene-attached-text")).show(ui.ctx(), |ui| {
                 ui.heading("アセットに紐づくテキスト");
-                ui.label("付属テキストは正式出力契約の確定までプレビュー・下書き用です（UI-35）。");
                 draft.toolbar(ui);
                 draft.fields(ui, root, &mut self.picker);
                 if !draft.error.is_empty() {
@@ -89,9 +92,11 @@ impl TextEditor {
                 .inner
             });
         if response.inner.0 {
-            if let Err(error) = draft.labels.iter().try_for_each(|value| {
-                label(value).and_then(|label| scene::raster_label(root, label).map(|_| ()))
-            }) {
+            if let Err(error) = draft
+                .labels
+                .iter()
+                .try_for_each(|value| label(value).map(|_| ()))
+            {
                 draft.error = error;
                 return false;
             }

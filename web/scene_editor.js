@@ -2180,7 +2180,6 @@ const SceneStudio=(()=>{
     </div>
     <div class="scene-text-settings">
      <div id="scene-text-fields">
-      <div class="muted">付属テキストはプレビュー・下書き用です（UI-35）。</div>
       <div class="field"><label for="scene-text-content">文字列</label><textarea id="scene-text-content" rows="4" placeholder="表示する文字列を入力"></textarea></div>
       <div class="scene-fields">
        ${field('scene-text-x','Xオフセット（右＋）',0,'number','step="any"')}

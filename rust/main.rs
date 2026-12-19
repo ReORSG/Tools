@@ -14,6 +14,7 @@ mod fingerprint;
 mod isometric;
 mod load_plan;
 mod plist;
+mod scene_formal;
 mod scene_index;
 mod scene_preview;
 mod scroll_edit;

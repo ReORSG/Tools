@@ -3,7 +3,7 @@ use serde_json::json;
 
 pub fn validate_output_fields(input: &str, limit: usize) -> Result<String, String> {
     let document = scene_logic::json::parse_value_with_limit(input, limit)?;
-    SceneDocument::from_value(document, None)?.validate_formal_fields()?;
+    super::scene_formal::validate(&SceneDocument::from_value(document, None)?)?;
     Ok("null".into())
 }
 
