@@ -48,3 +48,29 @@ test('motion edits validate draft values and repair marker indices in the same r
  assert.equal(result.markers[0].when.stage_index,1);
  assert.equal(result.markers[0].approved,false);
 });
+
+test('timeline batches marker ticks and refreshes after an in-place motion edit',()=>{
+ const sequence={id:'s',start_tick:3,stages:['wait','attack'],stage_ids:['a','b'],wait_after_ticks:[2,0]};
+ const markers=[{when:{stage_id:'b',anchor:'stage_start',offset_ticks:-1}},{when:{stage_id:'unknown'}}];
+ const calls=[];
+ const editor=vm.createContext({
+  state:{motion:{sequence,markers}},
+  toolsPreview(op,input){calls.push(op);return context.toolsPreview(op,input);},
+ });
+ vm.runInContext(fs.readFileSync(path.join(root,'web/motion/editor.js'),'utf8'),editor);
+ editor.markMotionDirty=()=>{};
+ const intervals=editor.calcMotionIntervals();
+ assert.equal(editor.markerTick(markers[0]),28);
+ assert.equal(editor.markerTick(markers[1]),0);
+ assert.equal(editor.motionEnd(),53);
+ assert.deepEqual(calls,['motion.preview_timeline']);
+ editor.changeMotion((_s,rows)=>{rows[0].when.offset_ticks=2;},false);
+ assert.equal(editor.markerTick(markers[0]),31);
+ const marker=context.toolsPreview('motion.preview_new_marker',{
+  intervals,tick:1,id:'m',kind:'reaction_motion',sequence_id:'s',
+ });
+ assert.equal(marker.when.stage_id,'a');
+ assert.equal(marker.when.offset_ticks,-2);
+ assert.equal(marker.settings.motion,'damage');
+ assert.deepEqual(Array.from(context.toolsPreview('motion.preview_shift',{offsets:[0,3,-4,null,0.5],delta:-7})),[-7,-4,-11,-7,-7]);
+});

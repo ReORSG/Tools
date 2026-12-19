@@ -105,6 +105,9 @@
 - motion.preview_intervals
 - motion.preview_layout
 - motion.preview_marker_tick
+- motion.preview_new_marker
+- motion.preview_shift
+- motion.preview_timeline
 - motion.preview_position
 - motion.preview_repair
 - motion.summary

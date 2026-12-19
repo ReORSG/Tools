@@ -19,7 +19,7 @@ const MotionStage=(()=>{
  function layout(){return state.motion?.stage_layout?.parameters||{viewport_size:[800,500],ally_origin:[525,325],enemy_origin:[275,155],basis_x:[57,19],basis_y:[-57,19],foot_anchor:[.5,1],global_scale:1}}
  function sample(tick){
   const intervals=calcMotionIntervals();
-  const markers=(state.motion?.markers||[]).map(m=>[markerTick(m,intervals),m.type,m.target_role,m.settings?.motion]);
+  const markers=(state.motion?.markers||[]).map(m=>[markerTick(m),m.type,m.target_role,m.settings?.motion]);
   return toolsPreview('motion.preview_frame',{origin:layout().ally_origin,intervals,tick,markers});
  }
  function frameRequest(role,frame){

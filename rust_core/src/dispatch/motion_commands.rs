@@ -1,9 +1,25 @@
 use super::{as_json, boolean, text, typed};
-use crate::{motion, Result};
+use crate::{animation::preview, motion, Result};
 use serde_json::Value;
 
 pub(super) fn handle(op: &str, v: &Value) -> Result<Value> {
     match op {
+        "motion.preview_timeline" => preview::timeline(
+            &v["sequence"],
+            v["durations"].as_array().ok_or("Missing durations")?,
+            v["anchors"].as_array().ok_or("Missing marker anchors")?,
+        ),
+        "motion.preview_new_marker" => preview::new_marker(
+            &typed::<Vec<motion::PreviewInterval>>(&v["intervals"])?,
+            typed(&v["tick"])?,
+            text(v, "sequence_id")?,
+            text(v, "id")?,
+            text(v, "kind")?,
+        ),
+        "motion.preview_shift" => as_json(preview::shift_offsets(
+            v["offsets"].as_array().ok_or("Missing offsets")?,
+            typed(&v["delta"])?,
+        )),
         "motion.preview_change" => crate::motion_edit::preview_change(
             &v["sequence"],
             &v["markers"],

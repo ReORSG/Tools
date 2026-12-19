@@ -4,7 +4,7 @@ use crate::{motion, Result};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-const MAX_SAFE_INTEGER: i64 = 9_007_199_254_740_991;
+const MAX_SAFE_INTEGER: i64 = crate::MAX_SAFE_COUNT as i64;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case")]
