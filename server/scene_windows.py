@@ -34,7 +34,7 @@ def _shared_plan(source, size, edges, scale, mode, fill, max_side, max_pixels, u
 
 
 def window_plan(source_size, record, *, max_side=None, max_pixels=None):
-    from .scene_uv import normalized_uv
+    from .scene_uv_coordinates import normalized_uv
 
     uv = normalized_uv(record['uv']) if 'source' not in record and record.get('uv') is not None else None
     size, borders = record.get('size'), record.get('slice')

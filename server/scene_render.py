@@ -17,8 +17,8 @@ from engines.motion.exportjson import exportjson_family, read_exportjson_documen
 
 from .paths import checked_path, scene_asset_path, scene_preview_material_path
 from . import bridge, scene_logic, raster_bridge
+from .scene_uv_coordinates import MAX_SOURCE_PIXELS, normalized_uv, uv_json_to_rect
 
-MAX_SOURCE_PIXELS = 40_000_000
 MAX_OUTPUT_PIXELS = 16_777_216
 MAX_SCENE_WIDGET_JSON_BYTES = 12_000_000
 MAX_IMAGE_SIDE = 8192
@@ -83,7 +83,6 @@ def _source_image(root: Path, record: dict, *, crop: bool = True) -> Image.Image
     uv = record.get('uv')
     if crop and uv is not None:
         # Single authoritative numeric contract, equivalent to source Scene GUI.
-        from .scene_uv import uv_json_to_rect
         x, y, w, h = uv_json_to_rect(uv, result.size)
         result = result.crop((x, y, x + w, y + h))
     return result
@@ -286,8 +285,6 @@ def render_animation_raster(prepared: dict, frame: int) -> Image.Image:
     return frame_image
 
 def repeat_raster_inputs(root: Path, state: dict):
-    from .scene_uv import normalized_uv
-
     layout = state.get('edge_layout')
     right = layout['right'] if layout and layout['mode'] == 'separate' else None
     parts = (state, state['repeat'], right)

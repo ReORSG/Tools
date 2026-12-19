@@ -14,6 +14,8 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from engines.json_encoding import compact_json_bytes
+
 from . import scene_logic
 from .storage import MAX_READ, StorageError, atomic_write, read_bytes, safe_relative, sha256
 
@@ -56,7 +58,6 @@ def _assert_unique_target(folder: Path, target: Path, original: Path) -> None:
 
 def save_scene_document(root: Path, original_relative: str, document: dict, *,
                         expected_hash: str | None, overwrite: bool) -> dict:
-    from .native_bridge import _json_bytes
     target_relative = scene_path(document.get('scene'))
     target = safe_relative(root, target_relative)
     original = safe_relative(root, original_relative)
@@ -71,7 +72,7 @@ def save_scene_document(root: Path, original_relative: str, document: dict, *,
         if not isinstance(file, str) or not file.startswith('./assets/'):
             raise StorageError('Invalid background file')
         background['sha256'] = sha256(read_bytes(root, file[2:], MAX_READ))
-    encoded = _json_bytes(document)
+    encoded = compact_json_bytes(document)
     if original == target:
         return atomic_write(root, target_relative, encoded,
                             expected_hash=expected_hash, overwrite=overwrite)
@@ -190,7 +191,6 @@ def read_preview_scene(root: Path, name: object) -> dict:
 
 def generated_references(value: Any, label: str = '$'):
     """Find material references including nested show events and extension fields."""
-    from engines.json_encoding import compact_json_bytes
     references = scene_logic.call('generated-document-references', compact_json_bytes(value))
     orders = {}
     diagnostics = []
