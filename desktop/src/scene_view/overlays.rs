@@ -287,3 +287,67 @@ impl OverlayPreview {
 
 #[cfg(test)]
 mod tests;
+
+impl OverlayPass {
+    pub(super) fn hit(
+        ui: &egui::Ui,
+        scene: &SceneDocument,
+        canvas: gestures::Canvas<'_>,
+        positions: &BTreeMap<String, scene_logic::scroll::ScrollPosition>,
+        pressed: Option<&AssetRef>,
+        visible_groups: &BTreeMap<&str, bool>,
+        interactive: bool,
+    ) -> bool {
+        let gestures::Canvas {
+            response,
+            prepared,
+            assets,
+            visible,
+            view,
+            ..
+        } = canvas;
+        let position = ui
+            .input(|input| input.pointer.interact_pos())
+            .filter(|point| response.rect.contains(*point));
+
+        let positions = positions
+            .iter()
+            .map(|(name, position)| (name.as_str(), *position))
+            .collect();
+        let frame = prepared.frame(
+            assets,
+            &FrameState {
+                visible,
+                scroll_positions: &positions,
+                pressed,
+            },
+        );
+        position.is_some_and(|point| {
+            let local = point - response.rect.min;
+            let point = [f64::from(local.x), f64::from(local.y)];
+            (interactive
+                && (!frame.hits(view, point).is_empty()
+                    || frame
+                        .frontmost_visual_path(view, &[point])
+                        .is_some_and(|reference| reference.parts().0 == Kind::Animation)
+                    || scene
+                        .assets
+                        .background
+                        .get("main")
+                        .is_some_and(|record| record.get("button").is_some())
+                        && view
+                            .surface_clip(None)
+                            .is_some_and(|rect| rect.contains(point))))
+                || scene_logic::scroll::last_scroll_target(
+                    view,
+                    point,
+                    prepared
+                        .scroll_groups
+                        .iter()
+                        .filter(|(name, _)| visible_groups.get(*name) == Some(&true))
+                        .map(|(name, group)| (*name, group.viewport)),
+                )
+                .is_some()
+        })
+    }
+}

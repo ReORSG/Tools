@@ -173,3 +173,72 @@ impl SceneEditor {
         Some(prepared)
     }
 }
+
+impl SceneEditor {
+    pub(super) fn visible_layers(
+        &self,
+        prepared: &PreparedDocument<'_>,
+        visibility: Option<&scene_logic::visibility::Visibility<'_>>,
+    ) -> std::collections::BTreeSet<String> {
+        let mut visible = if self.preview || self.sync_preview_visibility {
+            visibility
+                .as_ref()
+                .map(|v| v.nodes.iter().map(|name| (*name).to_owned()).collect())
+                .unwrap_or_else(|| prepared.initial_visible.clone())
+        } else {
+            prepared.initial_visible.clone()
+        };
+        if !self.preview {
+            for (name, shown) in &self.editing.layers.editor_visibility {
+                if *shown && !self.sync_preview_visibility {
+                    visible.insert(name.clone());
+                } else if !*shown {
+                    visible.remove(name);
+                }
+            }
+        }
+
+        visible
+    }
+    pub(super) fn preview_controls(
+        &mut self,
+        right: &mut egui::Ui,
+        prepared: &PreparedDocument<'_>,
+        graph: Option<&scene_logic::visibility::Graph<'_>>,
+    ) {
+        right.horizontal_wrapped(|ui| {
+            ui.strong("プレビュー");
+            self.playback.controls(ui, &mut self.pointer);
+            if ui.button("初期状態").clicked() {
+                self.preview_on = prepared.initial_on.clone();
+                self.preview_groups.clear();
+                self.pointer.cancel();
+                self.preview_scroll = Default::default();
+                self.playback.restart(ui.input(|input| input.time));
+                self.overlays.reset(ui.ctx());
+            }
+            if ui.button("表示状態を反映").clicked()
+                && let Some(graph) = graph
+            {
+                let on = self.preview_on.iter().map(String::as_str).collect();
+                let overrides = self
+                    .preview_groups
+                    .iter()
+                    .map(|(name, visible)| (name.as_str(), *visible))
+                    .collect();
+                let shown = graph.visibility(&on, &overrides);
+                self.editing.layers.editor_visibility = prepared
+                    .layout
+                    .draw_order()
+                    .map(|reference| {
+                        (
+                            reference.as_str().to_owned(),
+                            shown.nodes.contains(reference.as_str()),
+                        )
+                    })
+                    .collect();
+                self.sync_preview_visibility = false;
+            }
+        });
+    }
+}

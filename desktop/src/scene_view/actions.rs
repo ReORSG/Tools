@@ -4,6 +4,9 @@ use scene_logic::document::PreparedDocument;
 use std::collections::BTreeSet;
 #[derive(Default)]
 pub(super) struct Editing {
+    pub(super) nudge_session: Option<(egui::Key, egui::Id, Vec<AssetRef>)>,
+    pub(super) nudge_repeat: bool,
+
     pub(super) layers: layers::Layers,
     pub(super) uv_editor: uv_editor::UvEditor,
     pub(super) source_editor: source_editor::SourceEditor,
@@ -280,5 +283,100 @@ impl Actions<'_, '_> {
                 self.delete(None);
             }
         });
+    }
+}
+
+impl Actions<'_, '_> {
+    pub(super) fn execute(
+        &mut self,
+        ui: &mut egui::Ui,
+        shortcuts: bool,
+        references: &[&AssetRef],
+        layer_menu: Option<&egui::Response>,
+        view: Viewport,
+        document: &Document,
+    ) {
+        let select_all =
+            shortcuts && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::A));
+        let (copy, paste) = if shortcuts {
+            shortcuts::clipboard_events(ui)
+        } else {
+            (false, false)
+        };
+        let delete = shortcuts
+            && ui.input_mut(|i| {
+                i.consume_key(egui::Modifiers::NONE, egui::Key::Delete)
+                    || i.consume_key(egui::Modifiers::NONE, egui::Key::Backspace)
+            });
+
+        self.nudge(ui, shortcuts);
+        let duplicate =
+            shortcuts && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::D));
+
+        if duplicate && !self.editor.layers.selected_roots.is_empty() {
+            self.duplicate();
+        }
+        self.bar(
+            ui,
+            references,
+            Keys {
+                select_all,
+                copy,
+                paste,
+                delete,
+            },
+        );
+        self.rename(ui, shortcuts);
+        self.context_menu(layer_menu, view, document);
+    }
+    fn nudge(&mut self, ui: &egui::Ui, shortcuts: bool) {
+        let focus = ui.ctx().memory(|memory| memory.focused());
+        let nudge_selection: Vec<_> = if self.editor.layers.selected_roots.is_empty() {
+            self.editor.layers.selected.iter().cloned().collect()
+        } else {
+            self.editor.layers.selected_roots.iter().cloned().collect()
+        };
+        if self
+            .editor
+            .nudge_session
+            .as_ref()
+            .is_some_and(|(key, id, selection)| {
+                !shortcuts
+                    || focus != Some(*id)
+                    || selection != &nudge_selection
+                    || !ui.input(|input| input.key_down(*key))
+            })
+        {
+            self.editor.nudge_session = None;
+        }
+        if shortcuts
+            && let Some((key, repeat, result)) = shortcuts::nudge(
+                ui,
+                &self.draft.value,
+                &self.prepared.layout,
+                &self.editor.layers.selected_roots,
+                self.editor.layers.selected.as_ref(),
+                self.visible,
+            )
+        {
+            let continuing =
+                self.editor
+                    .nudge_session
+                    .as_ref()
+                    .is_some_and(|(previous, id, selection)| {
+                        *previous == key && Some(*id) == focus && selection == &nudge_selection
+                    });
+            if !repeat || continuing {
+                match result {
+                    Ok(next) => {
+                        self.draft.value = next;
+                        self.draft.changed = true;
+                        self.editor.nudge_repeat = repeat && continuing;
+                        self.editor.nudge_session = focus.map(|id| (key, id, nudge_selection));
+                    }
+                    Err(error) => *self.status = error,
+                }
+            }
+        }
     }
 }

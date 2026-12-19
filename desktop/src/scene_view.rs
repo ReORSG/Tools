@@ -82,8 +82,6 @@ pub struct SceneEditor {
     import_scene: import_scene::ImportScene,
     error: String,
     history_start: Option<String>,
-    nudge_session: Option<(egui::Key, egui::Id, Vec<AssetRef>)>,
-    nudge_repeat: bool,
     scroll: scroll::ScrollState,
     preview_scroll: scroll::ScrollState,
     audio_open: bool,
@@ -139,14 +137,14 @@ impl SceneEditor {
         self.editing.clipboard = None;
         self.editing.layers.selected_roots.clear();
         self.history_start = None;
-        self.nudge_session = None;
-        self.nudge_repeat = false;
+        self.editing.nudge_session = None;
+        self.editing.nudge_repeat = false;
         self.gestures.drag_start = None;
         self.editing.layers.drag_origins.clear();
         self.gestures.dragging = false;
     }
     pub fn history_previous(&mut self, previous: String) -> Option<String> {
-        if self.nudge_repeat {
+        if self.editing.nudge_repeat {
             return None;
         }
         if self.gestures.dragging {
@@ -180,7 +178,7 @@ impl SceneEditor {
     }
     pub fn show(&mut self, ui: &mut egui::Ui, document: &mut Document, status: &mut String) {
         self.gestures.dragging = false;
-        self.nudge_repeat = false;
+        self.editing.nudge_repeat = false;
         let origin = (document.root().to_owned(), document.file.clone());
         if self.preview_origin.as_ref() != Some(&origin) {
             self.overlays = Default::default();
@@ -218,7 +216,7 @@ impl SceneEditor {
             }
             self.editing.layers.selected_roots.clear();
             self.history_start = None;
-            self.nudge_session = None;
+            self.editing.nudge_session = None;
             self.gestures.drag_start = None;
             self.editing.layers.drag_origins.clear();
             self.destination = None;
@@ -302,24 +300,8 @@ impl SceneEditor {
         let visibility = graph
             .as_ref()
             .map(|graph| graph.visibility(&active_on, &overrides));
-        let mut visible = if self.preview || self.sync_preview_visibility {
-            visibility
-                .as_ref()
-                .map(|v| v.nodes.iter().map(|name| (*name).to_owned()).collect())
-                .unwrap_or_else(|| prepared.initial_visible.clone())
-        } else {
-            prepared.initial_visible.clone()
-        };
-        if !self.preview {
-            for (name, shown) in &self.editing.layers.editor_visibility {
-                if *shown && !self.sync_preview_visibility {
-                    visible.insert(name.clone());
-                } else if !*shown {
-                    visible.remove(name);
-                }
-            }
-        }
 
+        let visible = self.visible_layers(&prepared, visibility.as_ref());
         let now = ui.input(|input| input.time);
         let animation = self.visuals.sample(
             ui,
@@ -414,50 +396,23 @@ impl SceneEditor {
         let mut input_allowed = true;
         if self.preview {
             if let Some(pass) = &mut self.overlay_pass {
-                let position = ui
-                    .input(|input| input.pointer.interact_pos())
-                    .filter(|point| response.rect.contains(*point));
-                let positions = self
-                    .scroll
-                    .positions
-                    .iter()
-                    .map(|(name, position)| (name.as_str(), *position))
-                    .collect();
-                let frame = prepared.frame(
-                    &assets,
-                    &FrameState {
-                        visible: &visible,
-                        scroll_positions: &positions,
-                        pressed: pressed.as_ref(),
-                    },
+                let canvas = gestures::Canvas {
+                    prepared: &prepared,
+                    assets: &assets,
+                    visible: &visible,
+                    view,
+                    response: &response,
+                    painter: &painter,
+                };
+                let hit = overlays::OverlayPass::hit(
+                    ui,
+                    &scene,
+                    canvas,
+                    &self.scroll.positions,
+                    pressed.as_ref(),
+                    &visible_groups,
+                    self.playback.interactive(),
                 );
-                let hit = position.is_some_and(|point| {
-                    let local = point - response.rect.min;
-                    let point = [f64::from(local.x), f64::from(local.y)];
-                    (self.playback.interactive()
-                        && (!frame.hits(view, point).is_empty()
-                            || frame
-                                .frontmost_visual_path(view, &[point])
-                                .is_some_and(|reference| reference.parts().0 == Kind::Animation)
-                            || scene
-                                .assets
-                                .background
-                                .get("main")
-                                .is_some_and(|record| record.get("button").is_some())
-                                && view
-                                    .surface_clip(None)
-                                    .is_some_and(|rect| rect.contains(point))))
-                        || scene_logic::scroll::last_scroll_target(
-                            view,
-                            point,
-                            prepared
-                                .scroll_groups
-                                .iter()
-                                .filter(|(name, _)| visible_groups.get(*name) == Some(&true))
-                                .map(|(name, group)| (*name, group.viewport)),
-                        )
-                        .is_some()
-                });
                 pass.claimed = pass.allowed
                     && (hit
                         || self.pointer.active_press().is_some()
@@ -688,67 +643,6 @@ impl SceneEditor {
             && !self.preview
             && !response.context_menu_opened()
             && layer_menu.is_none();
-        let select_all =
-            shortcuts && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::A));
-        let (copy, paste) = if shortcuts {
-            shortcuts::clipboard_events(ui)
-        } else {
-            (false, false)
-        };
-        let delete = shortcuts
-            && ui.input_mut(|i| {
-                i.consume_key(egui::Modifiers::NONE, egui::Key::Delete)
-                    || i.consume_key(egui::Modifiers::NONE, egui::Key::Backspace)
-            });
-        let focus = ui.ctx().memory(|memory| memory.focused());
-        let nudge_selection: Vec<_> = if self.editing.layers.selected_roots.is_empty() {
-            self.editing.layers.selected.iter().cloned().collect()
-        } else {
-            self.editing.layers.selected_roots.iter().cloned().collect()
-        };
-        if self
-            .nudge_session
-            .as_ref()
-            .is_some_and(|(key, id, selection)| {
-                !shortcuts
-                    || focus != Some(*id)
-                    || selection != &nudge_selection
-                    || !ui.input(|input| input.key_down(*key))
-            })
-        {
-            self.nudge_session = None;
-        }
-        if shortcuts
-            && let Some((key, repeat, result)) = shortcuts::nudge(
-                ui,
-                &value,
-                &prepared.layout,
-                &self.editing.layers.selected_roots,
-                self.editing.layers.selected.as_ref(),
-                &visible,
-            )
-        {
-            let continuing =
-                self.nudge_session
-                    .as_ref()
-                    .is_some_and(|(previous, id, selection)| {
-                        *previous == key && Some(*id) == focus && selection == &nudge_selection
-                    });
-            if !repeat || continuing {
-                match result {
-                    Ok(next) => {
-                        value = next;
-                        changed = true;
-                        self.nudge_repeat = repeat && continuing;
-                        self.nudge_session = focus.map(|id| (key, id, nudge_selection));
-                    }
-                    Err(error) => *status = error,
-                }
-            }
-        }
-        let duplicate =
-            shortcuts && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::D));
-
         let mut draft = details::Draft { value, changed };
         let mut actions = actions::Actions {
             editor: &mut self.editing,
@@ -759,22 +653,15 @@ impl SceneEditor {
             draft: &mut draft,
             status,
         };
-        if duplicate && !actions.editor.layers.selected_roots.is_empty() {
-            actions.duplicate();
-        }
-        actions.bar(
-            ui,
-            &references,
-            actions::Keys {
-                select_all,
-                copy,
-                paste,
-                delete,
-            },
-        );
-        actions.rename(ui, shortcuts);
-        actions.context_menu(layer_menu.as_ref(), view, document);
 
+        actions.execute(
+            ui,
+            shortcuts,
+            &references,
+            layer_menu.as_ref(),
+            view,
+            document,
+        );
         self.gestures.drag(
             ui,
             &canvas,
@@ -783,40 +670,8 @@ impl SceneEditor {
             status,
             captured,
         );
-        right.horizontal_wrapped(|ui| {
-            ui.strong("プレビュー");
-            self.playback.controls(ui, &mut self.pointer);
-            if ui.button("初期状態").clicked() {
-                self.preview_on = prepared.initial_on.clone();
-                self.preview_groups.clear();
-                self.pointer.cancel();
-                self.preview_scroll = Default::default();
-                self.playback.restart(ui.input(|input| input.time));
-                self.overlays.reset(ui.ctx());
-            }
-            if ui.button("表示状態を反映").clicked()
-                && let Some(graph) = &graph
-            {
-                let on = self.preview_on.iter().map(String::as_str).collect();
-                let overrides = self
-                    .preview_groups
-                    .iter()
-                    .map(|(name, visible)| (name.as_str(), *visible))
-                    .collect();
-                let shown = graph.visibility(&on, &overrides);
-                self.editing.layers.editor_visibility = prepared
-                    .layout
-                    .draw_order()
-                    .map(|reference| {
-                        (
-                            reference.as_str().to_owned(),
-                            shown.nodes.contains(reference.as_str()),
-                        )
-                    })
-                    .collect();
-                self.sync_preview_visibility = false;
-            }
-        });
+
+        self.preview_controls(&mut right, &prepared, graph.as_ref());
         self.details(&mut right, document, status, &scene, &prepared, draft);
     }
 }
