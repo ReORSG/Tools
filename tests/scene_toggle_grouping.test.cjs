@@ -14,7 +14,7 @@ const source=fs.readFileSync(path.join(__dirname,'../web/scene_editor.js'),'utf8
 const marker='return {render,reset,readEntries,';
 assert.ok(source.includes(marker));
 const instrumented=source.replace(marker,
- 'return {configureToggleGroup,planToggleInitial,applyToggleGrouping,syncTogglePreviewConfig,switchPreviewToggle,toggleIsOn,normalized,render,reset,readEntries,');
+ 'return {toggleChoices,uniqueAssetName,conversionLayers,configureToggleGroup,planToggleInitial,applyToggleGrouping,syncTogglePreviewConfig,switchPreviewToggle,toggleIsOn,normalized,render,reset,readEntries,');
 const documentFor=()=>{
  const toggle=(defaultState,group)=>({default:defaultState,...(group?{group}:{}),
   px:12,py:25,state:{off:{file:'./assets/off.png'},on:{file:'./assets/on.png'}},
@@ -124,4 +124,21 @@ test('preview resets affected groups on edits and undo/redo snapshots only',asyn
  await configure(after,['a'],'','');
  click('a');assert.equal(isOn('a'),false);click('a');assert.equal(isOn('a'),true);
  assert.equal(after.assets.ui['toggle button'].b.group,undefined);
+});
+
+test('registry plans preserve insertion order, exclusions and conversion conflicts',()=>{
+ const {doc,editor,items}=setup();
+ items.z={group:'late'};
+ items.aa={group:'late'};
+ const choices=editor.toggleChoices(doc,['ui.toggle button.c']);
+ assert.equal(choices.old,'d');
+ assert.equal(choices.late,'z');
+ assert.deepEqual(Object.keys(editor.toggleChoices(doc,[],'late')),['late']);
+ assert.equal(editor.uniqueAssetName('toggle button'),'new_toggle_button');
+ items.new_toggle_button={};
+ items.new_toggle_button_3={};
+ assert.equal(editor.uniqueAssetName('toggle button'),'new_toggle_button_2');
+ const entry={group:'button',key:'button/test',name:'test'};
+ assert.equal(editor.conversionLayers(entry,'image',doc).conflict,true);
+ assert.equal(editor.conversionLayers(entry,'window',doc).conflict,false);
 });

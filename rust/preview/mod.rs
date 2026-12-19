@@ -13,3 +13,4 @@ pub(crate) mod preview_transition;
 pub(crate) mod preview_uv;
 pub(crate) mod preview_visibility;
 pub(crate) mod preview_window;
+mod registry;

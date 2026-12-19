@@ -89,7 +89,7 @@ const SceneStudio=(()=>{
    writePreviewLayoutInput(core,input);
    const length=core.preview_root_registry();
    if(!length)throw Error('Invalid Scene preview root registry');
-   previewRootEntries=JSON.parse(new TextDecoder().decode(new Uint8Array(core.memory.buffer,core.preview_root_registry_bytes(),length)));
+   previewRootEntries=JSON.parse(readPreviewText(core,core.preview_root_registry_bytes(),length));
    previewRootInput=input;
   }
   return previewRootEntries.map(([groupIndex,index,ref,key])=>{
@@ -103,8 +103,19 @@ const SceneStudio=(()=>{
   }
   return previewClock;
  }
+ const previewEncoder=new TextEncoder(),previewDecoder=new TextDecoder();
+ function readPreviewText(core,pointer,length){
+  return previewDecoder.decode(new Uint8Array(core.memory.buffer,pointer,length));
+ }
+ function registryPlan(operation,input){
+  const core=clock();
+  writePreviewLayoutInput(core,JSON.stringify(input));
+  const length=core[operation]();
+  if(!length)throw Error('Invalid Scene registry input');
+  return JSON.parse(readPreviewText(core,core.editor_registry_bytes(),length));
+ }
  function writePreviewLayoutInput(core,input){
-  const bytes=new TextEncoder().encode(input),ptr=core.preview_layout_buffer(bytes.length);
+  const bytes=previewEncoder.encode(input),ptr=core.preview_layout_buffer(bytes.length);
   if(!ptr)throw Error('Scene preview layout exceeds the size limit');
   new Uint8Array(core.memory.buffer,ptr,bytes.length).set(bytes);
  }
@@ -422,12 +433,12 @@ const SceneStudio=(()=>{
   }
   const raw=JSON.stringify({group:e.group,state,parameters});
   if(rasterKeys.has(raw))return rasterKeys.get(raw);
-  const core=clock(),bytes=new TextEncoder().encode(raw),pointer=core.preview_layout_buffer(bytes.length);
+  const core=clock(),bytes=previewEncoder.encode(raw),pointer=core.preview_layout_buffer(bytes.length);
   if(!pointer)return raw;
   new Uint8Array(core.memory.buffer,pointer,bytes.length).set(bytes);
   const length=core.preview_raster_key();
   if(!length)return raw;
-  const key=new TextDecoder().decode(new Uint8Array(core.memory.buffer,core.preview_raster_key_bytes(),length));
+  const key=readPreviewText(core,core.preview_raster_key_bytes(),length);
   if(rasterKeys.size>=96)rasterKeys.clear();
   rasterKeys.set(raw,key);
   return key;
@@ -675,7 +686,7 @@ const SceneStudio=(()=>{
   const core=clock();
   writePreviewLayoutInput(core,JSON.stringify(label));
   const length=core.preview_text_raster_key();
-  return length?new TextDecoder().decode(new Uint8Array(core.memory.buffer,core.preview_text_raster_key_data(),length)):null;
+  return length?readPreviewText(core,core.preview_text_raster_key_data(),length):null;
  }
  function textRasterFor(label){
   const key=textRasterKey(label);
@@ -811,7 +822,7 @@ const SceneStudio=(()=>{
    writePreviewLayoutInput(core,tree);
    const length=core.preview_event_registry();
    if(!length)throw Error('Invalid Scene preview event tree');
-   previewEventChildren=JSON.parse(new TextDecoder().decode(new Uint8Array(core.memory.buffer,core.preview_event_registry_bytes(),length)));
+   previewEventChildren=JSON.parse(readPreviewText(core,core.preview_event_registry_bytes(),length));
    previewEventTree=tree;
   }
   const all=[...entries];
@@ -1135,7 +1146,7 @@ const SceneStudio=(()=>{
  }
  function previewPressedKey(){
   const core=clock(),length=core.preview_pressed_key_len(version);
-  return length?new TextDecoder().decode(new Uint8Array(core.memory.buffer,core.preview_pressed_key_data(version),length)):null;
+  return length?readPreviewText(core,core.preview_pressed_key_data(version),length):null;
  }
  function drawCanvas(key,editor){const canvas=el(key);if(!canvas||!state.doc)return;
   const d=editor?state.doc.data:previewData(),ctx=canvasContext(canvas);if(!ctx)return;
@@ -1382,14 +1393,11 @@ const SceneStudio=(()=>{
   const keys=new Set(entries.map(e=>e.key));
   const ordered=drawnEntries(readEntries(next));
   if(next.version===2){
-   const selected=new Set(entries.map(entry=>entry.ref)),initialChoices=Object.create(null);
-   for(const [name,item] of Object.entries(next.assets?.ui?.['toggle button']??{})){
-    if(item?.group&&!selected.has('ui.toggle button.'+name)&&!Object.hasOwn(initialChoices,item.group))
-     initialChoices[item.group]=name;
-   }
+   const selected=[...new Set(entries.map(entry=>entry.ref))];
+   const initialChoices=toggleChoices(next,selected);
    next.asset_order=ordered.filter(entry=>!entry.eventChild).map(entry=>entry.ref);
    const updated=await api('/api/scene/delete-assets',{
-    document:next,selected:[...selected],initial_choices:initialChoices
+    document:next,selected,initial_choices:initialChoices
    },{quiet:true});
    if(updated){
     const remaining=new Set(drawnEntries(readEntries(updated)).map(entry=>entry.ref));
@@ -1452,13 +1460,13 @@ const SceneStudio=(()=>{
   if(!ref.file&&!ref.source)throw Error('変換元の素材参照がありません。');
   return ref;
  }
+ function toggleChoices(doc,excluded,group=null){
+  const members=Object.entries(doc.assets?.ui?.['toggle button']??{}).map(([name,item])=>[name,item?.group||null]);
+  return registryPlan('editor_toggle_choices',[members,excluded,group]);
+ }
  async function planVisualConversion(doc,entry,destination,variant,window){
-  const initialChoices=Object.create(null);
-  if(entry.group==='toggle button'&&entry.item.group){
-   const survivors=Object.entries(doc.assets.ui['toggle button']).filter(([name,item])=>
-    name!==entry.name&&item.group===entry.item.group);
-   if(survivors.length)initialChoices[entry.item.group]=survivors[0][0];
-  }
+  const initialChoices=entry.group==='toggle button'&&entry.item.group?
+   toggleChoices(doc,['ui.toggle button.'+entry.name],entry.item.group):{};
   return api('/api/scene/convert-root',{document:sceneEditProjection(doc),
    source:entry.ref,destination,state:variant??null,initial_choices:initialChoices,window},{quiet:true});
  }
@@ -1473,18 +1481,13 @@ const SceneStudio=(()=>{
   return members.map(([name])=>'toggle button/'+name);
  }
  function conversionLayers(entry,destination,doc){
-  const layers=drawnEntries(readEntries(doc));
-  const removesChildren=entry.group==='toggle button'&&destination!=='toggle button';
-  const removed=removesChildren?layers.filter(e=>e.eventChild&&e.key.startsWith(entry.key+':show:')):[];
-  const removedKeys=new Set(removed.map(e=>e.key));
-  const remaining=layers.filter(e=>!removedKeys.has(e.key));
-  const newRef='ui.'+destination+'.'+entry.name;
-  return {removed,conflict:remaining.some(e=>e.ref===newRef)};
+  const layers=drawnEntries(readEntries(doc)).map(e=>[e.key,Boolean(e.eventChild),e.ref??null]);
+  const [removed,conflict]=registryPlan('editor_conversion_layers',[entry.key,entry.group,entry.name,destination,layers]);
+  return {removed,conflict};
  }
- function commitConversion(entry,destination,item,document,baseline,plan){
+ function commitConversion(entry,destination,item,document,baseline,plan,removed){
   if(state.doc!==document||JSON.stringify(document.data)!==baseline)throw Error('編集中のシーンが変更されました。変換を開き直してください。');
   const d=clone(document.data),newRef='ui.'+destination+'.'+entry.name,newKey=destination+'/'+entry.name;
-  const {removed}=conversionLayers(entry,destination,d);
   for(const kind of ['image','button','toggle button','window'])d.assets.ui[kind]=plan.assets.ui[kind];
   for(const key of ['asset_order','critical','prefetch'])d[key]=plan[key];
   if(d.scroll_groups||Object.keys(plan.scroll_groups).length)d.scroll_groups=plan.scroll_groups;
@@ -1495,7 +1498,7 @@ const SceneStudio=(()=>{
   changeDoc(raw=>{Object.keys(raw).forEach(key=>delete raw[key]);Object.assign(raw,d);});
   const wasHidden=visible.delete(entry.key);if(wasHidden)visible.add(newKey);
   for(const key of [entry.key,newKey,...affected])toggleStates.delete(key);
-  if(removed.length){
+  if(removed){
    // Nested preview keys contain event indices; removal may shift them.
    for(const key of [...toggleStates.keys()])if(key.includes(':show:'))toggleStates.delete(key);
   }
@@ -1506,7 +1509,8 @@ const SceneStudio=(()=>{
  }
  async function convertAsset(entry,destination){
   const document=state.doc,baseline=JSON.stringify(document.data);
-  if(conversionLayers(entry,destination,document.data).conflict){
+  const layers=conversionLayers(entry,destination,document.data);
+  if(layers.conflict){
    modal('種別を変更できません',`<p>${esc(LABELS[destination])}に同名の要素「${esc(entry.name)}」があります。既存要素は上書きしません。</p>`,null,'閉じる');return;
   }
   const item=entry.item,losses=[];
@@ -1520,7 +1524,7 @@ const SceneStudio=(()=>{
   }else if(entry.group==='toggle button'&&item.events?.length)losses.push(`トグル専用イベント ${item.events.length}件（追加表示アセットを含む）`);
   if(item.transition)losses.push('シーン遷移');
   if(entry.group==='button'&&Object.hasOwn(item,'press_scale'))losses.push('押下時の縮小設定');
-  if(conversionLayers(entry,destination,document.data).removed.length)losses.push('削除される追加表示アセットへの参照（他のアセットの描画順は維持）');
+  if(layers.removed)losses.push('削除される追加表示アセットへの参照（他のアセットの描画順は維持）');
   if(entry.group==='toggle button'&&destination!=='toggle button'){
    losses.push('トグルの初期状態');
    if(item.group)losses.push(`排他グループ「${item.group}」からの離脱（残りの初期ONを修復）`);
@@ -1531,7 +1535,7 @@ const SceneStudio=(()=>{
    if(item.source||!item.file){modal('スライス画像へ変換できません','<p>スライス画像は通常画像・UVに対応しています。plist素材は通常画像に差し替えてから変換してください。</p>',null,'閉じる');return;}
    return editWindowSlices(entry,{description,baseline,onApply:async record=>{
     const plan=await planVisualConversion(document.data,entry,destination,null,record);
-    return commitConversion(entry,destination,null,document,baseline,plan);
+    return commitConversion(entry,destination,null,document,baseline,plan,layers.removed);
    }});
   }
   if(entry.group==='image'){
@@ -1539,7 +1543,7 @@ const SceneStudio=(()=>{
    if(state.doc!==document||JSON.stringify(document.data)!==baseline)return;
    const proposed=plan.assets.ui[destination][entry.name];
    const draft={...entry,group:destination,item:proposed};
-   return openSourceEditor({entry:draft,description,onApply:record=>commitConversion(entry,destination,record,document,baseline,plan)});
+   return openSourceEditor({entry:draft,description,onApply:record=>commitConversion(entry,destination,record,document,baseline,plan,layers.removed)});
   }
   const variants=STATE_NAMES[entry.group];
   const selection=destination==='image'?`<div class="field"><label for="scene-convert-state">画像として残す状態</label><select id="scene-convert-state">${variants.map(key=>`<option value="${esc(key)}">${esc(STATE_LABELS[key])}</option>`).join('')}</select></div><div class="scene-source-preview"><img id="scene-convert-preview" alt="変換後の画像"><span id="scene-convert-preview-status" role="status"></span></div>`:
@@ -1547,7 +1551,7 @@ const SceneStudio=(()=>{
   modal('要素の種別を変更',description+selection,async host=>{
    const variant=host.querySelector('#scene-convert-state')?.value;
    const plan=await planVisualConversion(document.data,entry,destination,variant);
-   return commitConversion(entry,destination,null,document,baseline,plan);
+   return commitConversion(entry,destination,null,document,baseline,plan,layers.removed);
   },'変換');
   if(destination==='image'){
    const selector=$('#scene-convert-state'),preview=$('#scene-convert-preview'),status=$('#scene-convert-preview-status');
@@ -1692,7 +1696,7 @@ const SceneStudio=(()=>{
   const core=clock();
   writePreviewLayoutInput(core,JSON.stringify({rows,typed}));
   const length=core.editor_nudge(dx,dy,large);
-  return length?JSON.parse(new TextDecoder().decode(new Uint8Array(core.memory.buffer,core.editor_nudge_bytes(),length))):null;
+  return length?JSON.parse(readPreviewText(core,core.editor_nudge_bytes(),length)):null;
  }
  function nudge(event,entries,dx,dy,field=null){
   event.preventDefault();
@@ -1931,9 +1935,8 @@ const SceneStudio=(()=>{
  }
  function uniqueAssetName(group){
   const existing=groupData(state.doc.data,group);
-  const base='new_'+group.replace(/[^\p{L}\p{N}]+/gu,'_').replace(/^_+|_+$/g,'');
-  if(!Object.hasOwn(existing,base))return base;
-  for(let i=2;i<10000;i++)if(!Object.hasOwn(existing,base+'_'+i))return base+'_'+i;
+  const name=registryPlan('editor_available_name',[group,Object.getOwnPropertyNames(existing)]);
+  if(name!==null)return name;
   throw Error('追加できる要素名がありません。');
  }
  function createAsset(groupOverride=null,spawn=null,sourceMode='default'){
@@ -2549,7 +2552,7 @@ const SceneStudio=(()=>{
     repeat_enabled:repeatEnabled,scale_enabled:scaleEnabled,width:Number(node('source-button-width').value),
     percent:Number(node('source-button-scale').value),initial_percent:initialScalePercent}));
    const length=core.preview_button_edit();
-   const result=JSON.parse(new TextDecoder().decode(new Uint8Array(core.memory.buffer,core.preview_button_edit_bytes(),length)));
+   const result=JSON.parse(readPreviewText(core,core.preview_button_edit_bytes(),length));
    if(!result.ok)throw Error(result.error);
    return result.value;
   }
@@ -2994,7 +2997,7 @@ const SceneStudio=(()=>{
    const core=clock();writePreviewLayoutInput(core,input);
    const length=core.editor_layer_tree();
    if(!length)throw Error('Scene のレイヤー所属を解決できません。');
-   layerTreePlan=JSON.parse(new TextDecoder().decode(new Uint8Array(core.memory.buffer,core.editor_layer_tree_bytes(),length)));
+   layerTreePlan=JSON.parse(readPreviewText(core,core.editor_layer_tree_bytes(),length));
    layerTreeInput=input;
   }
   const [top,children]=layerTreePlan;

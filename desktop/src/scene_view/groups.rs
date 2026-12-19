@@ -1,3 +1,6 @@
+#[path = "../../../rust/preview/toggle_choices.rs"]
+mod toggle_choices;
+
 use super::*;
 use scene_logic::edit::Kind;
 use serde_json::json;
@@ -152,20 +155,14 @@ pub(super) fn initial_choices(
     value: &Value,
     selected: &std::collections::BTreeSet<AssetRef>,
 ) -> BTreeMap<String, String> {
-    let mut choices = BTreeMap::new();
-    if let Some(toggles) = value["assets"]["ui"]["toggle button"].as_object() {
-        for (name, record) in toggles {
-            if let Some(group) = record["group"].as_str().filter(|group| !group.is_empty())
-                && AssetRef::new(Kind::Toggle, name)
-                    .is_some_and(|reference| !selected.contains(&reference))
-            {
-                choices
-                    .entry(group.to_owned())
-                    .or_insert_with(|| name.clone());
-            }
-        }
-    }
-    choices
+    let Some(toggles) = value["assets"]["ui"]["toggle button"].as_object() else {
+        return BTreeMap::new();
+    };
+    toggle_choices::initial_choices(toggles.iter().filter_map(|(name, record)| {
+        let group = record["group"].as_str()?;
+        let reference = AssetRef::new(Kind::Toggle, name)?;
+        (!selected.contains(&reference)).then_some((name.as_str(), group))
+    }))
 }
 
 pub(super) fn layer_controls(
