@@ -3,12 +3,16 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use tools_core::{quest, quest_routes};
 use tools_platform::read;
+pub(crate) const ROUTE_SCENE_ID: &str = "quest/quest_select";
 pub const ROUTES: &str = "out/data/quest/quest_routes.json";
 pub const ROUTE_SCENE: &str = "out/scene/quest/quest_select.json";
 
-fn route_scene_names(raw: &[u8]) -> Result<Vec<String>, String> {
+fn with_route_controls<T>(
+    raw: &[u8],
+    inspect: impl FnOnce(&scene_logic::bindings::Controls<'_>) -> Result<T, String>,
+) -> Result<T, String> {
     let mut scene = tools_core::json::parse(raw, read::MAX_READ)?;
-    if scene["version"] != 2 || scene["scene"] != "quest/quest_select" {
+    if scene["version"] != 2 || scene["scene"] != ROUTE_SCENE_ID {
         return Err("quest_selectのScene v2原本が必要です。".into());
     }
     let ui = scene["assets"]["ui"]
@@ -25,27 +29,31 @@ fn route_scene_names(raw: &[u8]) -> Result<Vec<String>, String> {
         .unwrap_or_default();
     let controls = scene_logic::document::wire_control_index(&buttons, &toggles)
         .map_err(|e| format!("{e:?}"))?;
-    Ok(controls
-        .button_names()
-        .unique
-        .iter()
-        .map(|name| (*name).to_owned())
-        .collect())
+    inspect(&controls)
 }
 
 pub fn route_candidates(root: &Path) -> Result<Vec<String>, String> {
-    let file = crate::scene_catalog::resolve(root, "quest/quest_select")?;
-    route_scene_names(&read::read_at(root, &file, read::MAX_READ).map_err(|e| e.to_string())?)
+    let file = crate::scene_catalog::resolve(root, ROUTE_SCENE_ID)?;
+    let raw = read::read_at(root, &file, read::MAX_READ).map_err(|e| e.to_string())?;
+    with_route_controls(&raw, |controls| {
+        Ok(controls
+            .button_names()
+            .unique
+            .into_iter()
+            .map(str::to_owned)
+            .collect())
+    })
 }
 
 pub(crate) fn validate_route_scene(raw: &[u8], routes: &Value) -> Result<(), String> {
-    let names = route_scene_names(raw)?;
-    for key in routes.as_object().ok_or("Invalid route table")?.keys() {
-        if !names.contains(key) {
-            return Err(format!("{key}: 実Sceneに一意な同名ボタンがありません。"));
+    with_route_controls(raw, |controls| {
+        for key in routes.as_object().ok_or("Invalid route table")?.keys() {
+            if controls.external_button(key).is_err() {
+                return Err(format!("{key}: 実Sceneに一意な同名ボタンがありません。"));
+            }
         }
-    }
-    Ok(())
+        Ok(())
+    })
 }
 
 pub fn route_encode(
@@ -57,7 +65,7 @@ pub fn route_encode(
     let entries = routes.as_object().ok_or("Invalid route table")?;
     if !entries.is_empty() {
         let (expected_file, hash) = reference.ok_or("Reload Quest Select Scene")?;
-        let file = crate::scene_catalog::resolve(root, "quest/quest_select")?;
+        let file = crate::scene_catalog::resolve(root, ROUTE_SCENE_ID)?;
         if &file != expected_file {
             return Err("Quest Select Scene moved; reopen the document".into());
         }

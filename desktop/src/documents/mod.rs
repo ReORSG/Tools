@@ -51,12 +51,11 @@ impl Document {
 
     fn initial_reference(root: &Path, editor: Editor) -> Result<Option<(String, String)>, String> {
         if editor == Editor::QuestRoutes
-            && let Some(file) = scene_catalog::catalogue(root, None)?.remove("quest/quest_select")
+            && let Some(file) =
+                scene_catalog::catalogue(root, None)?.remove(quest_routes::ROUTE_SCENE_ID)
         {
-            return Ok(Some((
-                file.clone(),
-                read::hash_at(root, &file).map_err(|e| e.to_string())?,
-            )));
+            let hash = read::hash_at(root, &file).map_err(|e| e.to_string())?;
+            return Ok(Some((file, hash)));
         }
         Ok(None)
     }

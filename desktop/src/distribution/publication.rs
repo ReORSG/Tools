@@ -106,7 +106,7 @@ fn inputs(root: &Path, options: &Options) -> Result<BTreeMap<String, Vec<u8>>, S
                 .as_object()
                 .is_some_and(|entries| !entries.is_empty())
             {
-                let file = crate::scene_catalog::resolve(root, "quest/quest_select")?;
+                let file = crate::scene_catalog::resolve(root, quest_routes::ROUTE_SCENE_ID)?;
                 load(root, &mut input, &file, read::MAX_READ, false)?;
                 quest_routes::validate_route_scene(&input[&file], &routes)?;
             }
