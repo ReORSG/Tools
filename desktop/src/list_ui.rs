@@ -8,12 +8,16 @@ impl SearchQuery {
         Self(query.split_whitespace().map(str::to_lowercase).collect())
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
     pub fn matches_normalized(&self, text: &str) -> bool {
         self.0.iter().all(|word| text.contains(word))
     }
 
     pub fn matches(&self, text: &str) -> bool {
-        self.0.is_empty() || self.matches_normalized(&text.to_lowercase())
+        self.is_empty() || self.matches_normalized(&text.to_lowercase())
     }
 }
 
@@ -23,9 +27,9 @@ pub fn matches_search(text: &str, query: &str) -> bool {
 
 pub struct Search {
     pub response: egui::Response,
-    changed: bool,
+    pub changed: bool,
     down: bool,
-    enter: bool,
+    pub enter: bool,
 }
 
 pub fn search(

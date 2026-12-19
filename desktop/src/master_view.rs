@@ -6,6 +6,8 @@ use tools_desktop::{Document, Editor, master};
 pub struct MasterEditor {
     selected: usize,
     table_view: bool,
+    focus_search: bool,
+    reveal_selection: bool,
     row_list: crate::list_ui::ListState,
     cache: Option<MasterRows>,
     search: String,
@@ -104,6 +106,10 @@ impl MasterRows {
 }
 
 impl MasterEditor {
+    pub fn focus_search(&mut self) {
+        self.focus_search = true;
+    }
+
     pub fn show(&mut self, ui: &mut egui::Ui, document: &mut Document, status: &mut String) {
         let Some(columns) = master::columns(document.editor) else {
             return;
@@ -123,10 +129,12 @@ impl MasterEditor {
             },
         };
         self.selected = self.selected.min(cache.rows.len().saturating_sub(1));
+        let previous_view = self.table_view;
         ui.horizontal(|ui| {
             ui.selectable_value(&mut self.table_view, false, "一覧・詳細");
             ui.selectable_value(&mut self.table_view, true, "表編集");
         });
+        self.reveal_selection |= previous_view != self.table_view;
         let changed = if self.table_view {
             self.table(ui, document, columns, &mut cache, status)
         } else {
@@ -183,6 +191,10 @@ impl MasterEditor {
         );
         right.set_clip_rect(right_rect.intersect(ui.clip_rect()));
         let mut changed = self.list(&mut left, document, columns, cache, status);
+        if cache.filtered(&self.search).is_empty() {
+            right.label("検索条件に一致する行がありません。");
+            return changed;
+        }
         changed |= egui::ScrollArea::vertical()
             .id_salt("master-detail-scroll")
             .show(&mut right, |ui| {
@@ -232,9 +244,15 @@ impl MasterEditor {
     ) -> (bool, bool) {
         let mut changed = false;
         let mut reveal = false;
+        let selected_visible = cache.search_text.get(self.selected).is_some_and(|text| {
+            crate::list_ui::SearchQuery::new(&self.search).matches_normalized(text)
+        });
         let rows = &mut cache.rows;
         ui.horizontal_wrapped(|ui| {
             ui.strong(format!("{}件", rows.len()));
+            if selected_visible && let Some(row) = rows.get(self.selected) {
+                ui.label(format!("選択: ID {}", row[0]));
+            }
             if ui
                 .add_enabled(document.writable(), egui::Button::new("行を追加"))
                 .clicked()
@@ -253,7 +271,31 @@ impl MasterEditor {
             }
             if ui
                 .add_enabled(
-                    document.writable() && !rows.is_empty(),
+                    document.writable() && selected_visible,
+                    egui::Button::new("行を複製"),
+                )
+                .clicked()
+            {
+                match new_row(document.editor, columns, rows, &self.selections) {
+                    Ok(new) => {
+                        let mut row = rows[self.selected].clone();
+                        row[0].clone_from(&new[0]);
+                        if document.editor == Editor::OfflineItem && !new[1].is_empty() {
+                            row[1].clone_from(&new[1]);
+                        }
+                        rows.push(row);
+                        self.selected = rows.len() - 1;
+                        self.search.clear();
+                        self.id_draft = None;
+                        changed = true;
+                        reveal = true;
+                    }
+                    Err(error) => *status = error,
+                }
+            }
+            if ui
+                .add_enabled(
+                    document.writable() && selected_visible,
                     egui::Button::new("削除"),
                 )
                 .clicked()
@@ -288,16 +330,24 @@ impl MasterEditor {
         cache: &mut MasterRows,
         status: &mut String,
     ) -> bool {
-        let (changed, reveal) = self.row_controls(ui, document, columns, cache, status);
+        let (changed, mut reveal) = self.row_controls(ui, document, columns, cache, status);
+        reveal |= std::mem::take(&mut self.reveal_selection);
         let search = crate::list_ui::search(
             ui,
             "master-row-search",
             &mut self.search,
             "ID・名前・効果を検索",
-            false,
-            false,
+            std::mem::take(&mut self.focus_search),
+            true,
         );
         let filtered = cache.filtered(&self.search);
+        if search.changed
+            && !filtered.contains(&self.selected)
+            && let Some(&index) = filtered.first()
+        {
+            self.selected = index;
+            self.row_list = Default::default();
+        }
         ui.label(format!("表示 {} / {}件", filtered.len(), cache.rows.len()));
         if let Some(key) = self.row_list.show_indexed(
             ui,
@@ -334,18 +384,26 @@ impl MasterEditor {
         cache: &mut MasterRows,
         status: &mut String,
     ) -> bool {
-        let (mut changed, reveal) = self.row_controls(ui, document, columns, cache, status);
-        crate::list_ui::search(
+        let (mut changed, mut reveal) = self.row_controls(ui, document, columns, cache, status);
+        reveal |= std::mem::take(&mut self.reveal_selection);
+        let search = crate::list_ui::search(
             ui,
             "master-table-search",
             &mut self.search,
             "ID・名前・効果を検索",
-            false,
-            false,
+            std::mem::take(&mut self.focus_search),
+            true,
         );
         let filtered = cache.filtered(&self.search);
+        if (search.enter || search.changed && !filtered.contains(&self.selected))
+            && let Some(&index) = filtered.first()
+        {
+            self.selected = index;
+            reveal = true;
+        }
         ui.label(format!("表示 {} / {}件", filtered.len(), cache.rows.len()));
-        if let Some(row) = cache.rows.get(self.selected)
+        if filtered.contains(&self.selected)
+            && let Some(row) = cache.rows.get(self.selected)
             && let Some(index) = columns.iter().position(|column| *column == "IconID")
         {
             self.show_icon(ui, document, &row[index]);
@@ -369,6 +427,9 @@ impl MasterEditor {
                 });
                 ui.separator();
                 let mut scroll = egui::ScrollArea::vertical().id_salt("master-table-y");
+                if search.changed {
+                    scroll = scroll.vertical_scroll_offset(0.0);
+                }
                 if reveal
                     && let Some(position) =
                         filtered.iter().position(|index| *index == self.selected)
@@ -400,14 +461,18 @@ impl MasterEditor {
         let character = document.editor == Editor::Character;
         ui.push_id(index, |ui| {
             ui.horizontal(|ui| {
-                if ui
+                let row_button = ui
                     .add_sized(
                         [64.0, row_height],
                         egui::Button::new((index + 1).to_string()).selected(self.selected == index),
                     )
-                    .clicked()
-                {
+                    .on_hover_text("ダブルクリックで詳細編集");
+                if row_button.clicked() {
                     self.selected = index;
+                }
+                if row_button.double_clicked() {
+                    self.table_view = false;
+                    self.reveal_selection = true;
                 }
                 if character {
                     let name = cache.labels[index]
@@ -430,6 +495,7 @@ impl MasterEditor {
                         }
                         if response.double_clicked() {
                             self.table_view = false;
+                            self.reveal_selection = true;
                         }
                         continue;
                     }
@@ -445,6 +511,9 @@ impl MasterEditor {
                     changed |= response.changed();
                     if response.has_focus() || response.clicked() {
                         self.selected = index;
+                    }
+                    if response.hovered() && !cell.is_empty() {
+                        response.on_hover_text(cell.as_str());
                     }
                 }
             });
@@ -878,7 +947,12 @@ fn new_row(
             .find(|value| !known.contains(value))
             .ok_or("通常の基礎IDに空きがありません。")?
     } else {
-        (1..=u32::MAX)
+        let max = match editor {
+            Editor::Tactics => u32::from(u16::MAX),
+            Editor::Skill | Editor::Ability => u32::MAX - 1,
+            _ => u32::MAX,
+        };
+        (1..=max)
             .find(|value| !known.contains(value))
             .ok_or("空きIDがありません。")?
     };
