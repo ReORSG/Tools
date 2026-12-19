@@ -3723,7 +3723,7 @@ const SceneStudio=(()=>{
    registered.innerHTML=shown.map(name=>`<button type="button" class="scene-audio-registered-row ${name===selectedName?'active':''}" aria-pressed="${name===selectedName}" data-audio-name="${esc(name)}"><strong>${esc(name)}</strong><small title="${esc(asPath(records[name]?.file))}">${esc(asPath(records[name]?.file)||'音源未設定')}</small></button>`).join('')||'<p class="muted">該当する登録音声がありません。</p>';
    registered.scrollTop=scroll;
   };
-  const filteredFiles=()=>{const terms=sourceFilter.value.trim().toLowerCase().split(/\s+/).filter(Boolean);return files.filter(file=>terms.every(term=>file.path.toLowerCase().includes(term)));};
+  const filteredFiles=()=>searchRows(files,sourceFilter.value,file=>file.path);
   const drawFiles=()=>{
    const filtered=filteredFiles(),pages=Math.max(1,Math.ceil(filtered.length/AUDIO_PAGE_SIZE));page=Math.min(Math.max(0,page),pages-1);
    const first=page*AUDIO_PAGE_SIZE;

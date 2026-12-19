@@ -1,25 +1,7 @@
 use eframe::egui;
 use std::ops::Range;
 
-pub struct SearchQuery(Vec<String>);
-
-impl SearchQuery {
-    pub fn new(query: &str) -> Self {
-        Self(query.split_whitespace().map(str::to_lowercase).collect())
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-
-    pub fn matches_normalized(&self, text: &str) -> bool {
-        self.0.iter().all(|word| text.contains(word))
-    }
-
-    pub fn matches(&self, text: &str) -> bool {
-        self.is_empty() || self.matches_normalized(&text.to_lowercase())
-    }
-}
+pub use tools_core::SearchQuery;
 
 pub fn matches_search(text: &str, query: &str) -> bool {
     SearchQuery::new(query).matches(text)

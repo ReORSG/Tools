@@ -36,6 +36,26 @@ mod browser {
         })
     }
 
+    /// Search the host's display labels in order and return one byte per row.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn tools_search() -> usize {
+        INPUT.with_borrow(|input| {
+            let Ok((query, labels)) = serde_json::from_slice::<(String, Vec<String>)>(input) else {
+                return 0;
+            };
+            let query = tools_core::SearchQuery::browser(&query);
+            OUTPUT.with_borrow_mut(|out| {
+                out.clear();
+                out.extend(
+                    labels
+                        .iter()
+                        .map(|label| u8::from(query.matches_normalized(label))),
+                );
+                out.len()
+            })
+        })
+    }
+
     #[unsafe(no_mangle)]
     pub extern "C" fn tools_output() -> *const u8 {
         OUTPUT.with_borrow(|output| output.as_ptr())

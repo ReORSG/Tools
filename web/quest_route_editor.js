@@ -38,10 +38,11 @@ const QuestRouteStudio=(()=>{
   const used=new Set(rows.map(row=>row[0]));
   $('#route-total').textContent=`辞書 ${rows.length}件`;
   $('#route-unmapped').textContent=`未登録ボタン候補 ${[...buttons].filter(key=>!used.has(key)).length}件（全件登録は不要）`;
-  const indexed=rows.map((row,index)=>({row,index})).filter(({row})=>{
+  const candidates=rows.map((row,index)=>({row,index})).filter(({row})=>{
    const [key,id]=row,s=quests.get(id)?.story;
-   return (!kind||(kind==='参照未解決'?issue(row)!=='参照候補あり':kind==='分類未確定'?!s:s?.kind===kind))&&matchesSearch(`${key} ${id} ${storyLabel(id)}`,filter);
+   return (!kind||(kind==='参照未解決'?issue(row)!=='参照候補あり':kind==='分類未確定'?!s:s?.kind===kind));
   });
+  const indexed=searchRows(candidates,filter,({row:[key,id]})=>key+" "+id+" "+storyLabel(id));
   const pages=Math.max(1,Math.ceil(indexed.length/PAGE_SIZE));page=Math.max(0,Math.min(page,pages-1));
   $('#route-page').textContent=`${page+1}/${pages}ページ（${indexed.length?page*PAGE_SIZE+1:0}～${Math.min(indexed.length,(page+1)*PAGE_SIZE)} / ${indexed.length}件）`;
   $('#route-prev').disabled=page===0;$('#route-next').disabled=page+1===pages;
@@ -63,7 +64,7 @@ const QuestRouteStudio=(()=>{
   },'対応を反映');
   const key=$('#route-key'),id=$('#route-id'),used=new Set(rows.filter((_,i)=>i!==index).map(r=>r[0]));
   function keyOptions(){
-   const matches=[...buttons].filter(k=>!used.has(k)&&matchesSearch(k,key.value));
+   const matches=searchRows([...buttons].filter(k=>!used.has(k)),key.value,k=>k);
    $('#route-key-options').innerHTML=matches.slice(0,SUGGESTION_LIMIT).map(k=>`<option value="${esc(k)}"></option>`).join('');
    $('#route-key-status').textContent=buttons.has(key.value)?(used.has(key.value)?'登録済みのキーです。':'一意なボタン名が見つかりました。'):`候補 ${matches.length}件（最大${SUGGESTION_LIMIT}件表示。入力して絞り込み）`;
   }

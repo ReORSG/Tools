@@ -46,7 +46,7 @@ const AtlasStudio=(()=>{
   bridgeImage(`/api/atlas/sprite?path=${encodeURIComponent(a.path)}&name=${encodeURIComponent(name)}`).then(uri=>{if(img.isConnected&&selected===name)img.src=uri}).catch(err=>{if(img.isConnected)notice(err.message,true);});draw();
  }
  function drawList(){const a=state.atlas;if(!a)return;const host=elem('list');if(!host)return;
-  const list=a.frames.filter(x=>matchesSearch(x.name,query));
+  const list=searchRows(a.frames,query,x=>x.name);
   elem('sprite-count').textContent=`${list.length} / ${a.frames.length}件`;
   host.innerHTML=list.length?list.map(x=>`<button class="list-item ${x.name===selected?'active':''}" type="button" aria-pressed="${x.name===selected}" data-sprite="${esc(x.name)}">${esc(x.name)}<small>${x.width}×${x.height}${x.rotated?'・回転':''}</small></button>`).join(''):'<div class="blank">該当するSpriteがありません。</div>';
   host.querySelectorAll('[data-sprite]').forEach(b=>b.onclick=()=>chooseSprite(b.dataset.sprite));

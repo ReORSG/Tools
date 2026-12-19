@@ -15,7 +15,6 @@ const TOOL_GROUPS = [
 const TOOL_ENTRIES=TOOL_GROUPS.flatMap(group=>group.tools);
 const NOTIFICATION_HISTORY_LIMIT=50;
 const notificationHistory=[];
-function matchesSearch(text,query){return query.trim().toLowerCase().split(/\s+/).every(word=>text.toLowerCase().includes(word));}
 const EVENT_LABELS={hit_visual:'命中',damage_number:'ダメージ表示',reaction_motion:'被弾モーション',movement_start:'移動開始',movement_end:'移動終了',cutin_show:'カットイン表示',cutin_hide:'カットイン終了',particle_show:'エフェクト表示',particle_hide:'エフェクト終了',voice_request:'ボイス',se_request:'効果音',camera_shake:'画面揺れ',annotation:'メモ'};
 const ROLE_LABELS={attacker:'攻撃側',defender:'被弾側'};
 const ANCHOR_LABELS={stage_start:'開始',stage_end:'終了'};
@@ -53,7 +52,7 @@ function openToolFinder(){
  const choose=id=>{closeDialog();if(id==='public-export'){route('home');if(state.route==='home')openPublicExport();}else route(id);};
  function draw(){
   const label=id=>id==='public-export'?'公開データ出力':TITLES[id];
-  const entries=[['home','全ツールを一覧表示','home'],...TOOL_ENTRIES,['public-export','マスターを検証し公開用ZIPを生成','export ZIP']].filter(([id,description,keywords])=>matchesSearch(`${label(id)} ${description} ${keywords}`,input.value));
+  const entries=searchRows([['home','全ツールを一覧表示','home'],...TOOL_ENTRIES,['public-export','マスターを検証し公開用ZIPを生成','export ZIP']],input.value,([id,description,keywords])=>`${label(id)} ${description} ${keywords}`);
   $('#tool-finder-count').textContent=`${entries.length}件`;
   results.innerHTML=entries.map(([id,description])=>`<button type="button" class="list-item ux-finder-item" data-find-tool="${esc(id)}"><strong>${esc(label(id))}</strong><small>${esc(description)}</small></button>`).join('')||'<div class="blank">一致するツールがありません。</div>';
   results.querySelectorAll('[data-find-tool]').forEach(b=>b.onclick=()=>choose(b.dataset.findTool));
@@ -220,7 +219,7 @@ function renderHome(){
  function draw(){
   let count=0;
   groups.innerHTML=TOOL_GROUPS.map(group=>{
-   const entries=group.tools.filter(([id,description,keywords])=>matchesSearch(`${TITLES[id]} ${description} ${keywords}`,input.value));count+=entries.length;
+   const entries=searchRows(group.tools,input.value,([id,description,keywords])=>`${TITLES[id]} ${description} ${keywords}`);count+=entries.length;
    return entries.length?`<section class="ux-tool-group"><h2>${esc(group.title)}</h2><div class="tool-grid">${entries.map(([id,description])=>`<button type="button" class="tool-card" data-open="${esc(id)}"><h2>${esc(TITLES[id])}</h2><p>${esc(description)}</p></button>`).join('')}</div></section>`:'';
   }).join('')||'<div class="blank">一致するツールがありません。</div>';
   $('#home-tool-count').textContent=`${count} / ${TOOL_ENTRIES.length}件`;
@@ -1356,7 +1355,7 @@ function wirePagedPicker(input,list,entries,pageSize,markup,onChoose){
  const previous=pager.querySelector('[data-action=picker-prev]'),next=pager.querySelector('[data-action=picker-next]');
  let page=0;
  function draw(){
-  const found=entries.filter(([id,name])=>matchesSearch(`${id} ${name}`,input.value));
+  const found=searchRows(entries,input.value,([id,name])=>`${id} ${name}`);
   const totalPages=Math.max(1,Math.ceil(found.length/pageSize));page=Math.min(page,totalPages-1);const start=page*pageSize;
   pager.querySelector('[data-picker-count]').textContent=`${found.length?start+1:0}～${Math.min(start+pageSize,found.length)} / ${found.length}件`;
   previous.disabled=page===0;next.disabled=page>=totalPages-1;
