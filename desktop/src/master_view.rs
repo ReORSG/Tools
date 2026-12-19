@@ -5,7 +5,8 @@ use tools_desktop::{Document, Editor, master};
 #[derive(Default)]
 pub struct MasterEditor {
     selected: usize,
-    row_focus: Option<egui::Id>,
+    row_list: crate::list_ui::ListState,
+    cache: Option<MasterRows>,
     search: String,
     identity: Option<(std::path::PathBuf, String)>,
     selections: Value,
@@ -20,20 +21,75 @@ pub struct MasterEditor {
     tactic_level: String,
 }
 
+struct MasterRows {
+    source: String,
+    rows: Vec<Vec<String>>,
+    keys: Vec<String>,
+    labels: Vec<String>,
+    search_text: Vec<String>,
+}
+
+impl MasterRows {
+    fn load(document: &Document, collections: &Value) -> Result<Self, String> {
+        let mut data = Self {
+            source: document.text.clone(),
+            rows: master::rows(document.editor, document.text.as_bytes())?,
+            keys: Vec::new(),
+            labels: Vec::new(),
+            search_text: Vec::new(),
+        };
+        data.refresh_labels(document.editor, collections);
+        Ok(data)
+    }
+
+    fn refresh_labels(&mut self, editor: Editor, collections: &Value) {
+        let ids = if editor == Editor::Character {
+            self.rows
+                .iter()
+                .filter_map(|row| row[0].parse::<u32>().ok())
+                .collect::<Vec<_>>()
+        } else {
+            Vec::new()
+        };
+        let names = tools_core::character::display_names(&ids, collections);
+        self.keys.clear();
+        self.labels.clear();
+        self.search_text.clear();
+        for (index, row) in self.rows.iter().enumerate() {
+            let name = if editor == Editor::Character {
+                names[&row[0]].as_str().unwrap_or_default()
+            } else {
+                row.get(1).map(String::as_str).unwrap_or_default()
+            };
+            let id = if row[0].is_empty() {
+                "ID未設定"
+            } else {
+                &row[0]
+            };
+            self.keys.push(index.to_string());
+            self.labels.push(format!("{id} {name}"));
+            self.search_text.push(format!("{} {name}", row.join(" ")));
+        }
+    }
+}
+
 impl MasterEditor {
     pub fn show(&mut self, ui: &mut egui::Ui, document: &mut Document, status: &mut String) {
         let Some(columns) = master::columns(document.editor) else {
             return;
         };
-        let mut rows = match master::rows(document.editor, document.text.as_bytes()) {
-            Ok(rows) => rows,
-            Err(error) => {
-                ui.label(error);
-                return;
-            }
-        };
         self.load_catalogs(document, status);
-        self.selected = self.selected.min(rows.len().saturating_sub(1));
+        let mut cache = match self.cache.take() {
+            Some(cache) if cache.source == document.text => cache,
+            _ => match MasterRows::load(document, &self.collections) {
+                Ok(cache) => cache,
+                Err(error) => {
+                    ui.colored_label(egui::Color32::LIGHT_RED, error);
+                    return;
+                }
+            },
+        };
+        self.selected = self.selected.min(cache.rows.len().saturating_sub(1));
         let (rect, _) = ui.allocate_exact_size(ui.available_size(), egui::Sense::hover());
         let width = (rect.width() * 0.25).max(180.0).min(rect.width() * 0.40);
         let left_rect = egui::Rect::from_min_size(rect.min, egui::vec2(width, rect.height()));
@@ -53,20 +109,33 @@ impl MasterEditor {
                 .layout(egui::Layout::top_down(egui::Align::Min)),
         );
         right.set_clip_rect(right_rect.intersect(ui.clip_rect()));
-        let mut changed = self.list(&mut left, document, columns, &mut rows, status);
+        let mut changed = self.list(&mut left, document, columns, &mut cache, status);
         changed |= egui::ScrollArea::vertical()
             .id_salt("master-detail-scroll")
             .show(&mut right, |ui| {
-                self.detail(ui, document, columns, &mut rows, status)
+                self.detail(ui, document, columns, &mut cache.rows, status)
             })
             .inner;
         if changed {
-            match tools_core::csv::encode(columns, &rows, false, false, tools_core::csv::MAX_BYTES)
-            {
-                Ok(text) => document.text = text,
-                Err(error) => *status = error,
+            match tools_core::csv::encode(
+                columns,
+                &cache.rows,
+                false,
+                false,
+                tools_core::csv::MAX_BYTES,
+            ) {
+                Ok(text) => {
+                    document.text = text;
+                    cache.source.clone_from(&document.text);
+                    cache.refresh_labels(document.editor, &self.collections);
+                }
+                Err(error) => {
+                    *status = error;
+                    return;
+                }
             }
         }
+        self.cache = Some(cache);
     }
 
     fn load_catalogs(&mut self, document: &Document, status: &mut String) {
@@ -77,6 +146,8 @@ impl MasterEditor {
         self.identity = Some(identity);
         self.selected = 0;
         self.search.clear();
+        self.row_list = Default::default();
+        self.cache = None;
         self.id_draft = None;
         self.collections = json!({});
         self.selections = Value::Null;
@@ -101,11 +172,12 @@ impl MasterEditor {
         ui: &mut egui::Ui,
         document: &Document,
         columns: &[&str],
-        rows: &mut Vec<Vec<String>>,
+        cache: &mut MasterRows,
         status: &mut String,
     ) -> bool {
         let mut changed = false;
         let mut reveal = false;
+        let rows = &mut cache.rows;
         ui.horizontal_wrapped(|ui| {
             ui.strong(format!("{}件", rows.len()));
             if ui
@@ -143,90 +215,48 @@ impl MasterEditor {
                 rows.remove(self.selected);
                 self.selected = self.selected.min(rows.len().saturating_sub(1));
                 changed = true;
+                reveal = true;
             }
         });
-        ui.add(
-            egui::TextEdit::singleline(&mut self.search)
-                .hint_text("ID・名前・効果を検索")
-                .desired_width(f32::INFINITY),
+        if changed {
+            cache.refresh_labels(document.editor, &self.collections);
+        }
+        let search = crate::list_ui::search(
+            ui,
+            "master-row-search",
+            &mut self.search,
+            "ID・名前・効果を検索",
+            false,
+            false,
         );
-        let ids = rows
-            .iter()
-            .filter_map(|row| row[0].parse::<u32>().ok())
-            .collect::<Vec<_>>();
-        let names = tools_core::character::display_names(&ids, &self.collections);
-        let query = self.search.to_lowercase();
-        let matches = rows
+        let items = cache
+            .search_text
             .iter()
             .enumerate()
-            .filter(|(_, row)| {
-                row.iter()
-                    .any(|value| value.to_lowercase().contains(&query))
-                    || names[&row[0]]
-                        .as_str()
-                        .is_some_and(|name| name.to_lowercase().contains(&query))
+            .filter(|(_, text)| crate::list_ui::matches_search(text, &self.search))
+            .map(|(index, _)| crate::list_ui::Item {
+                key: &cache.keys[index],
+                label: &cache.labels[index],
+                tooltip: &cache.labels[index],
             })
-            .map(|(index, _)| index)
             .collect::<Vec<_>>();
-        let navigation = self
-            .row_focus
-            .filter(|id| ui.ctx().memory(|memory| memory.has_focus(*id)))
-            .and_then(|_| {
-                let current = matches.iter().position(|index| *index == self.selected)?;
-                let last = matches.len().checked_sub(1)?;
-                [
-                    (egui::Key::ArrowUp, current.saturating_sub(1)),
-                    (egui::Key::ArrowDown, (current + 1).min(last)),
-                    (egui::Key::Home, 0),
-                    (egui::Key::End, last),
-                ]
-                .into_iter()
-                .find_map(|(key, index)| {
-                    ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, key))
-                        .then_some(index)
-                })
-            });
-        let mut list = egui::ScrollArea::vertical().id_salt("master-rows");
-        if let Some(index) = navigation.or_else(|| {
-            reveal
-                .then(|| matches.iter().position(|index| *index == self.selected))
-                .flatten()
-        }) {
-            self.selected = matches[index];
-            list = list.vertical_scroll_offset(index as f32 * (26.0 + ui.spacing().item_spacing.y));
+        ui.label(format!("表示 {} / {}件", items.len(), cache.rows.len()));
+        if let Some(key) = self.row_list.show(
+            ui,
+            &items,
+            cache.keys.get(self.selected).map(String::as_str),
+            &search,
+            crate::list_ui::Options {
+                id: "master-rows",
+                row_height: 26.0,
+                max_height: None,
+                select_on_move: true,
+                reveal,
+            },
+        ) && let Ok(index) = key.parse::<usize>()
+        {
+            self.selected = index;
         }
-        ui.label(format!("表示 {}件", matches.len()));
-        list.show_rows(ui, 26.0, matches.len(), |ui, range| {
-            for &index in &matches[range] {
-                let row = &rows[index];
-                let name = if document.editor == Editor::Character {
-                    names[&row[0]].as_str().unwrap_or_default()
-                } else {
-                    row.get(1).map(String::as_str).unwrap_or_default()
-                };
-                let label = format!(
-                    "{} {name}",
-                    if row[0].is_empty() {
-                        "ID未設定"
-                    } else {
-                        &row[0]
-                    }
-                );
-                let response = ui
-                    .add_sized(
-                        [ui.available_width(), 26.0],
-                        egui::Button::new(&label)
-                            .selected(self.selected == index)
-                            .wrap_mode(egui::TextWrapMode::Truncate),
-                    )
-                    .on_hover_text(&label);
-                if response.clicked() || navigation.is_some() && self.selected == index {
-                    self.selected = index;
-                    response.request_focus();
-                    self.row_focus = Some(response.id);
-                }
-            }
-        });
         changed
     }
 
