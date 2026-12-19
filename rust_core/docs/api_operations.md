@@ -9,6 +9,9 @@
 - motion.preview_change
 - motion.preview_frame
 - quest.editor_duplicate_skills
+- quest.editor_enemy_ids
+- quest.editor_generator
+- quest.editor_rewards
 - quest.editor_route_id
 - formation.normalize
 - character.validate

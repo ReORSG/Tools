@@ -49,45 +49,28 @@ function openQuestRandomGenerator(management=false,returnDraft=null){
  </section></div><div class="random-run-only" ${management?'hidden':''}><div class="field"><label>出力先</label><select id="random-output"><option value="files">新規JSONファイルとして一括保存</option><option value="editor">編集中のクエストへ反映（1件限定・未保存）</option></select></div>
  <div class="toolbar">${button('生成結果を確認','random-preview','secondary mini')}<span class="muted" id="random-status" role="status">プレビュー後に生成できます。</span></div><div id="random-result"></div></div>`;
  let planned=null,planInput='',requestVersion=0;
- const inputInt=(host,id,label)=>{const text=host.querySelector('#'+id).value.trim(),value=Number(text);if(!text||!Number.isSafeInteger(value))throw Error(label+'は整数で指定してください。');return value;};
- const parseEnemyIds=value=>{
-  const ids=value.trim();if(!ids)return [];
-  if(!/^[0-9]+(?:\s*,\s*[0-9]+)*$/.test(ids))throw Error('敵IDはカンマ区切りの整数で指定してください。');
-  const parsed=ids.split(',').map(s=>Number(s.trim()));
-  if(parsed.some(id=>!Number.isSafeInteger(id)||id<0||id>4294967295))throw Error('敵IDが整数の範囲外です。');
-  if(new Set(parsed).size!==parsed.length)throw Error('敵IDが重複しています。');
-  return parsed;
- };
- const readConfig=(host,forPreset=false)=>{
-  const ranges={};
-  for(const key of Object.keys(defaults)){
-   const values=[...host.querySelectorAll(`[data-range="${key}"]`)];
-   ranges[key]=values.map(node=>{const raw=node.value.trim(),value=Number(raw);if(!raw||!Number.isSafeInteger(value))throw Error(labels[key]+'の範囲は整数を入力してください。');return value;});
-  }
-  const enemyIds=parseEnemyIds(host.querySelector('#random-enemy-ids').value);
-  const percentage=(node,label)=>{
-   const raw=node.value.trim();
-   if(!/^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/.test(raw)||Number(raw)>100)throw Error(label+'は0～100%、0.01%単位で入力してください。');
-   return Number(raw);
-  };
-  const rules=[...host.querySelectorAll('[data-drop-rule]')].map((row,i)=>{
-   const input=name=>row.querySelector(`[data-drop="${name}"]`);
-   const item=Number(input('id').value.trim());
-   if(!input('id').value.trim()||(!Number.isSafeInteger(item)||item<1))throw Error('Drop候補'+(i+1)+'のItem IDは整数で指定してください。');
-   const rate=[percentage(input('prob-min'),'重み最小'),percentage(input('prob-max'),'重み最大')];
-   const count=['count-min','count-max'].map(name=>{
-    return parseQuestRewardCount(input(name).value);
-   });
-   return {item_id:item,probability_percent:rate,count};
+ const parseEnemyIds=(text,toggle)=>toolsPreview('quest.editor_enemy_ids',{text,toggle});
+ const readConfig=(host,preset=false)=>{
+  const field=id=>host.querySelector('#random-'+id).value;
+  // Keep Number's conversion of HTML input (including exponent notation).
+  const numeric=text=>text.trim()?Number(text):null;
+  const ranges=Object.keys(defaults).map(key=>({
+   key,label:labels[key],values:[...host.querySelectorAll('[data-range="'+key+'"]')].map(node=>numeric(node.value))
+  }));
+  const rules=[...host.querySelectorAll('[data-drop-rule]')].map(row=>{
+   const input=name=>row.querySelector('[data-drop="'+name+'"]').value;
+   return {item:numeric(input('id')),rate:[input('prob-min').trim(),input('prob-max').trim()],
+           count:[input('count-min'),input('count-max')]};
   });
-  const masterPath=host.querySelector('#random-master-path').value;
-  return {clear_rewards:readClearRewardRows(host),objecttype:forPreset&&host.querySelector('#random-objecttype').value===''?null:parseQuestStatusValue('objecttype','objecttype',host.querySelector('#random-objecttype').value),animationeffect:parseQuestStatusValue('animationeffect','animationeffect',host.querySelector('#random-animationeffect').value),bosstype:parseQuestStatusValue('bosstype','bosstype',host.querySelector('#random-bosstype').value),drop_rules:rules,drop_count:[inputInt(host,'random-drop-min','候補明細数最小'),inputInt(host,'random-drop-max','候補明細数最大')],
-   ...(masterPath?{item_master_path:masterPath}:{}),
-   wave_count:inputInt(host,'random-waves','ウェーブ数'),quest_count:forPreset?1:inputInt(host,'random-quests','クエスト作成数'),mode:host.querySelector('#random-mode').value,
-   min_count:inputInt(host,'random-min-count','敵数・最小'),max_count:inputInt(host,'random-max-count','敵数・最大'),
-   seed:forPreset?0:inputInt(host,'random-seed','乱数シード'),enemy_ids:enemyIds,ranges,
+  return toolsPreview('quest.editor_generator',{
+   preset,ranges,rules,enemies:field('enemy-ids'),master:field('master-path'),rewards:clearRewardFields(host),
+   objecttype:field('objecttype'),animationeffect:field('animationeffect'),bosstype:field('bosstype'),
+   drop_min:numeric(field('drop-min')),drop_max:numeric(field('drop-max')),
+   waves:numeric(field('waves')),quests:preset?null:numeric(field('quests')),mode:field('mode'),
+   min_count:numeric(field('min-count')),max_count:numeric(field('max-count')),seed:preset?null:numeric(field('seed')),
    slots:[...host.querySelectorAll('[data-random-slot]:checked')].map(node=>Number(node.dataset.randomSlot)),
-   attributes:[...host.querySelectorAll('[data-random-attribute]:checked')].map(node=>Number(node.dataset.randomAttribute))};
+   attributes:[...host.querySelectorAll('[data-random-attribute]:checked')].map(node=>Number(node.dataset.randomAttribute))
+  });
  };
  modal(management?'生成プリセット管理':'クエストをランダム生成',content,async host=>{
   if(management)return false;
@@ -221,7 +204,7 @@ function openQuestRandomGenerator(management=false,returnDraft=null){
  enemySearch.addEventListener('input',renderEnemyChoices);enemyInput.addEventListener('input',renderEnemyChoices);
  enemyResults.addEventListener('click',event=>{
   const choice=event.target.closest('[data-random-enemy]');if(!choice)return;
-  try{const ids=parseEnemyIds(enemyInput.value),id=Number(choice.dataset.randomEnemy);enemyInput.value=(ids.includes(id)?ids.filter(value=>value!==id):[...ids,id]).join(',');enemyInput.dispatchEvent(new Event('input',{bubbles:true}));enemyResults.querySelector(`[data-random-enemy="${id}"]`)?.focus({preventScroll:true});}
+  try{const id=Number(choice.dataset.randomEnemy);enemyInput.value=parseEnemyIds(enemyInput.value,id).join(',');enemyInput.dispatchEvent(new Event('input',{bubbles:true}));enemyResults.querySelector(`[data-random-enemy="${id}"]`)?.focus({preventScroll:true});}
   catch(error){notice(error.message,true);enemyInput.focus();}
  });
  const syncPresetControls=()=>{

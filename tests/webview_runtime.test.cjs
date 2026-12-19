@@ -74,3 +74,16 @@ test('timeline batches marker ticks and refreshes after an in-place motion edit'
  assert.equal(marker.settings.motion,'damage');
  assert.deepEqual(Array.from(context.toolsPreview('motion.preview_shift',{offsets:[0,3,-4,null,0.5],delta:-7})),[-7,-4,-11,-7,-7]);
 });
+
+test('generator accepts padded enemy IDs and rejects syntax before overflow or duplicates',()=>{
+ const ids=(text,toggle)=>Array.from(context.toolsPreview('quest.editor_enemy_ids',{text,toggle}));
+ assert.deepEqual(ids('0001\uFEFF, 0,4294967295'),[1,0,4294967295]);
+ assert.deepEqual(ids('1,2,3',2),[1,3]);
+ assert.deepEqual(ids('',0),[0]);
+ assert.throws(()=>ids('4294967296,\u00851'),/\u30ab\u30f3\u30de/);
+ assert.throws(()=>ids('1,01,4294967296'),/\u7bc4\u56f2/);
+ assert.throws(()=>ids('1,01'),/\u91cd\u8907/);
+ const rewards=context.toolsPreview('quest.editor_rewards',{rows:[['1','2'],['1','3']]});
+ assert.deepEqual(Array.from(rewards,row=>row.count),[2,3]);
+ assert.throws(()=>context.toolsPreview('quest.editor_rewards',{rows:[['01','2']]}),/Item ID/);
+});

@@ -1,9 +1,16 @@
 use super::{as_json, boolean, optional_ids, text, typed};
+use crate::quests::generator_input;
 use crate::{quest, quest_index, quest_random, Result};
 use serde_json::{json, Value};
 
 pub(super) fn handle(op: &str, v: &Value) -> Result<Value> {
     match op {
+        "quest.editor_enemy_ids" => as_json(generator_input::enemy_ids(
+            text(v, "text")?,
+            v.get("toggle").map(typed).transpose()?,
+        )?),
+        "quest.editor_generator" => generator_input::config(v),
+        "quest.editor_rewards" => as_json(generator_input::rewards(&v["rows"])?),
         "quest.editor_wave_keys" => as_json(quest::editor_wave_keys(&v["document"])),
         "quest.editor_wave_change" => quest::editor_wave_change(
             &v["document"],

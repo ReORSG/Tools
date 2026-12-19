@@ -1,10 +1,11 @@
 'use strict';
+function clearRewardFields(host){
+ return [...host.querySelectorAll('[data-clear-reward]')].map(row=>[
+  row.querySelector('[data-reward-id]').value.trim(),row.querySelector('[data-reward-count]').value
+ ]);
+}
 function readClearRewardRows(host){
- return [...host.querySelectorAll('[data-clear-reward]')].map((row,index)=>{
-  const id=row.querySelector('[data-reward-id]').value.trim();
-  if(!/^[1-9][0-9]{0,9}$/.test(id)||Number(id)>4294967295)throw Error(`初回報酬${index+1}: Item IDは1～4294967295の整数です。`);
-  return {item_id:Number(id),count:parseQuestRewardCount(row.querySelector('[data-reward-count]').value)};
- });
+ return toolsPreview('quest.editor_rewards',{rows:clearRewardFields(host)});
 }
 function clearRewardTableHTML(){return `<p class="muted">初回クリア時のみ付与します。空欄の一覧は報酬なし（[]）。同じItem IDの複数明細も保持します。Dropの4枠には含めません。</p><div class="table-scroll"><table><thead><tr><th>Item ID / 名称</th><th>個数</th><th>操作</th></tr></thead><tbody data-reward-rows></tbody></table></div><div class="toolbar">${button('報酬を追加','add-clear-reward','secondary mini')}<span class="muted" data-reward-summary></span></div><div class="field"><label>Item ID・名称で検索して追加</label><input data-reward-search placeholder="IDまたは名称" autocomplete="off"><div class="select-list" data-reward-results style="max-height:140px;overflow:auto"></div></div>`;}
 function wireClearRewardTable(host,initial,masterProvider,onChange=()=>{}){
