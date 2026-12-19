@@ -7,11 +7,16 @@ pub struct FormationEditor {
     selected: usize,
     source: Option<u8>,
     search: String,
+    focus_search: bool,
     copied_effect: Option<serde_json::Value>,
     draft: Option<(std::path::PathBuf, String, String, serde_json::Value)>,
 }
 
 impl FormationEditor {
+    pub fn focus_search(&mut self) {
+        self.focus_search = true;
+    }
+
     pub fn show(&mut self, ui: &mut egui::Ui, document: &mut Document, status: &mut String) {
         let key = (
             document.root().to_owned(),
@@ -81,7 +86,7 @@ impl FormationEditor {
             && ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::N));
         ui.horizontal_wrapped(|ui| {
             if ui.button("新規").clicked() || new_shortcut {let id=formations.len()+1;formations.push(serde_json::json!({"id":id,"name":format!("フォーメーション {id}"),"description":"","positions":[]}));self.selected=id-1;self.source=None;self.search.clear();changed=true;}
-            if ui.button("複製").clicked(){let mut copy=formations[self.selected].clone();let name=copy["name"].as_str().unwrap_or_default();let suffix=" のコピー";let mut prefix=String::new();for ch in name.chars(){if prefix.encode_utf16().count()+ch.len_utf16()+suffix.encode_utf16().count()>20{break;}prefix.push(ch);}copy["name"]=serde_json::json!(format!("{prefix}{suffix}"));copy["id"]=serde_json::json!(formations.len()+1);formations.push(copy);self.selected=formations.len()-1;self.source=None;changed=true;}
+            if ui.button("複製").clicked(){let mut copy=formations[self.selected].clone();let name=copy["name"].as_str().unwrap_or_default();let suffix=" のコピー";let mut prefix=String::new();for ch in name.chars(){if prefix.encode_utf16().count()+ch.len_utf16()+suffix.encode_utf16().count()>20{break;}prefix.push(ch);}copy["name"]=serde_json::json!(format!("{prefix}{suffix}"));copy["id"]=serde_json::json!(formations.len()+1);formations.push(copy);self.selected=formations.len()-1;self.source=None;self.search.clear();changed=true;}
             if ui.add_enabled(formations.len()>1,egui::Button::new("削除")).clicked()&&rfd::MessageDialog::new().set_title("編成削除").set_description("選択中の編成を削除しますか？").set_buttons(rfd::MessageButtons::YesNo).show()==rfd::MessageDialogResult::Yes{formations.remove(self.selected);self.selected=self.selected.min(formations.len()-1);self.source=None;changed=true;}
         });
         ui.horizontal(|ui| {
@@ -146,26 +151,38 @@ impl FormationEditor {
                 }
             }
         });
-        ui.add(
-            egui::TextEdit::singleline(&mut self.search)
-                .hint_text("編成名を検索")
-                .desired_width(f32::INFINITY),
+        let search = crate::list_ui::search(
+            ui,
+            "formation-search",
+            &mut self.search,
+            "編成名・IDを検索",
+            std::mem::take(&mut self.focus_search),
+            true,
         );
-        let query = self.search.to_lowercase();
+        let query = crate::list_ui::SearchQuery::new(&self.search);
         let filtered = formations
             .iter()
             .enumerate()
             .filter(|(index, row)| {
-                row["name"]
-                    .as_str()
-                    .unwrap_or_default()
-                    .to_lowercase()
-                    .contains(&query)
-                    || (index + 1).to_string().contains(&query)
+                query.matches(&format!(
+                    "{} {}",
+                    index + 1,
+                    row["name"].as_str().unwrap_or_default()
+                ))
             })
             .collect::<Vec<_>>();
+        if search.enter
+            && let Some((index, _)) = filtered.first()
+        {
+            self.selected = *index;
+            self.source = None;
+        }
         let mut reorder = None;
-        egui::ScrollArea::vertical().show_rows(ui, 48.0, filtered.len(), |ui, range| {
+        let mut scroll = egui::ScrollArea::vertical().id_salt("formation-rows");
+        if search.changed {
+            scroll = scroll.vertical_scroll_offset(0.0);
+        }
+        scroll.show_rows(ui, 48.0, filtered.len(), |ui, range| {
             for &(index, row) in &filtered[range] {
                 let label = format!("{} {}", index + 1, row["name"].as_str().unwrap_or_default());
                 let response = ui

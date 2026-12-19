@@ -23,6 +23,9 @@ pub struct AtlasView {
     selected_motion: usize,
 }
 impl AtlasView {
+    pub fn focus_browser_search(&mut self) {
+        self.browser.focus_search = true;
+    }
     pub fn refresh_browser(&mut self, root: &Path) -> Result<(), String> {
         if self.browser.root != root {
             *self = Self::default();

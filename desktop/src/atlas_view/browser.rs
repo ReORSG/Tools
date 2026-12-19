@@ -11,6 +11,7 @@ pub(super) struct Browser {
     folder: String,
     entries: Vec<(String, bool)>,
     filter: String,
+    pub(super) focus_search: bool,
     navigation: crate::list_ui::ListState,
 }
 
@@ -102,8 +103,8 @@ impl Browser {
             "atlas-search",
             &mut self.filter,
             "ファイル名を検索",
-            false,
-            false,
+            std::mem::take(&mut self.focus_search),
+            true,
         );
         let query = crate::list_ui::SearchQuery::new(&self.filter);
         let entries: Vec<_> = self

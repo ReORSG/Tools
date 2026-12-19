@@ -93,6 +93,8 @@ struct App {
     tool_list: list_ui::ListState,
     focus_tool_search: bool,
     file_search: String,
+    focus_file_search: bool,
+    focus_home_search: bool,
     publication_open: bool,
     generator_open: bool,
     quest_catalog_open: bool,
@@ -138,6 +140,8 @@ impl App {
             tool_list: Default::default(),
             focus_tool_search: false,
             file_search: String::new(),
+            focus_file_search: false,
+            focus_home_search: false,
             publication_open: false,
             generator_open: false,
             quest_catalog_open: false,
@@ -258,6 +262,7 @@ impl App {
         self.document = None;
         self.scene.stop_audio();
         self.file_search.clear();
+        self.focus_file_search = false;
         self.file_list = Default::default();
         self.source_open = false;
         self.effects_open = false;
@@ -427,10 +432,55 @@ impl App {
             self.tool_query.clear();
             self.focus_tool_search = true;
         }
+        if !self.shortcut_help
+            && !self.tool_search
+            && ctx.input_mut(|i| {
+                !i.modifiers.shift && i.consume_key(egui::Modifiers::COMMAND, egui::Key::F)
+            })
+        {
+            if self.home {
+                self.focus_home_search = true;
+            } else if self.document.is_some() && tools_desktop::master::name(self.editor).is_some()
+            {
+                self.master.focus_search();
+            } else if self.document.is_some() && self.editor == Editor::Formation {
+                self.formations.focus_search();
+            } else if self.document.is_some() && self.editor == Editor::Scene {
+                self.scene.focus_search();
+            } else if self.document.is_some() && self.editor == Editor::Gacha {
+                self.gacha.focus_search();
+            } else if self.editor == Editor::Atlas {
+                self.files_visible = true;
+                self.atlas.focus_browser_search();
+            } else if self.editor != Editor::Dictionary && self.editor != Editor::Formation {
+                self.files_visible = true;
+                self.focus_file_search = true;
+            }
+        }
+        if !self.home
+            && !self.shortcut_help
+            && !self.tool_search
+            && !matches!(self.editor, Editor::Dictionary | Editor::Formation)
+            && ctx.input_mut(|i| {
+                i.consume_key(
+                    egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
+                    egui::Key::F,
+                )
+            })
+        {
+            self.files_visible = true;
+            if self.editor == Editor::Atlas {
+                self.atlas.focus_browser_search();
+            } else {
+                self.focus_file_search = true;
+            }
+        }
         if self.shortcut_help {
             let response = egui::Modal::new(egui::Id::new("shortcut-help")).show(ctx, |ui| {
                 ui.heading("キーボード操作");
                 for text in [
+                    "Ctrl / Cmd + F: 検索欄へ移動",
+                    "Ctrl / Cmd + Shift + F: ファイル検索",
                     "Ctrl / Cmd + K: ツール検索",
                     "Ctrl / Cmd + S: 保存",
                     "Ctrl / Cmd + Z / Y: 元に戻す / やり直す",
@@ -789,8 +839,8 @@ impl App {
                     "file-search",
                     &mut self.file_search,
                     "ファイル名・パスを検索",
-                    false,
-                    false,
+                    std::mem::take(&mut self.focus_file_search),
+                    true,
                 );
                 let query = list_ui::SearchQuery::new(&self.file_search);
                 let files = self
@@ -1115,7 +1165,7 @@ impl App {
             "home-tool-search",
             &mut self.home_query,
             "名前・機能で検索",
-            false,
+            std::mem::take(&mut self.focus_home_search),
             false,
         );
         let mut chosen = None;

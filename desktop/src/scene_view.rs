@@ -113,6 +113,7 @@ pub struct SceneEditor {
     groups_open: bool,
     audio_open: bool,
     layer_search: String,
+    focus_layer_search: bool,
     editor_visibility: BTreeMap<String, bool>,
     sync_preview_visibility: bool,
     move_scroll_frames: bool,
@@ -142,6 +143,10 @@ pub struct SceneEditor {
 }
 
 impl SceneEditor {
+    pub fn focus_search(&mut self) {
+        self.focus_layer_search = true;
+    }
+
     pub fn stop_audio(&mut self) {
         self.import_scene = Default::default();
         self.uv_editor = Default::default();
@@ -1419,14 +1424,17 @@ impl SceneEditor {
             .retain(|reference| prepared.layout.nodes.contains_key(reference));
         ui.horizontal(|ui| {
             ui.strong("レイヤー");
-            ui.add(
-                egui::TextEdit::singleline(&mut self.layer_search)
-                    .hint_text("名前で検索")
-                    .desired_width(150.0),
-            );
             ui.label(format!("{}件選択", self.selected_roots.len()));
         });
-        let search = self.layer_search.to_lowercase();
+        crate::list_ui::search(
+            ui,
+            "scene-layer-search",
+            &mut self.layer_search,
+            "レイヤー名を検索",
+            std::mem::take(&mut self.focus_layer_search),
+            false,
+        );
+        let search = crate::list_ui::SearchQuery::new(&self.layer_search);
         let layers = prepared
             .layout
             .layers
@@ -1444,7 +1452,7 @@ impl SceneEditor {
                     .keys()
                     .filter(|reference| !layers.contains(reference)),
             )
-            .filter(|reference| reference.as_str().to_lowercase().contains(&search))
+            .filter(|reference| search.matches(reference.as_str()))
             .collect::<Vec<_>>();
         let mut layer_menu = None;
         let mut layer_target = None;
