@@ -12,25 +12,15 @@ import os
 import re
 from pathlib import Path
 import tempfile
-import uuid
+
+from .sequence_rules import ACTIONS, CUSTOM_ACTION, EVENT_TYPES, MAX_SEQUENCE_STAGES, MOTIONS, uid, valid_movement
 
 SCHEMA_VERSION = 1
 TICKS_PER_SECOND = 60
 MAX_PROJECT_BYTES = 12 * 1024 * 1024
 MAX_JSON_DEPTH = 48
 MAX_TICKS = 60 * 60 * 60 * 12
-MOTIONS = ('attack', 'attack2', 'attack_in', 'attack_out', 'damage', 'dead',
-           'def_damage', 'def_wait', 'entry', 'escape', 'flatline', 'landing',
-           'run', 'skill_all', 'skill_in', 'skill_out', 'wait', 'win')
-EVENT_TYPES = ('hit_visual', 'damage_number', 'reaction_motion',
-               'movement_start', 'movement_end', 'cutin_show', 'cutin_hide',
-               'particle_show', 'particle_hide', 'voice_request', 'se_request',
-               'camera_shake', 'annotation')
 EVIDENCE_STATUSES = ('unverified', 'provisional', 'observed', 'adopted')
-ACTIONS = {'normal_attack': ('attack_in', 'attack', 'attack_out'),
-           'special_attack': ('attack_in', 'attack2', 'attack_out')}
-CUSTOM_ACTION = 'custom_sequence'
-MAX_SEQUENCE_STAGES = 64
 
 # 仮座標: 画面左奥を敵、右手前を味方とする。原作実測座標ではない。
 DEFAULT_ENEMY_ORIGIN = (275.0, 155.0)
@@ -75,22 +65,6 @@ def apply_left_back_enemy_origins(project: dict) -> None:
         '敵＝画面左奥、味方＝画面右手前の仮配置に変更。原作実測値ではありません。'
     )
 
-
-
-def valid_movement(movement: object) -> bool:
-    """The end condition is arriving at the target, not an arbitrary timer."""
-    if movement is None:
-        return True
-    if (not isinstance(movement, dict) or
-            not {'target', 'speed_px_per_tick'} <= set(movement) or
-            set(movement) - {'target', 'speed_px_per_tick', 'start_on'} or
-            movement.get('start_on', 'motion_end') not in ('motion_start', 'motion_end')):
-        return False
-    target = movement.get('target')
-    speed = movement.get('speed_px_per_tick')
-    return (isinstance(target, list) and len(target) == 2 and
-            all(type(v) in (int, float) and math.isfinite(v) and abs(v) <= 100000 for v in target) and
-            type(speed) in (int, float) and math.isfinite(speed) and 0 < speed <= 10000)
 
 
 def set_stage_movement(seq: dict, index: int, movement: dict | None) -> None:
@@ -140,10 +114,6 @@ class Issue:
     recoverable: bool = True
     suggested_action: str = ''
     level: str = 'error'
-
-
-def uid(prefix: str) -> str:
-    return f'{prefix}_{uuid.uuid4().hex[:12]}'
 
 
 def new_project() -> dict:

@@ -10,7 +10,7 @@ from copy import deepcopy
 import re
 from typing import Any
 
-from .core import ACTIONS, CUSTOM_ACTION, EVENT_TYPES, MAX_SEQUENCE_STAGES, MOTIONS, uid, valid_movement
+from .sequence_rules import ACTIONS, CUSTOM_ACTION, EVENT_TYPES, MAX_SEQUENCE_STAGES, MOTIONS, uid, valid_movement
 
 PRESET_KEYS = ('normal_attack', 'special_attack')
 EDITABLE_FIELDS = ('action', 'start_tick', 'stages', 'stage_ids', 'wait_after_ticks', 'movement_after', 'loop_ends', 'approved')
