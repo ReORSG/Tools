@@ -113,3 +113,14 @@ test('extra slots distinguish the selected owner and report conflicting partial 
  assert.deepEqual(toggle([4,3,3],2,true),[2,3,4]);
  assert.deepEqual(toggle([3,4,3],3,false),[4]);
 });
+
+test('formation grid selection wins over capacity and removal selects the first remaining grid',()=>{
+ const edit=(grids,grid,action='select')=>context.toolsPreview('formation.editor_grid',{grids,grid,action});
+ const full=[1,3,4,6,8];
+ assert.equal(edit(full,3).kind,'select');
+ assert.equal(edit(full,5).kind,'full');
+ assert.equal(edit([1,4,6],2).index,1);
+ assert.equal(edit(full,1,'remove').next,3);
+ assert.equal(edit([8],8,'remove').next,null);
+ assert.throws(()=>edit([3,1],2));
+});

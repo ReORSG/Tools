@@ -5,6 +5,10 @@ use std::collections::BTreeSet;
 pub use game_logic::master_source::formation::HEADER as HEADERS;
 pub const MAX_ROWS: usize = 100_000;
 pub const MAX_BYTES: usize = 10 * 1024 * 1024;
+mod grid;
+pub(crate) use grid::grid_edit;
+const MAX_POSITIONS: usize = 5;
+const GRID: std::ops::RangeInclusive<u8> = 1..=9;
 const KINDS: [&str; 5] = ["ATK", "DEF", "SPD", "SKILLRATE", "SKILLPOWER"];
 
 pub use game_logic::master_source::formation::normalize_effect;
@@ -190,12 +194,12 @@ impl EditorFormation {
         {
             return Err("Invalid formation name or description length".into());
         }
-        if self.positions.len() > 5 || (required && self.positions.is_empty()) {
+        if self.positions.len() > MAX_POSITIONS || (required && self.positions.is_empty()) {
             return Err("Invalid formation position count".into());
         }
         let mut used = BTreeSet::new();
         for position in &self.positions {
-            if !(1..=9).contains(&position.grid) || !used.insert(position.grid) {
+            if !GRID.contains(&position.grid) || !used.insert(position.grid) {
                 return Err("Invalid or duplicate formation grid".into());
             }
             position.effect.validate()?;
@@ -347,7 +351,7 @@ pub fn editor_move(
     source: u8,
     target: u8,
 ) -> Result<serde_json::Value> {
-    if !(1..=9).contains(&source) || !(1..=9).contains(&target) || source == target {
+    if !GRID.contains(&source) || !GRID.contains(&target) || source == target {
         return Err("Invalid grid movement".into());
     }
     let from = value

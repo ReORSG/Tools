@@ -98,6 +98,7 @@
 - formation.editor_amount
 - formation.editor_csv
 - formation.editor_effect
+- formation.editor_grid
 - formation.editor_import
 - formation.editor_move
 - formation.editor_normalize

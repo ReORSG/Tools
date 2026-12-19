@@ -17,6 +17,11 @@ pub(super) fn handle(op: &str, v: &Value) -> Result<Value> {
             formation::reorder(&mut rows, typed(&v["source"])?, target)?;
             formation::editor_renumber(rows, Some(target))
         }
+        "formation.editor_grid" => as_json(formation::grid_edit(
+            &typed::<Vec<u8>>(&v["grids"])?,
+            typed(&v["grid"])?,
+            typed(&v["action"])?,
+        )?),
         "formation.editor_move" => formation::editor_move(
             typed(&v["formation"])?,
             typed(&v["source"])?,

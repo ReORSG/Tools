@@ -314,8 +314,9 @@ input:focus-visible,select:focus-visible,button:focus-visible,textarea:focus-vis
   function getActive() {
     return formations.find((formation) => formation.id === activeId) || null;
   }
-  function getSortedPositions(formation) {
-    return [...formation.positions].sort((a, b) => a.grid - b.grid);
+  function gridEdit(formation, grid, action) {
+    const grids = formation.positions.map(position => position.grid);
+    return window.parent.toolsPreview('formation.editor_grid', {grids, grid, action});
   }
   // IDs are always one-based, contiguous, and derived from the displayed order.
   // The object reference preserves selection when its ID changes after reordering.
@@ -466,7 +467,7 @@ input:focus-visible,select:focus-visible,button:focus-visible,textarea:focus-vis
       }
       const count = makeElement('span', 'formation-mini-summary', `${formation.positions.length} / 5 マス`);
       meta.append(mini, count);
-      const placement = getSortedPositions(formation).map((position) => position.grid).join('、') || 'なし';
+      const placement = formation.positions.map((position) => position.grid).join('、') || 'なし';
       button.setAttribute('aria-label', `${formation.name}、ID ${formation.id}、配置マス ${placement}`);
       button.title = `配置マス：${placement}（上段：奥／下段：手前）`;
       button.append(heading, meta);
@@ -544,7 +545,7 @@ input:focus-visible,select:focus-visible,button:focus-visible,textarea:focus-vis
     list.replaceChildren();
     const formation = getActive();
     if (!formation) return;
-    const positions = getSortedPositions(formation);
+    const positions = formation.positions;
     for (let index = 0; index < CONFIG.MAX_POSITIONS; index += 1) {
       const position = positions[index];
       const item = makeElement(position ? 'button' : 'div', `slot${position ? ' filled' : ''}${position?.grid === selectedGrid ? ' current' : ''}`);
@@ -709,15 +710,15 @@ input:focus-visible,select:focus-visible,button:focus-visible,textarea:focus-vis
     const formation = formations.find((entry) => entry.id === id);
     if (!formation) return;
     activeId = id;
-    selectedGrid = getSortedPositions(formation)[0]?.grid ?? null;
+    selectedGrid = formation.positions[0]?.grid ?? null;
     saveData();
     renderAll();
   }
   function selectGrid(grid) {
     const formation = getActive();
     if (!formation) return;
-    const existing = formation.positions.find((entry) => entry.grid === grid);
-    if (existing) {
+    const edit = gridEdit(formation, grid, 'select');
+    if (edit.kind === 'select') {
       selectedGrid = grid;
       saveData();
       renderBoard();
@@ -725,13 +726,12 @@ input:focus-visible,select:focus-visible,button:focus-visible,textarea:focus-vis
       renderInspector();
       return;
     }
-    if (formation.positions.length >= CONFIG.MAX_POSITIONS) {
+    if (edit.kind === 'full') {
       notify('配置できるのは5マスまでです。既存のマスを配置解除してください。', true);
       return;
     }
     commit(() => {
-      formation.positions.push({ grid, ...createEffect() });
-      formation.positions.sort((a, b) => a.grid - b.grid);
+      formation.positions.splice(edit.index, 0, { grid, ...createEffect() });
       selectedGrid = grid;
     });
   }
@@ -757,8 +757,9 @@ input:focus-visible,select:focus-visible,button:focus-visible,textarea:focus-vis
     const formation = getActive();
     if (!formation || selectedGrid === null) return;
     commit(() => {
-      formation.positions = formation.positions.filter((entry) => entry.grid !== selectedGrid);
-      selectedGrid = getSortedPositions(formation)[0]?.grid ?? null;
+      const edit = gridEdit(formation, selectedGrid, 'remove');
+      formation.positions.splice(edit.index, 1);
+      selectedGrid = edit.next;
     });
   }
   function applyEffectChange(key, input, finalCommit) {
