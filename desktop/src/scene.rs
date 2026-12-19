@@ -417,9 +417,6 @@ pub fn resolve_visual(
 pub fn validate(root: &Path, scene: &SceneDocument, original: &str) -> Result<(), String> {
     validate_scene_ids(root, &scene.scene, original)?;
     let renamed = crate::scene_catalog::name(original) != Some(scene.scene.as_str());
-    if renamed {
-        validate_overlay_rename(root, original)?;
-    }
     let overlays = scene_logic::document::resolve_overlays(scene, |name| {
         let file = crate::scene_catalog::resolve(root, name.as_str())?;
         if renamed && file == original {
@@ -436,32 +433,6 @@ pub fn validate(root: &Path, scene: &SceneDocument, original: &str) -> Result<()
         validate_resources(root, overlay).map_err(|error| format!("{}: {error}", overlay.scene))?;
     }
     validate_resources(root, scene)
-}
-
-fn validate_overlay_rename(root: &Path, original: &str) -> Result<(), String> {
-    let Some(name) = crate::scene_catalog::name(original) else {
-        return Ok(());
-    };
-    for file in crate::Editor::Scene.files(root)? {
-        if file == original {
-            continue;
-        }
-        let raw = read::read_at(root, &file, read::MAX_READ)
-            .map_err(|error| format!("{file}: {error}"))?;
-        let value = tools_core::json::parse(&raw, read::MAX_READ)
-            .map_err(|error| format!("{file}: {error}"))?;
-        if value["overlays"].as_array().is_some_and(|overlays| {
-            overlays
-                .iter()
-                .any(|reference| reference.as_str() == Some(name))
-        }) {
-            return Err(format!(
-                "{} -> {name}: rename would leave an unresolved overlay Scene",
-                value["scene"].as_str().unwrap_or(&file)
-            ));
-        }
-    }
-    Ok(())
 }
 
 fn validate_resources(root: &Path, scene: &SceneDocument) -> Result<(), String> {

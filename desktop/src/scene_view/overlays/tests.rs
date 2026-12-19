@@ -170,6 +170,11 @@ fn preview_order_and_input_follow_saved_overlay_order() {
     let mut renamed: Value = serde_json::from_str(&child.text).unwrap();
     renamed["scene"] = json!("renamed_hud");
     child.text = renamed.to_string();
-    assert!(child.validate().unwrap_err().contains("base -> hud"));
+    child.save("20261218_190001").unwrap();
+    let base = Document::open(&root, tools_desktop::Editor::Scene, "out/scene/base.json").unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&base.text).unwrap()["overlays"],
+        json!(["picker", "renamed_hud"])
+    );
     fs::remove_dir_all(root).unwrap();
 }

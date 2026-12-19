@@ -6,6 +6,7 @@ pub mod publication;
 pub mod quest_generation;
 pub mod scene;
 pub mod scene_catalog;
+pub mod scene_graph;
 use std::path::{Path, PathBuf};
 use tools_platform::{path, read, write};
 
@@ -414,6 +415,11 @@ impl Document {
                 other_documents::route_encode(&self.root, &self.text, self.reference.as_ref())
             }
             Editor::Motion => other_documents::motion_encode(&self.root, &self.text),
+            Editor::Scene => self.editor.encode(
+                &self.root,
+                &self.file,
+                &scene_graph::rewrite_own_references(&self.text, &self.file)?,
+            ),
             _ => self.editor.encode(&self.root, &self.file, &self.text),
         }
     }
@@ -545,6 +551,9 @@ impl Document {
         } else {
             None
         };
+        if self.editor == Editor::Scene {
+            write::recover_scene_rename(&self.root).map_err(|error| error.to_string())?;
+        }
         let content = self.encoded()?;
         let editor_text = if self.editor == Editor::Scene {
             let value = tools_core::json::parse(content.as_bytes(), write::MAX_WRITE)?;
@@ -566,9 +575,9 @@ impl Document {
         } else {
             None
         };
-        let result = if destination != self.file
-            && let Some(expected) = self.hash.as_deref()
-        {
+        let relocated = destination != self.file;
+        let result = if relocated && let Some(expected) = self.hash.as_deref() {
+            let rewrites = scene_graph::rename_references(&self.root, &self.file, &destination)?;
             write::rename_scene(
                 &self.root,
                 &self.file,
@@ -576,6 +585,7 @@ impl Document {
                 content.as_bytes(),
                 expected,
                 stamp,
+                &rewrites,
             )
         } else {
             write::atomic_write(
@@ -598,6 +608,12 @@ impl Document {
         );
         self.original = editor_text.clone();
         self.text = editor_text;
+        if self.editor == Editor::Scene {
+            scene_graph::after_save(&self.root, &self.file, content.as_bytes(), relocated)
+                .map_err(|error| {
+                    format!("Sceneは保存されましたが、参照グラフの更新に失敗しました: {error}")
+                })?;
+        }
         if let Some(path) = previous_draft {
             write::remove_recovery(&self.root, &path).map_err(|e| e.to_string())?;
         }

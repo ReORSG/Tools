@@ -1,5 +1,8 @@
-use crate::path::{invalid, is_link, relative, resolve};
+use crate::path::{invalid, is_link, resolve};
 use crate::read::{MAX_READ, digest, read_at};
+pub use crate::scene_rename::{
+    SceneRewrite, recover as recover_scene_rename, rename as rename_scene,
+};
 use serde_json::{Value, json};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
@@ -141,7 +144,12 @@ pub(crate) fn existing(root: &Path, path: &str) -> io::Result<Option<Vec<u8>>> {
     }
 }
 
-fn backup(parent: &Path, target: &Path, stamp: &str, content: &[u8]) -> io::Result<PathBuf> {
+pub(crate) fn backup(
+    parent: &Path,
+    target: &Path,
+    stamp: &str,
+    content: &[u8],
+) -> io::Result<PathBuf> {
     if stamp.len() != 15
         || !stamp.bytes().enumerate().all(|(i, b)| {
             if i == 8 {
@@ -296,73 +304,4 @@ pub fn remove_recovery(root: &Path, path: &str) -> io::Result<()> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(error) => Err(error),
     }
-}
-
-/// Relocate an authored Scene while preserving its old revision and refusing an occupied destination.
-pub fn rename_scene(
-    root: &Path,
-    source: &str,
-    destination: &str,
-    content: &[u8],
-    expected: &str,
-    stamp: &str,
-) -> io::Result<Value> {
-    let valid = |file: &str| {
-        file.strip_prefix("out/scene/").is_some_and(|name| {
-            name.ends_with(".json")
-                && name
-                    .split('/')
-                    .all(|part| !part.is_empty() && !part.starts_with('.'))
-        })
-    };
-    if !valid(source) || !valid(destination) || source == destination || content.len() > MAX_WRITE {
-        return Err(invalid("Invalid Scene rename"));
-    }
-    let root = root.canonicalize()?;
-    let original = resolve(&root, source, true)?;
-    let target = resolve(&root, destination, false)?;
-    let parent = original
-        .parent()
-        .ok_or_else(|| invalid("Invalid Scene parent"))?;
-    let target_parent = target
-        .parent()
-        .ok_or_else(|| invalid("Invalid Scene destination parent"))?;
-    fs::create_dir_all(target_parent)?;
-    resolve(&root, destination, false)?;
-    let mut parents = vec![parent, target_parent];
-    parents.sort_unstable();
-    parents.dedup();
-    let _locks = parents
-        .into_iter()
-        .map(lock_directory)
-        .collect::<io::Result<Vec<_>>>()?;
-    let old = existing(&root, source)?.ok_or_else(|| invalid("Original Scene missing"))?;
-    if digest(&old) != expected {
-        return Err(invalid("Original Scene changed externally"));
-    }
-    if existing(&root, destination)?.is_some() {
-        return Err(invalid("Scene destination already exists"));
-    }
-    let backup_path = backup(parent, &original, stamp, &old)?;
-    let new_hash = digest(content);
-    replace_checked(&root, destination, Some(content), None)?;
-    if let Err(error) = replace_checked(&root, source, None, Some(expected)) {
-        if let Err(rollback) = replace_checked(&root, destination, None, Some(&new_hash)) {
-            return Err(io::Error::other(format!(
-                "Scene rename failed: {error}; rollback failed: {rollback}"
-            )));
-        }
-        return Err(error);
-    }
-    #[cfg(unix)]
-    {
-        File::open(parent)?.sync_all()?;
-        if target_parent != parent {
-            File::open(target_parent)?.sync_all()?;
-        }
-    }
-    debug_assert!(target.is_file());
-    Ok(
-        json!({"path":destination,"sha256":new_hash,"backup":relative(&root,&backup_path)?,"renamed_from":source}),
-    )
 }

@@ -110,9 +110,66 @@ fn scene_material_validation_and_save_use_the_same_resource_geometry() {
     assert!(document.save("20261218_130001").is_err());
     assert!(root.join(file).is_file());
     fs::remove_file(root.join("out/scene/renamed.json")).unwrap();
+    let mut referring = draft.clone();
+    referring["scene"] = json!("reference");
+    referring["overlays"] = json!(["sample"]);
+    let state = json!({"file":"./assets/ui/test.png","uv":{"u0":0,"v0":0,"u1":1,"v1":1}});
+    referring["assets"]["ui"]["button"]["go"] = json!({
+        "px":0,"py":0,"sx":1,"sy":1,"rotate":0,
+        "state":{"idle":state,"on push":state},
+        "transition":{"mode":"conditional","routes":[{"condition":"ready","scene":"sample"}]}
+    });
+    referring["assets"]["ui"]["toggle button"]["menu"] = json!({
+        "px":0,"py":0,"sx":1,"sy":1,"rotate":0,
+        "default":"off","state":{"off":state,"on":state},
+        "events":[{"type":"show","asset":{"group":"button","name":"nested","layer":3,
+            "critical":false,"prefetch":false,"data":{
+                "px":0,"py":0,"sx":1,"sy":1,"rotate":0,
+                "state":{"idle":state,"on push":state},
+                "transition":{"mode":"normal","scene":"sample"}
+            }}}]
+    });
+    referring["asset_order"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!("ui.button.go"));
+    referring["asset_order"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!("ui.toggle button.menu"));
+    let referring_path = "out/scene/reference.json";
+    fs::write(
+        root.join(referring_path),
+        serde_json::to_vec(&referring).unwrap(),
+    )
+    .unwrap();
+    tools_desktop::scene_graph::initialize(&root).unwrap();
+    let graph_path = root.join("out/.development_tool_suite/scene_transition_graph.json");
+    let graph: serde_json::Value = serde_json::from_slice(&fs::read(&graph_path).unwrap()).unwrap();
+    assert_eq!(
+        graph["nodes"]["reference"]["destinations"],
+        json!(["sample"])
+    );
     document.save("20261218_130001").unwrap();
     assert_eq!(document.file, "out/scene/renamed.json");
     assert!(!root.join(file).exists());
+    let updated: serde_json::Value =
+        serde_json::from_slice(&fs::read(root.join(referring_path)).unwrap()).unwrap();
+    assert_eq!(updated["overlays"], json!(["renamed"]));
+    assert_eq!(
+        updated["assets"]["ui"]["button"]["go"]["transition"]["routes"][0]["scene"],
+        "renamed"
+    );
+    assert_eq!(
+        updated["assets"]["ui"]["toggle button"]["menu"]["events"][0]["asset"]["data"]["transition"]
+            ["scene"],
+        "renamed"
+    );
+    let graph: serde_json::Value = serde_json::from_slice(&fs::read(&graph_path).unwrap()).unwrap();
+    assert_eq!(
+        graph["nodes"]["reference"]["destinations"],
+        json!(["renamed"])
+    );
     assert!(
         root.join("out/scene/sample.json.20261218_130001.00.bak")
             .exists()
@@ -125,15 +182,49 @@ fn scene_material_validation_and_save_use_the_same_resource_geometry() {
         tools_desktop::scene_catalog::resolve(&root, "renamed").unwrap(),
         document.file
     );
+    let graph: serde_json::Value = serde_json::from_slice(&fs::read(&graph_path).unwrap()).unwrap();
+    assert_eq!(graph["nodes"]["renamed"]["path"], document.file);
+    // Simulate a stop after the destination and referring Scene were written,
+    // before the previous Scene path could be removed.
+    let source_bytes = fs::read(root.join(&document.file)).unwrap();
+    let reference_bytes = fs::read(root.join(referring_path)).unwrap();
+    let mut interrupted: serde_json::Value = serde_json::from_slice(&source_bytes).unwrap();
+    interrupted["scene"] = json!("interrupted");
+    let interrupted_bytes = serde_json::to_vec(&interrupted).unwrap();
+    let mut interrupted_ref: serde_json::Value = serde_json::from_slice(&reference_bytes).unwrap();
+    interrupted_ref["overlays"] = json!(["interrupted"]);
+    let interrupted_ref_bytes = serde_json::to_vec(&interrupted_ref).unwrap();
+    let target = "out/scene/interrupted.json";
+    let source_backup = format!("{}.20261218_130003.00.bak", document.file);
+    let reference_backup = format!("{referring_path}.20261218_130003.00.bak");
+    fs::write(root.join(&source_backup), &source_bytes).unwrap();
+    fs::write(root.join(&reference_backup), &reference_bytes).unwrap();
+    fs::write(root.join(target), &interrupted_bytes).unwrap();
+    fs::write(root.join(referring_path), &interrupted_ref_bytes).unwrap();
+    let journal = root.join("out/.development_tool_suite/scene_rename_pending.json");
+    let digest = tools_platform::read::digest;
+    fs::write(&journal, serde_json::to_vec(&json!({"version":1,"changes":[
+        {"path":target,"before":null,"after":digest(&interrupted_bytes),"backup":null},
+        {"path":referring_path,"before":digest(&reference_bytes),"after":digest(&interrupted_ref_bytes),"backup":reference_backup},
+        {"path":document.file,"before":digest(&source_bytes),"after":null,"backup":source_backup}
+    ]})).unwrap()).unwrap();
+    tools_desktop::scene_graph::initialize(&root).unwrap();
+    assert!(!journal.exists());
+    assert!(!root.join(target).exists());
+    assert_eq!(
+        fs::read(root.join(referring_path)).unwrap(),
+        reference_bytes
+    );
+    assert_eq!(fs::read(root.join(&document.file)).unwrap(), source_bytes);
     let destination = root.join("scenes.zip");
     assert_eq!(
         tools_desktop::publication::export_scenes(&root, &destination).unwrap(),
-        1
+        2
     );
     let archive = zip::ZipArchive::new(fs::File::open(destination).unwrap()).unwrap();
     assert_eq!(
         archive.file_names().collect::<Vec<_>>(),
-        ["scene/battle/guild/renamed.json"]
+        ["scene/battle/guild/renamed.json", "scene/reference.json"]
     );
     drop(archive);
     fs::remove_dir_all(root).unwrap();

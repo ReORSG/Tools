@@ -15,6 +15,7 @@ mod raster;
 mod raster_tests;
 pub mod read;
 mod resize;
+mod scene_rename;
 pub mod write;
 
 use serde_json::{Value, json};

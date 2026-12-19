@@ -901,6 +901,9 @@ fn main() -> eframe::Result<()> {
                 .and_then(|exe| workspace::prepare(&workspace::application_root(&exe, source_root)))
             {
                 Ok(root) => {
+                    if let Err(error) = tools_desktop::scene_graph::initialize(&root) {
+                        app.status = error;
+                    }
                     app.root = Some(root);
                     app.refresh();
                 }
