@@ -58,6 +58,8 @@ cargo run --locked --manifest-path desktop/Cargo.toml
 - `engines/quest/`：Questの構造検証・敵定義と配置に統合した分類/表示フィールドの検証・正確なDecimal Drop一括編集。独立した分類/表示JSONの読込・書込・結合APIは廃止。Quest全項目でnullを拒否し、表示値の未解決は0とする。
 - `server/asset_dictionary.py`：拡張子別辞書生成とファイル保護。
 - `server/quest_routes.py` / `web/quest/routes.js`：Quest遷移辞書の編集・分類候補・実Scene/Quest参照検証。`/api/quest-routes/open`（読込）、`import`（JSON/CSV/TSV解析）、`validate`、`save`（明示確認・固定パス・SHA-256）。`server/public_data.py` のQuest出力に連携し、`server/quest_index.py` で参照保護の再採番禁止を行います。
+- `web/scene/runtime/wasm.js` がプレビュー用 WASM を初回利用時に初期化し、入出力バッファーを管理します。`web/scene/canvas/` が座標入力とスライス画像の描画を、`web/scene/forms/transition.js` が遷移先の入力とエラー表示を担当します。
+- `rust/documents/scene_files.rs` で比較用 WebView のファイル名と候補を判定します。候補には直下の保存済み Scene を列挙し、手入力では階層付きの名前も受け付けます。`rust/preview/interaction/candidates.rs` に候補をまとめて渡し、最後の取得か中断で収集中の状態を破棄します。
 - `web/scene/editor.js`：素材・UV編集は新規配置と同じフォルダーUIと`/api/scene/folder`を利用し、現在のディレクトリだけを列挙します。設定中の素材・UVは状態／部品ごとのdraftで管理し、閲覧先や検索条件と分離します。
 - `web/scene/editor.js`、`web/motion/stage.js`、`web/viewer/atlas_viewer.js`、`web/app.js`：各エディタの表示・操作。
 - `server/extra_masters.py`、`server/master_paths.py`、`web/masters/additional.js`：Skill・Ability・Tactics・Offline ItemのCSV編集共通処理。Offline Itemは固定パスで、効果辞書に依存しません。
