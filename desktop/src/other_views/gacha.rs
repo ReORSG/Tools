@@ -13,8 +13,13 @@ pub struct GachaEditor {
     document: Option<(std::path::PathBuf, String)>,
     collections: serde_json::Value,
     row_search: String,
+    focus_search: bool,
 }
 impl GachaEditor {
+    pub fn focus_search(&mut self) {
+        self.focus_search = true;
+    }
+
     pub fn show(&mut self, ui: &mut egui::Ui, doc: &mut Document, status: &mut String) {
         let document = (doc.root().to_owned(), doc.file.clone());
         if self.document.as_ref() != Some(&document) {
@@ -124,38 +129,42 @@ impl GachaEditor {
         });
         let rarity = rarities[self.rarity];
         let mut changed = false;
-        ui.add(
-            egui::TextEdit::singleline(&mut self.row_search)
-                .hint_text("候補のID・名前を検索")
-                .desired_width(260.0),
+        let row_search = crate::list_ui::search(
+            ui,
+            "gacha-assigned-search",
+            &mut self.row_search,
+            "登録済みのID・名前を検索",
+            !self.picker && std::mem::take(&mut self.focus_search),
+            false,
         );
         if let Some(rows) = table[rarity].as_array_mut() {
             let mut remove = None;
             let mut swap = None;
-            let query = self.row_search.to_lowercase();
+            let query = crate::list_ui::SearchQuery::new(&self.row_search);
             let filtered = rows
                 .iter()
                 .enumerate()
                 .filter(|(_, row)| {
-                    row.to_string().contains(&query)
-                        || names[row.to_string()]
-                            .as_str()
-                            .is_some_and(|name| name.to_lowercase().contains(&query))
+                    query.matches(&format!(
+                        "{} {}",
+                        row,
+                        names[row.to_string()].as_str().unwrap_or_default()
+                    ))
                 })
                 .collect::<Vec<_>>();
-            egui::ScrollArea::vertical()
+            ui.label(format!("表示 {} / {}件", filtered.len(), rows.len()));
+            let mut scroll = egui::ScrollArea::vertical()
                 .id_salt("gacha-assigned")
-                .max_height((ui.available_height() - 100.0).clamp(100.0, 480.0))
-                .show_rows(ui, 28.0, filtered.len(), |ui, range| {
-                    for &(index, row) in &filtered[range] {
-                        ui.horizontal(|ui| {
-                            ui.label(format!(
-                                "{}  {}",
-                                row,
-                                names[row.to_string()].as_str().unwrap_or_default()
-                            ));
-                            if ui.add_enabled(index > 0, egui::Button::new("↑")).clicked() {
-                                swap = Some((index, index - 1));
+                .max_height((ui.available_height() - 100.0).clamp(100.0, 480.0));
+            if row_search.changed {
+                scroll = scroll.vertical_scroll_offset(0.0);
+            }
+            scroll.show_rows(ui, 28.0, filtered.len(), |ui, range| {
+                for &(index, row) in &filtered[range] {
+                    ui.horizontal(|ui| {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.button("削除").clicked() {
+                                remove = Some(index);
                             }
                             if ui
                                 .add_enabled(index + 1 < rows.len(), egui::Button::new("↓"))
@@ -163,12 +172,23 @@ impl GachaEditor {
                             {
                                 swap = Some((index, index + 1));
                             }
-                            if ui.button("削除").clicked() {
-                                remove = Some(index);
+                            if ui.add_enabled(index > 0, egui::Button::new("↑")).clicked() {
+                                swap = Some((index, index - 1));
                             }
+                            let label = format!(
+                                "{}  {}",
+                                row,
+                                names[row.to_string()].as_str().unwrap_or_default()
+                            );
+                            ui.add_sized(
+                                [ui.available_width().max(1.0), 28.0],
+                                egui::Label::new(&label).truncate(),
+                            )
+                            .on_hover_text(label);
                         });
-                    }
-                });
+                    });
+                }
+            });
             if let Some(index) = remove {
                 rows.remove(index);
                 changed = true;
@@ -178,15 +198,23 @@ impl GachaEditor {
             }
         }
         ui.horizontal(|ui| {
-            ui.add(
+            let input = ui.add(
                 egui::TextEdit::singleline(&mut self.candidate)
                     .hint_text("CharacterID（複数指定可）"),
             );
-            if ui.button("IDを追加").clicked() {
+            let enter = input.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+            if ui
+                .add_enabled(
+                    !self.candidate.trim().is_empty(),
+                    egui::Button::new("IDを追加"),
+                )
+                .clicked()
+                || enter && !self.candidate.trim().is_empty()
+            {
                 let result = doc
                     .reference
                     .as_ref()
-                    .ok_or("Select Character Master".into())
+                    .ok_or("Character Masterを選択してください".into())
                     .and_then(|reference| other_documents::master_ids(doc.root(), reference))
                     .and_then(|ids| {
                         tools_core::gacha::editor_add(
@@ -217,7 +245,7 @@ impl GachaEditor {
             match doc
                 .reference
                 .as_ref()
-                .ok_or("Select Character Master".into())
+                .ok_or("Character Masterを選択してください".into())
                 .and_then(|reference| other_documents::master_ids(doc.root(), reference))
             {
                 Ok(ids) => {
@@ -233,6 +261,7 @@ impl GachaEditor {
                     self.chosen.clear();
                     self.search.clear();
                     self.picker = true;
+                    self.focus_search = true;
                 }
                 Err(error) => *status = error,
             }
@@ -242,49 +271,76 @@ impl GachaEditor {
                 ui.ctx(),
                 |ui| {
                     ui.heading(format!("{rarity} の候補を選択"));
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.search)
-                            .hint_text("CharacterID・名前")
-                            .desired_width(350.0),
+                    ui.set_width((ui.ctx().screen_rect().width() - 48.0).clamp(1.0, 560.0));
+                    let search = crate::list_ui::search(
+                        ui,
+                        "gacha-candidate-search",
+                        &mut self.search,
+                        "CharacterID・名前",
+                        std::mem::take(&mut self.focus_search),
+                        false,
                     );
-                    ui.label(format!("{}件選択", self.chosen.len()));
                     let names =
                         tools_core::character::display_names(&self.available, &self.collections);
-                    let query = self.search.to_lowercase();
+                    let query = crate::list_ui::SearchQuery::new(&self.search);
                     let filtered = self
                         .available
                         .iter()
                         .filter(|id| {
-                            id.to_string().contains(&query)
-                                || names[id.to_string()]
-                                    .as_str()
-                                    .is_some_and(|name| name.to_lowercase().contains(&query))
+                            query.matches(&format!(
+                                "{} {}",
+                                id,
+                                names[id.to_string()].as_str().unwrap_or_default()
+                            ))
                         })
                         .collect::<Vec<_>>();
-                    egui::ScrollArea::vertical()
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(format!(
+                            "表示 {} / {}件・{}件選択",
+                            filtered.len(),
+                            self.available.len(),
+                            self.chosen.len()
+                        ));
+                        if ui
+                            .add_enabled(!filtered.is_empty(), egui::Button::new("表示中を全選択"))
+                            .clicked()
+                        {
+                            self.chosen.extend(filtered.iter().map(|id| **id));
+                        }
+                        if ui
+                            .add_enabled(!self.chosen.is_empty(), egui::Button::new("選択を全解除"))
+                            .clicked()
+                        {
+                            self.chosen.clear();
+                        }
+                    });
+                    let mut scroll = egui::ScrollArea::vertical()
                         .id_salt("gacha-candidate-picker")
-                        .max_height(320.0)
-                        .show_rows(ui, 28.0, filtered.len(), |ui, range| {
-                            for &id in &filtered[range] {
-                                let mut selected = self.chosen.contains(id);
-                                if ui
-                                    .checkbox(
-                                        &mut selected,
-                                        format!(
-                                            "{id} {}",
-                                            names[id.to_string()].as_str().unwrap_or_default()
-                                        ),
-                                    )
-                                    .changed()
-                                {
-                                    if selected {
-                                        self.chosen.insert(*id);
-                                    } else {
-                                        self.chosen.remove(id);
-                                    }
+                        .max_height((ui.ctx().screen_rect().height() - 200.0).clamp(80.0, 320.0));
+                    if search.changed {
+                        scroll = scroll.vertical_scroll_offset(0.0);
+                    }
+                    scroll.show_rows(ui, 28.0, filtered.len(), |ui, range| {
+                        for &id in &filtered[range] {
+                            let mut selected = self.chosen.contains(id);
+                            if ui
+                                .checkbox(
+                                    &mut selected,
+                                    format!(
+                                        "{id} {}",
+                                        names[id.to_string()].as_str().unwrap_or_default()
+                                    ),
+                                )
+                                .changed()
+                            {
+                                if selected {
+                                    self.chosen.insert(*id);
+                                } else {
+                                    self.chosen.remove(id);
                                 }
                             }
-                        });
+                        }
+                    });
                     if ui
                         .add_enabled(
                             !self.chosen.is_empty(),
@@ -296,7 +352,7 @@ impl GachaEditor {
                         match doc
                             .reference
                             .as_ref()
-                            .ok_or("Select Character Master".into())
+                            .ok_or("Character Masterを選択してください".into())
                             .and_then(|reference| {
                                 other_documents::master_ids(doc.root(), reference)
                             })
