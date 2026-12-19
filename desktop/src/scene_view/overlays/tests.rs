@@ -61,7 +61,7 @@ fn preview_order_and_input_follow_saved_overlay_order() {
             .overlays
             .layers
             .iter()
-            .map(|layer| layer.editor.assets[&reference].texture.id())
+            .map(|layer| layer.editor.visuals.assets[&reference].texture.id())
             .collect();
         let meshes: Vec<_> = output
             .shapes

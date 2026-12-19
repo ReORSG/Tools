@@ -10,6 +10,7 @@ mod event_editor;
 mod layers;
 mod session;
 mod toolbar;
+mod visuals;
 mod workspace;
 
 mod groups;
@@ -68,15 +69,13 @@ struct Ready {
 
 #[derive(Default)]
 pub struct SceneEditor {
+    visuals: visuals::Visuals,
     editing: actions::Editing,
     workspace_id: Option<egui::Id>,
     audio: audio::AudioPanel,
     source: String,
     file: String,
     root: std::path::PathBuf,
-    assets: BTreeMap<AssetRef, Ready>,
-    labels: BTreeMap<AssetRef, Vec<Option<LabelTexture>>>,
-    label_keys: BTreeMap<AssetRef, Value>,
     import_scene: import_scene::ImportScene,
     error: String,
     drag_start: Option<egui::Pos2>,
@@ -95,8 +94,6 @@ pub struct SceneEditor {
     frame_drag: scroll::FrameDrag,
     replace_picker: material_picker::MaterialPicker,
     replace_target: Option<String>,
-    animations: BTreeMap<AssetRef, (Value, crate::animation_view::Animation)>,
-    next_animation_texture: u32,
     playback: playback::Playback,
     preview: bool,
     destination: Option<Document>,
@@ -326,54 +323,16 @@ impl SceneEditor {
                 }
             }
         }
-        let labels = self
-            .labels
-            .iter()
-            .map(|(reference, labels)| {
-                (
-                    reference.clone(),
-                    labels
-                        .iter()
-                        .map(|label| label.as_ref().map(|(frame, _, _)| *frame))
-                        .collect(),
-                )
-            })
-            .collect();
-        let mut animation_parts = BTreeMap::new();
-        let mut animation_bounds = BTreeMap::new();
+
         let now = ui.input(|input| input.time);
-        for (reference, (_, animation)) in &mut self.animations {
-            if visible.contains(reference.as_str()) {
-                match animation.pose(
-                    document.root(),
-                    ui.ctx(),
-                    self.playback.time(reference, now),
-                    &mut self.next_animation_texture,
-                ) {
-                    Ok((parts, bounds)) => {
-                        animation_parts.insert(reference.clone(), parts);
-                        animation_bounds.insert(reference.clone(), bounds);
-                    }
-                    Err(error) => {
-                        *status = format!("{}: {error}", reference.as_str());
-                        if !self.assets.contains_key(reference) {
-                            self.assets.insert(
-                                reference.clone(),
-                                session::placeholder(ui.ctx(), &prepared, reference),
-                            );
-                        }
-                    }
-                }
-            }
-        }
-        for reference in animation_parts.keys() {
-            self.assets.remove(reference);
-        }
-        if self.animations.keys().any(|reference| {
-            visible.contains(reference.as_str()) && self.playback.running(reference)
-        }) {
-            ui.ctx().request_repaint();
-        }
+        let animation = self.visuals.sample(
+            ui,
+            document,
+            status,
+            &prepared,
+            &visible,
+            (&self.playback, now),
+        );
         let pressed = self
             .pointer
             .active_press()
@@ -381,75 +340,18 @@ impl SceneEditor {
                 scene_logic::input::Target::Button(reference) => Some(reference.clone()),
                 _ => None,
             });
-        let selected_assets: BTreeMap<_, _> = self
-            .assets
-            .iter()
-            .map(|(reference, ready)| {
-                let alternate = match reference.parts().0 {
-                    scene_logic::edit::Kind::Toggle => active_on.contains(reference.as_str()),
-                    scene_logic::edit::Kind::Button => {
-                        self.preview && pressed.as_ref() == Some(reference)
-                    }
-                    _ => false,
-                };
-                let (image, texture) = if alternate {
-                    ready
-                        .alternate
-                        .as_ref()
-                        .map(|(image, texture)| (image, texture))
-                        .unwrap_or((&ready.image, &ready.texture))
-                } else {
-                    (&ready.image, &ready.texture)
-                };
-                (reference.clone(), (image, texture, ready.image.bounds))
-            })
-            .collect();
-        let textures: BTreeMap<_, _> = selected_assets
-            .values()
-            .flat_map(|(image, texture, _)| {
-                image
-                    .patches
-                    .iter()
-                    .map(|patch| (patch.texture, texture.id()))
-            })
-            .chain(self.labels.values().flatten().filter_map(|label| {
-                label
-                    .as_ref()
-                    .map(|(frame, texture, _)| (frame.texture, texture.id()))
-            }))
-            .chain(
-                self.animations
-                    .values()
-                    .flat_map(|(_, animation)| animation.textures()),
-            )
-            .collect();
-        let mut assets: BTreeMap<_, _> = selected_assets
-            .iter()
-            .map(|(reference, (image, _, idle_bounds))| {
-                (
-                    reference.clone(),
-                    FrameAsset {
-                        local_bounds: if reference.parts().0 == scene_logic::edit::Kind::Button {
-                            *idle_bounds
-                        } else {
-                            image.bounds
-                        },
-                        patches: &image.patches,
-                        enabled: !self.assets[reference].failed,
-                    },
-                )
-            })
-            .collect();
-        for (reference, bounds) in animation_bounds {
-            assets.insert(
-                reference,
-                FrameAsset {
-                    local_bounds: bounds,
-                    patches: &[],
-                    enabled: true,
-                },
-            );
-        }
+
+        let visuals::FrameResources {
+            assets,
+            labels,
+            textures,
+            pixels,
+            animation_parts,
+        } = self.visuals.frame(
+            &active_on,
+            pressed.as_ref().filter(|_| self.preview),
+            animation,
+        );
         let (mut left, mut right) = self.panes(ui, embedded);
         let ui = &mut left;
         if !self.preview {
@@ -616,25 +518,6 @@ impl SceneEditor {
             },
         );
         let plans = frame.draw_with_resources(view, surface, &labels, &animation_parts);
-        let pixels = selected_assets
-            .values()
-            .flat_map(|(image, _, _)| {
-                image
-                    .patches
-                    .iter()
-                    .map(|patch| (patch.texture, image.pixels.clone()))
-            })
-            .chain(self.labels.values().flatten().filter_map(|label| {
-                label
-                    .as_ref()
-                    .map(|(frame, _, pixels)| (frame.texture, pixels.clone()))
-            }))
-            .chain(self.animations.values().flat_map(|(_, animation)| {
-                animation
-                    .gpu_pixels()
-                    .map(|(id, pixels)| (id, pixels.clone()))
-            }))
-            .collect();
         let batch = overlays::DrawBatch {
             plans: plans
                 .into_iter()
@@ -827,7 +710,7 @@ impl SceneEditor {
                                                 ui.ctx(),
                                                 document.root(),
                                                 next,
-                                                Self::texture_pool(&self.assets),
+                                                Self::texture_pool(&self.visuals.assets),
                                             ));
                                             ui.ctx().request_repaint();
                                         }
@@ -872,7 +755,7 @@ impl SceneEditor {
                                                     ui.ctx(),
                                                     document.root(),
                                                     name,
-                                                    Self::texture_pool(&self.assets),
+                                                    Self::texture_pool(&self.visuals.assets),
                                                 ));
                                                 ui.ctx().request_repaint();
                                             }

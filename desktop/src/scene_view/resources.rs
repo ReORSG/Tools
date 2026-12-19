@@ -92,11 +92,11 @@ impl SceneEditor {
         mut textures: TexturePool,
     ) {
         if self.file != doc.file || self.root != doc.root() {
-            self.assets.clear();
+            self.visuals.assets.clear();
             self.gpu_texture = Default::default();
             self.preview_gpu_texture = Default::default();
-            self.labels.clear();
-            self.label_keys.clear();
+            self.visuals.labels.clear();
+            self.visuals.label_keys.clear();
             self.editing.layers.selected = None;
             self.editing.layers.drag_origins.clear();
             self.drag_start = None;
@@ -104,8 +104,8 @@ impl SceneEditor {
             self.handles = Default::default();
             self.marquee_start = None;
             self.scroll = Default::default();
-            self.animations.clear();
-            self.next_animation_texture = scene_logic::text::MAX_SCENE_LABELS as u32 + 1000;
+            self.visuals.animations.clear();
+            self.visuals.next_animation_texture = scene_logic::text::MAX_SCENE_LABELS as u32 + 1000;
             self.playback.restart(ctx.input(|input| input.time));
         }
         self.error.clear();
@@ -115,11 +115,13 @@ impl SceneEditor {
         let Ok(layout) = scene.layout() else {
             return;
         };
-        self.assets
+        self.visuals
+            .assets
             .retain(|reference, _| layout.nodes.contains_key(reference));
-        self.animations
+        self.visuals
+            .animations
             .retain(|reference, _| layout.nodes.contains_key(reference));
-        textures.extend(Self::texture_pool(&self.assets));
+        textures.extend(Self::texture_pool(&self.visuals.assets));
         for (index, (reference, node)) in layout.nodes.iter().enumerate() {
             let mut key = node.data.clone();
             if let Some(fields) = key.as_object_mut() {
@@ -133,20 +135,23 @@ impl SceneEditor {
             }
             if reference.parts().0 == scene_logic::edit::Kind::Animation {
                 if !self
+                    .visuals
                     .animations
                     .get(reference)
                     .is_some_and(|(previous, _)| *previous == key)
                 {
-                    self.animations.remove(reference);
+                    self.visuals.animations.remove(reference);
                     match crate::animation_view::Animation::load(doc.root(), node.data) {
                         Ok(animation) => {
-                            self.assets.remove(reference);
-                            self.animations.insert(reference.clone(), (key, animation));
+                            self.visuals.assets.remove(reference);
+                            self.visuals
+                                .animations
+                                .insert(reference.clone(), (key, animation));
                         }
                         Err(error) => {
                             self.error
                                 .push_str(&format!("{}: {error}\n", reference.as_str()));
-                            self.assets.insert(
+                            self.visuals.assets.insert(
                                 reference.clone(),
                                 placeholder(ctx, reference, node.data, index as u32, key),
                             );
@@ -155,7 +160,7 @@ impl SceneEditor {
                 }
                 continue;
             }
-            if let Some(ready) = self.assets.get_mut(reference)
+            if let Some(ready) = self.visuals.assets.get_mut(reference)
                 && ready.key == key
                 && !ready.failed
             {
@@ -169,7 +174,7 @@ impl SceneEditor {
                 }
                 continue;
             }
-            self.assets.remove(reference);
+            self.visuals.assets.remove(reference);
             let mut primary = node.data.clone();
             if reference.parts().0 == scene_logic::edit::Kind::Toggle {
                 primary["default"] = serde_json::json!("off");
@@ -193,14 +198,14 @@ impl SceneEditor {
                         Err(error) => {
                             self.error
                                 .push_str(&format!("{}: {error}\n", reference.as_str()));
-                            self.assets.insert(
+                            self.visuals.assets.insert(
                                 reference.clone(),
                                 placeholder(ctx, reference, node.data, index as u32, key),
                             );
                             continue;
                         }
                     };
-                    self.assets.insert(
+                    self.visuals.assets.insert(
                         reference.clone(),
                         Ready {
                             image,
@@ -219,7 +224,7 @@ impl SceneEditor {
                         reference.parts().0,
                         scene_logic::edit::Kind::Bgm | scene_logic::edit::Kind::Se
                     ) {
-                        self.assets.insert(
+                        self.visuals.assets.insert(
                             reference.clone(),
                             placeholder(ctx, reference, node.data, index as u32, key),
                         );
@@ -235,8 +240,8 @@ impl SceneEditor {
         doc: &Document,
         prepared: &scene_logic::document::PreparedDocument<'_>,
     ) {
-        let mut previous = std::mem::take(&mut self.labels);
-        let mut keys = std::mem::take(&mut self.label_keys);
+        let mut previous = std::mem::take(&mut self.visuals.labels);
+        let mut keys = std::mem::take(&mut self.visuals.label_keys);
         let mut id = prepared.layout.nodes.len() as u32;
         let mut budget = scene_logic::text::RasterBudget::default();
         for (reference, labels) in &prepared.labels {
@@ -258,12 +263,12 @@ impl SceneEditor {
                         id += 1;
                     }
                     budget = next_budget;
-                    self.labels.insert(reference.clone(), cached);
-                    self.label_keys.insert(reference.clone(), key);
+                    self.visuals.labels.insert(reference.clone(), cached);
+                    self.visuals.label_keys.insert(reference.clone(), key);
                     continue;
                 }
             }
-            self.label_keys.insert(reference.clone(), key);
+            self.visuals.label_keys.insert(reference.clone(), key);
             let mut ready = Vec::new();
             for label in labels {
                 let result =
@@ -298,7 +303,7 @@ impl SceneEditor {
                     }
                 }
             }
-            self.labels.insert(reference.clone(), ready);
+            self.visuals.labels.insert(reference.clone(), ready);
         }
     }
 }
@@ -330,12 +335,8 @@ fn shared_texture(
 
 pub(super) struct LoadedScene {
     document: Document,
-    assets: BTreeMap<AssetRef, Ready>,
-    labels: BTreeMap<AssetRef, Vec<Option<LabelTexture>>>,
-    label_keys: BTreeMap<AssetRef, Value>,
-    animations: BTreeMap<AssetRef, (Value, crate::animation_view::Animation)>,
+    visuals: visuals::Visuals,
     error: String,
-    next_animation_texture: u32,
 }
 
 impl SceneEditor {
@@ -362,13 +363,13 @@ impl SceneEditor {
                 let mut loader = SceneEditor::default();
                 loader.reload(&ctx, &document, &scene, textures);
                 loader.reload_labels(&ctx, &document, &prepared);
-                for (reference, (_, animation)) in &mut loader.animations {
+                for (reference, (_, animation)) in &mut loader.visuals.animations {
                     if prepared.initial_visible.contains(reference.as_str())
                         && let Err(error) = animation.pose(
                             document.root(),
                             &ctx,
                             0.0,
-                            &mut loader.next_animation_texture,
+                            &mut loader.visuals.next_animation_texture,
                         )
                     {
                         loader
@@ -378,12 +379,8 @@ impl SceneEditor {
                 }
                 Ok(LoadedScene {
                     document,
-                    assets: loader.assets,
-                    labels: loader.labels,
-                    label_keys: loader.label_keys,
-                    animations: loader.animations,
+                    visuals: loader.visuals,
                     error: loader.error,
-                    next_animation_texture: loader.next_animation_texture,
                 })
             })();
             let _ = sender.send(result);
@@ -406,14 +403,25 @@ impl SceneEditor {
         self.root = loaded.document.root().into();
         self.gpu_texture = Default::default();
         self.preview_gpu_texture = Default::default();
-        self.assets = loaded.assets;
-        self.labels = loaded.labels;
-        self.label_keys = loaded.label_keys;
-        self.animations = loaded.animations;
+        self.visuals = loaded.visuals;
         self.error = loaded.error;
-        self.next_animation_texture = loaded.next_animation_texture;
         self.playback.restart(ctx.input(|input| input.time));
         self.destination = Some(loaded.document);
         self.entering_preview_scene = true;
     }
+}
+
+pub(super) fn missing_visual(
+    ctx: &egui::Context,
+    prepared: &scene_logic::document::PreparedDocument<'_>,
+    reference: &AssetRef,
+) -> Ready {
+    let node = &prepared.layout.nodes[reference];
+    let id = prepared
+        .layout
+        .nodes
+        .keys()
+        .position(|key| key == reference)
+        .unwrap_or_default() as u32;
+    placeholder(ctx, reference, node.data, id, node.data.clone())
 }

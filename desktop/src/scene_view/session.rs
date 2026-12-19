@@ -3,20 +3,6 @@ use scene_logic::document::PreparedDocument;
 
 use scene_logic::document::{DocumentLoadError, DocumentPrepareError};
 
-pub(super) fn placeholder(
-    ctx: &egui::Context,
-    prepared: &PreparedDocument<'_>,
-    reference: &AssetRef,
-) -> Ready {
-    let node = &prepared.layout.nodes[reference];
-    let id = prepared
-        .layout
-        .nodes
-        .keys()
-        .position(|key| key == reference)
-        .unwrap_or_default() as u32;
-    resources::placeholder(ctx, reference, node.data, id, node.data.clone())
-}
 impl SceneEditor {
     pub(super) fn open_draft(
         &mut self,
@@ -69,14 +55,18 @@ impl SceneEditor {
                 if matches!(
                     reference.parts().0,
                     scene_logic::edit::Kind::Bgm | scene_logic::edit::Kind::Se
-                ) || self.assets.get(reference).is_some_and(|ready| ready.failed)
+                ) || self
+                    .visuals
+                    .assets
+                    .get(reference)
+                    .is_some_and(|ready| ready.failed)
                 {
                     continue;
                 }
-                self.animations.remove(reference);
-                self.assets.insert(
+                self.visuals.animations.remove(reference);
+                self.visuals.assets.insert(
                     reference.clone(),
-                    placeholder(ui.ctx(), prepared, reference),
+                    resources::missing_visual(ui.ctx(), prepared, reference),
                 );
             }
         }
@@ -113,10 +103,10 @@ impl SceneEditor {
             scene::clear_image_cache();
             self.audio.clear_cache();
             crate::animation_view::clear_asset_names();
-            self.assets.clear();
-            self.labels.clear();
-            self.label_keys.clear();
-            self.animations.clear();
+            self.visuals.assets.clear();
+            self.visuals.labels.clear();
+            self.visuals.label_keys.clear();
+            self.visuals.animations.clear();
             self.playback.restart(ui.input(|input| input.time));
         }
         if reload {

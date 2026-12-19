@@ -205,7 +205,7 @@ impl OverlayPreview {
                     ..Default::default()
                 };
                 editor.reload(ctx, &document, &parsed, textures.clone());
-                textures.extend(SceneEditor::texture_pool(&editor.assets));
+                textures.extend(SceneEditor::texture_pool(&editor.visuals.assets));
                 let (prepared, _) = parsed
                     .prepare_editor(scene::LIMITS)
                     .map_err(|error| format!("{}: {error:?}", parsed.scene))?;
