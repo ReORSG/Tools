@@ -45,6 +45,7 @@ cargo run --locked --manifest-path desktop/Cargo.toml
 - `web/runtime/start.js` が両方の WASM を読み込んでから画面を初期化します。`web/runtime/wasm.js` は操作ごとの JSON 交換と、検索結果を行ごとに1バイトで受け取る処理を担当します。メモリーの参照は次の呼出し前に読み切ります。
 - `web/workspace/` は文書と一覧、`web/quest/` はステータス・報酬・生成・配置・遷移辞書、`web/formation/` は iframe と親画面の接続を担当します。
 - `server/operations/` は許可済みの操作を機能単位で処理します。Scene の保存は `engines/json_encoding.py`、数値変換は `server/scene_uv_coordinates.py` を介して描画処理と分離しています。
+- `server/scene_render.py` は WebView 向けの描画入口です。`server/scene_rendering/` が画像読込、スライス合成、アニメーションのキャッシュとフレーム生成を担当します。UV の検証は素材の読込だけを参照します。
 
 - `launch.py`：起動時に`server.native_html.build_html()`でHTML・CSS・JavaScriptをメモリ内に結合し、`pywebview.create_window(html=..., js_api=NativeBridge(...))`へ渡します。HTTPサーバーは起動しません。
 - `server/native_bridge.py`：固定操作だけを公開するJS–Python直接ブリッジ。ファイルパス、入力サイズ、保存先を検証します。

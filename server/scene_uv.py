@@ -13,8 +13,9 @@ from typing import Any
 
 from PIL import Image
 
-from .scene_render import _asset_path, MAX_SOURCE_PIXELS, MAX_OUTPUT_PIXELS, window_source_size
-from .scene_uv_coordinates import (UV_KEYS, convert, normalized_uv, uv_json_to_rect,
+from .scene_rendering.limits import MAX_OUTPUT_PIXELS
+from .scene_rendering.sources import _asset_path, window_source_size
+from .scene_uv_coordinates import (MAX_SOURCE_PIXELS, UV_KEYS, convert, normalized_uv, uv_json_to_rect,
                                    uv_rect_to_json, validate_uv_rect)
 from . import raster_bridge
 from .scene_windows import window_plan
@@ -115,7 +116,7 @@ def document_uv_errors(root: Path, document: dict) -> list[str]:
             _record_uv_errors(root, group, reference, item, issues)
     # Check both new state references and geometries, including event-added buttons.
     from .scene_buttons import iter_buttons, repeat_geometry, appearance_errors, STATE_KEYS
-    from .scene_render import _source_image, repeat_raster_inputs
+    from .scene_rendering.sources import _source_image, repeat_raster_inputs
     for label, record in iter_buttons(document):
         if not ('repeat_width' in record or 'press_scale' in record) or appearance_errors(record):
             continue
