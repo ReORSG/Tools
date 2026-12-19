@@ -99,3 +99,17 @@ test('Atlas selection keeps the first smallest frame and refreshes after a sheet
  assert.equal(pick(sheet,12),sheet.frames[1]);
  assert.equal(pick(sheet,57),undefined);
 });
+
+test('extra slots distinguish the selected owner and report conflicting partial drafts',()=>{
+ const rows=context.toolsPreview('quest.editor_multi_rows',{selected:2,multi:[3,'4'],others:[[1,[3]]]});
+ assert.equal(rows.length,9);
+ assert.equal(rows[0].occupied,true);
+ assert.equal(rows[1].disabled,true);
+ assert.equal(rows[1].occupied,false);
+ assert.equal(rows[2].checked,true);
+ assert.equal(rows[2].occupied,true);
+ assert.equal(rows[3].checked,false);
+ const toggle=(multi,slot,checked)=>Array.from(context.toolsPreview('quest.editor_multi_toggle',{multi,slot,checked}));
+ assert.deepEqual(toggle([4,3,3],2,true),[2,3,4]);
+ assert.deepEqual(toggle([3,4,3],3,false),[4]);
+});

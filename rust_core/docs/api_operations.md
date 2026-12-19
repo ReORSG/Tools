@@ -121,6 +121,8 @@
 - quest.editor_drop_batch
 - quest.editor_drop_tsv
 - quest.editor_json_check
+- quest.editor_multi_rows
+- quest.editor_multi_toggle
 - quest.editor_open
 - quest.editor_percent
 - quest.editor_reward_count

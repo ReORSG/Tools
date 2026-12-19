@@ -1,10 +1,20 @@
 use super::{as_json, boolean, optional_ids, text, typed};
-use crate::quests::generator_input;
+use crate::quests::{generator_input, slots};
 use crate::{quest, quest_index, quest_random, Result};
 use serde_json::{json, Value};
 
 pub(super) fn handle(op: &str, v: &Value) -> Result<Value> {
     match op {
+        "quest.editor_multi_rows" => Ok(slots::rows(
+            typed(&v["selected"])?,
+            &typed::<Vec<Value>>(&v["multi"])?,
+            &typed::<Vec<_>>(&v["others"])?,
+        )),
+        "quest.editor_multi_toggle" => as_json(slots::toggle(
+            typed(&v["multi"])?,
+            typed(&v["slot"])?,
+            typed(&v["checked"])?,
+        )),
         "quest.editor_enemy_ids" => as_json(generator_input::enemy_ids(
             text(v, "text")?,
             v.get("toggle").map(typed).transpose()?,
