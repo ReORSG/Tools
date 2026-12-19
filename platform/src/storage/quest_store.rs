@@ -618,7 +618,7 @@ mod tests {
         let root = Fixture::new();
         let revision = index(&root.0).unwrap()["revision"].clone();
         let fixture =
-            tools_core::quest::parse(include_bytes!("../../tests/fixtures/quest/101.json"))
+            tools_core::quest::parse(include_bytes!("../../../tests/fixtures/quest/101.json"))
                 .unwrap();
         let raw = tools_core::quest::serialize(&fixture).unwrap();
         let first = raw.as_bytes();

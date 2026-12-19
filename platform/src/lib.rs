@@ -1,22 +1,20 @@
-mod affine;
+mod render;
+mod storage;
+use render::affine;
 mod audio;
 pub use audio::{AudioRevision, audio_revision};
-mod blend;
-mod codec;
-mod font;
-#[cfg(test)]
-mod font_tests;
-mod framebuffer;
-pub mod gpu;
-pub mod path;
-mod quest_store;
-mod raster;
-#[cfg(test)]
-mod raster_tests;
-pub mod read;
-mod resize;
-mod scene_rename;
-pub mod write;
+use render::blend;
+use render::codec;
+use render::font;
+use render::framebuffer;
+pub use render::gpu;
+use render::raster;
+use render::resize;
+pub use storage::path;
+use storage::quest_store;
+pub use storage::read;
+use storage::scene_rename;
+pub use storage::write;
 
 use serde_json::{Value, json};
 use std::io::{self, Read};
