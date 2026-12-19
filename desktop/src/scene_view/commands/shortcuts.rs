@@ -1,4 +1,4 @@
-#[path = "../../../../rust/preview/editor_nudge.rs"]
+#[path = "../../../../rust/preview/canvas/editor_nudge.rs"]
 mod editor_nudge;
 use crate::scene_view::{AssetRef, Value, egui, scene};
 use scene_logic::{document::IsometricBinding, layout::SceneLayout};

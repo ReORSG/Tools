@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 #[unsafe(no_mangle)]
 pub extern "C" fn preview_attached_effect() -> i32 {
-    super::preview_layout::with_input(|bytes| {
+    crate::preview::input_buffer::with_input(|bytes| {
         let Ok((entry, names)) = serde_json::from_slice::<(Value, Vec<String>)>(bytes) else {
             return -2;
         };
@@ -20,7 +20,7 @@ pub extern "C" fn preview_attached_effect() -> i32 {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn preview_bgm_select() -> i32 {
-    super::preview_layout::with_input(|bytes| {
+    crate::preview::input_buffer::with_input(|bytes| {
         let Ok((names, requested)) = serde_json::from_slice::<(Vec<String>, Option<String>)>(bytes)
         else {
             return -2;
@@ -48,7 +48,7 @@ thread_local! {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn prepare_preview_bgm(reset_playing: u32) -> u32 {
-    super::preview_layout::with_input(|bytes| {
+    crate::preview::input_buffer::with_input(|bytes| {
         let Ok(hash) = std::str::from_utf8(bytes) else {
             return 0;
         };
@@ -137,7 +137,7 @@ pub extern "C" fn stop_preview_bgm() {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn reserve_effect() -> u32 {
-    super::preview_layout::with_input(|bytes| {
+    crate::preview::input_buffer::with_input(|bytes| {
         let Ok(name) = std::str::from_utf8(bytes) else {
             return 0;
         };

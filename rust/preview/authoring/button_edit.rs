@@ -15,7 +15,7 @@ thread_local! {
 #[unsafe(no_mangle)]
 pub extern "C" fn preview_button_edit() -> usize {
     RESULT.with_borrow_mut(Vec::clear);
-    let response = super::preview_layout::with_input(|bytes| {
+    let response = crate::preview::input_buffer::with_input(|bytes| {
         let result = serde_json::from_slice::<Value>(bytes)
             .map_err(|error| error.to_string())
             .and_then(|request| edit_candidate(&request));

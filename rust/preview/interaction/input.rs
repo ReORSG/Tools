@@ -21,7 +21,7 @@ pub extern "C" fn preview_input_press(
     revision: u32,
     allow_background: u32,
 ) -> u32 {
-    super::preview_layout::with_input(|bytes| {
+    crate::preview::input_buffer::with_input(|bytes| {
         let Ok([key, reference]) = serde_json::from_slice::<[&str; 2]>(bytes) else {
             return 0;
         };
@@ -120,5 +120,5 @@ fn with_pressed_button<T>(revision: u32, read: impl FnOnce(&str) -> T) -> Option
 }
 
 fn with_key(action: impl FnOnce(&str) -> u32) -> u32 {
-    super::preview_layout::with_input(|bytes| std::str::from_utf8(bytes).map_or(0, action))
+    crate::preview::input_buffer::with_input(|bytes| std::str::from_utf8(bytes).map_or(0, action))
 }

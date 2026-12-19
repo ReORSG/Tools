@@ -1,3 +1,4 @@
+use crate::preview::input_buffer::with_input;
 use scene_logic::edit::{AssetRef, Kind};
 use serde_json::Value;
 use std::cell::RefCell;
@@ -12,25 +13,9 @@ const VISUAL_REGISTRIES: [(&str, Kind); 5] = [
 
 thread_local! {
     static LAYER_ORDER: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
-    static INPUT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
     static CHILDREN: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
     static ROOT_REGISTRY: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
     static LAYER_TREE: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
-}
-
-pub(crate) fn with_input<T>(read: impl FnOnce(&[u8]) -> T) -> T {
-    INPUT.with_borrow(|buffer| read(buffer))
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn preview_layout_buffer(length: usize) -> *mut u8 {
-    if length > scene_logic::json::MAX_JSON_BYTES {
-        return std::ptr::null_mut();
-    }
-    INPUT.with_borrow_mut(|buffer| {
-        buffer.resize(length, 0);
-        buffer.as_mut_ptr()
-    })
 }
 
 #[unsafe(no_mangle)]

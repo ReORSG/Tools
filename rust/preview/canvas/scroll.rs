@@ -1,10 +1,11 @@
-use crate::preview_geometry::{
+use super::scroll_state::{SCROLL, ScrollGeometry, preview_scroll_position, reverse_scroll_x};
+use crate::preview::canvas::geometry::{
     WORLD_TO_CANVAS, editor_canvas_bounds, preview_viewport, round_editor, sprite_local_bounds,
     sprite_placement_matrix,
 };
 use crate::scroll_policy::command_changes;
 use scene_logic::drawing::{ContentBounds, Rect};
-use scene_logic::scroll::{ScrollPosition, ScrollViewport, last_scroll_target, wheel_delta};
+use scene_logic::scroll::{ScrollViewport, last_scroll_target, wheel_delta};
 use serde_json::{Value, json};
 use std::cell::Cell;
 use std::cell::RefCell;
@@ -16,31 +17,7 @@ const DRAG_THRESHOLD: f64 = 3.0;
 const POSITION_LIMIT: f64 = 1_000_000.0;
 const DELTA_TOLERANCE: f64 = 1e-7;
 
-#[derive(Clone, Copy)]
-struct ScrollGeometry {
-    viewport: ScrollViewport,
-    clip: Option<Rect>,
-    content: ContentBounds,
-}
-
-pub(crate) fn active_viewport() -> Option<ScrollViewport> {
-    SCROLL.get().map(|geometry| geometry.viewport)
-}
-
-pub(crate) fn reverse_scroll_x([x, y]: [f64; 2]) -> [f64; 2] {
-    // Editor translation = [-shared X offset, shared Y offset].
-    [-x, y]
-}
-
-pub(crate) fn preview_scroll_position(
-    viewport: ScrollViewport,
-    translation: [f64; 2],
-) -> Option<ScrollPosition> {
-    viewport.position(reverse_scroll_x(translation))
-}
-
 thread_local! {
-    static SCROLL: Cell<Option<ScrollGeometry>> = const { Cell::new(None) };
     static WHEEL: Cell<[f64; 2]> = const { Cell::new([0.0; 2]) };
     static WHEEL_POSITION: Cell<[f64; 2]> = const { Cell::new([0.0; 2]) };
     static GROUP_OVERRIDES: RefCell<Vec<i32>> = const { RefCell::new(Vec::new()) };
@@ -165,7 +142,7 @@ pub extern "C" fn editor_scroll_drag_position(
 #[unsafe(no_mangle)]
 pub extern "C" fn scroll_apply_commands() -> u32 {
     GROUP_OVERRIDES.with_borrow_mut(Vec::clear);
-    super::preview_layout::with_input(|bytes| {
+    crate::preview::input_buffer::with_input(|bytes| {
         let Ok((groups, source, events)) =
             serde_json::from_slice::<(Vec<(String, bool)>, Option<String>, Value)>(bytes)
         else {
@@ -200,7 +177,7 @@ pub extern "C" fn scroll_pick(x: f64, y: f64) -> i32 {
     let Some(view) = preview_viewport() else {
         return -1;
     };
-    super::preview_layout::with_input(|bytes| {
+    crate::preview::input_buffer::with_input(|bytes| {
         let Ok(groups) = serde_json::from_slice::<Vec<Value>>(bytes) else {
             return -1;
         };

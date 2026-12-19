@@ -55,7 +55,7 @@ thread_local! {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn preview_raster_key() -> usize {
-    super::preview_layout::with_input(|bytes| {
+    crate::preview::input_buffer::with_input(|bytes| {
         let Some(value) = std::str::from_utf8(bytes)
             .ok()
             .and_then(|text| scene_logic::json::parse_value(text).ok())
@@ -200,12 +200,12 @@ pub extern "C" fn sprite_draw_ready() -> u32 {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sprite_apply_scroll(x: f64, y: f64) -> u32 {
-    let Some(group) = super::preview_scroll::active_viewport() else {
+    let Some(group) = super::scroll_state::active_viewport() else {
         return 0;
     };
     let mut placement = hit_placement(SPRITE_INPUT.get(), [0.0; 4]);
     placement.draw = SPRITE.get();
-    let Some(placement) = group.place(placement, super::preview_scroll::reverse_scroll_x([x, y]))
+    let Some(placement) = group.place(placement, super::scroll_state::reverse_scroll_x([x, y]))
     else {
         return 0;
     };
@@ -311,7 +311,7 @@ pub extern "C" fn preview_sprite_pick_path() -> i32 {
     let Some(view) = preview_viewport() else {
         return -1;
     };
-    super::preview_layout::with_input(|bytes| {
+    crate::preview::input_buffer::with_input(|bytes| {
         let Ok((nodes, points)) =
             serde_json::from_slice::<(Vec<serde_json::Value>, Vec<[f64; 2]>)>(bytes)
         else {
@@ -335,7 +335,7 @@ pub extern "C" fn preview_sprite_pick_path() -> i32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn editor_marquee_pick() -> i32 {
     MARQUEE.with_borrow_mut(Vec::clear);
-    super::preview_layout::with_input(|bytes| {
+    crate::preview::input_buffer::with_input(|bytes| {
         let Ok((start, end, nodes)) =
             serde_json::from_slice::<([f64; 2], [f64; 2], Vec<serde_json::Value>)>(bytes)
         else {
@@ -396,7 +396,7 @@ fn sprite_placement(
     let placement = hit_placement(matrix, bounds);
     if let Some((center, size, axes, offset)) = scroll {
         let group = ScrollViewport::new(center, size, axes)?;
-        return group.place(placement, super::preview_scroll::reverse_scroll_x(offset));
+        return group.place(placement, super::scroll_state::reverse_scroll_x(offset));
     }
     Some(placement)
 }

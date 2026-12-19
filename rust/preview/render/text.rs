@@ -1,5 +1,5 @@
-use crate::preview_geometry::canvas_raster_transform;
-use crate::preview_scroll::{active_viewport, preview_scroll_position};
+use crate::preview::canvas::geometry::canvas_raster_transform;
+use crate::preview::canvas::scroll_state::{active_viewport, preview_scroll_position};
 use scene_logic::button::pressed_transform;
 use scene_logic::drawing::Rect;
 use scene_logic::geometry::Affine;
@@ -21,7 +21,7 @@ thread_local! {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn preview_text_raster_key() -> usize {
-    super::preview_layout::with_input(|bytes| {
+    crate::preview::input_buffer::with_input(|bytes| {
         let Ok(value) = serde_json::from_slice::<Value>(bytes) else {
             return 0;
         };
@@ -46,7 +46,7 @@ pub extern "C" fn preview_text_raster_key_data() -> *const u8 {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn preview_text_validate() -> u32 {
-    super::preview_layout::with_input(|bytes| {
+    crate::preview::input_buffer::with_input(|bytes| {
         let Ok(value) = serde_json::from_slice::<Value>(bytes) else {
             return 1;
         };

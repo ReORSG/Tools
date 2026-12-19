@@ -8,7 +8,7 @@ thread_local! {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn reach_run() -> u32 {
-    super::preview_layout::with_input(|bytes| {
+    crate::preview::input_buffer::with_input(|bytes| {
         let Some(result) = scene_logic::document::draft_visibility(bytes) else {
             return 0;
         };

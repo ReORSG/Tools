@@ -97,7 +97,7 @@ pub extern "C" fn window_mode_edge(index: usize) -> f64 {
 #[unsafe(no_mangle)]
 pub extern "C" fn window_guide_pick() -> i32 {
     const HANDLE_TOLERANCE: f64 = 14.0;
-    super::preview_layout::with_input(|bytes| {
+    crate::preview::input_buffer::with_input(|bytes| {
         type GuideInput = (u32, [Option<f64>; 4], [f64; 2], [f64; 2], [f64; 2]);
         let Ok((mode, edges, source, canvas, point)) = serde_json::from_slice::<GuideInput>(bytes)
         else {
@@ -173,12 +173,12 @@ pub extern "C" fn window_guide_drag(
     } else {
         source - position
     };
-    super::preview_geometry::round_editor(edge).clamp(1.0, limit)
+    crate::preview::canvas::geometry::round_editor(edge).clamp(1.0, limit)
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn window_editor_validate() -> u32 {
-    super::preview_layout::with_input(|bytes| {
+    crate::preview::input_buffer::with_input(|bytes| {
         let Ok((record, source)) = serde_json::from_slice::<(Value, Option<[u32; 2]>)>(bytes)
         else {
             return 10;

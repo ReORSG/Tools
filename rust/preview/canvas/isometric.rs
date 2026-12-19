@@ -13,7 +13,7 @@ thread_local! {
 #[unsafe(no_mangle)]
 pub extern "C" fn editor_nudge(dx: f64, dy: f64, large: bool) -> usize {
     NUDGE.with_borrow_mut(Vec::clear);
-    let result = super::preview_layout::with_input(|bytes| {
+    let result = crate::preview::input_buffer::with_input(|bytes| {
         let request: Value = serde_json::from_slice(bytes).ok()?;
         editor_nudge::nudge(&request, dx, dy, large)
     });

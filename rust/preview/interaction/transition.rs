@@ -25,12 +25,12 @@ fn preview_scene_name(bytes: &[u8]) -> Option<SceneName<'_>> {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn preview_scene_name_valid() -> bool {
-    super::preview_layout::with_input(|bytes| preview_scene_name(bytes).is_some())
+    crate::preview::input_buffer::with_input(|bytes| preview_scene_name(bytes).is_some())
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn preview_route_begin() -> u64 {
-    super::preview_layout::with_input(|bytes| {
+    crate::preview::input_buffer::with_input(|bytes| {
         let Some(scene) = preview_scene_name(bytes) else {
             return 0;
         };
@@ -56,7 +56,7 @@ pub extern "C" fn preview_route_pending(request: u64) -> bool {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn preview_route_commit(request: u64) -> bool {
-    super::preview_layout::with_input(|bytes| {
+    crate::preview::input_buffer::with_input(|bytes| {
         let Some(scene) = preview_scene_name(bytes) else {
             return false;
         };
@@ -87,7 +87,7 @@ pub extern "C" fn preview_route_cancel() {
 #[unsafe(no_mangle)]
 pub extern "C" fn preview_transition_resolve() -> i32 {
     DESTINATION.with_borrow_mut(String::clear);
-    super::preview_layout::with_input(|bytes| {
+    crate::preview::input_buffer::with_input(|bytes| {
         let Some((value, condition)) = preview_json(bytes)
             .and_then(|value| serde_json::from_value::<(Value, Option<String>)>(value).ok())
         else {
@@ -119,7 +119,7 @@ pub extern "C" fn preview_transition_destination() -> *const u8 {
 #[unsafe(no_mangle)]
 pub extern "C" fn preview_transition_validate() -> u32 {
     ISSUE_ROW.set(0);
-    super::preview_layout::with_input(|bytes| {
+    crate::preview::input_buffer::with_input(|bytes| {
         let Some(value) = preview_json(bytes) else {
             return 1;
         };

@@ -44,8 +44,9 @@ pub extern "C" fn editor_scale_wheel(value: f64, increase: bool) -> f64 {
         -SCALE_WHEEL_STEP
     };
     // Each wheel action adds one step and rounds to the nearest tenth before clamping.
-    let next = super::preview_geometry::round_editor((value + delta) * SCALE_WHEEL_PRECISION)
-        / SCALE_WHEEL_PRECISION;
+    let next =
+        crate::preview::canvas::geometry::round_editor((value + delta) * SCALE_WHEEL_PRECISION)
+            / SCALE_WHEEL_PRECISION;
     next.clamp(MIN_SCALE, MAX_SCALE)
 }
 
@@ -59,7 +60,7 @@ pub extern "C" fn editor_spawn_position(value: f64, step: f64, axis: usize) -> f
     }
     // New placement = nearest grid coordinate, constrained to the logical Scene extent.
     let half = extent / 2.0;
-    (super::preview_geometry::round_editor(value / step) * step).clamp(-half, half)
+    (crate::preview::canvas::geometry::round_editor(value / step) * step).clamp(-half, half)
 }
 
 #[unsafe(no_mangle)]
@@ -112,7 +113,7 @@ pub extern "C" fn editor_translate_selection(
     {
         return false;
     }
-    super::preview_layout::with_input(|bytes| {
+    crate::preview::input_buffer::with_input(|bytes| {
         let Ok(origins) = serde_json::from_slice::<Vec<[f64; 2]>>(bytes) else {
             return false;
         };

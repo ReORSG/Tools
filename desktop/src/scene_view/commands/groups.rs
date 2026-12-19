@@ -1,4 +1,4 @@
-#[path = "../../../../rust/preview/toggle_choices.rs"]
+#[path = "../../../../rust/preview/authoring/toggle_choices.rs"]
 mod toggle_choices;
 
 use crate::scene_view::{AssetRef, BTreeMap, SceneDocument, Value, egui, scene};

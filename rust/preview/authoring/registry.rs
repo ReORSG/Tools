@@ -1,4 +1,4 @@
-use super::preview_layout::with_input;
+use crate::preview::input_buffer::with_input;
 use std::cell::RefCell;
 use std::collections::HashSet;
 

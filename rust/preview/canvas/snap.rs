@@ -34,7 +34,7 @@ pub extern "C" fn editor_snap(
     if !align && !gap {
         return calculate(([0.0; 4], [1.0; 2]), &[]);
     }
-    super::preview_layout::with_input(|bytes| {
+    crate::preview::input_buffer::with_input(|bytes| {
         let Ok((extent, peers)) = serde_json::from_slice::<(Extent, Vec<Peer>)>(bytes) else {
             return false;
         };
