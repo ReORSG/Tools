@@ -34,7 +34,6 @@ pub(super) fn extent(
 }
 
 pub(super) struct Camera {
-    zoom: f64,
     pan: [f64; 2],
     origin: Option<([f64; 2], egui::Pos2)>,
     grid: bool,
@@ -47,7 +46,6 @@ pub(super) struct Camera {
 impl Default for Camera {
     fn default() -> Self {
         Self {
-            zoom: 1.0,
             pan: [0.0; 2],
             origin: None,
             grid: false,
@@ -62,15 +60,7 @@ impl Default for Camera {
 impl Camera {
     pub(super) fn toolbar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal_wrapped(|ui| {
-            if ui.button("−").clicked() {
-                self.zoom = editor_camera::zoom(self.zoom, 0);
-            }
-            if ui.button("＋").clicked() {
-                self.zoom = editor_camera::zoom(self.zoom, 1);
-            }
-            ui.label(format!("{:.0}%", self.zoom * 100.0));
-            if ui.button("全体").clicked() {
-                self.zoom = 1.0;
+            if ui.button("中央に戻す").clicked() {
                 self.pan = [0.0; 2];
             }
             ui.label("中・右ドラッグで移動");
@@ -165,7 +155,7 @@ impl Camera {
         tools_core::editor_snap::snap(
             position,
             self.step,
-            self.zoom,
+            1.0,
             [SCENE_WIDTH, SCENE_HEIGHT],
             [self.align, self.gap],
             extent,
@@ -195,16 +185,6 @@ impl Camera {
         response: &egui::Response,
         base: Viewport,
     ) -> Viewport {
-        if response.hovered() {
-            let wheel = ui.input_mut(|input| {
-                let delta = input.smooth_scroll_delta.y;
-                input.smooth_scroll_delta.y = 0.0;
-                delta
-            });
-            if wheel != 0.0 {
-                self.zoom = editor_camera::zoom(self.zoom, if wheel > 0.0 { 3 } else { 2 });
-            }
-        }
         if (response.drag_started_by(egui::PointerButton::Middle)
             || response.drag_started_by(egui::PointerButton::Secondary))
             && let Some(start) = ui.input(|input| input.pointer.press_origin())
@@ -226,14 +206,14 @@ impl Camera {
                     origin[0],
                     f64::from(delta.x),
                     base.size[0],
-                    self.zoom,
+                    1.0,
                     SCENE_WIDTH,
                 ),
                 editor_camera::pan(
                     origin[1],
                     f64::from(delta.y),
                     base.size[1],
-                    self.zoom,
+                    1.0,
                     SCENE_HEIGHT,
                 ),
             ];
@@ -244,10 +224,10 @@ impl Camera {
         }) {
             self.origin = None;
         }
-        // The camera scales about the fitted scene center and translates by pan × fitted scale × zoom.
-        let scale = base.scale * self.zoom;
+        // Translate the fitted scene center by pan × fitted scale.
+        let scale = base.scale;
         let center = std::array::from_fn(|axis| base.center[axis] + self.pan[axis] * scale);
-        let size = base.size.map(|extent| extent * self.zoom);
+        let size = base.size;
         Viewport {
             scale,
             center,
