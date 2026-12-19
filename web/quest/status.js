@@ -21,7 +21,7 @@ function openQuestStatusIndex(){
  const host=$('#modal-host');host.querySelector('.dialog').classList.add('quest-status-dialog');
  host.querySelector('[data-action=quest-status-new]').onclick=()=>{
   askText('敵ステータスを追加','敵ID','9001',value=>{
-   if(!/^(0|[1-9]\d*)$/.test(value)||Number(value)>4294967295){notice('敵IDの形式が不正です。',true);return false}
+   if(!validEditorId('enemy',value)){notice('敵IDの形式が不正です。',true);return false}
    if(Object.hasOwn(state.doc.data.enemy_status||{},value)){notice('登録済みの敵IDです。',true);return false}
    changeDoc(doc=>ensureQuestStatus(doc,Number(value)));renderQuest();openQuestStatusEditor(value);return true;
   });

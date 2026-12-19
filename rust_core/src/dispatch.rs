@@ -40,6 +40,9 @@ pub fn invoke(request: &Value) -> Result<Value> {
         "character" | "masters" | "effects" => master_commands::handle(op, v),
         "formation" | "gacha" => content::handle(op, v),
         "quest" => quests::handle(op, v),
+        "editor" if op == "editor.valid_id" => as_json(
+            typed::<crate::editor::identifier::Field>(&v["field"])?.accepts(text(v, "text")?),
+        ),
         "motion" => motion_commands::handle(op, v),
         "atlas" => match op {
             "atlas.sheet" => Ok(crate::editor::atlas::sheet(typed(&v["size"])?)),

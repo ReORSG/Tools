@@ -2,6 +2,7 @@
 
 入力は operation と input のJSONオブジェクトです。正確なパラメータ及び型は `src/dispatch.rs` と `src/dispatch/` のマッチ分岐を参照してください。
 
+- editor.valid_id
 - atlas.fit
 - atlas.sheet
 - formation.editor_reorder

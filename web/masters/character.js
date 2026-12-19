@@ -124,7 +124,7 @@ const CharacterMasterStudio = (() => {
  async function drawPreview(index){
   const target=$('#character-master-preview');if(!target||index!==selected)return;
   const ticket=++previewRevision, id=String(rows[index][0]);
-  if(!/^(?:0|[1-9][0-9]*)$/.test(id)){target.textContent='整数のCharacterIDを入力してください。';return;}
+  if(!validEditorId('character_preview',id)){target.textContent='整数のCharacterIDを入力してください。';return;}
   target.textContent='素材を読み込んでいます。';
   try{
    const result=await api('/api/character-master/preview',{id});

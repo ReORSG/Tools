@@ -47,7 +47,7 @@ function renderExplorer(kind){explorerLimit=EXPLORER_BATCH_SIZE;state.files=[];i
   $('[data-action=new-quest-id]').onclick=()=>attempt(()=>replaceDocument('quest',()=>api('/api/quest/index'),index=>{
    modal('QuestIDを指定して新規作成',`<p>実データで確定したQuestID（ストーリーの場合はsid）を指定します。章番号や話数からIDを推測しません。</p>${field('new-quest-id-value','QuestID（0～4294967295）','','text','inputmode="numeric" autofocus')}`,host=>{
     const text=$('#new-quest-id-value',host).value;
-    if(!/^(0|[1-9][0-9]{0,9})$/.test(text)||Number(text)>4294967295)throw Error('正規10進表記のu32整数が必要です。');
+    if(!validEditorId('quest',text))throw Error('正規10進表記のu32整数が必要です。');
     if(index.items.some(item=>item.id===Number(text)))throw Error('同じQuestIDが存在します。既存Questを編集してください。');
     state.questIndex=index;setDocument('quest',{data:{clear_rewards:[],enemy_status:{},wave1:{placement:{mode:'fixed',slots:{}}}},path:`out/quest/${text}.json`,sha256:null,findings:[]});state.dirty=true;renderQuest();drawQuestFiles();return true;
    },'新規作成');

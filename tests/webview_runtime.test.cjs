@@ -124,3 +124,14 @@ test('formation grid selection wins over capacity and removal selects the first 
  assert.equal(edit([8],8,'remove').next,null);
  assert.throws(()=>edit([3,1],2));
 });
+
+test('decimal IDs preserve field-specific ranges and reject malformed browser input',()=>{
+ for(const field of ['quest','enemy','drop_item','character_preview']){
+  for(const text of ['','01','+1',' 1','1.0','1e2','\uFF11','\uD800']){
+   assert.equal(context.validEditorId(field,text),false);
+  }
+  assert.equal(context.validEditorId(field,'0'),field!=='drop_item');
+  assert.equal(context.validEditorId(field,'4294967295'),true);
+  assert.equal(context.validEditorId(field,'4294967296'),field==='character_preview');
+ }
+});

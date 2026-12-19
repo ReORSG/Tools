@@ -143,5 +143,5 @@ function renderQuestEnemy(mode,enemy){const target=$('#quest-enemy-editor');if(!
   row.querySelectorAll('[data-drop-field]').forEach(i=>i.onchange=()=>{let value;const field=i.dataset.dropField;try{value=field==='count'?parseQuestRewardCount(i.value):toolsPreview('quest.editor_percent',{raw:i.value})}catch(error){notice(error.message,true);renderQuest();return}mutateEnemy(v=>{v.drop[row.dataset.drop][field]=value});renderQuest()});
   row.querySelector('[data-action=remove-drop]').onclick=()=>{mutateEnemy(v=>delete v.drop[row.dataset.drop]);renderQuest()}
  });
- $('[data-action=quest-add-drop]').onclick=()=>askText('Dropを追加','Item ID（追加後に名前を表示）','301',value=>{if(!/^[1-9]\d*$/.test(value)||Number(value)>4294967295)return notice('Item IDは1～4294967295の整数を指定してください。',true),false;if(enemy.drop[value])return notice('同じItem IDが登録されています。',true),false;mutateEnemy(v=>v.drop[value]={probability:.5,count:1});renderQuest();return true});
+ $('[data-action=quest-add-drop]').onclick=()=>askText('Dropを追加','Item ID（追加後に名前を表示）','301',value=>{if(!validEditorId('drop_item',value))return notice('Item IDは1～4294967295の整数を指定してください。',true),false;if(enemy.drop[value])return notice('同じItem IDが登録されています。',true),false;mutateEnemy(v=>v.drop[value]={probability:.5,count:1});renderQuest();return true});
 }
