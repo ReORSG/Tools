@@ -1,4 +1,7 @@
-use super::*;
+use super::{as_json, boolean, optional_ids, text, typed};
+use crate::{character, effect_dictionary, masters, Result};
+use serde_json::{json, Value};
+
 pub(super) fn handle(op: &str, v: &Value) -> Result<Value> {
     match op {
         "character.validate" | "character.encode" => {

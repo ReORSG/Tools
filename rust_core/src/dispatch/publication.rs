@@ -1,4 +1,7 @@
-use super::*;
+use super::{as_json, boolean, text, typed};
+use crate::{gacha, quest, resource, Result};
+use serde_json::{json, Value};
+
 pub(super) fn handle(op: &str, v: &Value) -> Result<Value> {
     match op {
         "resource.dictionary" => {
