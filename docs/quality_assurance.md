@@ -87,6 +87,7 @@ node --check web/scene/runtime/wasm.js
 node --check web/scene/canvas/placement.js
 node --check web/scene/canvas/window.js
 node --check web/scene/forms/transition.js
+node --check web/scene/audio/playback.js
 node --check web/scene/editor.js
 python -B package_release.py --native
 ```

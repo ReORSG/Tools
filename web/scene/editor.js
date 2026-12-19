@@ -10,7 +10,7 @@ const SceneStudio=(()=>{
  const LABELS={'image':'画像','button':'ボタン','toggle button':'トグル','window':'スライス画像','animation':'アニメーション'};
  let imageCache=new Map(),visible=new Set(),toggleStates=new Map(),selected='',selectedKeys=new Set(),marquee=null,pan={x:0,y:0},zoom=1,
      groupVisibility=new Map(),groupOffsets=new Map(),animationFrame=0,animationTimer=null,
-     showGrid=false,snap=true,snapAlign=true,snapGap=true,snapStep=1,snapGuides=[],drag=null,panDrag=null,previewPress=null,skipClick=false,renderPending=false,drawEditorPending=false,version=0,searchText='',animationInfo=new Map(),previewAnimationTimer=null,previewAnimationPlaying=true,playingAudio=new Map(),audioCache=new Map(),pausedAnimations=new Set(),animationEpoch=new Map(),allowHcaDecoder=false,sceneContextMenu=null,assetClipboard=null,pasteCount=0,layerDragKey=null,expandedScrollGroups=new Set(),editorPreviewSync=false;
+     showGrid=false,snap=true,snapAlign=true,snapGap=true,snapStep=1,snapGuides=[],drag=null,panDrag=null,previewPress=null,skipClick=false,renderPending=false,drawEditorPending=false,version=0,searchText='',animationInfo=new Map(),previewAnimationTimer=null,previewAnimationPlaying=true,pausedAnimations=new Set(),animationEpoch=new Map(),sceneContextMenu=null,assetClipboard=null,pasteCount=0,layerDragKey=null,expandedScrollGroups=new Set(),editorPreviewSync=false;
  let previewClockLifecycle, previewDocument=null,previewLayers=[],previewFindings=[],previewBackdrop=false;
  const previewData=()=>previewDocument??state.doc?.data;
  function previewRoots(){return previewDocument?readEntries(previewDocument):normalized();}
@@ -32,9 +32,6 @@ const SceneStudio=(()=>{
  let scrollDrag=null,scrollMoveEnabled=false;
  function endNudge(){nudgeSession=null;}
  const AUDIO_PAGE_SIZE=50;
- const audioVolume={bgm:0.25,se:0.35},audioGeneration={bgm:0,se:0};
- let previewBgmName='',activeBgmName='',pendingBgm=null;
- const AUDIO_READY_TIMEOUT_MS=15000;
  const MAX_ANIMATION_SHEETS=12, ANIMATION_POLL_MS=160;
  const animationSheets=new Map(),lastAnimationImage=new Map();
  const groups=['image','button','toggle button','window','animation'];
@@ -131,216 +128,9 @@ const SceneStudio=(()=>{
    if(animated.some((entry,index)=>frameFor(entry)!==previous[index]))drawSoon(true);
   },50);
  }
- function audioSource(name,type='se',data=previewData()){
-  const records=data?.assets?.[type]||{};
-  const reference=Object.hasOwn(records,name)?records[name]:null;
-  return typeof reference?.file==='string'?reference.file.replace(/^\.\//,''):'';
- }
- function audioPreviewData(source){
-  if(!source)return Promise.reject(Error('音源が未設定です。'));
-  if(source.toLowerCase().endsWith('.hca')&&!allowHcaDecoder)
-   return Promise.reject(Error('HCA試聴は「音声素材」で外部デコーダーを許可してください。'));
-  const key=source+'|'+(allowHcaDecoder?'hca':'native');
-  const cached=audioCache.get(key);
-  if(cached?.pending)return cached.pending;
-  const known=cached?.value;
-  const query='/api/audio/preview?scene=1&path='+encodeURIComponent(source)+(allowHcaDecoder?'&allow_hca=1':'')+
-   (known?'&known_sha256='+encodeURIComponent(known.sha256):'');
-  const entry={value:known,pending:null};
-  entry.pending=api(query,undefined,{quiet:true}).then(result=>{
-   if(known&&result.sha256===known.sha256&&!result.uri)return known;
-   if(!result.uri)throw Error('音声のプレビューデータを取得できませんでした。');
-   return result;
-  }).then(result=>{entry.value=result;entry.pending=null;return result;},error=>{
-   if(audioCache.get(key)===entry)audioCache.delete(key);
-   throw error;
-  });
-  audioCache.delete(key);
-  if(audioCache.size>=4)audioCache.delete(audioCache.keys().next().value);
-  audioCache.set(key,entry);
-  return entry.pending;
- }
- function audioPreviewUri(source){return audioPreviewData(source).then(result=>result.uri);}
- function updateAudioVolume(type,percent){
-  audioVolume[type]=clock().audio_gain(percent);
-  for(const [player,entry] of playingAudio)if(entry.type===type)player.volume=audioVolume[type];
- }
- function cancelPendingBgm(){
-  if(pendingBgm){const request=pendingBgm;pendingBgm=null;clock().cancel_preview_bgm(request.musicTicket);request.cancel?.();if(request.player)releasePlayer(request.player);}
- }
- function prepareAudio(player,request){
-  return new Promise((resolve,reject)=>{
-   let timeout;
-   const finish=error=>{clearTimeout(timeout);player.removeEventListener('canplay',ready);player.removeEventListener('error',failed);request.cancel=null;error?reject(error):resolve();};
-   const ready=()=>finish(),failed=()=>finish(Error('音源をデコードできません。'));
-   request.cancel=()=>finish(Error('再生要求が取り消されました。'));
-   timeout=setTimeout(()=>finish(Error('音源の準備がタイムアウトしました。')),AUDIO_READY_TIMEOUT_MS);
-   player.addEventListener('canplay',ready,{once:true});player.addEventListener('error',failed,{once:true});
-   if(player.readyState>=3)ready();else {player.preload='auto';player.load();}
-  });
- }
- function currentBgmPlayer(){
-  return [...playingAudio].find(([player,entry])=>entry.type==='bgm'&&entry.sha256&&!player.paused);
- }
- function playAttachedEffect(item){
-  const data=previewData(),names=Object.keys(data.assets?.se??{}),core=clock();
-  writePreviewLayoutInput(core,JSON.stringify([{se:item.se},names]));
-  const index=core.preview_attached_effect();
-  if(index>=0)void playSceneSound(names[index],'se',data);
-  else if(index===-2)notice(`効果音「${item.se}」の参照が不正です。`,true);
- }
- async function playSceneSound(name,type='se',data=previewData(),transition=null){
-  if(!name)return;
-  const current=state.doc,source=audioSource(name,type,data);
-  let preview=previewData();
-  let navigation=transition;
-  if(!source){notice(`音声「${name}」は登録されていません。`,true);return;}
-  const request={name,source,player:null,cancel:null,effect:0,musicTicket:0};
-  if(type==='bgm'){
-   audioGeneration.bgm++;cancelPendingBgm();pendingBgm=request;updateAudioControls();
-  }else{
-   const core=clock();
-   writePreviewLayoutInput(core,name);
-   request.effect=core.reserve_effect();
-   if(!request.effect)return;
-  }
-  const generation=audioGeneration[type];
-  const stillCurrent=()=>state.route==='scene'&&state.doc===current&&previewData()===preview&&
-   generation===audioGeneration[type]&&audioSource(name,type,data)===source&&(!navigation||navigation.current());
-  const commit=()=>{
-   if(!navigation)return;
-   navigation.commit();preview=previewData();navigation=null;
-  };
-  let player=null;
-  try{
-   const requestBgm=playing=>api('/api/scene/bgm-preview',{
-    bgm:data.assets.bgm,name,allow_hca:allowHcaDecoder,...(playing&&{playing}),
-   },{quiet:true});
-   let result=type==='bgm'?await requestBgm(currentBgmPlayer()?.[1].sha256):await audioPreviewData(source);
-   if(!stillCurrent())return;
-   if(type==='bgm'&&result?.retain_bgm&&!result.uri&&currentBgmPlayer()?.[1].sha256!==result.sha256)
-    result=await requestBgm();
-   if(!stillCurrent())return;
-   if(!result)return;
-   let musicTicket=0;
-   if(type==='bgm'){
-    const existing=currentBgmPlayer();
-    const core=clock();writePreviewLayoutInput(core,result.sha256);
-    musicTicket=core.prepare_preview_bgm(Number(!existing));
-    request.musicTicket=musicTicket;
-    if(!musicTicket)throw Error('BGMの再生要求を準備できません。');
-    if(existing&&core.retain_preview_bgm(musicTicket)){
-     existing[1].name=name;existing[1].source=source;existing[1].carried=false;
-     activeBgmName=name;pendingBgm=null;commit();return;
-    }
-   }
-   if(!result.uri)throw Error('Preview audio data is unavailable');
-   player=new Audio(result.uri);request.player=player;player.volume=audioVolume[type];
-   if(type==='bgm'){
-    player.loop=true;await prepareAudio(player,request);
-    if(!stillCurrent())return;
-    const start=()=>startPreparedBgm(request,musicTicket,result.sha256,stillCurrent);
-    try{if(await start())commit();}
-    catch(error){
-     if(error.name!=='NotAllowedError'||!transition||!stillCurrent()||
-        !clock().await_preview_bgm_permission(musicTicket))throw error;
-     request.resume=async()=>{
-      try{if(!await start()&&pendingBgm===request)cancelPendingBgm();}
-      catch(error){
-       if(error.name!=='NotAllowedError'&&pendingBgm===request){cancelPendingBgm();notice(error.message,true);}
-      }finally{updateAudioControls();}
-     };
-     for(const entry of playingAudio.values())if(entry.type==='bgm')entry.carried=true;
-     commit();
-    }
-    return;
-   }
-   if(request.effect&&!clock().start_effect(request.effect))return;
-   trackScenePlayer(request,type,result.sha256);
-   await player.play();
-   if(!stillCurrent()){
-    untrackScenePlayer(player);
-    releasePlayer(player);
-   }
-  }catch(error){
-   if(player){if(untrackScenePlayer(player)&&type==='bgm')activeBgmName='';releasePlayer(player);}
-   if(stillCurrent())notice(`音声「${name}」を再生できません：${error.message}`,true);
-  }finally{
-   if(request.effect)clock().release_effect(request.effect);
-   const waiting=pendingBgm===request&&request.resume;
-   if(player&&!waiting&&!playingAudio.has(player))releasePlayer(player);
-   if(pendingBgm===request&&!waiting){pendingBgm=null;clock().cancel_preview_bgm(request.musicTicket);}
-   updateAudioControls();
-  }
- }
- async function startPreparedBgm(request,ticket,sha256,stillCurrent){
-  if(!stillCurrent())return false;
-  const player=request.player;
-  // Start silently so the old track remains audible until the new player accepts playback.
-  player.muted=true;await player.play();
-  if(!stillCurrent()||clock().finish_preview_bgm(ticket)!==2)return false;
-  for(const [old,entry] of playingAudio)if(entry.type==='bgm'){playingAudio.delete(old);releasePlayer(old);}
-  activeBgmName=request.name;pendingBgm=null;player.muted=false;
-  trackScenePlayer(request,'bgm',sha256);
-  return true;
- }
- function trackScenePlayer(request,type,sha256){
-  const {player,name,source,effect}=request;
-  playingAudio.set(player,{type,name,source,sha256,effect});
-  request.effect=0;
-  const release=()=>{
-   if(!untrackScenePlayer(player))return;
-   releasePlayer(player);
-   if(type==='bgm'){activeBgmName='';updateAudioControls();}
-  };
-  player.addEventListener('ended',release,{once:true});player.addEventListener('error',release,{once:true});
- }
- function playSelectedPreviewBgm(name=previewBgmName){
-  if(pendingBgm?.name===name&&pendingBgm.resume)return pendingBgm.resume();
-  return playSceneSound(name,'bgm');
- }
- function untrackScenePlayer(player){
-  const entry=playingAudio.get(player);
-  if(!entry)return false;
-  playingAudio.delete(player);
-  if(entry.effect)clock().release_effect(entry.effect);
-  return true;
- }
- function releasePlayer(player){player.pause();if(player.removeAttribute){player.removeAttribute('src');player.load?.();}else player.src='';}
- function pruneSceneAudio(){
-  for(const [player,entry] of playingAudio){
-   if(entry.carried||audioSource(entry.name,entry.type)===entry.source)continue;
-   if(entry.type==='bgm'){stopSceneAudio('bgm');continue;}
-   untrackScenePlayer(player);releasePlayer(player);
-  }
- }
- function stopSceneAudio(type){
-  for(const kind of ['bgm','se'])if(!type||kind===type)audioGeneration[kind]++;
-  if(!type||type==='bgm'){cancelPendingBgm();ScenePreviewRuntime.current?.stop_preview_bgm();}
-  if((!type||type==='se')&&ScenePreviewRuntime.current)ScenePreviewRuntime.current.clear_effects();
-  for(const [player,entry] of playingAudio)if(!type||entry.type===type){untrackScenePlayer(player);releasePlayer(player);}
-  if(!type||type==='bgm'){activeBgmName='';updateAudioControls();}
- }
- function updateAudioControls(){
-  const select=el('preview-bgm');if(!select)return;
-  const names=Object.keys(previewData()?.assets?.bgm||{});
-  if(!names.includes(previewBgmName)){
-   previewBgmName=automaticPreviewBgm(names);
-  }
-  const choices=names.length===1?names:['',...names];
-  if(JSON.stringify([...select.options].map(o=>o.value))!==JSON.stringify(choices))
-   select.replaceChildren(...choices.map(name=>new Option(name||(names.length?'選択してください':'未登録'),name)));
-  select.value=previewBgmName;select.disabled=!names.length;
-  el('bgm-play').disabled=!previewBgmName;
-  el('bgm-stop').disabled=!activeBgmName&&!pendingBgm;
-  el('bgm-status').textContent=pendingBgm?`${pendingBgm.resume?'再生許可待ち':'準備中'}: ${pendingBgm.name}${activeBgmName?' / 再生中: '+activeBgmName:''}`:activeBgmName?`BGM: ${activeBgmName}`:'';
-  el('bgm-status').title=activeBgmName?`再生・読み込み中: ${activeBgmName}`:'';
- }
- function automaticPreviewBgm(names){
-  const core=clock();
-  writePreviewLayoutInput(core,JSON.stringify([names,null]));
-  return names[core.preview_bgm_select()]??'';
- }
+ const audio=createSceneAudio({el,previewData});
+ const {playAttachedEffect,automaticPreviewBgm,audioSource,playSceneSound,pruneSceneAudio,
+  stopSceneAudio,updateAudioControls,audioPreviewUri}=audio;
  function soundOptions(current=''){
   const names=Object.keys(state.doc?.data?.assets?.se||{});
   return ['<option value="">（なし）</option>',...names.map(name=>`<option value="${esc(name)}" ${name===current?'selected':''}>${esc(name)}</option>`),...(current&&!names.includes(current)?[`<option value="${esc(current)}" selected>${esc(current)}（未登録）</option>`]:[])].join('');
@@ -907,14 +697,8 @@ const SceneStudio=(()=>{
  }
  function setPreviewDocument(data,bgmReady=false,findings=[],layers=[],backdrop=false){
   const entries=data?layers:drawnEntries(readEntries());
-  if(data){
-   stopSceneAudio('se');
-   if(!bgmReady){
-    audioGeneration.bgm++;cancelPendingBgm();
-    for(const entry of playingAudio.values())if(entry.type==='bgm')entry.carried=true;
-   }
-  }else stopSceneAudio();
-  previewDocument=data;previewLayers=layers;previewFindings=findings;previewBackdrop=backdrop;previewBgmName='';
+  audio.leavePreview(data,bgmReady);
+  previewDocument=data;previewLayers=layers;previewFindings=findings;previewBackdrop=backdrop;audio.selectBgm('');
   clearPreviewPress();version++;
   toggleStates.clear();togglePreviewConfig.clear();
   groupVisibility.clear();groupOffsets.clear();
@@ -953,7 +737,7 @@ const SceneStudio=(()=>{
      :findings.length?`（ゲーム用の素材・設定に警告 ${findings.length} 件。診断の詳細を確認してください）`:'';
     notice('プレビュー：'+name+warning);
    };
-   if(bgm&&(allowHcaDecoder||!source.toLowerCase().endsWith('.hca'))){
+   if(bgm&&(audio.hcaAllowed||!source.toLowerCase().endsWith('.hca'))){
     await playSceneSound(bgm,'bgm',data,{current,commit:()=>commit(true)});
    }else commit(false);
   }catch(error){
@@ -3493,7 +3277,7 @@ const SceneStudio=(()=>{
      <div class="scene-audio-edit-actions"><button id="scene-audio-preview-current" class="btn mini ghost" type="button">登録済みを試聴</button><button id="scene-audio-preview-candidate" class="btn mini secondary" type="button">選択音源を試聴</button><button id="scene-audio-apply" class="btn" type="button">変更を反映</button></div></div>
     </section>
    </div>
-   <div class="scene-audio-player"><audio id="scene-audio-player" controls preload="none" aria-label="音声試聴プレーヤー"></audio><button class="btn mini ghost" type="button" id="scene-audio-stop">停止</button><label class="scene-hca-consent"><input id="scene-hca-allow" type="checkbox" ${allowHcaDecoder?'checked':''}> HCA試聴を許可（外部デコーダー）</label><span id="scene-audio-status" role="status">試聴する音源を選択してください。</span></div>`,null,'閉じる');
+   <div class="scene-audio-player"><audio id="scene-audio-player" controls preload="none" aria-label="音声試聴プレーヤー"></audio><button class="btn mini ghost" type="button" id="scene-audio-stop">停止</button><label class="scene-hca-consent"><input id="scene-hca-allow" type="checkbox" ${audio.hcaAllowed?'checked':''}> HCA試聴を許可（外部デコーダー）</label><span id="scene-audio-status" role="status">試聴する音源を選択してください。</span></div>`,null,'閉じる');
   const dialog=$('#modal-host .dialog');dialog.classList.add('scene-audio-dialog');
   const get=id=>dialog.querySelector('#'+id),player=get('scene-audio-player'),status=get('scene-audio-status'),nameInput=get('audio-name'),sourceList=get('audio-file'),registered=get('scene-audio-registered-list'),sourceFilter=get('audio-filter');
   const active=()=>dialog.isConnected&&state.route==='scene'&&state.doc===doc;
@@ -3554,7 +3338,7 @@ const SceneStudio=(()=>{
    stopTrial('試聴する音源を選択してください。');drawRegistered();drawFiles();
   }
   async function refreshFiles(){
-   const generation=++scan;audioCache.clear();loading=true;get('scene-audio-refresh').disabled=true;drawFiles();
+   const generation=++scan;audio.clearCache();loading=true;get('scene-audio-refresh').disabled=true;drawFiles();
    try{
     const result=await api('/api/files?kind=audio',undefined,{quiet:true});
     if(!active()||generation!==scan)return;
@@ -3570,7 +3354,7 @@ const SceneStudio=(()=>{
    try{
     const uri=await audioPreviewUri(source);
     if(!active()||generation!==request)return;
-    player.src=uri;player.loop=type==='bgm';player.volume=audioVolume[type];player.load();
+    player.src=uri;player.loop=type==='bgm';player.volume=audio.volume(type);player.load();
     status.textContent=label;
     try{await player.play();}catch(error){if(active()&&generation===request)status.textContent=label+' — 再生できない場合は音源形式を確認してください。';}
    }catch(error){if(active()&&generation===request)status.textContent='試聴できません：'+error.message;}
@@ -3592,8 +3376,8 @@ const SceneStudio=(()=>{
   get('scene-audio-preview-candidate').onclick=()=>trial(draftFile,draftFile);
   get('scene-audio-stop').onclick=()=>stopTrial();
   get('scene-hca-allow').onchange=event=>{
-   if(event.target.checked&&!allowHcaDecoder&&!confirm('アプリ直下のvgmstream-win64/vgmstream-cli.exeを使うHCA変換を許可しますか？')){event.target.checked=false;return;}
-   allowHcaDecoder=event.target.checked;audioCache.clear();stopTrial();stopSceneAudio();
+   if(event.target.checked&&!audio.hcaAllowed&&!confirm('アプリ直下のvgmstream-win64/vgmstream-cli.exeを使うHCA変換を許可しますか？')){event.target.checked=false;return;}
+   audio.setHcaPermission(event.target.checked);stopTrial();stopSceneAudio();
   };
   get('scene-audio-apply').onclick=()=>attempt(async()=>{
    if(!active())return;
@@ -3609,13 +3393,13 @@ const SceneStudio=(()=>{
    },{quiet:true});
    if(!active()||type!==kind||selectedName!==oldName||JSON.stringify(doc.data)!==baseline)return;
    if(nameInput.value.trim()!==name||draftFile!==file||get('scene-audio-critical').checked!==critical||get('scene-audio-prefetch').checked!==prefetch)return;
-   stopTrial();stopSceneAudio(type);audioCache.clear();
+   stopTrial();stopSceneAudio(type);audio.clearCache();
    const edited=preserveSceneRegistryOrder(doc.data,plan,{kind,previous:oldName,replacement:name});
    mutate(d=>{
     for(const key of ['assets','asset_order','critical','prefetch'])d[key]=edited[key];
     if(Object.hasOwn(d,'scroll_groups'))d.scroll_groups=edited.scroll_groups;
    },{full:false});
-   if(type==='bgm'&&previewBgmName===oldName)previewBgmName=name;
+   if(type==='bgm')audio.renameSelection(oldName,name);
    updateAudioControls();selectRegistration(name);dialog.querySelector('.dialog-error').hidden=true;dismissNotice();status.textContent=`${type}.${name} を反映しました。シーンの保存で確定します。`;
   });
   dialog.addEventListener('keydown',event=>{if(!event.isComposing&&(event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='s'){event.preventDefault();event.stopPropagation();if(!get('scene-audio-apply').disabled)get('scene-audio-apply').click();}});
@@ -3668,7 +3452,7 @@ const SceneStudio=(()=>{
       <div class="scene-pane-bar scene-layer-bar"><strong>配置要素</strong><select id="scene-new-group">${groups.map(g=>`<option value="${esc(g)}">${esc(LABELS[g])}</option>`).join('')}</select>${button('追加','scene-add','secondary mini')}<input id="scene-search" placeholder="名前で絞り込む" value="${esc(searchText)}" aria-label="要素名検索"></div>
       <div class="scene-pane-bar scene-selection-bar"><span id="scene-selection-count" aria-live="polite"></span><button id="scene-select-listed" class="btn ghost mini" type="button">全要素を選択</button><button id="scene-clear-selection" class="btn ghost mini" type="button">選択解除</button><button id="scene-rename-selected" class="btn secondary mini" type="button">名前変更</button><button id="scene-copy-names" class="btn ghost mini" type="button">名前をコピー</button><button id="scene-bulk-delete" class="btn danger mini" type="button">選択を削除</button></div><div id="scene-layers" class="scene-layers"></div></div>
      <div class="scene-work-right"><div class="scene-pane-bar"><strong>プレビュー</strong><button class="btn ghost mini" id="scene-preview-apply" title="現在のプレビュー表示状態を編集画面の表示フィルターに反映します">表示状態を編集側へ反映</button><span class="scene-render-status" id="scene-render-status" role="status" aria-live="polite"></span><button class="btn ghost mini" id="scene-preview-animation-toggle" type="button">アニメ停止</button><label><input id="scene-preview-interact" type="checkbox" checked> ボタン操作</label></div>
-       <div class="scene-preview-audio"><label for="scene-preview-bgm">BGM</label><select id="scene-preview-bgm" aria-label="試聴するBGM"></select><button class="btn mini secondary" id="scene-bgm-play" type="button">再生</button><button class="btn mini ghost" id="scene-bgm-stop" type="button">停止</button><span id="scene-bgm-status" class="muted" role="status"></span><label for="scene-bgm-volume">BGM音量 <output id="scene-bgm-volume-value">${Math.round(audioVolume.bgm*100)}%</output></label><input id="scene-bgm-volume" type="range" min="0" max="100" value="${Math.round(audioVolume.bgm*100)}"><label for="scene-se-volume">SE音量 <output id="scene-se-volume-value">${Math.round(audioVolume.se*100)}%</output></label><input id="scene-se-volume" type="range" min="0" max="100" value="${Math.round(audioVolume.se*100)}"></div>
+       <div class="scene-preview-audio"><label for="scene-preview-bgm">BGM</label><select id="scene-preview-bgm" aria-label="試聴するBGM"></select><button class="btn mini secondary" id="scene-bgm-play" type="button">再生</button><button class="btn mini ghost" id="scene-bgm-stop" type="button">停止</button><span id="scene-bgm-status" class="muted" role="status"></span><label for="scene-bgm-volume">BGM音量 <output id="scene-bgm-volume-value">${Math.round(audio.volume("bgm")*100)}%</output></label><input id="scene-bgm-volume" type="range" min="0" max="100" value="${Math.round(audio.volume("bgm")*100)}"><label for="scene-se-volume">SE音量 <output id="scene-se-volume-value">${Math.round(audio.volume("se")*100)}%</output></label><input id="scene-se-volume" type="range" min="0" max="100" value="${Math.round(audio.volume("se")*100)}"></div>
        <div class="scene-pane-bar"><label for="scene-preview-condition">試験用の遷移条件</label><input id="scene-preview-condition" type="text" maxlength="128" autocomplete="off" spellcheck="false"><button id="scene-preview-back" class="btn ghost mini" type="button" ${previewDocument?'':'disabled'}>編集中のシーンに戻る</button></div>
        <div class="scene-canvas-wrap scene-preview-wrap"><canvas width="${W}" height="${H}" id="scene-preview" aria-label="シーンプレビュー" tabindex="0"></canvas></div>
        <div class="scene-pane-bar"><strong>選択要素の設定</strong></div><div id="scene-inspector" class="scene-inspector"></div>
@@ -3790,16 +3574,13 @@ const SceneStudio=(()=>{
   host.querySelector('[data-action=scene-scroll]').onclick=()=>attempt(editScrollGroups);
   host.querySelector('[data-action=scene-audio]').onclick=()=>attempt(editSceneAudio);
   host.querySelector('[data-action=scene-background-action]').onclick=()=>attempt(editBackgroundAction);
-  el('preview-bgm').onchange=event=>{previewBgmName=event.target.value;updateAudioControls();};
-  el('bgm-play').onclick=()=>playSelectedPreviewBgm();
-  el('bgm-stop').onclick=()=>stopSceneAudio('bgm');
-  for(const kind of ['bgm','se'])el(kind+'-volume').oninput=event=>{updateAudioVolume(kind,Number(event.target.value));el(kind+'-volume-value').textContent=event.target.value+'%';};
+  audio.bindControls();
   updateAudioControls();updateToolbar();drawLayers();drawInspector();drawSoon();if(previewAnimationTimer===null)beginSceneAnimation();
   el('layers').scrollTop=layerTop;el('inspector').scrollTop=inspectorTop;el('zoom-label').textContent=Math.round(zoom*100)+'%';
   if(restoreCanvas||restoreLayer){const row=restoreLayer?[...el('layers').querySelectorAll('[data-pick]')].find(b=>b.dataset.pick===selected):null;(row||el('edit')).focus({preventScroll:true});}
   const finding=state.doc.findings||[];const significant=finding.filter(x=>x.severity==='error');
   if(significant.length)el('message').textContent='検証エラー: '+significant.slice(0,2).map(x=>x.message).join(' / ');
  }
- function reset(){previewDocument=null;previewLayers=[];previewFindings=[];ScenePreviewRuntime.current?.preview_route_cancel();textEditorView=null;for(const job of textRasterQueue){job.status='cancelled';job.complete(job);}textRasterQueue=[];textRasterCache.clear();cancelScrollDrag();scrollMoveEnabled=false;endNudge();layerSelectionAnchor=null;selectionInitialized=false;renderedDoc=null;previewBgmName='';searchText='';closeSceneContextMenu();audioCache.clear();allowHcaDecoder=false;stopSceneAnimation();stopSceneAudio();animationInfo.clear();animationSheets.clear();lastAnimationImage.clear();previewAnimationPlaying=true;snapGuides=[];if(animationTimer){clearInterval(animationTimer);animationTimer=null;}animationFrame=0;groupVisibility.clear();groupOffsets.clear();expandedScrollGroups.clear();editorPreviewSync=false;visible.clear();toggleStates.clear();togglePreviewConfig.clear();clearPreviewPress();selected='';selectedKeys.clear();marquee=null;drag=null;panDrag=null;assetClipboard=null;pasteCount=0;layerDragKey=null;pausedAnimations.clear();animationEpoch.clear();zoom=1;pan={x:0,y:0};version++;imageCache.clear();}
+ function reset(){previewDocument=null;previewLayers=[];previewFindings=[];ScenePreviewRuntime.current?.preview_route_cancel();textEditorView=null;for(const job of textRasterQueue){job.status='cancelled';job.complete(job);}textRasterQueue=[];textRasterCache.clear();cancelScrollDrag();scrollMoveEnabled=false;endNudge();layerSelectionAnchor=null;selectionInitialized=false;renderedDoc=null;audio.selectBgm('');searchText='';closeSceneContextMenu();audio.setHcaPermission(false);stopSceneAnimation();stopSceneAudio();animationInfo.clear();animationSheets.clear();lastAnimationImage.clear();previewAnimationPlaying=true;snapGuides=[];if(animationTimer){clearInterval(animationTimer);animationTimer=null;}animationFrame=0;groupVisibility.clear();groupOffsets.clear();expandedScrollGroups.clear();editorPreviewSync=false;visible.clear();toggleStates.clear();togglePreviewConfig.clear();clearPreviewPress();selected='';selectedKeys.clear();marquee=null;drag=null;panDrag=null;assetClipboard=null;pasteCount=0;layerDragKey=null;pausedAnimations.clear();animationEpoch.clear();zoom=1;pan={x:0,y:0};version++;imageCache.clear();}
  return {render,reset,readEntries,keyboard,scrollLimits,updateDraftStatus,updateToolbar,validSceneName,refreshFindings:()=>drawSoon(),selection:()=>[...selectedKeys],previewOrder:()=>previewSnapshot().entries.map(e=>e.ref),previewState:()=>({toggles:Object.fromEntries(toggleStates),visible:previewSnapshot().entries.map(e=>e.ref),visibleGroups:[...previewSnapshot().visibleGroups],scroll:Object.fromEntries([...groupOffsets].map(([k,v])=>[k,{...v}])),playing:previewAnimationPlaying,animationFrame,pausedAnimations:[...pausedAnimations]})};
 })();
