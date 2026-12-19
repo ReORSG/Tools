@@ -32,7 +32,7 @@ def build_html(web_root: Path = WEB_ROOT) -> str:
         'quest/enemies.js',
         'motion/editor.js',
         'scene/editor.js',
-        'assets/atlas_viewer.js',
+        'viewer/atlas_viewer.js',
         'motion/stage.js',
         'masters/character.js',
         'masters/additional.js',

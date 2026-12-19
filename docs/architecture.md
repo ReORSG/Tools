@@ -46,7 +46,7 @@ cargo run --locked --manifest-path desktop/Cargo.toml
 - `server/asset_dictionary.py`：拡張子別辞書生成とファイル保護。
 - `server/quest_routes.py` / `web/quest/routes.js`：Quest遷移辞書の編集・分類候補・実Scene/Quest参照検証。`/api/quest-routes/open`（読込）、`import`（JSON/CSV/TSV解析）、`validate`、`save`（明示確認・固定パス・SHA-256）。`server/public_data.py` のQuest出力に連携し、`server/quest_index.py` で参照保護の再採番禁止を行います。
 - `web/scene/editor.js`：素材・UV編集は新規配置と同じフォルダーUIと`/api/scene/folder`を利用し、現在のディレクトリだけを列挙します。設定中の素材・UVは状態／部品ごとのdraftで管理し、閲覧先や検索条件と分離します。
-- `web/scene/editor.js`、`web/motion/stage.js`、`web/assets/atlas_viewer.js`、`web/app.js`：各エディタの表示・操作。
+- `web/scene/editor.js`、`web/motion/stage.js`、`web/viewer/atlas_viewer.js`、`web/app.js`：各エディタの表示・操作。
 - `server/extra_masters.py`、`server/master_paths.py`、`web/masters/additional.js`：Skill・Ability・Tactics・Offline ItemのCSV編集共通処理。Offline Itemは固定パスで、効果辞書に依存しません。
 - `web/formation/studio.html`：提供されたHTMLエディタの共通UIへの埋め込み。
 
