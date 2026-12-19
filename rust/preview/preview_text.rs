@@ -25,15 +25,15 @@ pub extern "C" fn preview_text_raster_key() -> usize {
         let Ok(value) = serde_json::from_slice::<Value>(bytes) else {
             return 0;
         };
-        if !super::text_label::has_label_fields(&value) {
+        if !crate::text_label::has_label_fields(&value) {
             return 0;
         }
-        let Ok(label) = super::text_label::label(&value) else {
+        let Ok(label) = crate::text_label::label(&value) else {
             return 0;
         };
         RASTER_KEY.with_borrow_mut(|key| {
             key.clear();
-            let fields = super::text_label::raster_key_fields(label);
+            let fields = crate::text_label::raster_key_fields(label);
             serde_json::to_writer(&mut *key, &fields).map_or(0, |()| key.len())
         })
     })
@@ -50,7 +50,7 @@ pub extern "C" fn preview_text_validate() -> u32 {
         let Ok(value) = serde_json::from_slice::<Value>(bytes) else {
             return 1;
         };
-        super::text_label::validation_code(&value)
+        crate::text_label::validation_code(&value)
     })
 }
 

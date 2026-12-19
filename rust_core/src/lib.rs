@@ -1,23 +1,10 @@
 //! Offline authoring logic. No SceneLogic, filesystem or GUI dependencies.
 #![forbid(unsafe_code)]
-pub mod character;
-pub mod csv;
 pub mod dispatch;
-pub mod editor_camera;
-pub mod editor_snap;
-pub mod editor_transform;
-pub mod effect_dictionary;
 pub mod formation;
 pub mod gacha;
-pub mod json;
-mod master_codes;
-pub mod masters;
-pub mod motion;
-pub mod quest;
-pub mod quest_index;
-pub mod quest_random;
+use master_data::master_codes;
 pub mod resource;
-pub mod tactics;
 
 pub type Result<T> = std::result::Result<T, String>;
 
@@ -41,11 +28,19 @@ pub(crate) fn canonical(s: &str, min: u64, max: u64) -> Result<u64> {
     }
     unsigned(s, min, max)
 }
-pub mod decimal;
-pub mod description;
-pub mod drafts;
-pub mod motion_edit;
 pub mod public_data;
-pub mod quest_presets;
-pub mod quest_routes;
-pub mod tool_catalog;
+
+mod editor;
+pub use editor::{drafts, editor_camera, editor_snap, editor_transform, tool_catalog};
+
+mod master_data;
+pub use master_data::{character, description, effect_dictionary, masters, tactics};
+
+mod quests;
+pub use quests::{quest, quest_index, quest_presets, quest_random, quest_routes};
+
+mod animation;
+pub use animation::{motion, motion_edit};
+
+mod formats;
+pub use formats::{csv, decimal, json};

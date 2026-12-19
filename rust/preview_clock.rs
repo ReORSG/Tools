@@ -1,20 +1,19 @@
 #[cfg(target_arch = "wasm32")]
-#[path = "../rust_core/src/editor_camera.rs"]
+mod preview;
+#[cfg(target_arch = "wasm32")]
+use preview::*;
+#[cfg(target_arch = "wasm32")]
+#[path = "../rust_core/src/editor/editor_camera.rs"]
 mod editor_camera;
 #[cfg(target_arch = "wasm32")]
-#[path = "../rust_core/src/editor_snap.rs"]
+#[path = "../rust_core/src/editor/editor_snap.rs"]
 mod editor_snap;
 #[cfg(target_arch = "wasm32")]
-#[path = "../rust_core/src/editor_transform.rs"]
+#[path = "../rust_core/src/editor/editor_transform.rs"]
 mod editor_transform;
-#[cfg(target_arch = "wasm32")]
-mod preview_audio;
 
 #[cfg(target_arch = "wasm32")]
 mod animation_sheet;
-
-#[cfg(target_arch = "wasm32")]
-mod preview_button_edit;
 
 #[cfg(target_arch = "wasm32")]
 mod audio_policy;
@@ -23,47 +22,10 @@ mod audio_policy;
 mod isometric;
 
 #[cfg(target_arch = "wasm32")]
-mod preview_geometry;
-
-#[cfg(target_arch = "wasm32")]
-mod preview_transform;
-
-#[cfg(target_arch = "wasm32")]
-mod preview_isometric;
-
-#[cfg(target_arch = "wasm32")]
-mod preview_input;
-
-#[cfg(target_arch = "wasm32")]
-mod preview_layout;
-
-#[cfg(target_arch = "wasm32")]
-mod preview_scroll;
-
-#[cfg(target_arch = "wasm32")]
-mod preview_snap;
-#[cfg(target_arch = "wasm32")]
 mod scroll_policy;
 
 #[cfg(target_arch = "wasm32")]
-mod preview_toggle;
-
-#[cfg(target_arch = "wasm32")]
-mod preview_transition;
-#[cfg(target_arch = "wasm32")]
-mod preview_uv;
-#[cfg(target_arch = "wasm32")]
-mod preview_window;
-
-#[cfg(target_arch = "wasm32")]
 mod window_raster;
-
-#[cfg(target_arch = "wasm32")]
-mod preview_visibility;
-
-#[cfg(target_arch = "wasm32")]
-#[path = "preview_text.rs"]
-mod preview_text;
 
 #[cfg(target_arch = "wasm32")]
 mod text_label;

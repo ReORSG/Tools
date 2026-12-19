@@ -26,7 +26,7 @@ pub extern "C" fn preview_bgm_select() -> i32 {
             return -2;
         };
         let names: Vec<_> = names.iter().map(String::as_str).collect();
-        match super::audio_policy::selection_index(&names, requested.as_deref()) {
+        match crate::audio_policy::selection_index(&names, requested.as_deref()) {
             Ok(Some(index)) => i32::try_from(index).unwrap_or(-2),
             Ok(None) => -1,
             Err(_) => -2,
@@ -52,7 +52,7 @@ pub extern "C" fn prepare_preview_bgm(reset_playing: u32) -> u32 {
         let Ok(hash) = std::str::from_utf8(bytes) else {
             return 0;
         };
-        let Some(content_id) = super::audio_policy::bgm_content_id(hash) else {
+        let Some(content_id) = crate::audio_policy::bgm_content_id(hash) else {
             return 0;
         };
         MUSIC.with_borrow_mut(|(audio, pending)| {

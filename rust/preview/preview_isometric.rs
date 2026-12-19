@@ -1,6 +1,6 @@
 #[path = "editor_nudge.rs"]
 mod editor_nudge;
-use super::isometric::project_coordinates;
+use crate::isometric::project_coordinates;
 use scene_logic::isometric::DEFAULT_TILE;
 use serde_json::{Value, json};
 use std::cell::{Cell, RefCell};
