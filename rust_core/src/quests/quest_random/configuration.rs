@@ -1,0 +1,329 @@
+use crate::{Result, MAX_SAFE_COUNT};
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, BTreeSet};
+
+const MAX_WAVES: u64 = 10;
+
+const MAX_BATCH: u64 = 100;
+
+const MAX_DROP_RULES: usize = 32;
+
+const MAX_DROP_SLOTS: u64 = MAX_WAVES * 9 * MAX_DROP_RULES as u64;
+
+pub(super) const STAT_FIELDS: [&str; 7] = [
+    "hp", "attack", "defense", "speed", "gold", "skill1", "skill2",
+];
+
+#[derive(Clone, Debug)]
+pub struct DropRule {
+    pub(super) item: u32,
+    pub(super) rate: (u64, u64),
+    pub(super) count: (u64, u64),
+}
+
+#[derive(Clone, Debug)]
+pub struct Config {
+    pub(super) waves: u64,
+    pub(super) quests: u64,
+    pub(super) mode: String,
+    pub(super) count: (u64, u64),
+    pub(super) seed: u32,
+    pub(super) slots: Vec<u32>,
+    pub(super) attributes: Vec<u32>,
+    pub(super) ranges: BTreeMap<String, (u64, u64)>,
+    pub(super) skill_pools: [Vec<u32>; 2],
+    pub(super) enemies: Vec<u32>,
+    pub(super) drop_rules: Vec<DropRule>,
+    pub(super) drop_count: (u64, u64),
+    pub(super) clear_rewards: Value,
+    pub(super) objecttype: u32,
+    pub(super) animationeffect: i32,
+    pub(super) bosstype: u32,
+}
+
+fn n(v: &Value, min: u64, max: u64) -> Result<u64> {
+    v.as_u64()
+        .filter(|n| (min..=max).contains(n))
+        .ok_or_else(|| format!("整数範囲不正: {min}～{max}"))
+}
+
+fn range(v: &Value, min: u64, max: u64) -> Result<(u64, u64)> {
+    let a = v
+        .as_array()
+        .filter(|a| a.len() == 2)
+        .ok_or("範囲は2整数です")?;
+    let lo = n(&a[0], min, max)?;
+    Ok((lo, n(&a[1], lo, max)?))
+}
+
+fn selection(v: &Value, min: u64, max: u64, limit: usize) -> Result<Vec<u32>> {
+    let a = v
+        .as_array()
+        .filter(|a| a.len() <= limit)
+        .ok_or("選択配列不正")?;
+    let mut set = BTreeSet::new();
+    for val in a {
+        if !set.insert(n(val, min, max)? as u32) {
+            return Err("選択IDの重複".into());
+        }
+    }
+    Ok(set.into_iter().collect())
+}
+
+fn ticks(v: &Value) -> Result<u64> {
+    let d = crate::decimal::Decimal::from_value(v)?;
+    if !d.clone().shift(-2)?.at_most_one() {
+        return Err("Drop重み範囲不正".into());
+    }
+    d.shift(2)?
+        .plain()?
+        .parse::<u64>()
+        .map_err(|_| "Drop重みは0.01%単位です".into())
+}
+
+/// Metadata lists are authoritative; all runtime Scene/asset scanning stays outside.
+pub fn prepare(
+    raw: &Value,
+    enemy_ids: &BTreeSet<u32>,
+    skill_ids: &BTreeSet<u32>,
+    item_ids: &BTreeSet<u32>,
+) -> Result<Config> {
+    prepare_inner(raw, enemy_ids, skill_ids, item_ids, true, false)
+}
+
+pub fn validate_conditions(raw: &Value, legacy: bool) -> Result<()> {
+    prepare_inner(
+        raw,
+        &BTreeSet::new(),
+        &BTreeSet::new(),
+        &BTreeSet::new(),
+        false,
+        legacy,
+    )
+    .map(|_| ())
+}
+
+fn prepare_inner(
+    raw: &Value,
+    enemy_ids: &BTreeSet<u32>,
+    skill_ids: &BTreeSet<u32>,
+    item_ids: &BTreeSet<u32>,
+    verify: bool,
+    legacy: bool,
+) -> Result<Config> {
+    let o = raw.as_object().ok_or("生成条件不正")?;
+    if enemy_ids.len() > 20_000 {
+        return Err("Enemy素材件数上限超過".into());
+    }
+    let allowed = [
+        "wave_count",
+        "quest_count",
+        "mode",
+        "min_count",
+        "max_count",
+        "enemy_ids",
+        "ranges",
+        "attributes",
+        "seed",
+        "slots",
+        "drop_rules",
+        "drop_count",
+        "item_master_path",
+        "objecttype",
+        "animationeffect",
+        "bosstype",
+        "clear_rewards",
+    ];
+    if o.keys().any(|k| !allowed.contains(&k.as_str())) {
+        return Err("生成条件に未対応項目があります".into());
+    }
+    let waves = n(&raw["wave_count"], 1, MAX_WAVES)?;
+    let quests = n(&raw["quest_count"], 1, MAX_BATCH)?;
+    let mode = raw["mode"]
+        .as_str()
+        .filter(|m| ["fixed", "auto"].contains(m))
+        .ok_or("配置方式不正")?
+        .to_owned();
+    let lo = n(&raw["min_count"], 1, 9)?;
+    let count = (lo, n(&raw["max_count"], lo, 9)?);
+    let seed = n(&raw["seed"], 0, u32::MAX as u64)? as u32;
+    let slots = if let Some(v) = raw.get("slots") {
+        selection(v, 1, 9, 9)?
+    } else {
+        (1..=9).collect()
+    };
+    if slots.is_empty() || (mode == "fixed" && count.1 > slots.len() as u64) {
+        return Err("配置マス数不正".into());
+    }
+    let attributes = selection(&raw["attributes"], 0, 3, 4)?;
+    if attributes.is_empty() {
+        return Err("属性が必要".into());
+    }
+    let rs = raw["ranges"]
+        .as_object()
+        .filter(|r| r.len() == STAT_FIELDS.len())
+        .ok_or("ステータス範囲不正")?;
+    let mut ranges = BTreeMap::new();
+    for field in STAT_FIELDS {
+        ranges.insert(
+            field.to_owned(),
+            range(
+                rs.get(field).ok_or("ステータス範囲不足")?,
+                0,
+                if field == "speed" {
+                    32
+                } else {
+                    u32::MAX as u64
+                },
+            )?,
+        );
+    }
+    let mut skills = skill_ids.clone();
+    skills.insert(0);
+    let mut skill_pools: [Vec<u32>; 2] = ["skill1", "skill2"].map(|k| {
+        skills
+            .iter()
+            .copied()
+            .filter(|x| {
+                let (a, b) = ranges[k];
+                (a..=b).contains(&(*x as u64))
+            })
+            .collect()
+    });
+    if verify && (skill_pools[0].is_empty() || skill_pools[1].is_empty()) {
+        return Err("Skill ID候補なし".into());
+    }
+    if skill_pools[1].len() == 1 && skill_pools[1][0] != 0 {
+        let second = skill_pools[1][0];
+        skill_pools[0].retain(|x| *x != second);
+    }
+    if verify && skill_pools[0].is_empty() {
+        return Err("有効なSkill組み合わせがありません".into());
+    }
+    let (a, b) = (ranges["skill1"], ranges["skill2"]);
+    if !legacy && a.0 == a.1 && a == b && a.0 != 0 {
+        return Err("有効なSkill組み合わせがありません".into());
+    }
+    let enemies: Vec<u32> = if raw["enemy_ids"].is_null() {
+        enemy_ids.iter().copied().collect()
+    } else {
+        let e = selection(&raw["enemy_ids"], 0, u32::MAX as u64, 20_000)?;
+        if e.is_empty() {
+            enemy_ids.iter().copied().collect()
+        } else {
+            e
+        }
+    };
+    if verify && (enemies.is_empty() || enemies.iter().any(|e| !enemy_ids.contains(e))) {
+        return Err("Enemy素材参照不正".into());
+    }
+    let objecttype = if !verify && raw["objecttype"].is_null() {
+        0
+    } else {
+        n(&raw["objecttype"], 0, 2).map_err(|error| format!("objecttype: {error}"))? as u32
+    };
+    let animationeffect = if let Some(v) = raw.get("animationeffect") {
+        v.as_i64()
+            .and_then(|i| i32::try_from(i).ok())
+            .ok_or("animationeffect不正")?
+    } else {
+        0
+    };
+    let bosstype = if let Some(v) = raw.get("bosstype") {
+        n(v, 0, 3)? as u32
+    } else {
+        0
+    };
+    if verify && bosstype > 0 && count.1 > 1 {
+        return Err("Boss count must be at most one per Wave".into());
+    }
+    if verify && objecttype != 0 && count.1 > 1 {
+        return Err("宝箱は最大1体です".into());
+    }
+    let empty = vec![];
+    let rules = raw
+        .get("drop_rules")
+        .map(|v| v.as_array().ok_or("Drop設定不正"))
+        .transpose()?
+        .unwrap_or(&empty);
+    if rules.len() > MAX_DROP_RULES {
+        return Err("Drop候補数上限超過".into());
+    }
+    let drop_count = if let Some(v) = raw.get("drop_count") {
+        range(v, 0, MAX_DROP_SLOTS)?
+    } else {
+        (0, 0)
+    };
+    if rules.is_empty() && drop_count.1 > 0 {
+        return Err("Drop候補が必要".into());
+    }
+    let mut seen = BTreeSet::new();
+    let mut drop_rules = vec![];
+    for rule in rules {
+        if rule.as_object().is_none_or(|o| o.len() != 3) {
+            return Err("Drop候補形式不正".into());
+        }
+        let item = n(
+            &rule["item_id"],
+            if legacy && !verify { 0 } else { 1 },
+            u32::MAX as u64,
+        )? as u32;
+        if !seen.insert(item) || (verify && !item_ids.contains(&item)) {
+            return Err("アイテムCSVに存在しないItem IDまたは重複".into());
+        }
+        let a = rule["probability_percent"]
+            .as_array()
+            .filter(|a| a.len() == 2)
+            .ok_or("重み範囲不正")?;
+        let rate = (ticks(&a[0])?, ticks(&a[1])?);
+        if rate.0 > rate.1 {
+            return Err("重み範囲不正".into());
+        }
+        drop_rules.push(DropRule {
+            item,
+            rate,
+            count: range(&rule["count"], 1, MAX_SAFE_COUNT)?,
+        });
+    }
+    if verify && bosstype > 0 && !drop_rules.iter().any(|r| r.rate.1 > 0) {
+        return Err("ボスには正のDrop候補が必要".into());
+    }
+    let clear_rewards = raw
+        .get("clear_rewards")
+        .cloned()
+        .unwrap_or_else(|| json!([]));
+    for row in clear_rewards.as_array().ok_or("clear_rewards形式不正")? {
+        let item = n(&row["item_id"], 1, u32::MAX as u64)? as u32;
+        if row.as_object().is_none_or(|o| o.len() != 2) || (verify && !item_ids.contains(&item)) {
+            return Err("初回報酬のItemID不正".into());
+        }
+        n(&row["count"], 1, MAX_SAFE_COUNT)?;
+    }
+    if let Some(path) = raw.get("item_master_path").filter(|x| !x.is_null()) {
+        let path = path.as_str().ok_or("アイテムCSVのパス不正")?;
+        if !path.is_empty()
+            && path != crate::tool_catalog::OFFLINE_ITEM_PATH
+            && (!legacy || verify || !crate::tool_catalog::relative_path(path))
+        {
+            return Err("アイテムCSVは正規パスを指定してください".into());
+        }
+    }
+    Ok(Config {
+        waves,
+        quests,
+        mode,
+        count,
+        seed,
+        slots,
+        attributes,
+        ranges,
+        skill_pools,
+        enemies,
+        drop_rules,
+        drop_count,
+        clear_rewards,
+        objecttype,
+        animationeffect,
+        bosstype,
+    })
+}
