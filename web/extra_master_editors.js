@@ -291,7 +291,7 @@ const MasterCsvStudio = (() => {
   };
   $('[data-action=master-csv-add]').onclick=()=>{
    const existing=new Set(rows.map(r=>isOfflineItem()?r[0].replace(/^0+/ ,''):r[0]));let id=1;while(existing.has(String(id)))id++;
-   const zeroLevelColumns = kind==='skill'?[5,6,7]:kind==='ability'?[5]:kind==='tactics'?[3,6,8,9]:[];
+   const zeroLevelColumns = kind==='skill'?[5,6,7,8]:kind==='ability'?[5]:kind==='tactics'?[3,6,8,9,10]:[];
    const record=fieldKeys().map((_,i)=>i===0?String(id):zeroLevelColumns.includes(i)?'0':'');
    if(isOfflineItem()&&schema.fixed_names?.[id])record[1]=schema.fixed_names[id];
    rows.push(record);selected=rows.length-1;search='';$('#master-csv-search').value='';page=Math.floor(selected/MASTER_LIST_PAGE_SIZE);markDirty();renderList();renderDetail();revealMasterListRow($('#master-csv-list'),$('[data-master-index="'+selected+'"]'));

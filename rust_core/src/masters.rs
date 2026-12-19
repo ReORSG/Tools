@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 pub const MAX_ROWS: usize = 20_000;
 pub const MAX_BYTES: usize = 8 * 1024 * 1024;
-pub const SKILL_COLUMNS: [&str; 8] = [
+pub const SKILL_COLUMNS: [&str; 9] = [
     "ID",
     "Name",
     "Description",
@@ -14,6 +14,7 @@ pub const SKILL_COLUMNS: [&str; 8] = [
     "MainEffectLevel",
     "SubEffectLevel",
     "ProbabilityLevel",
+    "IconID",
 ];
 pub const ABILITY_COLUMNS: [&str; 7] = [
     "ID",
@@ -24,7 +25,7 @@ pub const ABILITY_COLUMNS: [&str; 7] = [
     "EffectLevel",
     "Attribute",
 ];
-pub const TACTICS_COLUMNS: [&str; 10] = [
+pub const TACTICS_COLUMNS: [&str; 11] = [
     "ID",
     "Name",
     "Description",
@@ -35,6 +36,7 @@ pub const TACTICS_COLUMNS: [&str; 10] = [
     "Effect",
     "EffectLevel",
     "Talent",
+    "IconID",
 ];
 pub const ITEM_COLUMNS: [&str; 3] = ["ID", "Name", "IconFileName"];
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -198,6 +200,7 @@ pub fn validate_rows(kind: Kind, rows: &[Vec<String>], ext: &Extensions) -> Resu
                     unsigned(&row[5], 0, if main == "FRIEND_ONE_REVIVE" { 4 } else { 8 })?;
                 let sub_level = unsigned(&row[6], 0, 8)?;
                 let probability = unsigned(&row[7], 0, 5)?;
+                unsigned(&row[8], 0, u32::MAX as u64)?;
                 if SKILL_MAIN_EFFECTS.contains(&main)
                     && !SKILL_MAIN_NO_STRENGTH.contains(&main)
                     && !SKILL_STATUS_MAIN.contains(&main)

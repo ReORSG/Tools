@@ -44,11 +44,12 @@ pub fn validate_row(
     extra_targets: &BTreeSet<String>,
     extra_effects: &BTreeMap<String, EffectKind>,
 ) -> Result<Vec<String>> {
-    if row.len() != 10 {
-        return Err("Tactics CSVは10列必要です".into());
+    if row.len() != 11 {
+        return Err("Tactics CSVは11列必要です".into());
     }
     let mut warnings = vec![];
     unsigned(&row[3], 0, 100)?;
+    unsigned(&row[10], 0, u32::MAX as u64)?;
     validate_limit(&row[5], &row[6])?;
     if !["0", "1"].contains(&row[9].as_str()) {
         return Err("Talentは0または1です".into());

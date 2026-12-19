@@ -15,11 +15,11 @@ from . import tools_core
 from .master_paths import MASTER_ROOT, LEGACY_ROOT, default_master_path, writable_master_path, OFFLINE_ITEM_KIND, OFFLINE_ITEM_PATH
 
 SKILL_COLUMNS = ('ID', 'Name', 'Description', 'MainEffect', 'SubEffect',
-                 'MainEffectLevel', 'SubEffectLevel', 'ProbabilityLevel')
+                 'MainEffectLevel', 'SubEffectLevel', 'ProbabilityLevel', 'IconID')
 ABILITY_COLUMNS = ('ID', 'Name', 'Description', 'Effect', 'Condition',
                    'EffectLevel', 'Attribute')
 TACTICS_COLUMNS = ('ID', 'Name', 'Description', 'TP', 'Target', 'LimitType',
-                   'Limit', 'Effect', 'EffectLevel', 'Talent')
+                   'Limit', 'Effect', 'EffectLevel', 'Talent', 'IconID')
 OFFLINE_ITEM_COLUMNS = ('ID', 'Name', 'IconFileName')
 COLUMNS = {'skill': SKILL_COLUMNS, 'ability': ABILITY_COLUMNS, 'tactics': TACTICS_COLUMNS,
            OFFLINE_ITEM_KIND: OFFLINE_ITEM_COLUMNS}

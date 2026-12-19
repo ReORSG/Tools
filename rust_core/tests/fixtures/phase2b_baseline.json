@@ -11,7 +11,8 @@
         "",
         "",
         "",
-        ""
+        "",
+        "42"
       ],
       "schema": {
         "kind": "skill",
@@ -23,7 +24,8 @@
           "SubEffect",
           "MainEffectLevel",
           "SubEffectLevel",
-          "ProbabilityLevel"
+          "ProbabilityLevel",
+          "IconID"
         ],
         "default_path": "out/data/skill/skill_master.csv",
         "choices": {
@@ -166,7 +168,8 @@
           "",
           "0",
           "0",
-          "0"
+          "0",
+          "42"
         ],
         "changes": [
           5,
@@ -192,7 +195,8 @@
         "",
         "",
         "",
-        ""
+        "",
+        "42"
       ],
       "schema": {
         "kind": "skill",
@@ -204,7 +208,8 @@
           "SubEffect",
           "MainEffectLevel",
           "SubEffectLevel",
-          "ProbabilityLevel"
+          "ProbabilityLevel",
+          "IconID"
         ],
         "default_path": "out/data/skill/skill_master.csv",
         "choices": {
@@ -347,7 +352,8 @@
           "",
           "0",
           "0",
-          "0"
+          "0",
+          "42"
         ],
         "changes": [
           5,
@@ -373,7 +379,8 @@
         "",
         "",
         "",
-        ""
+        "",
+        "42"
       ],
       "schema": {
         "kind": "skill",
@@ -385,7 +392,8 @@
           "SubEffect",
           "MainEffectLevel",
           "SubEffectLevel",
-          "ProbabilityLevel"
+          "ProbabilityLevel",
+          "IconID"
         ],
         "default_path": "out/data/skill/skill_master.csv",
         "choices": {
@@ -528,7 +536,8 @@
           "",
           "3",
           "0",
-          "0"
+          "0",
+          "42"
         ],
         "changes": [
           3,
@@ -552,7 +561,8 @@
         "",
         "",
         "",
-        ""
+        "",
+        "42"
       ],
       "schema": {
         "kind": "skill",
@@ -564,7 +574,8 @@
           "SubEffect",
           "MainEffectLevel",
           "SubEffectLevel",
-          "ProbabilityLevel"
+          "ProbabilityLevel",
+          "IconID"
         ],
         "default_path": "out/data/skill/skill_master.csv",
         "choices": {
@@ -707,7 +718,8 @@
           "",
           "1",
           "0",
-          "0"
+          "0",
+          "42"
         ],
         "changes": [
           3,
@@ -731,7 +743,8 @@
         "",
         "",
         "",
-        ""
+        "",
+        "42"
       ],
       "schema": {
         "kind": "skill",
@@ -743,7 +756,8 @@
           "SubEffect",
           "MainEffectLevel",
           "SubEffectLevel",
-          "ProbabilityLevel"
+          "ProbabilityLevel",
+          "IconID"
         ],
         "default_path": "out/data/skill/skill_master.csv",
         "choices": {
@@ -886,7 +900,8 @@
           "",
           "5",
           "0",
-          "0"
+          "0",
+          "42"
         ],
         "changes": [
           3,
@@ -910,7 +925,8 @@
         "",
         "",
         "",
-        ""
+        "",
+        "42"
       ],
       "schema": {
         "kind": "skill",
@@ -922,7 +938,8 @@
           "SubEffect",
           "MainEffectLevel",
           "SubEffectLevel",
-          "ProbabilityLevel"
+          "ProbabilityLevel",
+          "IconID"
         ],
         "default_path": "out/data/skill/skill_master.csv",
         "choices": {
@@ -1065,7 +1082,8 @@
           "",
           "0",
           "0",
-          "1"
+          "1",
+          "42"
         ],
         "changes": [
           3,
@@ -1089,7 +1107,8 @@
         "",
         "",
         "",
-        ""
+        "",
+        "42"
       ],
       "schema": {
         "kind": "skill",
@@ -1101,7 +1120,8 @@
           "SubEffect",
           "MainEffectLevel",
           "SubEffectLevel",
-          "ProbabilityLevel"
+          "ProbabilityLevel",
+          "IconID"
         ],
         "default_path": "out/data/skill/skill_master.csv",
         "choices": {
@@ -1244,7 +1264,8 @@
           "",
           "4",
           "0",
-          "0"
+          "0",
+          "42"
         ],
         "changes": [
           3,
@@ -1268,7 +1289,8 @@
         "",
         "",
         "",
-        ""
+        "",
+        "42"
       ],
       "schema": {
         "kind": "skill",
@@ -1280,7 +1302,8 @@
           "SubEffect",
           "MainEffectLevel",
           "SubEffectLevel",
-          "ProbabilityLevel"
+          "ProbabilityLevel",
+          "IconID"
         ],
         "default_path": "out/data/skill/skill_master.csv",
         "choices": {
@@ -1423,7 +1446,8 @@
           "",
           "0",
           "0",
-          "0"
+          "0",
+          "42"
         ],
         "changes": [
           3,
@@ -1447,7 +1471,8 @@
         "",
         "",
         "",
-        ""
+        "",
+        "42"
       ],
       "schema": {
         "kind": "skill",
@@ -1459,7 +1484,8 @@
           "SubEffect",
           "MainEffectLevel",
           "SubEffectLevel",
-          "ProbabilityLevel"
+          "ProbabilityLevel",
+          "IconID"
         ],
         "default_path": "out/data/skill/skill_master.csv",
         "choices": {
@@ -1602,7 +1628,8 @@
           "DAMAGE_X2",
           "3",
           "0",
-          "0"
+          "0",
+          "42"
         ],
         "changes": [
           3,
@@ -1627,7 +1654,8 @@
         "",
         "",
         "",
-        ""
+        "",
+        "42"
       ],
       "schema": {
         "kind": "skill",
@@ -1639,7 +1667,8 @@
           "SubEffect",
           "MainEffectLevel",
           "SubEffectLevel",
-          "ProbabilityLevel"
+          "ProbabilityLevel",
+          "IconID"
         ],
         "default_path": "out/data/skill/skill_master.csv",
         "choices": {
@@ -1782,7 +1811,8 @@
           "",
           "3",
           "0",
-          "0"
+          "0",
+          "42"
         ],
         "changes": [
           3,
@@ -1806,7 +1836,8 @@
         "",
         "",
         "",
-        ""
+        "",
+        "42"
       ],
       "schema": {
         "kind": "skill",
@@ -1818,7 +1849,8 @@
           "SubEffect",
           "MainEffectLevel",
           "SubEffectLevel",
-          "ProbabilityLevel"
+          "ProbabilityLevel",
+          "IconID"
         ],
         "default_path": "out/data/skill/skill_master.csv",
         "choices": {
@@ -1961,7 +1993,8 @@
           "",
           "0",
           "0",
-          "0"
+          "0",
+          "42"
         ],
         "changes": [
           3,
@@ -1985,7 +2018,8 @@
         "",
         "",
         "",
-        ""
+        "",
+        "42"
       ],
       "schema": {
         "kind": "skill",
@@ -1997,7 +2031,8 @@
           "SubEffect",
           "MainEffectLevel",
           "SubEffectLevel",
-          "ProbabilityLevel"
+          "ProbabilityLevel",
+          "IconID"
         ],
         "default_path": "out/data/skill/skill_master.csv",
         "choices": {
@@ -2140,7 +2175,8 @@
           "",
           "2",
           "0",
-          "0"
+          "0",
+          "42"
         ],
         "changes": [
           3,
@@ -2166,7 +2202,8 @@
         "",
         "",
         "",
-        ""
+        "",
+        "42"
       ],
       "schema": {
         "kind": "skill",
@@ -2178,7 +2215,8 @@
           "SubEffect",
           "MainEffectLevel",
           "SubEffectLevel",
-          "ProbabilityLevel"
+          "ProbabilityLevel",
+          "IconID"
         ],
         "default_path": "out/data/skill/skill_master.csv",
         "choices": {
@@ -2321,7 +2359,8 @@
           "",
           "0",
           "0",
-          "0"
+          "0",
+          "42"
         ],
         "changes": [
           3,
@@ -2345,7 +2384,8 @@
         "",
         "",
         "",
-        ""
+        "",
+        "42"
       ],
       "schema": {
         "kind": "skill",
@@ -2357,7 +2397,8 @@
           "SubEffect",
           "MainEffectLevel",
           "SubEffectLevel",
-          "ProbabilityLevel"
+          "ProbabilityLevel",
+          "IconID"
         ],
         "default_path": "out/data/skill/skill_master.csv",
         "choices": {
@@ -2500,7 +2541,8 @@
           "",
           "3",
           "0",
-          "0"
+          "0",
+          "42"
         ],
         "changes": [
           3,
@@ -2524,7 +2566,8 @@
         "",
         "",
         "",
-        ""
+        "",
+        "42"
       ],
       "schema": {
         "kind": "skill",
@@ -2536,7 +2579,8 @@
           "SubEffect",
           "MainEffectLevel",
           "SubEffectLevel",
-          "ProbabilityLevel"
+          "ProbabilityLevel",
+          "IconID"
         ],
         "default_path": "out/data/skill/skill_master.csv",
         "choices": {
@@ -2679,7 +2723,8 @@
           "",
           "0",
           "0",
-          "5"
+          "5",
+          "42"
         ],
         "changes": [
           3,
@@ -2703,7 +2748,8 @@
         "",
         "",
         "",
-        ""
+        "",
+        "42"
       ],
       "schema": {
         "kind": "skill",
@@ -2715,7 +2761,8 @@
           "SubEffect",
           "MainEffectLevel",
           "SubEffectLevel",
-          "ProbabilityLevel"
+          "ProbabilityLevel",
+          "IconID"
         ],
         "default_path": "out/data/skill/skill_master.csv",
         "choices": {
@@ -2858,7 +2905,8 @@
           "",
           "0",
           "0",
-          "0"
+          "0",
+          "42"
         ],
         "changes": [
           3,
@@ -2887,7 +2935,8 @@
         "",
         "",
         "",
-        ""
+        "",
+        "42"
       ],
       "schema": {
         "kind": "tactics",
@@ -2901,7 +2950,8 @@
           "Limit",
           "Effect",
           "EffectLevel",
-          "Talent"
+          "Talent",
+          "IconID"
         ],
         "default_path": "out/data/tactics/tactics_master.csv",
         "choices": {
@@ -3034,7 +3084,8 @@
           "0",
           "",
           "0",
-          "0"
+          "0",
+          "42"
         ],
         "changes": [
           6,
@@ -3064,7 +3115,8 @@
         "",
         "",
         "",
-        ""
+        "",
+        "42"
       ],
       "schema": {
         "kind": "tactics",
@@ -3078,7 +3130,8 @@
           "Limit",
           "Effect",
           "EffectLevel",
-          "Talent"
+          "Talent",
+          "IconID"
         ],
         "default_path": "out/data/tactics/tactics_master.csv",
         "choices": {
@@ -3211,7 +3264,8 @@
           "0",
           "",
           "0",
-          "0"
+          "0",
+          "42"
         ],
         "changes": [
           6,
@@ -3241,7 +3295,8 @@
         "",
         "",
         "",
-        ""
+        "",
+        "42"
       ],
       "schema": {
         "kind": "tactics",
@@ -3255,7 +3310,8 @@
           "Limit",
           "Effect",
           "EffectLevel",
-          "Talent"
+          "Talent",
+          "IconID"
         ],
         "default_path": "out/data/tactics/tactics_master.csv",
         "choices": {
@@ -3388,7 +3444,8 @@
           "5",
           "BUFF_ATK",
           "6",
-          "0"
+          "0",
+          "42"
         ],
         "changes": [
           4,
@@ -3416,7 +3473,8 @@
         "",
         "",
         "",
-        ""
+        "",
+        "42"
       ],
       "schema": {
         "kind": "tactics",
@@ -3430,7 +3488,8 @@
           "Limit",
           "Effect",
           "EffectLevel",
-          "Talent"
+          "Talent",
+          "IconID"
         ],
         "default_path": "out/data/tactics/tactics_master.csv",
         "choices": {
@@ -3563,7 +3622,8 @@
           "5",
           "ON_DEFENSE_BUFF_ATK_DEF",
           "3",
-          "0"
+          "0",
+          "42"
         ],
         "changes": [
           4,
@@ -3591,7 +3651,8 @@
         "",
         "",
         "",
-        ""
+        "",
+        "42"
       ],
       "schema": {
         "kind": "tactics",
@@ -3605,7 +3666,8 @@
           "Limit",
           "Effect",
           "EffectLevel",
-          "Talent"
+          "Talent",
+          "IconID"
         ],
         "default_path": "out/data/tactics/tactics_master.csv",
         "choices": {
@@ -3738,7 +3800,8 @@
           "8",
           "ON_ENEMY_WIPE_RECOVER_BP",
           "6",
-          "0"
+          "0",
+          "42"
         ],
         "changes": [
           4,
@@ -3768,7 +3831,8 @@
         "",
         "",
         "",
-        ""
+        "",
+        "42"
       ],
       "schema": {
         "kind": "tactics",
@@ -3782,7 +3846,8 @@
           "Limit",
           "Effect",
           "EffectLevel",
-          "Talent"
+          "Talent",
+          "IconID"
         ],
         "default_path": "out/data/tactics/tactics_master.csv",
         "choices": {
@@ -3915,7 +3980,8 @@
           "0",
           "RECOVER_BP_FIXED_20",
           "1",
-          "0"
+          "0",
+          "42"
         ],
         "changes": [
           4,
@@ -3942,7 +4008,8 @@
         "",
         "",
         "",
-        ""
+        "",
+        "42"
       ],
       "schema": {
         "kind": "tactics",
@@ -3956,7 +4023,8 @@
           "Limit",
           "Effect",
           "EffectLevel",
-          "Talent"
+          "Talent",
+          "IconID"
         ],
         "default_path": "out/data/tactics/tactics_master.csv",
         "choices": {
@@ -4089,7 +4157,8 @@
           "3",
           "DEBUFF_CASTLE_LV",
           "4",
-          "0"
+          "0",
+          "42"
         ],
         "changes": [
           4,
@@ -4117,7 +4186,8 @@
         "",
         "",
         "",
-        ""
+        "",
+        "42"
       ],
       "schema": {
         "kind": "tactics",
@@ -4131,7 +4201,8 @@
           "Limit",
           "Effect",
           "EffectLevel",
-          "Talent"
+          "Talent",
+          "IconID"
         ],
         "default_path": "out/data/tactics/tactics_master.csv",
         "choices": {
@@ -4264,7 +4335,8 @@
           "0",
           "RECOVER_HP_FULL_CHANCE",
           "2",
-          "0"
+          "0",
+          "42"
         ],
         "changes": [
           4,
@@ -4291,7 +4363,8 @@
         "",
         "",
         "",
-        ""
+        "",
+        "42"
       ],
       "schema": {
         "kind": "tactics",
@@ -4305,7 +4378,8 @@
           "Limit",
           "Effect",
           "EffectLevel",
-          "Talent"
+          "Talent",
+          "IconID"
         ],
         "default_path": "out/data/tactics/tactics_master.csv",
         "choices": {
@@ -4438,7 +4512,8 @@
           "5",
           "BUFF_SPEED",
           "3",
-          "1"
+          "1",
+          "42"
         ],
         "changes": [
           4,
@@ -4466,7 +4541,8 @@
         "",
         "",
         "",
-        ""
+        "",
+        "42"
       ],
       "schema": {
         "kind": "tactics",
@@ -4480,7 +4556,8 @@
           "Limit",
           "Effect",
           "EffectLevel",
-          "Talent"
+          "Talent",
+          "IconID"
         ],
         "default_path": "out/data/tactics/tactics_master.csv",
         "choices": {
@@ -4613,7 +4690,8 @@
           "3",
           "BUFF_ATK|BUFF_SPEED",
           "2|2",
-          "0"
+          "0",
+          "42"
         ],
         "changes": [
           4,
@@ -4643,7 +4721,8 @@
         "",
         "",
         "",
-        ""
+        "",
+        "42"
       ],
       "schema": {
         "kind": "tactics",
@@ -4657,7 +4736,8 @@
           "Limit",
           "Effect",
           "EffectLevel",
-          "Talent"
+          "Talent",
+          "IconID"
         ],
         "default_path": "out/data/tactics/tactics_master.csv",
         "choices": {
@@ -4790,7 +4870,8 @@
           "0",
           "EVADE_CHANCE",
           "4",
-          "0"
+          "0",
+          "42"
         ],
         "changes": [
           4,
@@ -4819,7 +4900,8 @@
         "",
         "",
         "",
-        ""
+        "",
+        "42"
       ],
       "schema": {
         "kind": "tactics",
@@ -4833,7 +4915,8 @@
           "Limit",
           "Effect",
           "EffectLevel",
-          "Talent"
+          "Talent",
+          "IconID"
         ],
         "default_path": "out/data/tactics/tactics_master.csv",
         "choices": {
@@ -4966,7 +5049,8 @@
           "0",
           "RESERVE_TACTICS",
           "0",
-          "0"
+          "0",
+          "42"
         ],
         "changes": [
           4,
@@ -4995,7 +5079,8 @@
         "",
         "",
         "",
-        ""
+        "",
+        "42"
       ],
       "schema": {
         "kind": "tactics",
@@ -5009,7 +5094,8 @@
           "Limit",
           "Effect",
           "EffectLevel",
-          "Talent"
+          "Talent",
+          "IconID"
         ],
         "default_path": "out/data/tactics/tactics_master.csv",
         "choices": {
@@ -5142,7 +5228,8 @@
           "0",
           "UNKNOWN",
           "0",
-          "0"
+          "0",
+          "42"
         ],
         "changes": [
           4,
@@ -12797,6 +12884,13 @@
         101,
         110,
         116,
+        44,
+        73,
+        99,
+        111,
+        110,
+        73,
+        68,
         10,
         49,
         44,
@@ -12843,6 +12937,9 @@
         49,
         44,
         48,
+        44,
+        52,
+        50,
         10
       ],
       "out/data/ability/ability_master.csv": [
@@ -13192,6 +13289,13 @@
         118,
         101,
         108,
+        44,
+        73,
+        99,
+        111,
+        110,
+        73,
+        68,
         10,
         49,
         44,
@@ -13229,6 +13333,9 @@
         48,
         44,
         48,
+        44,
+        52,
+        50,
         10
       ]
     },
@@ -13340,6 +13447,13 @@
         118,
         101,
         108,
+        44,
+        73,
+        99,
+        111,
+        110,
+        73,
+        68,
         10,
         49,
         44,
@@ -13377,6 +13491,9 @@
         48,
         44,
         48,
+        44,
+        52,
+        50,
         10
       ],
       "data/ability/ability_master.csv": [
@@ -13552,6 +13669,13 @@
         101,
         110,
         116,
+        44,
+        73,
+        99,
+        111,
+        110,
+        73,
+        68,
         10,
         49,
         44,
@@ -13598,6 +13722,9 @@
         49,
         44,
         48,
+        44,
+        52,
+        50,
         10
       ],
       "data/item/offline_item_master.csv": [
@@ -16954,7 +17081,7 @@
         34,
         58,
         49,
-        50,
+        51,
         54,
         44,
         34,
@@ -16967,70 +17094,70 @@
         34,
         58,
         34,
-        52,
-        56,
-        48,
-        50,
-        51,
-        53,
-        53,
-        52,
-        51,
-        50,
-        101,
+        49,
+        99,
         50,
         49,
+        52,
         55,
-        48,
-        98,
-        55,
-        100,
+        101,
         56,
-        101,
+        99,
         57,
-        98,
-        101,
-        53,
-        57,
-        57,
-        97,
-        57,
-        49,
-        52,
-        52,
+        50,
+        48,
+        48,
         54,
-        54,
-        53,
-        57,
-        49,
+        51,
+        48,
+        99,
+        55,
         102,
-        48,
-        97,
-        99,
-        49,
-        56,
-        99,
-        99,
-        57,
         53,
-        57,
-        55,
-        52,
-        97,
-        101,
-        55,
-        56,
+        48,
         98,
-        56,
-        98,
-        101,
         54,
+        50,
+        57,
+        51,
+        101,
+        99,
+        55,
+        51,
+        48,
+        55,
+        50,
+        48,
+        98,
+        99,
+        101,
+        98,
+        51,
+        102,
+        98,
+        98,
+        98,
+        98,
+        50,
+        50,
+        99,
         100,
+        52,
+        101,
+        55,
         57,
         102,
-        48,
+        100,
+        98,
+        100,
         55,
-        51,
+        52,
+        98,
+        53,
+        53,
+        57,
+        52,
+        54,
         34,
         125,
         44,
@@ -17120,7 +17247,7 @@
         34,
         58,
         49,
-        49,
+        50,
         56,
         44,
         34,
@@ -17134,69 +17261,69 @@
         58,
         34,
         99,
-        53,
-        53,
-        56,
+        57,
         101,
+        57,
         99,
-        56,
-        99,
-        50,
-        99,
-        99,
-        48,
-        97,
-        52,
         102,
-        101,
+        54,
+        57,
+        56,
+        55,
         98,
         101,
         101,
-        48,
-        99,
-        49,
-        51,
-        48,
-        49,
-        100,
-        51,
         56,
-        51,
-        97,
+        49,
+        101,
+        98,
         57,
         54,
-        51,
-        102,
-        102,
-        102,
-        48,
-        97,
         99,
+        54,
         52,
-        57,
-        100,
+        49,
+        49,
+        51,
+        49,
+        50,
+        56,
         101,
+        55,
+        55,
+        102,
+        56,
+        50,
+        56,
+        53,
+        55,
+        52,
+        53,
+        49,
+        98,
+        99,
+        49,
+        100,
+        99,
+        57,
+        49,
         52,
         55,
-        49,
-        49,
-        52,
+        101,
+        98,
         49,
         55,
         53,
-        102,
-        51,
-        48,
-        49,
-        101,
-        56,
-        101,
         101,
         99,
+        51,
+        98,
+        51,
         52,
-        49,
-        55,
-        97,
+        101,
+        100,
+        98,
+        100,
         34,
         125,
         44,
