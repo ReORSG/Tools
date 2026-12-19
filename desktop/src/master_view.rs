@@ -5,6 +5,7 @@ use tools_desktop::{Document, Editor, master};
 #[derive(Default)]
 pub struct MasterEditor {
     selected: usize,
+    table_view: bool,
     row_list: crate::list_ui::ListState,
     cache: Option<MasterRows>,
     search: String,
@@ -97,32 +98,15 @@ impl MasterEditor {
             },
         };
         self.selected = self.selected.min(cache.rows.len().saturating_sub(1));
-        let (rect, _) = ui.allocate_exact_size(ui.available_size(), egui::Sense::hover());
-        let width = (rect.width() * 0.25).max(180.0).min(rect.width() * 0.40);
-        let left_rect = egui::Rect::from_min_size(rect.min, egui::vec2(width, rect.height()));
-        let right_rect =
-            egui::Rect::from_min_max(egui::pos2(left_rect.right() + 8.0, rect.top()), rect.max);
-        let mut left = ui.new_child(
-            egui::UiBuilder::new()
-                .id_salt("master-list")
-                .max_rect(left_rect)
-                .layout(egui::Layout::top_down(egui::Align::Min)),
-        );
-        left.set_clip_rect(left_rect.intersect(ui.clip_rect()));
-        let mut right = ui.new_child(
-            egui::UiBuilder::new()
-                .id_salt("master-detail")
-                .max_rect(right_rect)
-                .layout(egui::Layout::top_down(egui::Align::Min)),
-        );
-        right.set_clip_rect(right_rect.intersect(ui.clip_rect()));
-        let mut changed = self.list(&mut left, document, columns, &mut cache, status);
-        changed |= egui::ScrollArea::vertical()
-            .id_salt("master-detail-scroll")
-            .show(&mut right, |ui| {
-                self.detail(ui, document, columns, &mut cache.rows, status)
-            })
-            .inner;
+        ui.horizontal(|ui| {
+            ui.selectable_value(&mut self.table_view, false, "一覧・詳細");
+            ui.selectable_value(&mut self.table_view, true, "表編集");
+        });
+        let changed = if self.table_view {
+            self.table(ui, document, columns, &mut cache, status)
+        } else {
+            self.list_and_detail(ui, document, columns, &mut cache, status)
+        };
         if changed {
             match tools_core::csv::encode(
                 columns,
@@ -143,6 +127,43 @@ impl MasterEditor {
             }
         }
         self.cache = Some(cache);
+    }
+
+    fn list_and_detail(
+        &mut self,
+        ui: &mut egui::Ui,
+        document: &Document,
+        columns: &[&str],
+        cache: &mut MasterRows,
+        status: &mut String,
+    ) -> bool {
+        let (rect, _) = ui.allocate_exact_size(ui.available_size(), egui::Sense::hover());
+        let width = (rect.width() * 0.25).max(180.0).min(rect.width() * 0.40);
+        let left_rect = egui::Rect::from_min_size(rect.min, egui::vec2(width, rect.height()));
+        let right_rect =
+            egui::Rect::from_min_max(egui::pos2(left_rect.right() + 8.0, rect.top()), rect.max);
+        let mut left = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt("master-list")
+                .max_rect(left_rect)
+                .layout(egui::Layout::top_down(egui::Align::Min)),
+        );
+        left.set_clip_rect(left_rect.intersect(ui.clip_rect()));
+        let mut right = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt("master-detail")
+                .max_rect(right_rect)
+                .layout(egui::Layout::top_down(egui::Align::Min)),
+        );
+        right.set_clip_rect(right_rect.intersect(ui.clip_rect()));
+        let mut changed = self.list(&mut left, document, columns, cache, status);
+        changed |= egui::ScrollArea::vertical()
+            .id_salt("master-detail-scroll")
+            .show(&mut right, |ui| {
+                self.detail(ui, document, columns, &mut cache.rows, status)
+            })
+            .inner;
+        changed
     }
 
     fn load_catalogs(&mut self, document: &Document, status: &mut String) {
@@ -174,14 +195,14 @@ impl MasterEditor {
         }
     }
 
-    fn list(
+    fn row_controls(
         &mut self,
         ui: &mut egui::Ui,
         document: &Document,
         columns: &[&str],
         cache: &mut MasterRows,
         status: &mut String,
-    ) -> bool {
+    ) -> (bool, bool) {
         let mut changed = false;
         let mut reveal = false;
         let rows = &mut cache.rows;
@@ -228,6 +249,18 @@ impl MasterEditor {
         if changed {
             cache.refresh_labels(document.editor, &self.collections);
         }
+        (changed, reveal)
+    }
+
+    fn list(
+        &mut self,
+        ui: &mut egui::Ui,
+        document: &Document,
+        columns: &[&str],
+        cache: &mut MasterRows,
+        status: &mut String,
+    ) -> bool {
+        let (changed, reveal) = self.row_controls(ui, document, columns, cache, status);
         let search = crate::list_ui::search(
             ui,
             "master-row-search",
@@ -264,6 +297,138 @@ impl MasterEditor {
         {
             self.selected = index;
         }
+        changed
+    }
+
+    fn table(
+        &mut self,
+        ui: &mut egui::Ui,
+        document: &Document,
+        columns: &[&str],
+        cache: &mut MasterRows,
+        status: &mut String,
+    ) -> bool {
+        let (mut changed, reveal) = self.row_controls(ui, document, columns, cache, status);
+        crate::list_ui::search(
+            ui,
+            "master-table-search",
+            &mut self.search,
+            "ID・名前・効果を検索",
+            false,
+            false,
+        );
+        let filtered = cache
+            .search_text
+            .iter()
+            .enumerate()
+            .filter(|(_, text)| crate::list_ui::matches_search(text, &self.search))
+            .map(|(index, _)| index)
+            .collect::<Vec<_>>();
+        ui.label(format!("表示 {} / {}件", filtered.len(), cache.rows.len()));
+        if let Some(row) = cache.rows.get(self.selected)
+            && let Some(index) = columns.iter().position(|column| *column == "IconID")
+        {
+            self.show_icon(ui, document, &row[index]);
+        }
+        let row_height = 30.0;
+        let character = document.editor == Editor::Character;
+        egui::ScrollArea::horizontal()
+            .id_salt("master-table-x")
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.add_sized([64.0, row_height], egui::Label::new("行"));
+                    if character {
+                        ui.add_sized([180.0, row_height], egui::Label::new("キャラクター名"));
+                    }
+                    for column in columns {
+                        ui.add_sized(
+                            [table_column_width(column), row_height],
+                            egui::Label::new(*column),
+                        );
+                    }
+                });
+                ui.separator();
+                let mut scroll = egui::ScrollArea::vertical().id_salt("master-table-y");
+                if reveal
+                    && let Some(position) =
+                        filtered.iter().position(|index| *index == self.selected)
+                {
+                    scroll = scroll.vertical_scroll_offset(
+                        position as f32 * (row_height + ui.spacing().item_spacing.y),
+                    );
+                }
+                scroll.show_rows(ui, row_height, filtered.len(), |ui, range| {
+                    for position in range {
+                        let index = filtered[position];
+                        changed |= self.table_row(ui, document, columns, cache, index, row_height);
+                    }
+                });
+            });
+        changed
+    }
+
+    fn table_row(
+        &mut self,
+        ui: &mut egui::Ui,
+        document: &Document,
+        columns: &[&str],
+        cache: &mut MasterRows,
+        index: usize,
+        row_height: f32,
+    ) -> bool {
+        let mut changed = false;
+        let character = document.editor == Editor::Character;
+        ui.push_id(index, |ui| {
+            ui.horizontal(|ui| {
+                if ui
+                    .add_sized(
+                        [64.0, row_height],
+                        egui::Button::new((index + 1).to_string()).selected(self.selected == index),
+                    )
+                    .clicked()
+                {
+                    self.selected = index;
+                }
+                if character {
+                    let name = cache.labels[index]
+                        .split_once(' ')
+                        .map_or("", |(_, name)| name);
+                    ui.add_sized([180.0, row_height], egui::Label::new(name).truncate());
+                }
+                for (column, cell) in columns.iter().zip(&mut cache.rows[index]) {
+                    if cell.contains(['\r', '\n']) {
+                        let response = ui
+                            .add_sized(
+                                [table_column_width(column), row_height],
+                                egui::Label::new(cell.lines().next().unwrap_or_default())
+                                    .truncate()
+                                    .sense(egui::Sense::click()),
+                            )
+                            .on_hover_text("改行を含むセルはダブルクリックで詳細編集");
+                        if response.clicked() {
+                            self.selected = index;
+                        }
+                        if response.double_clicked() {
+                            self.table_view = false;
+                        }
+                        continue;
+                    }
+                    let response = ui
+                        .push_id(column, |ui| {
+                            ui.add_enabled_ui(document.writable(), |ui| {
+                                let edit = egui::TextEdit::singleline(cell);
+                                ui.add_sized([table_column_width(column), row_height], edit)
+                            })
+                            .inner
+                        })
+                        .inner;
+                    changed |= response.changed();
+                    if response.has_focus() || response.clicked() {
+                        self.selected = index;
+                    }
+                }
+            });
+        });
         changed
     }
 
@@ -556,6 +721,16 @@ fn options(metadata: &Value, column: &str) -> Vec<(String, String)> {
         .map(|v| (v.to_owned(), v.to_owned()))
         .collect()
 }
+fn table_column_width(column: &str) -> f32 {
+    match column {
+        "Description" => 320.0,
+        "Name" => 180.0,
+        "MainEffect" | "SubEffect" | "Effect" | "Condition" | "Target" => 240.0,
+        "IconFileName" => 220.0,
+        _ => 120.0,
+    }
+}
+
 fn load_master_icon(
     ctx: &egui::Context,
     root: &std::path::Path,
