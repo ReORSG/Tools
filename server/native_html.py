@@ -34,6 +34,7 @@ def build_html(web_root: Path = WEB_ROOT) -> str:
         'scene/runtime/wasm.js',
         'scene/canvas/placement.js',
         'scene/canvas/window.js',
+        'scene/forms/transition.js',
         'scene/editor.js',
         'viewer/atlas_viewer.js',
         'motion/stage.js',
