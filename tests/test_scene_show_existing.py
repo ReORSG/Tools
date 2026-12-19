@@ -17,7 +17,7 @@ from server.scene_features import validate_interactions
 
 
 def make_scene():
-    source = {'file': './assets/ui.png'}
+    source = {'file': './assets/ui.png', 'uv': {'u0': 0, 'v0': 0, 'u1': 1, 'v1': 1}}
     toggle = {'state': {'off': source, 'on': source}, 'px': -100, 'py': 0,
               'default': 'on', 'group': 'tabs'}
     left = deepcopy(toggle)
@@ -47,7 +47,7 @@ class TestExistingAssetEvents(unittest.TestCase):
         ui['toggle button']['left']['events'] = [
             event('ui.button.quest'),
             {'type': 'show', 'asset': {'group': 'toggle button', 'name': 'nested',
-                                      'layer': 0, 'data': embedded}},
+                                      'layer': 0, 'critical': False, 'prefetch': False, 'data': embedded}},
         ]
         ui['toggle button']['right']['events'] = [event('ui.button.quest')]
         self.assertEqual(validate_scene(scene), [])
