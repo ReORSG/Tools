@@ -18,8 +18,8 @@ const AtlasStudio=(()=>{
   }).catch(err=>{if(state.route==='atlas'&&state.atlas===asset)notice(err.message,true);});
  }
  function draw(){const a=state.atlas,c=elem('sheet');if(!a||!c)return;
-   const width=a.image_size[0],height=a.image_size[1],scale=Math.min(1,1600/Math.max(width,height));
-   c.width=Math.max(1,Math.round(width*scale));c.height=Math.max(1,Math.round(height*scale));
+   const {width,height,scale}=toolsPreview('atlas.sheet',{size:a.image_size});
+   c.width=width;c.height=height;
    const ctx=c.getContext('2d');ctx.clearRect(0,0,c.width,c.height);
    ctx.fillStyle='#273242';ctx.fillRect(0,0,c.width,c.height);
    if(texture)ctx.drawImage(texture,0,0,c.width,c.height);
@@ -33,7 +33,7 @@ const AtlasStudio=(()=>{
    const label=elem('zoom-label');if(label)label.textContent=Math.round(zoom*100)+'%';
  }
  function fit(){const c=elem('sheet'),wrap=elem('sheet-wrap');if(!c||!wrap)return;const bounds=wrap.getBoundingClientRect();
-  zoom=Math.min(3,Math.max(.05,Math.min((bounds.width-24)/Math.max(c.width,1),(bounds.height-24)/Math.max(c.height,1))));draw();}
+  zoom=toolsPreview('atlas.fit',{size:[c.width,c.height],bounds:[bounds.width,bounds.height]});draw();}
  function chooseSprite(name){const a=state.atlas;if(!a)return;selected=name;state.atlasName=name;
   const f=a.frames.find(x=>x.name===name);if(!f)return;
   elem('details').innerHTML=`<div class="atlas-selected-name">${esc(name)} <button type="button" id="atlas-export-sprite" class="btn mini secondary">SpriteをPNG保存</button></div><div class="atlas-sprite-preview"><img alt="選択中のスプライト"></div><dl><dt>元画像サイズ</dt><dd>${f.width} × ${f.height}</dd><dt>格納位置</dt><dd>${f.x}, ${f.y}</dd><dt>格納領域</dt><dd>${f.packed_width} × ${f.packed_height}</dd><dt>トリム位置</dt><dd>${f.trim.join(', ')}</dd><dt>90度回転格納</dt><dd>${f.rotated?'あり':'なし'}</dd></dl>`;

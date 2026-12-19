@@ -43,6 +43,14 @@ pub fn invoke(request: &Value) -> Result<Value> {
         "formation" | "gacha" => content::handle(op, v),
         "quest" => quests::handle(op, v),
         "motion" => motion_commands::handle(op, v),
+        "atlas" => match op {
+            "atlas.sheet" => Ok(crate::editor::atlas::sheet(typed(&v["size"])?)),
+            "atlas.fit" => as_json(crate::editor::atlas::fit(
+                typed(&v["size"])?,
+                typed(&v["bounds"])?,
+            )),
+            _ => Err(format!("未対応操作: {op}")),
+        },
         "resource" | "public" | "draft" => publication::handle(op, v),
         _ => Err(format!("未対応操作: {op}")),
     }

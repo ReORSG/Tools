@@ -75,3 +75,34 @@ fn quest_routes_and_skills_keep_distinct_id_limits() {
         );
     }
 }
+
+#[test]
+fn preview_gaps_and_reaction_ties_keep_first_marker() {
+    let intervals=invoke("motion.preview_intervals",json!({
+        "sequence":{"start_tick":1,"stages":["a","b"],"stage_ids":["one","two"],"wait_after_ticks":[4,0],"movement_after":[null,null]},
+        "durations":[2,3]
+    })).unwrap();
+    let sample = |tick| {
+        invoke("motion.preview_frame",json!({"tick":tick,"intervals":intervals,"origin":[3,4],
+        "markers":[[3,"reaction_motion","defender","first"],[3,"reaction_motion","defender","second"],[7,"reaction_motion","attacker","ignore"]]})).unwrap()
+    };
+    assert_eq!(sample(0)["reaction"], json!({"motion":"wait","frame":0}));
+    assert_eq!(sample(3)["active"], json!([0, 1]));
+    assert_eq!(sample(5)["attacker"]["frame"], 1);
+    assert_eq!(sample(7)["attacker"]["frame"], 0);
+    assert_eq!(sample(8)["reaction"], json!({"motion":"first","frame":5}));
+    assert_eq!(sample(8)["nearby"], json!([2]));
+}
+
+#[test]
+fn atlas_canvas_clamps_extreme_aspect_ratios_and_zoom() {
+    let extent = invoke("atlas.sheet", json!({"size":[3200,1]})).unwrap();
+    assert_eq!(extent["height"], 1.0);
+    assert_eq!(extent["width"], 1600.0);
+    for (bounds, expected) in [([0, 24], 0.05), ([224, 124], 1.0), ([4000, 4000], 3.0)] {
+        assert_eq!(
+            invoke("atlas.fit", json!({"size":[200,100],"bounds":bounds})).unwrap(),
+            expected
+        );
+    }
+}

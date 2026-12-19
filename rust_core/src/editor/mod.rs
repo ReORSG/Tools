@@ -1,3 +1,4 @@
+pub(crate) mod atlas;
 pub mod drafts;
 pub mod editor_camera;
 pub mod editor_snap;

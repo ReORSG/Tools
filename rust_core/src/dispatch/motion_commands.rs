@@ -13,6 +13,12 @@ pub(super) fn handle(op: &str, v: &Value) -> Result<Value> {
             &v["when"],
             &typed(&v["interval"])?,
         )),
+        "motion.preview_frame" => Ok(crate::animation::preview::frame(
+            &typed::<Vec<motion::PreviewInterval>>(&v["intervals"])?,
+            typed(&v["tick"])?,
+            typed(&v["origin"])?,
+            v["markers"].as_array().ok_or("Missing motion markers")?,
+        )),
         "motion.preview_position" => as_json(motion::preview_position(
             &typed::<Vec<motion::PreviewInterval>>(&v["intervals"])?,
             typed(&v["origin"])?,

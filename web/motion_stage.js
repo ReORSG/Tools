@@ -3,8 +3,7 @@
 const MotionStage=(()=>{
  const IMAGE_CACHE_LIMIT=64;
  const cache=new Map();
- let renderToken=0,referenceImage=null,referencePath='';
- const presets={attacker:{x:525,y:325},defender:{x:275,y:155}};
+ let referenceImage=null,referencePath='';
  const imageFor=(path)=>{
   if(!path)return null;
   const found=cache.get(path);
@@ -18,31 +17,26 @@ const MotionStage=(()=>{
   return value;
  };
  function layout(){return state.motion?.stage_layout?.parameters||{viewport_size:[800,500],ally_origin:[525,325],enemy_origin:[275,155],basis_x:[57,19],basis_y:[-57,19],foot_anchor:[.5,1],global_scale:1}}
- function position(tick){
-  return toolsPreview('motion.preview_position',{origin:layout().ally_origin,intervals:calcMotionIntervals(),tick});
- }
- function reactionAt(tick){
+ function sample(tick){
   const intervals=calcMotionIntervals();
-  const events=(state.motion?.markers||[]).filter(m=>m.type==='reaction_motion'&&m.target_role==='defender')
-   .map(m=>({tick:markerTick(m,intervals),motion:m.settings?.motion||'damage'})).filter(e=>e.tick<=tick).sort((a,b)=>b.tick-a.tick);
-  if(!events.length)return {motion:'wait',frame:tick};
-  return {motion:events[0].motion,frame:tick-events[0].tick};
+  const markers=(state.motion?.markers||[]).map(m=>[markerTick(m,intervals),m.type,m.target_role,m.settings?.motion]);
+  return toolsPreview('motion.preview_frame',{origin:layout().ally_origin,intervals,tick,markers});
  }
- function frameRequest(role,tick){
+ function frameRequest(role,frame){
   if(role==='attacker'){
    if(!state.motion?.preview_source||!state.motionArmature)return null;
-   const current=motionAtTick(tick);
-   const local=Math.max(0,Math.min(current.duration-1,tick-current.start));
-   return `/api/motion/preview?path=${encodeURIComponent(state.motion.preview_source)}&armature=${encodeURIComponent(state.motionArmature)}&motion=${encodeURIComponent(current.motion)}&frame=${local}&width=480&height=360`;
+   const current=frame.attacker;if(!current)return null;
+   return `/api/motion/preview?path=${encodeURIComponent(state.motion.preview_source)}&armature=${encodeURIComponent(state.motionArmature)}&motion=${encodeURIComponent(current.motion)}&frame=${current.frame}&width=480&height=360`;
   }
   if(!state.motionDefenderSource||!state.motionDefenderArmature)return null;
-  const reaction=reactionAt(tick),length=state.motionDefenderAsset?.armatures?.[state.motionDefenderArmature]?.[reaction.motion]?.duration||1;
+  const reaction=frame.reaction,length=state.motionDefenderAsset?.armatures?.[state.motionDefenderArmature]?.[reaction.motion]?.duration||1;
   return `/api/motion/preview?path=${encodeURIComponent(state.motionDefenderSource)}&armature=${encodeURIComponent(state.motionDefenderArmature)}&motion=${encodeURIComponent(reaction.motion)}&frame=${Math.min(length-1,reaction.frame)}&width=480&height=360`;
  }
  function worldToCanvas(canvas,coord){return [coord[0],coord[1]]}
- function draw(){
+ function draw(sampled){
   if(state.route!=='motion')return;
   const canvas=document.getElementById('motion-stage');if(!canvas||!state.motion)return;
+  const frame=sampled??sample(state.motionTick);
   const p=layout();const [width,height]=p.viewport_size||[800,500];
   if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height}
   const ctx=canvas.getContext('2d');ctx.fillStyle='#202b37';ctx.fillRect(0,0,width,height);
@@ -57,14 +51,13 @@ const MotionStage=(()=>{
   ctx.save();ctx.strokeStyle='#60758b70';ctx.lineWidth=1;
   for(let x=0;x<=width;x+=Math.max(50,Math.round(width/10))){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,height);ctx.stroke()}
   for(let y=0;y<=height;y+=Math.max(50,Math.round(height/8))){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(width,y);ctx.stroke()}
-  const sequences=calcMotionIntervals();for(const stage of sequences){const movement=state.motion.sequence.movement_after?.[stage.index];if(!movement)continue;
-   const from=stage.index?state.motion.sequence.movement_after?.slice(0,stage.index).reverse().find(x=>x?.target)?.target||p.ally_origin:p.ally_origin;
-   ctx.strokeStyle='#88bfacaa';ctx.lineWidth=2;ctx.setLineDash([7,7]);ctx.beginPath();ctx.moveTo(...from);ctx.lineTo(...movement.target);ctx.stroke();ctx.setLineDash([]);
+  const sequences=calcMotionIntervals();let from=p.ally_origin;for(const stage of sequences){const movement=state.motion.sequence.movement_after?.[stage.index];if(!movement)continue;
+   ctx.strokeStyle='#88bfacaa';ctx.lineWidth=2;ctx.setLineDash([7,7]);ctx.beginPath();ctx.moveTo(...from);ctx.lineTo(...movement.target);ctx.stroke();ctx.setLineDash([]);if(movement.target)from=movement.target;
   }
   const actors=[{role:'defender',pos:p.enemy_origin||[275,155],label:'被弾側',color:'#e7b77b'},
-                {role:'attacker',pos:position(state.motionTick),label:'攻撃側',color:'#8ed8b1'}];
+                {role:'attacker',pos:frame.position,label:'攻撃側',color:'#8ed8b1'}];
   for(const actor of actors){const [x,y]=worldToCanvas(canvas,actor.pos);
-   const path=frameRequest(actor.role,state.motionTick),image=path?imageFor(path):null;
+   const path=frameRequest(actor.role,frame),image=path?imageFor(path):null;
    if(image?.status==='ready'){
     const natural=image.image;
     const size=Number(p.global_scale||1)*Math.min(1.25,Math.max(.15,height/600));
@@ -73,7 +66,7 @@ const MotionStage=(()=>{
    ctx.strokeStyle=actor.color;ctx.lineWidth=2;ctx.beginPath();ctx.arc(x,y,6,0,Math.PI*2);ctx.stroke();
    ctx.fillStyle=actor.color;ctx.font='16px sans-serif';ctx.textAlign='center';ctx.fillText(actor.label,x,y+22);
   }
-  const events=state.motion.markers.filter(m=>Math.abs(markerTick(m,sequences)-state.motionTick)<=2);
+  const events=frame.nearby.map(i=>state.motion.markers[i]);
   events.forEach((m,i)=>{ctx.fillStyle='#fbd090';ctx.textAlign='left';ctx.font='17px sans-serif';ctx.fillText(`${EVENT_LABELS[m.type]||m.type}：${m.label}`,16,height-30-i*24)});
   ctx.restore();
   const note=document.getElementById('motion-stage-note');if(note)note.textContent=`${width} × ${height} / ${state.motionTick}f / 仮配置`;
@@ -111,5 +104,5 @@ const MotionStage=(()=>{
   }
   draw();
  }
- return {draw,mount};
+ return {draw,mount,sample};
 })();

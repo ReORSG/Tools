@@ -1478,22 +1478,6 @@ function renderQuestEnemy(mode,enemy){const target=$('#quest-enemy-editor');if(!
 }
 function renderScene(){SceneStudio.render()}
 function motionDuration(motion){const a=state.motionAsset?.armatures?.[state.motionArmature]?.[motion];return Math.max(1,int(a?.duration,24))}
-let toolsPreviewCore=null;
-function toolsPreview(operation,input){
- if(!toolsPreviewCore){
-  const bytes=Uint8Array.from(atob(window.__TOOLS_PREVIEW_WASM_B64__),c=>c.charCodeAt(0));
-  toolsPreviewCore=new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports;
- }
- const core=toolsPreviewCore,bytes=new TextEncoder().encode(JSON.stringify({operation,input}));
- const ptr=core.tools_input(bytes.length);
- if(!ptr)throw Error('Tools preview input exceeds size limit');
- new Uint8Array(core.memory.buffer,ptr,bytes.length).set(bytes);
- const length=core.tools_invoke();
- if(!length)throw Error('Tools preview result is empty');
- const result=JSON.parse(new TextDecoder().decode(new Uint8Array(core.memory.buffer,core.tools_output(),length)));
- if(!result.ok)throw Error(result.error);
- return result.data;
-}
 let motionIntervalInput='',motionIntervals=[],motionMarkerTicks=new Map();
 function calcMotionIntervals(){
  const sequence=state.motion?.sequence;if(!sequence)return [];
@@ -1551,8 +1535,7 @@ function renderMotionAsset(motion,frame){
  state.motionImageWanted=path;
  processPendingMotionImage();
 }
-function motionAtTick(tick){const intervals=calcMotionIntervals();return intervals.find(i=>tick>=i.start&&tick<i.end)||intervals.findLast(i=>tick>=i.end)||intervals[0]}
-function seekMotion(tick){if(!$('#play-tick')||!state.motion)return;state.motionTick=Math.max(0,Math.min(int(tick),Math.max(1,...calcMotionIntervals().map(i=>i.next))));$('#play-tick').textContent=`${state.motionTick}f`;const slider=$('#motion-range');if(slider)slider.value=state.motionTick;const interval=motionAtTick(state.motionTick);if(interval){renderMotionAsset(interval.motion,Math.max(0,Math.min(interval.duration-1,state.motionTick-interval.start)));const events=state.motion?.markers.filter(m=>markerTick(m,calcMotionIntervals())===state.motionTick).map(m=>m.label)||[];const label=$('#motion-preview-label');if(label)label.textContent=`${interval.motion} / ${state.motionTick-interval.start}f ${events.length?' — '+events.join(', '):''}`;}if(typeof MotionStage!=='undefined')MotionStage.draw();const playhead=$('#timeline-playhead');if(playhead){const total=Math.max(1,...calcMotionIntervals().map(i=>i.next));playhead.style.left=`${state.motionTick/total*100}%`}}
+function seekMotion(tick){if(!$('#play-tick')||!state.motion)return;state.motionTick=Math.max(0,Math.min(int(tick),Math.max(1,...calcMotionIntervals().map(i=>i.next))));$('#play-tick').textContent=`${state.motionTick}f`;const slider=$('#motion-range');if(slider)slider.value=state.motionTick;const frame=MotionStage.sample(state.motionTick),interval=frame.attacker;if(interval){renderMotionAsset(interval.motion,interval.frame);const events=frame.active.map(i=>state.motion.markers[i].label);const label=$('#motion-preview-label');if(label)label.textContent=`${interval.motion} / ${state.motionTick-interval.start}f ${events.length?' — '+events.join(', '):''}`;}MotionStage.draw(frame);const playhead=$('#timeline-playhead');if(playhead){const total=Math.max(1,...calcMotionIntervals().map(i=>i.next));playhead.style.left=`${state.motionTick/total*100}%`}}
 function seekMotionManual(tick){stopMotion();seekMotion(tick);}
 function playMotion(){if(!$('#play-tick')||!state.motion)return;stopMotion();state.motionPlaying=true;let last=performance.now(),fraction=0;const frame=now=>{if(!state.motionPlaying)return;fraction+=(now-last)*60/1000;last=now;const step=Math.floor(fraction);fraction-=step;if(step){const end=Math.max(1,...calcMotionIntervals().map(i=>i.next));if(state.motionTick+step>end){seekMotion(0);stopMotion();return}seekMotion(state.motionTick+step)}state.motionTimer=requestAnimationFrame(frame)};state.motionTimer=requestAnimationFrame(frame)}
 function drawMotion(){const m=state.motion;if(!m)return;const oldScreen=$('.motion-screen'),scrolls=oldScreen?[...oldScreen.querySelectorAll('.motion-main > div,.motion-main .table-scroll,.motion-events,.motion-events .table-scroll')].map(n=>[n.scrollTop,n.scrollLeft]):[];const seq=m.sequence,stages=seq.stages,intervals=calcMotionIntervals();const keys=m.keys||[];
@@ -1671,17 +1654,6 @@ window.addEventListener('keydown',e=>{
   e.preventDefault();seekMotionManual(state.motionTick+(e.key==='ArrowRight'?1:-1)*(e.shiftKey?10:1));
  }
 });
-async function loadRuntimeModule(name){
- const chunks=[];
- let offset=0,total=null;
- do{
-  const result=await api('/api/runtime/module?name='+name+'&offset='+offset,undefined,{quiet:true});
-  if(!result||typeof result.base64!=='string'||!Number.isSafeInteger(result.next)||!Number.isSafeInteger(result.total)||
-     result.next<=offset||result.next>result.total||(total!==null&&result.total!==total))throw Error('Runtime module transfer failed');
-  total=result.total;offset=result.next;chunks.push(result.base64);
- }while(offset<total);
- return chunks.join('');
-}
 async function startDesktop(){
  document.body.inert=true;
  try{
