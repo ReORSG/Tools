@@ -13,6 +13,7 @@ mod inspector;
 mod material_picker;
 mod navigation;
 mod overlays;
+mod playback;
 mod resources;
 mod scroll;
 mod shortcuts;
@@ -27,7 +28,7 @@ use eframe::egui;
 use scene_logic::{
     document::{FrameAsset, FrameLabel, FrameState, SceneDocument},
     drawing::Surface,
-    edit::AssetRef,
+    edit::{AssetRef, Kind},
     geometry::Viewport,
 };
 use serde_json::Value;
@@ -121,7 +122,7 @@ pub struct SceneEditor {
     replace_target: Option<String>,
     animations: BTreeMap<AssetRef, (Value, crate::animation_view::Animation)>,
     next_animation_texture: u32,
-    animation_started: f64,
+    playback: playback::Playback,
     preview: bool,
     destination: Option<Document>,
     pending_scene: Option<std::sync::mpsc::Receiver<Result<resources::LoadedScene, String>>>,
@@ -130,6 +131,7 @@ pub struct SceneEditor {
     entering_preview_scene: bool,
     preview_on: std::collections::BTreeSet<String>,
     preview_groups: BTreeMap<String, bool>,
+    preview_known: std::collections::BTreeSet<String>,
     pointer: scene_logic::input::Input<AssetRef>,
     revision: u64,
     gpu: Option<tools_platform::gpu::Renderer>,
@@ -234,6 +236,8 @@ impl SceneEditor {
             self.frame_drag = Default::default();
             self.layer_drag = None;
             self.preview_scroll = Default::default();
+            self.playback = Default::default();
+            self.entering_preview_scene = true;
             self.layer_search.clear();
             if self
                 .preview_origin
@@ -360,6 +364,7 @@ impl SceneEditor {
                 }
                 refresh = ui.button("素材を再読込").clicked();
                 if self.preview {
+                    self.playback.controls(ui, &mut self.pointer);
                     ui.add(
                         egui::TextEdit::singleline(&mut self.preview_condition)
                             .hint_text("試験用の遷移条件")
@@ -456,10 +461,8 @@ impl SceneEditor {
                 return;
             }
         }
-        let reload = self.source != document.text
-            || self.file != document.file
-            || self.root != document.root()
-            || refresh;
+        let scene_changed = self.file != document.file || self.root != document.root();
+        let reload = self.source != document.text || scene_changed || refresh;
         if refresh {
             self.overlays = Default::default();
             scene::clear_image_cache();
@@ -469,14 +472,14 @@ impl SceneEditor {
             self.labels.clear();
             self.label_keys.clear();
             self.animations.clear();
-            self.animation_started = ui.input(|input| input.time);
+            self.playback.restart(ui.input(|input| input.time));
         }
         if reload {
             self.reload(ui.ctx(), document, &scene, BTreeMap::new());
         }
         if self.entering_preview_scene {
             self.scroll = Default::default();
-            self.animation_started = ui.input(|input| input.time);
+            self.playback.restart(ui.input(|input| input.time));
         }
         let (prepared, diagnostics) = match scene.prepare_editor(scene::LIMITS) {
             Ok(result) => result,
@@ -545,9 +548,25 @@ impl SceneEditor {
             }
         }
         if reload || preview_changed || entering_scene {
-            self.preview_on = prepared.initial_on.clone();
-            self.preview_groups.clear();
+            let known = prepared
+                .layout
+                .nodes
+                .keys()
+                .filter(|reference| reference.parts().0 == Kind::Toggle)
+                .map(|reference| reference.as_str().to_owned())
+                .collect::<std::collections::BTreeSet<_>>();
+            if scene_changed || preview_changed || entering_scene || refresh {
+                self.preview_on = prepared.initial_on.clone();
+                self.preview_groups.clear();
+            } else {
+                self.preview_on
+                    .retain(|reference| known.contains(reference));
+                self.preview_on
+                    .extend(prepared.initial_on.difference(&self.preview_known).cloned());
+            }
+            self.preview_known = known;
             self.pointer.cancel();
+            self.playback.press = None;
             self.revision = self.revision.wrapping_add(1);
         }
         if preview_changed || entering_scene {
@@ -606,13 +625,13 @@ impl SceneEditor {
             .collect();
         let mut animation_parts = BTreeMap::new();
         let mut animation_bounds = BTreeMap::new();
-        let elapsed = (ui.input(|input| input.time) - self.animation_started).max(0.0);
+        let now = ui.input(|input| input.time);
         for (reference, (_, animation)) in &mut self.animations {
             if visible.contains(reference.as_str()) {
                 match animation.pose(
                     document.root(),
                     ui.ctx(),
-                    elapsed,
+                    self.playback.time(reference, now),
                     &mut self.next_animation_texture,
                 ) {
                     Ok((parts, bounds)) => {
@@ -647,7 +666,9 @@ impl SceneEditor {
         for reference in animation_parts.keys() {
             self.assets.remove(reference);
         }
-        if !self.animations.is_empty() {
+        if self.animations.keys().any(|reference| {
+            visible.contains(reference.as_str()) && self.playback.running(reference)
+        }) {
             ui.ctx().request_repaint();
         }
         let pressed = self
@@ -855,15 +876,19 @@ impl SceneEditor {
                 let hit = position.is_some_and(|point| {
                     let local = point - response.rect.min;
                     let point = [f64::from(local.x), f64::from(local.y)];
-                    !frame.hits(view, point).is_empty()
-                        || scene
-                            .assets
-                            .background
-                            .get("main")
-                            .is_some_and(|record| record.get("button").is_some())
-                            && view
-                                .surface_clip(None)
-                                .is_some_and(|rect| rect.contains(point))
+                    (self.playback.interactive()
+                        && (!frame.hits(view, point).is_empty()
+                            || frame
+                                .frontmost_visual_path(view, &[point])
+                                .is_some_and(|reference| reference.parts().0 == Kind::Animation)
+                            || scene
+                                .assets
+                                .background
+                                .get("main")
+                                .is_some_and(|record| record.get("button").is_some())
+                                && view
+                                    .surface_clip(None)
+                                    .is_some_and(|rect| rect.contains(point))))
                         || scene_logic::scroll::last_scroll_target(
                             view,
                             point,
@@ -876,12 +901,20 @@ impl SceneEditor {
                         .is_some()
                 });
                 pass.claimed = pass.allowed
-                    && (hit || self.pointer.active_press().is_some() || self.scroll.is_dragging());
+                    && (hit
+                        || self.pointer.active_press().is_some()
+                        || self.playback.press.is_some()
+                        || self.scroll.is_dragging());
                 input_allowed = pass.allowed;
             } else {
-                let rendered = self
-                    .overlays
-                    .render(ui, &response, status, &self.preview_condition);
+                let rendered = self.overlays.render(
+                    ui,
+                    &response,
+                    status,
+                    &self.preview_condition,
+                    self.playback.paused(),
+                    self.playback.interactive(),
+                );
                 overlay_batches = rendered.batches;
                 input_allowed = !rendered.claimed;
                 if let Some(next) = rendered.transition {
@@ -972,7 +1005,7 @@ impl SceneEditor {
                     scene_instance: 1,
                     layout_revision: self.revision,
                 };
-                let point = input_allowed
+                let point = (input_allowed && self.playback.interactive())
                     .then(|| ui.input(|input| input.pointer.interact_pos()))
                     .flatten();
                 let hits = point
@@ -1031,18 +1064,50 @@ impl SceneEditor {
                         }
                     });
                 if input_allowed
+                    && self.playback.interactive()
                     && response.hovered()
                     && ui.input(|input| input.pointer.primary_pressed())
                 {
-                    self.pointer.press(
-                        context,
-                        0,
-                        &hits,
-                        background,
-                        scene_logic::input::HitSelection::Frontmost,
-                    );
+                    let animation = point.and_then(|point| {
+                        let local = point - response.rect.min;
+                        frame
+                            .frontmost_visual_path(
+                                view,
+                                &[[f64::from(local.x), f64::from(local.y)]],
+                            )
+                            .filter(|reference| reference.parts().0 == Kind::Animation)
+                    });
+                    if let Some(reference) = animation {
+                        self.pointer.cancel();
+                        self.playback.press = Some((reference.clone(), self.revision));
+                    } else {
+                        self.playback.press = None;
+                        self.pointer.press(
+                            context,
+                            0,
+                            &hits,
+                            background,
+                            scene_logic::input::HitSelection::Frontmost,
+                        );
+                    }
                 }
                 if ui.input(|input| input.pointer.primary_released()) {
+                    if let Some((reference, revision)) = self.playback.press.take() {
+                        let hit = point.and_then(|point| {
+                            let local = point - response.rect.min;
+                            frame.frontmost_visual_path(
+                                view,
+                                &[[f64::from(local.x), f64::from(local.y)]],
+                            )
+                        });
+                        if revision == self.revision && hit == Some(&reference) {
+                            if self.playback.toggle_asset(&reference, now) {
+                                self.audio
+                                    .effect(document.root(), &prepared.layout, &reference);
+                            }
+                            ui.ctx().request_repaint();
+                        }
+                    }
                     if let Some(release) = self.pointer.release_over(0, context, false, top)
                         && release.activate
                     {
@@ -2189,13 +2254,15 @@ impl SceneEditor {
             self.drag_start = None;
             self.drag_origins.clear();
         }
-        right.horizontal(|ui| {
+        right.horizontal_wrapped(|ui| {
             ui.strong("プレビュー");
+            self.playback.controls(ui, &mut self.pointer);
             if ui.button("初期状態").clicked() {
                 self.preview_on = prepared.initial_on.clone();
                 self.preview_groups.clear();
                 self.pointer.cancel();
                 self.preview_scroll = Default::default();
+                self.playback.restart(ui.input(|input| input.time));
                 self.overlays.reset(ui.ctx());
             }
             if ui.button("表示状態を反映").clicked()

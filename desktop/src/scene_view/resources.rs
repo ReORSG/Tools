@@ -106,7 +106,7 @@ impl SceneEditor {
             self.scroll = Default::default();
             self.animations.clear();
             self.next_animation_texture = scene_logic::text::MAX_SCENE_LABELS as u32 + 1000;
-            self.animation_started = ctx.input(|input| input.time);
+            self.playback.restart(ctx.input(|input| input.time));
         }
         self.error.clear();
         self.source.clone_from(&doc.text);
@@ -412,7 +412,7 @@ impl SceneEditor {
         self.animations = loaded.animations;
         self.error = loaded.error;
         self.next_animation_texture = loaded.next_animation_texture;
-        self.animation_started = ctx.input(|input| input.time);
+        self.playback.restart(ctx.input(|input| input.time));
         self.destination = Some(loaded.document);
         self.entering_preview_scene = true;
     }

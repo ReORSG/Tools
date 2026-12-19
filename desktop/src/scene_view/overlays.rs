@@ -46,7 +46,7 @@ impl OverlayPreview {
             layer.editor.scroll = Default::default();
             layer.editor.pointer.cancel();
             layer.editor.audio.stop();
-            layer.editor.animation_started = ctx.input(|input| input.time);
+            layer.editor.playback.restart(ctx.input(|input| input.time));
         }
     }
 
@@ -229,6 +229,8 @@ impl OverlayPreview {
         response: &egui::Response,
         status: &mut String,
         condition: &str,
+        paused: bool,
+        interactive: bool,
     ) -> Rendered {
         let mut claimed = false;
         let mut transition = None;
@@ -249,6 +251,14 @@ impl OverlayPreview {
             );
             child.set_clip_rect(response.rect.intersect(ui.clip_rect()));
             layer.editor.preview_condition = condition.to_owned();
+            layer
+                .editor
+                .playback
+                .set_paused(ui.input(|input| input.time), paused);
+            layer.editor.playback.set_interactive(interactive);
+            if !interactive {
+                layer.editor.pointer.cancel();
+            }
             layer.editor.overlay_pass = Some(OverlayPass {
                 response: response.clone(),
                 allowed: !claimed,
