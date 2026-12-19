@@ -203,7 +203,7 @@ impl Draft {
             self.copy_uv();
         }
         self.update_preview(ui.ctx(), root, kind);
-        if kind == Kind::Toggle
+        if matches!(kind, Kind::Toggle | Kind::Window)
             || kind != Kind::Button
                 && self
                     .value

@@ -11,12 +11,17 @@ pub(super) struct WindowEditor {
     draft: Option<Draft>,
     edge_picker: material_picker::MaterialPicker,
     edge_target: Option<&'static str>,
+    uv_editor: uv_editor::UvEditor,
+    uv_target: Option<&'static str>,
 }
 
 struct Draft {
     reference: AssetRef,
     value: Value,
-    source: egui::TextureHandle,
+    source: Option<egui::TextureHandle>,
+    source_key: Option<Value>,
+    saved_single: Option<Value>,
+    saved_separate: Option<Value>,
     uv: egui::Rect,
     extent: [u32; 2],
     rendered: Option<Value>,
@@ -45,10 +50,9 @@ impl WindowEditor {
         if std::mem::take(&mut self.requested) || clicked {
             self.edge_picker.close();
             self.edge_target = None;
-            match Draft::open(ui.ctx(), root, reference, record) {
-                Ok(draft) => self.draft = Some(draft),
-                Err(error) => *status = error,
-            }
+            self.uv_target = None;
+            self.uv_editor = Default::default();
+            self.draft = Some(Draft::open(ui.ctx(), root, reference, record));
         }
         let Some(draft) = self.draft.as_mut() else {
             return false;
@@ -62,19 +66,50 @@ impl WindowEditor {
         let response =
             egui::Modal::new(egui::Id::new("scene-window-slices")).show(ui.ctx(), |ui| {
                 ui.heading("スライス画像の分割線・完成プレビュー");
-                draft.fields(ui);
-                if let Some(edge) = draft.edge_fields(ui) {
-                    let current = draft.value["edge_files"][edge]
-                        .as_str()
-                        .or_else(|| draft.value["file"].as_str())
-                        .unwrap_or_default();
+                draft.fields(ui, root);
+                let (pick, uv) = draft.material_fields(ui);
+                if let Some(edge) = pick {
+                    let current = draft.part(edge)["file"].as_str().unwrap_or_default();
                     self.edge_picker.begin(root, Kind::Window, current);
                     self.edge_target = Some(edge);
                 }
+                if let Some(target) = uv {
+                    self.uv_target = Some(target);
+                    self.uv_editor = Default::default();
+                }
+                if let Some(target) = self.uv_target {
+                    if draft.part(target).get("file").is_some() {
+                        egui::CollapsingHeader::new("UV編集")
+                            .default_open(true)
+                            .show(ui, |ui| {
+                                egui::ScrollArea::vertical()
+                                    .max_height(230.0)
+                                    .show(ui, |ui| {
+                                        self.uv_editor.show_inline(
+                                            ui,
+                                            root,
+                                            target,
+                                            draft.part_mut(target),
+                                            false,
+                                        );
+                                    });
+                                if ui.button("UV編集を閉じる").clicked() {
+                                    self.uv_target = None;
+                                }
+                            });
+                    } else {
+                        self.uv_target = None;
+                    }
+                }
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
-                        ui.strong("元画像・分割線");
-                        draft.source_view(ui);
+                        if !draft.separate() {
+                            ui.strong("元画像・分割線");
+                            if let Err(error) = draft.load_source(ui.ctx(), root) {
+                                ui.colored_label(egui::Color32::LIGHT_RED, error);
+                            }
+                            draft.source_view(ui);
+                        }
                     });
                     ui.vertical(|ui| {
                         ui.strong("完成プレビュー");
@@ -105,19 +140,37 @@ impl WindowEditor {
         if let Some(choice) = self.edge_picker.show(ui, root)
             && let Some(edge) = self.edge_target.take()
         {
-            draft.value["edge_files"][edge] = json!(choice.path);
+            let record = draft.part_mut(edge);
+            record["file"] = json!(choice.path);
+            record.as_object_mut().unwrap().shift_remove("uv");
+            self.uv_editor = Default::default();
             ui.ctx().request_repaint();
         }
         if response.inner.0 {
-            for key in ["size", "slice", "slice_mode", "fill", "alpha"] {
+            if draft.value["slice_mode"] == "nine" {
+                draft
+                    .value
+                    .as_object_mut()
+                    .unwrap()
+                    .shift_remove("slice_mode");
+            }
+            for key in [
+                "size",
+                "slice",
+                "slice_mode",
+                "fill",
+                "alpha",
+                "file",
+                "uv",
+                "slice_source_mode",
+                "slice_sources",
+                "edge_files",
+            ] {
                 if let Some(value) = draft.value.get(key) {
                     record[key] = value.clone();
+                } else {
+                    record.as_object_mut().unwrap().shift_remove(key);
                 }
-            }
-            if let Some(files) = draft.value.get("edge_files") {
-                record["edge_files"] = files.clone();
-            } else {
-                record.as_object_mut().unwrap().shift_remove("edge_files");
             }
             self.draft = None;
             self.edge_picker.close();
@@ -140,31 +193,71 @@ impl Draft {
         root: &std::path::Path,
         reference: &AssetRef,
         record: &Value,
-    ) -> Result<Self, String> {
-        let (pixels, uv) = scene::image(
-            root,
-            image_source(record, PathUse::Runtime, false).map_err(|error| format!("{error:?}"))?,
-        )?;
-        let size =
-            TextureSize::new(pixels.size[0], pixels.size[1]).ok_or("Invalid texture size")?;
-        let extent = uv.pixels(size).ok_or("Invalid window crop")?.size();
-        let [u0, v0, u1, v1] = uv.edges().map(|v| v as f32);
-        let source = ctx.load_texture(
-            "window-source",
-            egui::ColorImage::from_rgba_unmultiplied(pixels.size.map(|n| n as usize), &pixels.rgba),
-            egui::TextureOptions::LINEAR,
-        );
-        Ok(Self {
+    ) -> Self {
+        let mut draft = Self {
             reference: reference.clone(),
             value: record.clone(),
-            source,
-            uv: egui::Rect::from_min_max(egui::pos2(u0, v0), egui::pos2(u1, v1)),
-            extent,
+            source: None,
+            source_key: None,
+            saved_single: None,
+            saved_separate: None,
+            uv: egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
+            extent: [1, 1],
             rendered: None,
             preview: None,
             guide: None,
             error: String::new(),
-        })
+        };
+        if !draft.separate()
+            && let Err(error) = draft.load_source(ctx, root)
+        {
+            draft.error = error;
+        }
+        draft
+    }
+
+    fn separate(&self) -> bool {
+        self.value["slice_source_mode"] == "separate"
+    }
+
+    fn part(&self, key: &str) -> &Value {
+        if key.is_empty() {
+            &self.value
+        } else {
+            &self.value["slice_sources"][key]
+        }
+    }
+
+    fn part_mut(&mut self, key: &str) -> &mut Value {
+        if key.is_empty() {
+            &mut self.value
+        } else {
+            &mut self.value["slice_sources"][key]
+        }
+    }
+
+    fn load_source(&mut self, ctx: &egui::Context, root: &std::path::Path) -> Result<(), String> {
+        let key = json!([self.value["file"], self.value["uv"]]);
+        if self.source_key.as_ref() == Some(&key) && self.source.is_some() {
+            return Ok(());
+        }
+        self.source = None;
+        let (pixels, uv) = scene::image(
+            root,
+            image_source(&self.value, PathUse::Runtime, false).map_err(|e| format!("{e:?}"))?,
+        )?;
+        let size =
+            TextureSize::new(pixels.size[0], pixels.size[1]).ok_or("Invalid texture size")?;
+        self.extent = uv.pixels(size).ok_or("Invalid window crop")?.size();
+        let [u0, v0, u1, v1] = uv.edges().map(|v| v as f32);
+        self.uv = egui::Rect::from_min_max(egui::pos2(u0, v0), egui::pos2(u1, v1));
+        self.source = Some(ctx.load_texture(
+            "window-source",
+            egui::ColorImage::from_rgba_unmultiplied(pixels.size.map(|n| n as usize), &pixels.rgba),
+            egui::TextureOptions::LINEAR,
+        ));
+        self.source_key = Some(key);
+        Ok(())
     }
 
     fn active_edges(&self) -> [bool; 4] {
@@ -175,9 +268,12 @@ impl Draft {
         }
     }
 
-    fn fields(&mut self, ui: &mut egui::Ui) {
-        let previous = self.value["slice_mode"].as_str().unwrap_or("nine");
-        let mut mode = previous.to_owned();
+    fn fields(&mut self, ui: &mut egui::Ui, root: &std::path::Path) {
+        let previous = self.value["slice_mode"]
+            .as_str()
+            .unwrap_or("nine")
+            .to_owned();
+        let mut mode = previous.clone();
         ui.horizontal(|ui| {
             for (value, label) in [
                 ("nine", "9スライス"),
@@ -188,29 +284,38 @@ impl Draft {
             }
         });
         if mode != previous {
-            self.value["slice_mode"] = json!(mode);
-            self.value
-                .as_object_mut()
-                .unwrap()
-                .shift_remove("edge_files");
-            for (index, active) in self.active_edges().into_iter().enumerate() {
-                let key = EDGES[index];
-                if !active {
-                    self.value["slice"][key] = json!(0);
-                } else if self.value["slice"][key].as_u64().unwrap_or(0) == 0 {
-                    // Existing editor defaults to one fifth of the source extent,
-                    // constrained by the base and scaled size with a center pixel.
-                    let axis = index / 2;
-                    let source = f64::from(self.extent[axis]);
-                    let base = self.base(axis);
-                    let scaled = (base * self.scale(axis)).round_ties_even();
-                    let border = (source / 5.0)
-                        .floor()
-                        .min(((source.min(base).min(scaled) - 1.0) / 2.0).floor())
-                        .max(1.0);
-                    self.value["slice"][key] = json!(border as u32);
+            if self.separate() && mode != "nine" {
+                let [near, _, far] = self.part_keys();
+                let parts = [
+                    self.part(near).clone(),
+                    self.part("center").clone(),
+                    self.part(far).clone(),
+                ];
+                self.value["slice_mode"] = json!(mode);
+                let [near, _, far] = self.part_keys();
+                self.value["slice_sources"] =
+                    json!({(near):parts[0],"center":parts[1],(far):parts[2]});
+            } else {
+                if self.separate() {
+                    self.switch_to_single(ui.ctx(), root);
                 }
+                self.value["slice_mode"] = json!(mode);
+                self.set_default_edges();
             }
+        }
+        if mode != "nine" {
+            let separate = self.separate();
+            ui.horizontal(|ui| {
+                if ui.selectable_label(!separate, "1枚画像").clicked() && separate {
+                    self.switch_to_single(ui.ctx(), root);
+                }
+                if ui.selectable_label(separate, "独立素材").clicked()
+                    && !separate
+                    && let Err(error) = self.switch_to_separate(root)
+                {
+                    self.error = error;
+                }
+            });
         }
         egui::Grid::new("window-slice-fields").show(ui, |ui| {
             for (key, label) in [("width", "基本幅"), ("height", "基本高さ")] {
@@ -228,7 +333,7 @@ impl Draft {
             }
             ui.end_row();
             for (index, active) in self.active_edges().into_iter().enumerate() {
-                if active {
+                if active && !self.separate() {
                     let mut value = self.value["slice"][EDGES[index]].as_u64().unwrap_or(1);
                     if ui
                         .add(
@@ -254,40 +359,142 @@ impl Draft {
         self.value["fill"] = json!(fill);
     }
 
-    fn edge_fields(&mut self, ui: &mut egui::Ui) -> Option<&'static str> {
-        let edges = match self.value["slice_mode"].as_str() {
-            Some("horizontal") => [0, 1],
-            Some("vertical") => [2, 3],
-            _ => return None,
-        };
+    fn part_keys(&self) -> [&'static str; 3] {
+        if self.value["slice_mode"] == "vertical" {
+            ["top", "center", "bottom"]
+        } else {
+            ["left", "center", "right"]
+        }
+    }
+
+    fn material_fields(
+        &mut self,
+        ui: &mut egui::Ui,
+    ) -> (Option<&'static str>, Option<&'static str>) {
         let mut selected = None;
-        ui.label("端の画像（任意）");
-        for index in edges {
-            let key = EDGES[index];
+        let mut uv = None;
+        let keys = if self.separate() {
+            self.part_keys().to_vec()
+        } else {
+            vec![""]
+        };
+        for key in keys {
             ui.horizontal(|ui| {
-                ui.label(EDGE_LABELS[index]);
-                if ui.button("別画像を選択").clicked() {
-                    selected = Some(key);
-                }
-                if self.value["edge_files"][key].is_string() && ui.button("元画像に戻す").clicked()
-                {
-                    let files = self.value["edge_files"].as_object_mut().unwrap();
-                    files.shift_remove(key);
-                    if files.is_empty() {
-                        self.value
-                            .as_object_mut()
-                            .unwrap()
-                            .shift_remove("edge_files");
+                ui.label(match key {
+                    "left" => "左端",
+                    "right" => "右端",
+                    "top" => "上端",
+                    "bottom" => "下端",
+                    "center" => "中央",
+                    _ => "元画像",
+                });
+                ui.push_id(key, |ui| {
+                    if ui.button("画像を選択").clicked() {
+                        selected = Some(key);
                     }
-                }
-                let path = self.value["edge_files"][key]
-                    .as_str()
-                    .unwrap_or("元画像の分割範囲");
+                    if ui
+                        .add_enabled(
+                            self.part(key)["file"].is_string(),
+                            egui::Button::new("UV編集"),
+                        )
+                        .clicked()
+                    {
+                        uv = Some(key);
+                    }
+                });
+                let path = self.part(key)["file"].as_str().unwrap_or("未設定");
                 ui.add(egui::Label::new(path.rsplit('/').next().unwrap_or(path)).truncate())
                     .on_hover_text(path);
             });
         }
-        selected
+        (selected, uv)
+    }
+
+    fn set_default_edges(&mut self) {
+        for (index, active) in self.active_edges().into_iter().enumerate() {
+            let key = EDGES[index];
+            if !active {
+                self.value["slice"][key] = json!(0);
+            } else if self.value["slice"][key].as_u64().unwrap_or(0) == 0 {
+                // Border = min(one fifth source, half available pixels), with a center pixel reserved.
+                let axis = index / 2;
+                let source = f64::from(self.extent[axis]);
+                let base = self.base(axis);
+                let scaled = (base * self.scale(axis)).round_ties_even();
+                let border = (source / 5.0)
+                    .floor()
+                    .min(((source.min(base).min(scaled) - 1.0) / 2.0).floor())
+                    .max(1.0);
+                self.value["slice"][key] = json!(border as u32);
+            }
+        }
+    }
+
+    fn switch_to_single(&mut self, ctx: &egui::Context, root: &std::path::Path) {
+        self.saved_separate = Some(self.value.clone());
+        let snapshot = self
+            .saved_single
+            .as_ref()
+            .unwrap_or_else(|| self.part("center"))
+            .clone();
+        let restore_slices = snapshot["slice_mode"] == self.value["slice_mode"];
+        let fields = self.value.as_object_mut().unwrap();
+        fields.shift_remove("slice_sources");
+        fields.shift_remove("slice_source_mode");
+        fields.insert("file".into(), snapshot["file"].clone());
+        if let Some(uv) = snapshot.get("uv") {
+            fields.insert("uv".into(), uv.clone());
+        }
+        if restore_slices && let Some(slice) = snapshot.get("slice") {
+            fields.insert("slice".into(), slice.clone());
+        }
+        if let Err(error) = self.load_source(ctx, root) {
+            self.error = error;
+        }
+        self.set_default_edges();
+    }
+
+    fn switch_to_separate(&mut self, root: &std::path::Path) -> Result<(), String> {
+        if let Some(saved) = &self.saved_separate
+            && saved["slice_mode"] == self.value["slice_mode"]
+        {
+            let pieces = saved["slice_sources"].clone();
+            self.install_separate(pieces);
+            return Ok(());
+        }
+        let binding = scene_logic::document::WindowBinding::parse(
+            &self.value,
+            PathUse::Runtime,
+            scene::LIMITS,
+        )
+        .map_err(|e| format!("{e:?}"))?;
+        let (pixels, _) = scene::image(root, binding.image_parts()[0])?;
+        let texture =
+            TextureSize::new(pixels.size[0], pixels.size[1]).ok_or("Invalid window texture")?;
+        let geometry = binding
+            .geometry(texture, scene::LIMITS)
+            .map_err(|e| format!("{e:?}"))?;
+        let [near, center, far] = geometry.patches.as_slice() else {
+            return Err("Invalid three slice".into());
+        };
+        let part = |patch: &scene_logic::window::Patch| {
+            let [u0, v0, u1, v1] = patch.uv.edges();
+            json!({"file":self.value["file"],"uv":{"u0":u0,"v0":v0,"u1":u1,"v1":v1}})
+        };
+        let keys = self.part_keys();
+        let pieces = json!({(keys[0]):part(near),"center":part(center),(keys[2]):part(far)});
+        self.install_separate(pieces);
+        Ok(())
+    }
+
+    fn install_separate(&mut self, pieces: Value) {
+        self.saved_single = Some(self.value.clone());
+        let fields = self.value.as_object_mut().unwrap();
+        for key in ["file", "uv", "slice"] {
+            fields.shift_remove(key);
+        }
+        self.value["slice_source_mode"] = json!("separate");
+        self.value["slice_sources"] = pieces;
     }
 
     fn base(&self, axis: usize) -> f64 {
@@ -300,14 +507,12 @@ impl Draft {
     }
 
     fn source_view(&mut self, ui: &mut egui::Ui) {
+        let Some(source) = self.source.as_ref() else {
+            return;
+        };
         let size = fit(self.extent.map(|n| n as usize), [360.0, 260.0]);
         let (response, painter) = ui.allocate_painter(size, egui::Sense::click_and_drag());
-        painter.image(
-            self.source.id(),
-            response.rect,
-            self.uv,
-            egui::Color32::WHITE,
-        );
+        painter.image(source.id(), response.rect, self.uv, egui::Color32::WHITE);
         let guides: Vec<_> = self
             .active_edges()
             .into_iter()
@@ -460,7 +665,7 @@ mod tests {
         let ctx = egui::Context::default();
         let reference = AssetRef::parse("ui.window.test").unwrap();
         let value = json!({"file":"./assets/ui/test.png","px":0,"py":0,"sx":1,"sy":1,"rotate":0,"size":{"width":12,"height":8},"slice":{"left":1,"right":1,"top":1,"bottom":1},"fill":"repeat","alpha":"source","slice_mode":"nine"});
-        let mut draft = Draft::open(&ctx, &root, &reference, &value).unwrap();
+        let mut draft = Draft::open(&ctx, &root, &reference, &value);
         draft.update_preview(&ctx, &root);
         assert!(draft.error.is_empty(), "{}", draft.error);
         assert_eq!(draft.preview.as_ref().unwrap().size(), [12, 8]);
@@ -480,14 +685,25 @@ mod tests {
             .unwrap();
             std::fs::write(root.join(format!("assets/ui/{name}.png")), png).unwrap();
         }
-        draft.value["edge_files"] =
-            json!({"left":"./assets/ui/left.png","right":"./assets/ui/right.png"});
+        draft.switch_to_separate(&root).unwrap();
+        draft.value["slice_sources"]["left"] = json!({"file":"./assets/ui/left.png"});
+        draft.value["slice_sources"]["right"] = json!({"file":"./assets/ui/right.png"});
         let image = scene::resolve_visual(&root, Kind::Window, &draft.value, 0)
             .unwrap()
             .unwrap();
         assert_eq!(&image.pixels.rgba[..4], &colors[0]);
-        assert_eq!(&image.pixels.rgba[4..8], &[255; 4]);
+        assert_eq!(&image.pixels.rgba[4..8], &colors[0]);
+        assert_eq!(&image.pixels.rgba[8..12], &[255; 4]);
+        assert_eq!(&image.pixels.rgba[72..76], &colors[1]);
         assert_eq!(&image.pixels.rgba[76..80], &colors[1]);
+        draft.switch_to_single(&ctx, &root);
+        assert_eq!(draft.value["file"], "./assets/ui/test.png");
+        assert!(draft.value.get("slice_sources").is_none());
+        draft.switch_to_separate(&root).unwrap();
+        assert_eq!(
+            draft.value["slice_sources"]["left"]["file"],
+            "./assets/ui/left.png"
+        );
         std::fs::remove_dir_all(root).unwrap();
     }
 }

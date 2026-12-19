@@ -338,6 +338,9 @@ pub fn convert_root(input: &str) -> Result<String, String> {
         let limits = OutputLimits::UNBOUNDED;
         let binding = WindowBinding::parse(&request["window"], PathUse::Authoring, limits)
             .map_err(|error| format!("{error:?}"))?;
+        binding
+            .geometry(texture, limits)
+            .map_err(|error| format!("{error:?}"))?;
         scene.convert_image_to_window(&source, texture, binding.window, limits)
     } else {
         scene.convert_visual_asset(&source, destination, state, &choices)

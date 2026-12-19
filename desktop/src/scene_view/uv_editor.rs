@@ -43,6 +43,14 @@ fn sources(value: &Value, prefix: &str, output: &mut Vec<String>) {
 }
 
 pub(super) fn slot_label(path: &str) -> String {
+    match path {
+        "/slice_sources/left" => return "左端".into(),
+        "/slice_sources/center" => return "中央".into(),
+        "/slice_sources/right" => return "右端".into(),
+        "/slice_sources/top" => return "上端".into(),
+        "/slice_sources/bottom" => return "下端".into(),
+        _ => {}
+    }
     if path.is_empty() {
         return "画像".into();
     }
@@ -80,6 +88,14 @@ impl UvEditor {
     fn paths(record: &Value, optional_uv: bool) -> Vec<String> {
         let mut paths = Vec::new();
         sources(record, "", &mut paths);
+        if let Some(parts) = record["slice_sources"].as_object() {
+            paths.extend(
+                parts
+                    .iter()
+                    .filter(|(_, part)| part.get("file").is_some() && part.get("uv").is_none())
+                    .map(|(key, _)| format!("/slice_sources/{key}")),
+            );
+        }
         if optional_uv && record.get("file").is_some() && record.get("uv").is_none() {
             paths.insert(0, String::new());
         }

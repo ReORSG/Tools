@@ -541,7 +541,12 @@ pub(super) fn source_slots(value: &Value, prefix: &str, output: &mut Vec<String>
         "on",
         "repeat",
         "edge_layout",
+        "slice_sources",
+        "left",
+        "center",
         "right",
+        "top",
+        "bottom",
     ] {
         if let Some(child) = value.get(key) {
             source_slots(child, &format!("{prefix}/{key}"), output);
