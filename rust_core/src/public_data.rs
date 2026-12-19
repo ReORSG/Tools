@@ -179,34 +179,31 @@ pub fn collect(
     if rows.is_empty() {
         return Err("Character Masterが空です".into());
     }
-    let rows = json!(rows);
-    let values = character::validate_rows(
+    // Authoring CSV accepts decimal spelling normalization before formal import.
+    let rows = rows
+        .into_iter()
+        .map(|row| {
+            row.into_iter()
+                .map(|cell| shared::csv::integer::<u32>(cell.trim()).map(|value| value.to_string()))
+                .collect::<Result<Vec<_>>>()
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let csv = crate::csv::encode(
+        &character::COLUMNS,
         &rows,
-        character::References {
-            skill_ids: Some(&ids["skill"]),
-            tactics_ids: Some(&ids["tactics"]),
-            require_skill: true,
-            require_tactics: true,
-        },
-    )?;
-    let csv = character::encode_rows(
-        &json!(values),
-        character::References {
-            skill_ids: Some(&ids["skill"]),
-            tactics_ids: Some(&ids["tactics"]),
-            require_skill: true,
-            require_tactics: true,
-        },
+        false,
+        false,
+        crate::csv::MAX_BYTES,
     )?;
     let characters = shared::character::parse(&csv)?;
     for character in characters.values() {
         character.validate_references(&ids["skill"], &ids["tactics"])?;
     }
     ids.insert("character", characters.keys().copied().collect());
-    let gacha_candidates = values
-        .iter()
-        .filter(|row| row[2] != 0)
-        .map(|row| row[0])
+    let gacha_candidates = characters
+        .values()
+        .filter(|record| record.bp != 0)
+        .map(|record| record.id)
         .collect();
     add(
         &mut out,
