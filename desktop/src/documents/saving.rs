@@ -21,8 +21,7 @@ impl Document {
         let previous_hash = self.hash.clone();
         match self.save_to(stamp, Some(destination)) {
             Ok(()) => {
-                self.undo.clear();
-                self.redo.clear();
+                self.history = Default::default();
                 Ok(())
             }
             Err(error) => {

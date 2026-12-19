@@ -70,8 +70,7 @@ impl Document {
             text,
             hash: Some(hash),
             reference: Self::initial_reference(root, editor)?,
-            undo: Vec::new(),
-            redo: Vec::new(),
+            history: Default::default(),
             root: root.into(),
         })
     }
@@ -152,8 +151,7 @@ impl Document {
             hash: None,
             reference: Self::initial_reference(root, editor)?,
             root: root.into(),
-            undo: Vec::new(),
-            redo: Vec::new(),
+            history: Default::default(),
         })
     }
 }

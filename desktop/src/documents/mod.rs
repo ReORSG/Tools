@@ -24,8 +24,7 @@ pub struct Document {
     original: String,
     hash: Option<String>,
     pub reference: Option<(String, String)>,
-    undo: Vec<String>,
-    redo: Vec<String>,
+    history: history::History,
     root: PathBuf,
 }
 
