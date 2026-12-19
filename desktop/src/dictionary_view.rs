@@ -36,12 +36,12 @@ impl DictionaryView {
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
                     self.pending = None;
-                    *status = "Dictionary scan stopped".into();
+                    *status = "素材の走査が停止しました。".into();
                 }
             }
         }
         if ui
-            .add_enabled(self.pending.is_none(), egui::Button::new("Scan assets"))
+            .add_enabled(self.pending.is_none(), egui::Button::new("素材を走査"))
             .clicked()
         {
             let (send, receive) = mpsc::channel();
@@ -56,28 +56,28 @@ impl DictionaryView {
             ui.spinner();
         }
         if let Some(preview) = &self.preview {
-            ui.label(format!("Files: {}", preview.summary["files"]));
+            ui.label(format!("ファイル数: {}", preview.summary["files"]));
             if let Some(extensions) = preview.summary["extensions"].as_array() {
                 egui::Grid::new("dictionary-summary").show(ui, |ui| {
                     for row in extensions {
                         ui.label(row["extension"].as_str().unwrap_or_default());
-                        ui.label(format!("Files: {}", row["files"]));
-                        ui.label(format!("Duplicates: {}", row["duplicates"]));
+                        ui.label(format!("ファイル数: {}", row["files"]));
+                        ui.label(format!("重複: {}", row["duplicates"]));
                         ui.end_row();
                     }
                 });
             }
-            if ui.button("Generate dictionaries").clicked()
+            if ui.button("辞書を作成").clicked()
                 && rfd::MessageDialog::new()
-                    .set_title("Generate dictionaries")
-                    .set_description("Write the displayed dictionaries to out/dict?")
+                    .set_title("辞書の作成")
+                    .set_description("確認した辞書を out/dict に保存しますか？")
                     .set_buttons(rfd::MessageButtons::YesNo)
                     .show()
                     == rfd::MessageDialogResult::Yes
             {
                 *status = tools_desktop::backup_stamp()
                     .and_then(|stamp| dictionary::generate(root, preview, &stamp))
-                    .map(|_| "Dictionaries saved".into())
+                    .map(|_| "辞書を保存しました。".into())
                     .unwrap_or_else(|e| e);
                 self.preview = None;
             }
