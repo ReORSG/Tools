@@ -5,8 +5,46 @@ mod browser {
     use tools_core::{dispatch, json as strict_json};
 
     thread_local! {
+        static FRAMES: RefCell<Vec<[f64;4]>> = const { RefCell::new(Vec::new()) };
         static INPUT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
         static OUTPUT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+    }
+
+    /// One packed [x, y, width, height] per sprite, in the order shown by the viewer.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn tools_atlas_frames(count: usize) -> *mut f64 {
+        const MAX_FRAMES: usize = 100_000;
+        if count > MAX_FRAMES {
+            return std::ptr::null_mut();
+        }
+        FRAMES.with_borrow_mut(|frames| {
+            frames.resize(count, [0.0; 4]);
+            frames.as_mut_ptr().cast()
+        })
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn tools_atlas_hit(
+        x: f64,
+        y: f64,
+        left: f64,
+        top: f64,
+        width: f64,
+        height: f64,
+        image_width: f64,
+        image_height: f64,
+    ) -> i32 {
+        FRAMES.with_borrow(|frames| {
+            tools_core::hit_frame(
+                frames,
+                [x, y],
+                [left, top],
+                [width, height],
+                [image_width, image_height],
+            )
+            .and_then(|index| i32::try_from(index).ok())
+            .unwrap_or(-1)
+        })
     }
 
     #[unsafe(no_mangle)]

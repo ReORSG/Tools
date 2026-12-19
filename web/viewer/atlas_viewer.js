@@ -187,9 +187,7 @@ const AtlasStudio=(()=>{
   elem('search').onkeydown=e=>{if(e.isComposing)return;if(e.key==='ArrowDown'){const first=elem('list').querySelector('[data-sprite]');if(first){e.preventDefault();first.focus();}}else if(e.key==='Escape'&&query){e.preventDefault();query='';elem('search').value='';drawList();}};
   elem('list').onkeydown=e=>{if(e.isComposing||e.ctrlKey||e.metaKey||e.altKey)return;const rows=[...elem('list').querySelectorAll('[data-sprite]')],index=rows.indexOf(e.target);if(index<0)return;const target=e.key==='ArrowUp'?(rows[index-1]||elem('search')):e.key==='ArrowDown'?(rows[index+1]||rows[index]):e.key==='Home'?rows[0]:e.key==='End'?rows.at(-1):null;if(target){e.preventDefault();target.focus();}};
   elem('sheet').addEventListener('click',e=>{
-    const rect=elem('sheet').getBoundingClientRect();const x=(e.clientX-rect.left)/rect.width*a.image_size[0],y=(e.clientY-rect.top)/rect.height*a.image_size[1];
-    const found=a.frames.filter(f=>f.x<=x&&x<f.x+f.packed_width&&f.y<=y&&y<f.y+f.packed_height)
-      .sort((i,j)=>i.packed_width*i.packed_height-j.packed_width*j.packed_height)[0];
+    const found=atlasFrameAt(a,elem('sheet').getBoundingClientRect(),e);
     if(found)chooseSprite(found.name);
   });
   if(a.path!==atlasKey){atlasKey=a.path;selected='';query='';elem('search').value='';}texture=null;loadTexture(a.path);

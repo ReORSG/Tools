@@ -31,6 +31,7 @@ pub(crate) fn canonical(s: &str, min: u64, max: u64) -> Result<u64> {
 pub mod public_data;
 
 mod editor;
+pub use editor::atlas::hit_frame;
 pub use editor::search::SearchQuery;
 pub use editor::{drafts, editor_camera, editor_snap, editor_transform, tool_catalog};
 

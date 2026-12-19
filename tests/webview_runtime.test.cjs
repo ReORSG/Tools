@@ -87,3 +87,15 @@ test('generator accepts padded enemy IDs and rejects syntax before overflow or d
  assert.deepEqual(Array.from(rewards,row=>row.count),[2,3]);
  assert.throws(()=>context.toolsPreview('quest.editor_rewards',{rows:[['01','2']]}),/Item ID/);
 });
+
+test('Atlas selection keeps the first smallest frame and refreshes after a sheet switch',()=>{
+ const frame=(x,size)=>({x,y:0,packed_width:size,packed_height:size});
+ const sheet={frames:[frame(0,100),frame(10,20),frame(10,20)],image_size:[100,100]};
+ const other={frames:[frame(10,20)],image_size:[100,100]};
+ const pick=(atlas,x)=>context.atlasFrameAt(atlas,{left:7,top:1,width:50,height:50},{clientX:x,clientY:2});
+ assert.equal(pick(sheet,12),sheet.frames[1]);
+ assert.equal(pick(sheet,22),sheet.frames[0]);
+ assert.equal(pick(other,22),undefined);
+ assert.equal(pick(sheet,12),sheet.frames[1]);
+ assert.equal(pick(sheet,57),undefined);
+});
