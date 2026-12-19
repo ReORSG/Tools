@@ -88,6 +88,25 @@ impl Editor {
         if self == Self::Dictionary {
             return Ok(Vec::new());
         }
+        if self == Self::Gacha {
+            let mut files = Vec::new();
+            for folder in ["out/gacha", "assets/gacha"] {
+                let directory = path::resolve(root, folder, false).map_err(|e| e.to_string())?;
+                if directory.is_dir() {
+                    for entry in read::list(&directory, &[".json".into()], 20_000, 0)
+                        .map_err(|e| e.to_string())?
+                    {
+                        if let Some(name) = entry["path"].as_str() {
+                            let file = format!("{folder}/{name}");
+                            if self.accepts(&file) {
+                                files.push(file);
+                            }
+                        }
+                    }
+                }
+            }
+            return Ok(files);
+        }
         if master::name(self).is_some() {
             return master::files(root, self);
         }
@@ -129,7 +148,10 @@ impl Editor {
             Self::Formation => file == "out/data/formation/formation.csv",
             Self::Gacha => matches!(
                 file,
-                "assets/gacha/gacha_normal_0.json" | "assets/gacha/gacha_rare_0.json"
+                "assets/gacha/gacha_normal_0.json"
+                    | "assets/gacha/gacha_rare_0.json"
+                    | "out/gacha/gacha_normal_0.json"
+                    | "out/gacha/gacha_rare_0.json"
             ),
             Self::QuestRoutes => file == other_documents::ROUTES,
             Self::Motion => file
@@ -176,7 +198,18 @@ pub struct Document {
 impl Document {
     pub fn open_or_new_fixed(root: &Path, editor: Editor, name: &str) -> Result<Self, String> {
         let file = match editor {
-            Editor::Gacha => tools_core::tool_catalog::gacha_path(name, 0)?,
+            Editor::Gacha => {
+                let logical = tools_core::tool_catalog::gacha_path(name, 0)?;
+                let output = logical.replacen("assets/", "out/", 1);
+                if path::resolve(root, &output, false)
+                    .map_err(|e| e.to_string())?
+                    .is_file()
+                {
+                    output
+                } else {
+                    logical
+                }
+            }
             Editor::QuestRoutes => other_documents::ROUTES.to_owned(),
             Editor::Formation => "out/data/formation/formation.csv".to_owned(),
             _ => return Err("Invalid fixed editor path".into()),

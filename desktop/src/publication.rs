@@ -62,13 +62,19 @@ fn inputs(root: &Path, options: &Options) -> Result<BTreeMap<String, Vec<u8>>, S
     }
     if options.include_gacha {
         for kind in ["rare", "normal"] {
-            load(
-                root,
-                &mut input,
-                &tool_catalog::gacha_path(kind, 0)?,
-                tools_core::gacha::MAX_TABLE_BYTES,
-                false,
-            )?;
+            let logical = tool_catalog::gacha_path(kind, 0)?;
+            let output = logical.replacen("assets/", "out/", 1);
+            let source = if path::resolve(root, &output, false)
+                .map_err(|e| e.to_string())?
+                .is_file()
+            {
+                &output
+            } else {
+                &logical
+            };
+            let bytes = read::read_at(root, source, tools_core::gacha::MAX_TABLE_BYTES)
+                .map_err(|e| format!("{source}: {e}"))?;
+            input.insert(logical, bytes);
         }
     }
     if options.include_quests {
