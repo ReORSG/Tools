@@ -25,7 +25,7 @@ impl SceneEditor {
         egui::ScrollArea::vertical()
             .id_salt("scene-inspector")
             .show(right, |ui| {
-                if let Some(reference) = self.selected.clone() {
+                if let Some(reference) = self.layers.selected.clone() {
                     ui.label(egui::RichText::new(reference.as_str()).strong());
                     if !changed
                         && let Some(result) = groups::layer_controls(ui, scene, &value, &reference)
@@ -43,8 +43,9 @@ impl SceneEditor {
                             conversion::show(ui, document.root(), scene, &reference, &value, status)
                     {
                         value = next;
-                        self.selected_roots = std::collections::BTreeSet::from([selected.clone()]);
-                        self.selected = Some(selected);
+                        self.layers.selected_roots =
+                            std::collections::BTreeSet::from([selected.clone()]);
+                        self.layers.selected = Some(selected);
                         changed = true;
                         return;
                     }
@@ -91,6 +92,7 @@ impl SceneEditor {
     ) -> bool {
         let mut changed = false;
         if let Some(record) = self
+            .layers
             .selected
             .as_ref()
             .and_then(|reference| scene::record(value, reference, &prepared.layout))
@@ -98,12 +100,18 @@ impl SceneEditor {
             changed |= inspector::inspector(
                 ui,
                 record,
-                self.selected
+                self.layers
+                    .selected
                     .as_ref()
                     .is_some_and(|reference| reference.parts().0 == scene_logic::edit::Kind::Image),
                 status,
             );
-            if let Some(kind) = self.selected.as_ref().map(|reference| reference.parts().0) {
+            if let Some(kind) = self
+                .layers
+                .selected
+                .as_ref()
+                .map(|reference| reference.parts().0)
+            {
                 changed |= self.replace_material(ui, document.root(), record, kind, status);
                 if kind == scene_logic::edit::Kind::Button {
                     changed |= self
@@ -119,12 +127,12 @@ impl SceneEditor {
                     changed |= self.text_editor.show(ui, document.root(), record, status);
                 }
             }
-            if let Some(reference) = self.selected.as_ref() {
+            if let Some(reference) = self.layers.selected.as_ref() {
                 changed |= self
                     .source_editor
                     .show(ui, document.root(), reference, record, status);
             }
-            if let Some(reference) = self.selected.as_ref()
+            if let Some(reference) = self.layers.selected.as_ref()
                 && reference.parts().0 == scene_logic::edit::Kind::Window
             {
                 changed |= self
@@ -135,7 +143,8 @@ impl SceneEditor {
                 ui,
                 document.root(),
                 record,
-                self.selected
+                self.layers
+                    .selected
                     .as_ref()
                     .is_some_and(|r| r.parts().0 == scene_logic::edit::Kind::Image),
                 status,

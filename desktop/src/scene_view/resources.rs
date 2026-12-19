@@ -97,8 +97,8 @@ impl SceneEditor {
             self.preview_gpu_texture = Default::default();
             self.labels.clear();
             self.label_keys.clear();
-            self.selected = None;
-            self.drag_origins.clear();
+            self.layers.selected = None;
+            self.layers.drag_origins.clear();
             self.drag_start = None;
             self.camera = Default::default();
             self.handles = Default::default();
@@ -393,12 +393,12 @@ impl SceneEditor {
     }
 
     pub(super) fn install_scene(&mut self, loaded: LoadedScene, ctx: &egui::Context) {
-        self.selected = None;
-        self.selected_roots.clear();
+        self.layers.selected = None;
+        self.layers.selected_roots.clear();
         self.group_panel = Default::default();
         self.camera = Default::default();
         self.handles = Default::default();
-        self.drag_origins.clear();
+        self.layers.drag_origins.clear();
         self.drag_start = None;
         self.marquee_start = None;
         self.source.clone_from(&loaded.document.text);

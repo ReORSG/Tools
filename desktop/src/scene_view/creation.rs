@@ -183,8 +183,8 @@ impl SceneEditor {
                     source: &source,
                 },
             )?;
-            self.selected = AssetRef::new(Kind::Toggle, &selected);
-            self.selected_roots = self.selected.iter().cloned().collect();
+            self.layers.selected = AssetRef::new(Kind::Toggle, &selected);
+            self.layers.selected_roots = self.layers.selected.iter().cloned().collect();
             return scene::edited_value(value, next);
         }
         match kind {
@@ -248,8 +248,8 @@ impl SceneEditor {
         if self.create_mode == Mode::Uv && !path.is_one_of(&["plist"]) {
             self.uv_editor.request_first(&record, kind == Kind::Image);
         }
-        self.selected = Some(reference.clone());
-        self.selected_roots = if matches!(kind, Kind::Background | Kind::Bgm | Kind::Se) {
+        self.layers.selected = Some(reference.clone());
+        self.layers.selected_roots = if matches!(kind, Kind::Background | Kind::Bgm | Kind::Se) {
             Default::default()
         } else {
             std::collections::BTreeSet::from([reference])

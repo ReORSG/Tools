@@ -65,8 +65,8 @@ impl SceneEditor {
                 }) {
                     Ok(text) => {
                         document.text = text;
-                        self.selected = selected.last().cloned();
-                        self.selected_roots = selected;
+                        self.layers.selected = selected.last().cloned();
+                        self.layers.selected_roots = selected;
                         status.clear();
                     }
                     Err(error) => *status = error,

@@ -253,7 +253,7 @@ fn scene_editor_uploads_texture_and_draws_shared_plan() {
         ));
     }
     assert_eq!(
-        editor.selected.as_ref(),
+        editor.layers.selected.as_ref(),
         Some(&toggle),
         "drag selects the asset at the press origin even if the first movement leaves it"
     );
@@ -479,7 +479,7 @@ fn scene_editor_uploads_texture_and_draws_shared_plan() {
                 .show(ctx, |ui| editor.show(ui, &mut document, &mut status));
         },
     );
-    assert_eq!(editor.selected.as_ref(), Some(&toggle));
+    assert_eq!(editor.layers.selected.as_ref(), Some(&toggle));
     for label in [
         "素材・UVを編集",
         "排他トグル設定",
