@@ -324,25 +324,19 @@ input:focus-visible,select:focus-visible,button:focus-visible,textarea:focus-vis
     formations=result.formations;activeId=result.active_id;
   }
   function moveFormation(id, direction) {
-    if (searchTerm.trim()) return;
-    const from = formations.findIndex((formation) => formation.id === id);
-    const to = from + direction;
-    if (from < 0 || to < 0 || to >= formations.length) return;
-    const moved = formations[from];
-    if (commit(() => {
-      [formations[from], formations[to]] = [formations[to], formations[from]];
-      renumberFormations(moved);
-    })) notify('編成の順序とIDを更新しました。');
+    const from = formations.findIndex(row => row.id === id);
+    reorderRows(from, from + direction);
   }
   function reorderFormation(sourceId, targetId) {
-    if (searchTerm.trim() || sourceId === targetId) return;
-    const from = formations.findIndex((formation) => formation.id === sourceId);
-    const to = formations.findIndex((formation) => formation.id === targetId);
-    if (from < 0 || to < 0) return;
+    reorderRows(formations.findIndex(row => row.id === sourceId),
+                formations.findIndex(row => row.id === targetId));
+  }
+  function reorderRows(source, target) {
+    if (searchTerm.trim() || source === target || source < 0 || target < 0 || target >= formations.length) return;
     if (commit(() => {
-      const [moved] = formations.splice(from, 1);
-      formations.splice(to, 0, moved);
-      renumberFormations(moved);
+      const result = window.parent.toolsPreview('formation.editor_reorder', {formations, source, target});
+      formations = result.formations;
+      activeId = result.active_id;
     })) notify('編成の順序とIDを更新しました。');
   }
   function snapshot() {

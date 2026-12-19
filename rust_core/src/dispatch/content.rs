@@ -8,6 +8,12 @@ pub(super) fn handle(op: &str, v: &Value) -> Result<Value> {
                 .map(typed)
                 .transpose()?,
         ),
+        "formation.editor_reorder" => {
+            let mut rows: Vec<formation::EditorFormation> = typed(&v["formations"])?;
+            let target = typed(&v["target"])?;
+            formation::reorder(&mut rows, typed(&v["source"])?, target)?;
+            formation::editor_renumber(rows, Some(target))
+        }
         "formation.editor_move" => formation::editor_move(
             typed(&v["formation"])?,
             typed(&v["source"])?,
@@ -35,6 +41,10 @@ pub(super) fn handle(op: &str, v: &Value) -> Result<Value> {
         ),
         "gacha.master_ids" => as_json(gacha::master_ids(text(v, "csv")?.as_bytes())?),
         "gacha.editor_summary" => gacha::editor_summary(&v["table"]),
+        "gacha.editor_change" => {
+            let action: gacha::CandidateAction = typed(&v["action"])?;
+            as_json(action.plan(typed(&v["length"])?, typed(&v["index"])?))
+        }
         "gacha.editor_add" => gacha::editor_add(
             &v["table"],
             text(v, "rarity")?,

@@ -164,3 +164,41 @@ pub fn encode_table(table: &Value, valid_ids: &BTreeSet<u32>) -> Result<Value> {
     }
     Ok(json!({"content":content,"summary":summary}))
 }
+
+#[derive(Clone, Copy, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CandidateAction {
+    Up,
+    Down,
+    Remove,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum CandidateChange {
+    Remove(usize),
+    Swap(usize, usize),
+}
+impl CandidateAction {
+    pub(crate) fn plan(self, len: usize, index: usize) -> Option<CandidateChange> {
+        if index >= len {
+            return None;
+        }
+        match self {
+            Self::Remove => Some(CandidateChange::Remove(index)),
+            Self::Up if index > 0 => Some(CandidateChange::Swap(index, index - 1)),
+            Self::Down if index + 1 < len => Some(CandidateChange::Swap(index, index + 1)),
+            _ => None,
+        }
+    }
+    pub fn apply<T>(self, rows: &mut Vec<T>, index: usize) -> bool {
+        match self.plan(rows.len(), index) {
+            Some(CandidateChange::Remove(i)) => {
+                rows.remove(i);
+            }
+            Some(CandidateChange::Swap(i, j)) => rows.swap(i, j),
+            None => return false,
+        }
+        true
+    }
+}

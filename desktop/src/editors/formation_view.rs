@@ -62,7 +62,7 @@ impl FormationEditor {
             .id_salt("formation-detail-scroll")
             .show(&mut right, |ui| self.detail(ui, &mut rows, status))
             .inner;
-        if changed && !apply_rows(document, rows.clone(), self.selected, status) {
+        if changed && !apply_rows(document, rows.clone(), status) {
             return;
         }
         self.draft = Some((
@@ -102,7 +102,10 @@ impl FormationEditor {
                     .clicked()
                     && let Some(target) = target
                 {
-                    formations.swap(self.selected, target);
+                    if let Err(error) = formation::reorder(formations, self.selected, target) {
+                        *status = error;
+                        return;
+                    }
                     self.selected = target;
                     changed = true;
                 }
@@ -139,12 +142,7 @@ impl FormationEditor {
                     serde_json::json!(formations),
                 )
                 .map_err(|error| error.to_string())
-                .and_then(|rows| formation::editor_renumber(rows, None))
-                .and_then(|result| {
-                    serde_json::from_value(result["formations"].clone())
-                        .map_err(|error| error.to_string())
-                })
-                .and_then(|rows| formation::editor_csv(rows, false));
+                .and_then(|rows| formation::renumbered_csv(rows, false));
                 match result {
                     Ok(csv) => ui.ctx().copy_text(csv),
                     Err(error) => *status = error,
@@ -590,19 +588,10 @@ fn effect_fields(ui: &mut egui::Ui, position: &mut serde_json::Value, grid: u8) 
     });
     changed
 }
-fn apply_rows(
-    document: &mut Document,
-    rows: serde_json::Value,
-    selected: usize,
-    status: &mut String,
-) -> bool {
+fn apply_rows(document: &mut Document, rows: serde_json::Value, status: &mut String) -> bool {
     let result = serde_json::from_value::<Vec<formation::EditorFormation>>(rows)
         .map_err(|e| e.to_string())
-        .and_then(|rows| formation::editor_renumber(rows, Some(selected)))
-        .and_then(|result| {
-            serde_json::from_value(result["formations"].clone()).map_err(|e| e.to_string())
-        })
-        .and_then(|rows| formation::editor_csv(rows, true));
+        .and_then(|rows| formation::renumbered_csv(rows, true));
     match result {
         Ok(text) => {
             document.text = text;

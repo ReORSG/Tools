@@ -36,11 +36,10 @@ const GachaStudio = (() => {
     b.onclick=()=>{
      const action=b.hasAttribute('data-gacha-up')?'up':b.hasAttribute('data-gacha-down')?'down':'remove';
      const [r,pos]=b.getAttribute('data-gacha-'+action).split(':');
-     const at=Number(pos),arr=table[r];
      if(busy)return;
-     if(action==='remove')arr.splice(at,1);
-     if(action==='up' && at>0)[arr[at-1],arr[at]]=[arr[at],arr[at-1]];
-     if(action==='down' && at<arr.length-1)[arr[at],arr[at+1]]=[arr[at+1],arr[at]];
+     const arr=table[r],patch=toolsPreview('gacha.editor_change',{length:arr.length,action,index:Number(pos)});
+     if(patch?.swap){const [i,j]=patch.swap;[arr[i],arr[j]]=[arr[j],arr[i]];}
+     else if(patch)arr.splice(patch.remove,1);
      dirty();renderRows();
     };
    });

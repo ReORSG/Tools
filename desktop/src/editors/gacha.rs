@@ -1,6 +1,7 @@
 use crate::json_form::set_text;
 use eframe::egui;
 use std::collections::BTreeSet;
+use tools_core::gacha::CandidateAction;
 use tools_desktop::{Document, Editor, other_documents};
 #[derive(Default)]
 pub struct GachaEditor {
@@ -138,8 +139,7 @@ impl GachaEditor {
             false,
         );
         if let Some(rows) = table[rarity].as_array_mut() {
-            let mut remove = None;
-            let mut swap = None;
+            let mut action = None;
             let query = crate::list_ui::SearchQuery::new(&self.row_search);
             let filtered = rows
                 .iter()
@@ -164,16 +164,16 @@ impl GachaEditor {
                     ui.horizontal(|ui| {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if ui.button("削除").clicked() {
-                                remove = Some(index);
+                                action = Some((CandidateAction::Remove, index));
                             }
                             if ui
                                 .add_enabled(index + 1 < rows.len(), egui::Button::new("↓"))
                                 .clicked()
                             {
-                                swap = Some((index, index + 1));
+                                action = Some((CandidateAction::Down, index));
                             }
                             if ui.add_enabled(index > 0, egui::Button::new("↑")).clicked() {
-                                swap = Some((index, index - 1));
+                                action = Some((CandidateAction::Up, index));
                             }
                             let label = format!(
                                 "{}  {}",
@@ -189,12 +189,8 @@ impl GachaEditor {
                     });
                 }
             });
-            if let Some(index) = remove {
-                rows.remove(index);
-                changed = true;
-            } else if let Some((first, second)) = swap {
-                rows.swap(first, second);
-                changed = true;
+            if let Some((action, index)) = action {
+                changed |= action.apply(rows, index);
             }
         }
         ui.horizontal(|ui| {

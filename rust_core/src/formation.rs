@@ -303,16 +303,39 @@ fn import_editor(text: &str, required: bool) -> Result<Vec<EditorFormation>> {
     Ok(formations)
 }
 
+pub fn reorder<T>(values: &mut [T], source: usize, target: usize) -> Result<()> {
+    if source >= values.len() || target >= values.len() {
+        return Err("Formation index out of bounds".into());
+    }
+    if source < target {
+        values[source..=target].rotate_left(1);
+    } else if source > target {
+        values[target..=source].rotate_right(1);
+    }
+    Ok(())
+}
+
+fn renumber(values: &mut [EditorFormation]) -> Result<()> {
+    if values.len() > u32::MAX as usize {
+        return Err("Formation ID range exceeded".into());
+    }
+    // Formation IDs are one-based: ID = row index + 1.
+    for (index, value) in values.iter_mut().enumerate() {
+        value.id = (index + 1) as u32;
+    }
+    Ok(())
+}
+
+pub fn renumbered_csv(mut values: Vec<EditorFormation>, bom: bool) -> Result<String> {
+    renumber(&mut values)?;
+    editor_csv(values, bom)
+}
+
 pub fn editor_renumber(
     mut values: Vec<EditorFormation>,
     selection: Option<usize>,
 ) -> Result<serde_json::Value> {
-    if values.len() > u32::MAX as usize {
-        return Err("Formation ID range exceeded".into());
-    }
-    for (index, value) in values.iter_mut().enumerate() {
-        value.id = (index + 1) as u32;
-    }
+    renumber(&mut values)?;
     let active = selection
         .and_then(|index| values.get(index))
         .map(|value| value.id);
