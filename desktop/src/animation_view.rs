@@ -32,7 +32,7 @@ pub(crate) fn asset_names(root: &Path) -> Result<Arc<NamesByFilename>, String> {
         return Ok(names.clone());
     }
     let assets = path::resolve(root, "assets", false).map_err(|e| e.to_string())?;
-    let files = read::list(
+    let files = read::list_files(
         &assets,
         &[
             ".plist".into(),
@@ -46,7 +46,8 @@ pub(crate) fn asset_names(root: &Path) -> Result<Arc<NamesByFilename>, String> {
     )
     .map_err(|e| e.to_string())?;
     let mut names = NamesByFilename::new();
-    for file in files.iter().filter_map(|v| v["path"].as_str()) {
+    for entry in files {
+        let file = entry.path;
         let filename = file
             .rsplit('/')
             .next()

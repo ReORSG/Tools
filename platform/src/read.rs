@@ -13,7 +13,8 @@ pub fn read_at(root: &Path, path: &str, limit: usize) -> io::Result<Vec<u8>> {
     }
     let target = resolve(root, path, true)?;
     let file = File::open(target)?;
-    if !file.metadata()?.is_file() || file.metadata()?.len() > limit as u64 {
+    let metadata = file.metadata()?;
+    if !metadata.is_file() || metadata.len() > limit as u64 {
         return Err(invalid("File exceeds read limit"));
     }
     let mut content = Vec::new();
@@ -107,6 +108,23 @@ pub fn list(
     limit: usize,
     depth: usize,
 ) -> io::Result<Vec<Value>> {
+    Ok(list_files(root, suffixes, limit, depth)?
+        .into_iter()
+        .map(|entry| json!({"path":entry.path,"size":entry.size}))
+        .collect())
+}
+
+pub struct ListedFile {
+    pub path: String,
+    pub size: u64,
+}
+
+pub fn list_files(
+    root: &Path,
+    suffixes: &[String],
+    limit: usize,
+    depth: usize,
+) -> io::Result<Vec<ListedFile>> {
     let root = root.canonicalize()?;
     let mut result = Vec::new();
     visit(&root, &root, suffixes, limit, depth, &mut result)?;
@@ -119,7 +137,7 @@ fn visit(
     suffixes: &[String],
     limit: usize,
     depth: usize,
-    result: &mut Vec<Value>,
+    result: &mut Vec<ListedFile>,
 ) -> io::Result<()> {
     if result.len() >= limit {
         return Ok(());
@@ -130,17 +148,18 @@ fn visit(
     let mut entries = entries
         .filter_map(Result::ok)
         .filter_map(|entry| {
-            let metadata = fs::symlink_metadata(entry.path()).ok()?;
-            let name = entry.file_name().to_str()?.to_owned();
-            (!name.starts_with('.') && !is_link(&metadata)).then_some((
-                entry.path(),
-                name,
-                metadata,
-            ))
+            let name = entry.file_name().into_string().ok()?;
+            if name.starts_with('.') {
+                return None;
+            }
+            let path = entry.path();
+            let metadata = fs::symlink_metadata(&path).ok()?;
+            (!is_link(&metadata)).then_some((path, name, metadata))
         })
         .collect::<Vec<_>>();
-    entries
-        .sort_by_key(|(_, name, metadata)| (!metadata.is_dir(), name.to_lowercase(), name.clone()));
+    entries.sort_by_cached_key(|(_, name, metadata)| {
+        (!metadata.is_dir(), name.to_lowercase(), name.clone())
+    });
     for (path, name, metadata) in entries {
         if result.len() >= limit {
             break;
@@ -165,7 +184,10 @@ fn visit(
                 .and_then(|ext| ext.to_str())
                 .map(|ext| format!(".{}", ext.to_lowercase()));
             if ext.is_some_and(|ext| suffixes.contains(&ext)) {
-                result.push(json!({"path":relative(root,&path)?,"size":metadata.len()}));
+                result.push(ListedFile {
+                    path: relative(root, &path)?,
+                    size: metadata.len(),
+                });
             }
         }
     }
