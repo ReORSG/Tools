@@ -1,0 +1,151 @@
+use super::*;
+use scene_logic::document::PreparedDocument;
+
+pub(super) struct Draft {
+    pub value: Value,
+    pub changed: bool,
+}
+impl SceneEditor {
+    pub(super) fn details(
+        &mut self,
+        right: &mut egui::Ui,
+        document: &mut Document,
+        status: &mut String,
+        scene: &SceneDocument,
+        prepared: &PreparedDocument<'_>,
+        draft: Draft,
+    ) {
+        let Draft {
+            mut value,
+            mut changed,
+        } = draft;
+        self.embedded_preview(right, document, status);
+        right.separator();
+        right.strong("詳細設定");
+        egui::ScrollArea::vertical()
+            .id_salt("scene-inspector")
+            .show(right, |ui| {
+                if let Some(reference) = self.selected.clone() {
+                    ui.label(egui::RichText::new(reference.as_str()).strong());
+                    if !changed
+                        && let Some(result) = groups::layer_controls(ui, scene, &value, &reference)
+                    {
+                        match result {
+                            Ok(next) => {
+                                value = next;
+                                changed = true;
+                            }
+                            Err(error) => *status = error,
+                        }
+                    }
+                    if !changed
+                        && let Some((next, selected)) =
+                            conversion::show(ui, document.root(), scene, &reference, &value, status)
+                    {
+                        value = next;
+                        self.selected_roots = std::collections::BTreeSet::from([selected.clone()]);
+                        self.selected = Some(selected);
+                        changed = true;
+                        return;
+                    }
+                    if !changed
+                        && let Some(next) = self.event_editor.show(
+                            ui,
+                            document.root(),
+                            scene,
+                            &value,
+                            &reference,
+                            status,
+                        )
+                    {
+                        value = next;
+                        changed = true;
+                        return;
+                    }
+                } else {
+                    ui.label("キャンバスまたはレイヤーから要素を選択してください。");
+                }
+
+                changed |= self.edit_record(ui, document, prepared, &mut value, status);
+                if !self.error.is_empty() {
+                    ui.collapsing("素材の読み込みエラー", |ui| {
+                        ui.label(&self.error);
+                    });
+                }
+            });
+        if changed {
+            match serde_json::to_string_pretty(&value) {
+                Ok(text) => document.text = text,
+                Err(error) => *status = error.to_string(),
+            }
+        }
+    }
+
+    fn edit_record(
+        &mut self,
+        ui: &mut egui::Ui,
+        document: &Document,
+        prepared: &PreparedDocument<'_>,
+        value: &mut Value,
+        status: &mut String,
+    ) -> bool {
+        let mut changed = false;
+        if let Some(record) = self
+            .selected
+            .as_ref()
+            .and_then(|reference| scene::record(value, reference, &prepared.layout))
+        {
+            changed |= inspector::inspector(
+                ui,
+                record,
+                self.selected
+                    .as_ref()
+                    .is_some_and(|reference| reference.parts().0 == scene_logic::edit::Kind::Image),
+                status,
+            );
+            if let Some(kind) = self.selected.as_ref().map(|reference| reference.parts().0) {
+                changed |= self.replace_material(ui, document.root(), record, kind, status);
+                if kind == scene_logic::edit::Kind::Button {
+                    changed |= self
+                        .transition_editor
+                        .show(ui, document.root(), record, status);
+                }
+                if !matches!(
+                    kind,
+                    scene_logic::edit::Kind::Background
+                        | scene_logic::edit::Kind::Bgm
+                        | scene_logic::edit::Kind::Se
+                ) {
+                    changed |= self.text_editor.show(ui, document.root(), record, status);
+                }
+            }
+            if let Some(reference) = self.selected.as_ref() {
+                changed |= self
+                    .source_editor
+                    .show(ui, document.root(), reference, record, status);
+            }
+            if let Some(reference) = self.selected.as_ref()
+                && reference.parts().0 == scene_logic::edit::Kind::Window
+            {
+                changed |= self
+                    .window_editor
+                    .show(ui, document.root(), reference, record, status);
+            }
+            changed |= self.uv_editor.show(
+                ui,
+                document.root(),
+                record,
+                self.selected
+                    .as_ref()
+                    .is_some_and(|r| r.parts().0 == scene_logic::edit::Kind::Image),
+                status,
+            );
+            ui.collapsing("詳細プロパティ（JSON）", |ui| {
+                changed |=
+                    crate::json_editor::show(ui, record, ui.id().with("asset-property-tree"));
+            });
+        }
+
+        changed
+    }
+}

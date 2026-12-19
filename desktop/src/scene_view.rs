@@ -4,7 +4,9 @@ mod camera;
 mod clipboard;
 mod conversion;
 mod creation;
+mod details;
 mod event_editor;
+mod session;
 mod toolbar;
 mod workspace;
 
@@ -308,40 +310,11 @@ impl SceneEditor {
         destination: bool,
         embedded: bool,
     ) {
-        if self.entering_preview_scene {
-            self.audio.begin_scene();
-        }
-        if self.root != document.root() || self.file != document.file {
-            if !self.entering_preview_scene {
-                self.audio.stop();
-            }
-            self.group_panel = Default::default();
-        }
-        let mut value =
-            match tools_core::json::parse(document.text.as_bytes(), tools_platform::read::MAX_READ)
-            {
-                Ok(value) => value,
-                Err(error) => {
-                    self.audio.stop();
-                    ui.colored_label(egui::Color32::LIGHT_RED, &error);
-                    *status = error;
-                    return;
-                }
-            };
-        let scene = match SceneDocument::from_value(value.clone(), None) {
-            Ok(scene) => scene,
-            Err(error) => {
-                self.audio.stop();
-                ui.colored_label(egui::Color32::LIGHT_RED, &error);
-                *status = error;
-                return;
-            }
+        let Some((mut value, scene)) = self.open_draft(ui, document, status) else {
+            return;
         };
         self.audio.poll(ui);
-        let toolbar::ToolbarUpdate {
-            preview_changed,
-            refresh,
-        } = if embedded {
+        let update = if embedded {
             toolbar::ToolbarUpdate::default()
         } else {
             let Some(update) = self.toolbar(ui, document, status, destination, &scene, &mut value)
@@ -350,124 +323,10 @@ impl SceneEditor {
             };
             update
         };
-        let scene_changed = self.file != document.file || self.root != document.root();
-        let reload = self.source != document.text || scene_changed || refresh;
-        if refresh {
-            self.overlays = Default::default();
-            scene::clear_image_cache();
-            self.audio.clear_cache();
-            crate::animation_view::clear_asset_names();
-            self.assets.clear();
-            self.labels.clear();
-            self.label_keys.clear();
-            self.animations.clear();
-            self.playback.restart(ui.input(|input| input.time));
-        }
-        if reload {
-            self.reload(ui.ctx(), document, &scene, BTreeMap::new());
-        }
-        if self.entering_preview_scene {
-            self.scroll = Default::default();
-            self.playback.restart(ui.input(|input| input.time));
-        }
-        let (prepared, diagnostics) = match scene.prepare_editor(scene::LIMITS) {
-            Ok(result) => result,
-            Err(error) => {
-                let error = format!("{}: {error:?}", scene.scene);
-                ui.colored_label(egui::Color32::LIGHT_RED, &error);
-                *status = error;
-                return;
-            }
+
+        let Some(prepared) = self.prepare_view(ui, document, status, &scene, update) else {
+            return;
         };
-        if reload {
-            use scene_logic::document::{DocumentLoadError, DocumentPrepareError};
-            for diagnostic in &diagnostics {
-                let reference = match diagnostic {
-                    DocumentPrepareError::Placement(reference, _)
-                    | DocumentPrepareError::Window(reference, _)
-                    | DocumentPrepareError::Animation(reference)
-                    | DocumentPrepareError::Dependency(DocumentLoadError::Asset(reference, _)) => {
-                        reference
-                    }
-                    _ => continue,
-                };
-                if matches!(
-                    reference.parts().0,
-                    scene_logic::edit::Kind::Bgm | scene_logic::edit::Kind::Se
-                ) || self.assets.get(reference).is_some_and(|ready| ready.failed)
-                {
-                    continue;
-                }
-                let node = &prepared.layout.nodes[reference];
-                let id = prepared
-                    .layout
-                    .nodes
-                    .keys()
-                    .position(|key| key == reference)
-                    .unwrap_or_default() as u32;
-                self.animations.remove(reference);
-                self.assets.insert(
-                    reference.clone(),
-                    resources::placeholder(ui.ctx(), reference, node.data, id, node.data.clone()),
-                );
-            }
-        }
-        if !diagnostics.is_empty() || !self.error.is_empty() {
-            ui.collapsing(
-                "素材・Sceneの警告（編集を継続できます）",
-                |ui| {
-                    for diagnostic in &diagnostics {
-                        ui.colored_label(egui::Color32::YELLOW, format!("{diagnostic:?}"));
-                    }
-                    if !self.error.is_empty() {
-                        ui.colored_label(egui::Color32::YELLOW, &self.error);
-                    }
-                },
-            );
-        }
-        if reload {
-            self.reload_labels(ui.ctx(), document, &prepared);
-        }
-        let entering_scene = std::mem::take(&mut self.entering_preview_scene);
-        if preview_changed || entering_scene {
-            if self.preview {
-                self.audio.automatic_bgm(document.root(), &prepared.layout);
-            } else {
-                self.audio.stop();
-            }
-        }
-        if reload || preview_changed || entering_scene {
-            let known = prepared
-                .layout
-                .nodes
-                .keys()
-                .filter(|reference| reference.parts().0 == Kind::Toggle)
-                .map(|reference| reference.as_str().to_owned())
-                .collect::<std::collections::BTreeSet<_>>();
-            if scene_changed || preview_changed || entering_scene || refresh {
-                self.preview_on = prepared.initial_on.clone();
-                self.preview_groups.clear();
-            } else {
-                self.preview_on
-                    .retain(|reference| known.contains(reference));
-                self.preview_on
-                    .extend(prepared.initial_on.difference(&self.preview_known).cloned());
-            }
-            self.preview_known = known;
-            self.pointer.cancel();
-            self.playback.press = None;
-            self.revision = self.revision.wrapping_add(1);
-        }
-        if preview_changed || entering_scene {
-            self.overlays.reset(ui.ctx());
-        }
-        if self.overlay_pass.is_none()
-            && self.preview
-            && let Err(error) = self.overlays.sync(ui.ctx(), document.root(), &scene)
-        {
-            ui.colored_label(egui::Color32::LIGHT_RED, &error);
-            *status = error;
-        }
         let graph = scene.visibility_graph(&prepared.layout).ok();
         let active_on = if self.preview || self.sync_preview_visibility {
             self.preview_on.iter().map(String::as_str).collect()
@@ -530,22 +389,9 @@ impl SceneEditor {
                     Err(error) => {
                         *status = format!("{}: {error}", reference.as_str());
                         if !self.assets.contains_key(reference) {
-                            let node = &prepared.layout.nodes[reference];
-                            let id = prepared
-                                .layout
-                                .nodes
-                                .keys()
-                                .position(|key| key == reference)
-                                .unwrap_or_default() as u32;
                             self.assets.insert(
                                 reference.clone(),
-                                resources::placeholder(
-                                    ui.ctx(),
-                                    reference,
-                                    node.data,
-                                    id,
-                                    node.data.clone(),
-                                ),
+                                session::placeholder(ui.ctx(), &prepared, reference),
                             );
                         }
                     }
@@ -2137,128 +1983,13 @@ impl SceneEditor {
                 self.sync_preview_visibility = false;
             }
         });
-        self.embedded_preview(&mut right, document, status);
-        right.separator();
-        right.strong("詳細設定");
-        egui::ScrollArea::vertical()
-            .id_salt("scene-inspector")
-            .show(&mut right, |ui| {
-                if let Some(reference) = self.selected.clone() {
-                    ui.label(egui::RichText::new(reference.as_str()).strong());
-                    if !changed
-                        && let Some(result) = groups::layer_controls(ui, &scene, &value, &reference)
-                    {
-                        match result {
-                            Ok(next) => {
-                                value = next;
-                                changed = true;
-                            }
-                            Err(error) => *status = error,
-                        }
-                    }
-                    if !changed
-                        && let Some((next, selected)) = conversion::show(
-                            ui,
-                            document.root(),
-                            &scene,
-                            &reference,
-                            &value,
-                            status,
-                        )
-                    {
-                        value = next;
-                        self.selected_roots = std::collections::BTreeSet::from([selected.clone()]);
-                        self.selected = Some(selected);
-                        changed = true;
-                        return;
-                    }
-                    if !changed
-                        && let Some(next) = self.event_editor.show(
-                            ui,
-                            document.root(),
-                            &scene,
-                            &value,
-                            &reference,
-                            status,
-                        )
-                    {
-                        value = next;
-                        changed = true;
-                        return;
-                    }
-                } else {
-                    ui.label("キャンバスまたはレイヤーから要素を選択してください。");
-                }
-                if let Some(record) = self
-                    .selected
-                    .as_ref()
-                    .and_then(|reference| scene::record(&mut value, reference, &prepared.layout))
-                {
-                    changed |= inspector::inspector(
-                        ui,
-                        record,
-                        self.selected.as_ref().is_some_and(|reference| {
-                            reference.parts().0 == scene_logic::edit::Kind::Image
-                        }),
-                        status,
-                    );
-                    if let Some(kind) = self.selected.as_ref().map(|reference| reference.parts().0)
-                    {
-                        changed |= self.replace_material(ui, document.root(), record, kind, status);
-                        if kind == scene_logic::edit::Kind::Button {
-                            changed |=
-                                self.transition_editor
-                                    .show(ui, document.root(), record, status);
-                        }
-                        if !matches!(
-                            kind,
-                            scene_logic::edit::Kind::Background
-                                | scene_logic::edit::Kind::Bgm
-                                | scene_logic::edit::Kind::Se
-                        ) {
-                            changed |= self.text_editor.show(ui, document.root(), record, status);
-                        }
-                    }
-                    if let Some(reference) = self.selected.as_ref() {
-                        changed |=
-                            self.source_editor
-                                .show(ui, document.root(), reference, record, status);
-                    }
-                    if let Some(reference) = self.selected.as_ref()
-                        && reference.parts().0 == scene_logic::edit::Kind::Window
-                    {
-                        changed |=
-                            self.window_editor
-                                .show(ui, document.root(), reference, record, status);
-                    }
-                    changed |= self.uv_editor.show(
-                        ui,
-                        document.root(),
-                        record,
-                        self.selected
-                            .as_ref()
-                            .is_some_and(|r| r.parts().0 == scene_logic::edit::Kind::Image),
-                        status,
-                    );
-                    ui.collapsing("詳細プロパティ（JSON）", |ui| {
-                        changed |= crate::json_editor::show(
-                            ui,
-                            record,
-                            ui.id().with("asset-property-tree"),
-                        );
-                    });
-                }
-                if !self.error.is_empty() {
-                    ui.collapsing("素材の読み込みエラー", |ui| {
-                        ui.label(&self.error);
-                    });
-                }
-            });
-        if changed {
-            match serde_json::to_string_pretty(&value) {
-                Ok(text) => document.text = text,
-                Err(error) => *status = error.to_string(),
-            }
-        }
+        self.details(
+            &mut right,
+            document,
+            status,
+            &scene,
+            &prepared,
+            details::Draft { value, changed },
+        );
     }
 }
