@@ -72,6 +72,41 @@ pub fn edited_rect(drag: UvDrag, x: u32, y: u32) -> Option<PixelRect> {
     PixelRect::new([left, top], [right - left, bottom - top], drag.texture)
 }
 
+pub fn nudge_rect(
+    texture: TextureSize,
+    rect: PixelRect,
+    field: usize,
+    direction: i32,
+) -> Option<PixelRect> {
+    if !matches!(direction, -1 | 1) {
+        return None;
+    }
+    let [x, y] = rect.origin();
+    let [w, h] = rect.size();
+    // Field order: x, y, w, h, u0, v0, u1, v1. Each wheel step is one pixel.
+    let (mode, start, axis) = match field {
+        0 => (MOVE, [x, y], 0),
+        1 => (MOVE, [x, y], 1),
+        2 | 6 => (3, [x + w, y], 0),
+        3 | 7 => (5, [x, y + h], 1),
+        4 => (7, [x, y], 0),
+        5 => (1, [x, y], 1),
+        _ => return None,
+    };
+    let mut target = start;
+    target[axis] = start[axis].saturating_add_signed(direction);
+    edited_rect(
+        UvDrag {
+            texture,
+            rect,
+            start,
+            mode,
+        },
+        target[0],
+        target[1],
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

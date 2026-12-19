@@ -7,6 +7,7 @@ pub(super) struct SourceEditor {
     requested: bool,
     draft: Option<Draft>,
     picker: material_picker::MaterialPicker,
+    browser_slot: Option<(String, String, String)>,
     uv: uv_editor::UvEditor,
 }
 
@@ -62,6 +63,7 @@ impl SourceEditor {
                 error: String::new(),
             });
             self.picker.close();
+            self.browser_slot = None;
             self.uv = Default::default();
         }
         let Some(draft) = self.draft.as_mut() else {
@@ -70,72 +72,39 @@ impl SourceEditor {
         if draft.reference != *reference {
             self.draft = None;
             self.picker.close();
+            self.browser_slot = None;
             self.uv = Default::default();
             return false;
         }
         let response =
             egui::Modal::new(egui::Id::new("scene-source-editor")).show(ui.ctx(), |ui| {
+                let screen = ui.ctx().screen_rect();
+                let width = (screen.width() - 48.0).clamp(1.0, 1050.0);
+                ui.set_width(width);
                 ui.heading(if kind == Kind::Button {
                     "ボタンの画像設定"
                 } else {
                     "素材・UVを編集"
                 });
-                if kind == Kind::Button {
-                    draft.button_fields(ui, root);
-                }
-                draft.select_slot(ui);
-                if let Some(slot) = draft.value.pointer_mut(&draft.slot) {
-                    let current = slot["file"]
-                        .as_str()
-                        .or_else(|| slot["source"]["plist"].as_str())
-                        .unwrap_or_default();
-                    if ui.button("素材を選択").clicked() {
-                        self.picker.begin(root, kind, current);
-                    }
-                    ui.label(current);
-                    if let Some(choice) = self.picker.show(ui, root)
-                        && let Err(error) = material_picker::replace_slot(slot, kind, &choice)
-                    {
-                        draft.error = error;
-                    }
-                    self.uv.show(ui, root, slot, true, status);
-                }
-                if matches!(kind, Kind::Button | Kind::Toggle)
-                    && ui.button("現在のUV範囲を他の状態へコピー").clicked()
-                {
-                    draft.copy_uv();
-                }
-                draft.update_preview(ui.ctx(), root, kind);
-                ui.horizontal(|ui| {
-                    for (index, texture) in draft.previews.iter().enumerate() {
-                        ui.vertical(|ui| {
-                            if matches!(kind, Kind::Button | Kind::Toggle) {
-                                ui.label(if index == 0 {
-                                    "通常・OFF"
-                                } else {
-                                    "押下・ON"
-                                });
-                            }
-                            let size = texture.size();
-                            let size = egui::vec2(size[0] as f32, size[1] as f32);
-                            // Fit the preview uniformly to the available preview dimensions.
-                            let factor = (260.0 / size.x).min(170.0 / size.y).min(1.0);
-                            let press = if index == 1 {
-                                draft.value["press_scale"].as_f64().unwrap_or(1.0) as f32
-                            } else {
-                                1.0
-                            };
-                            ui.image((texture.id(), size * factor * press));
-                        });
-                    }
-                });
-                if !draft.error.is_empty() {
-                    ui.colored_label(egui::Color32::LIGHT_RED, &draft.error);
-                }
+                let uv_valid = egui::ScrollArea::vertical()
+                    .id_salt("source-editor-body")
+                    .max_height((screen.height() - 130.0).max(1.0))
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        draft.show_workspace(
+                            ui,
+                            root,
+                            kind,
+                            &mut self.picker,
+                            &mut self.browser_slot,
+                            &mut self.uv,
+                        )
+                    })
+                    .inner;
                 ui.horizontal(|ui| {
                     (
                         ui.add_enabled(
-                            draft.error.is_empty() && !draft.previews.is_empty(),
+                            uv_valid && draft.error.is_empty() && !draft.previews.is_empty(),
                             egui::Button::new("適用"),
                         )
                         .clicked(),
@@ -147,12 +116,15 @@ impl SourceEditor {
         if response.inner.0 {
             *record = draft.candidate(kind);
             self.draft = None;
+            self.browser_slot = None;
+            self.uv = Default::default();
             status.clear();
             return true;
         }
         if response.inner.1 || response.should_close() {
             self.draft = None;
             self.picker.close();
+            self.browser_slot = None;
             self.uv = Default::default();
         }
         false
@@ -169,6 +141,140 @@ fn image_part(record: &Value) -> Value {
 }
 
 impl Draft {
+    fn show_workspace(
+        &mut self,
+        ui: &mut egui::Ui,
+        root: &std::path::Path,
+        kind: Kind,
+        picker: &mut material_picker::MaterialPicker,
+        browser_slot: &mut Option<(String, String, String)>,
+        uv: &mut uv_editor::UvEditor,
+    ) -> bool {
+        if kind == Kind::Button {
+            self.show_button_configuration(ui, root, kind);
+        }
+        self.select_slot(ui);
+        if kind == Kind::Button
+            && let Some(left) = self.slot.strip_suffix("/edge_layout/right")
+            && ui.button("左端と同じ画像から選ぶ").clicked()
+            && let Some(source) = self.value.pointer(left).map(image_part)
+            && let Some(right) = self.value.pointer_mut(&self.slot)
+        {
+            *right = source;
+            *browser_slot = None;
+            *uv = Default::default();
+        }
+        let mut valid = true;
+        if let Some(slot) = self.value.pointer_mut(&self.slot) {
+            let selection = |slot: &Value| {
+                let current = slot["file"]
+                    .as_str()
+                    .or_else(|| slot["source"]["plist"].as_str())
+                    .unwrap_or_default();
+                (
+                    self.slot.clone(),
+                    current.to_owned(),
+                    slot["source"]["sprite"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_owned(),
+                )
+            };
+            let current = selection(slot);
+            if browser_slot.as_ref() != Some(&current) {
+                picker.begin_source_browser(root, kind, &current.1, &current.2);
+                *browser_slot = Some(current);
+            }
+            if let Some(choice) = picker.show_source_browser(ui, root) {
+                match material_picker::replace_slot(slot, kind, &choice) {
+                    Ok(()) => *browser_slot = Some(selection(slot)),
+                    Err(error) => self.error = error,
+                }
+            }
+            valid = uv.show_inline(ui, root, &self.slot, slot, kind == Kind::Button)
+                && picker.source_selection_matches(slot);
+        }
+        if matches!(kind, Kind::Button | Kind::Toggle)
+            && self.value.get("press_scale").is_none()
+            && ui
+                .add_enabled(valid, egui::Button::new("現在のUV範囲を他の状態へコピー"))
+                .clicked()
+        {
+            self.copy_uv();
+        }
+        self.update_preview(ui.ctx(), root, kind);
+        if kind == Kind::Toggle
+            || kind != Kind::Button
+                && self
+                    .value
+                    .pointer(&self.slot)
+                    .is_some_and(|slot| slot.get("file").is_none())
+        {
+            self.show_completed_preview(ui, kind);
+        }
+        if !self.error.is_empty() {
+            ui.colored_label(egui::Color32::LIGHT_RED, &self.error);
+        }
+        valid
+    }
+
+    fn show_button_configuration(&mut self, ui: &mut egui::Ui, root: &std::path::Path, kind: Kind) {
+        if ui.available_width() >= 620.0 {
+            ui.columns(2, |columns| {
+                columns[0].strong("ボタンの構成");
+                self.button_fields(&mut columns[0], root);
+                self.update_preview(columns[0].ctx(), root, kind);
+                columns[1].strong("完成プレビュー");
+                self.show_completed_preview(&mut columns[1], kind);
+            });
+        } else {
+            self.button_fields(ui, root);
+            self.update_preview(ui.ctx(), root, kind);
+            self.show_completed_preview(ui, kind);
+        }
+        ui.separator();
+    }
+
+    fn show_completed_preview(&self, ui: &mut egui::Ui, kind: Kind) {
+        let size = self
+            .previews
+            .iter()
+            .fold(egui::Vec2::ZERO, |size, texture| {
+                let [w, h] = texture.size();
+                size.max(egui::vec2(w as f32, h as f32))
+            });
+        if size.x == 0.0 || size.y == 0.0 {
+            return;
+        }
+        // Use one fit factor for both states, so their relative sizes remain visible.
+        let width = (ui.available_width() - 16.0).max(1.0) / self.previews.len() as f32;
+        let factor = (width / size.x).min(80.0 / size.y).min(6.0);
+        ui.horizontal(|ui| {
+            for (index, texture) in self.previews.iter().enumerate() {
+                ui.vertical(|ui| {
+                    if matches!(kind, Kind::Button | Kind::Toggle) {
+                        ui.label(match (kind, index) {
+                            (Kind::Button, 0) => "押下前",
+                            (Kind::Button, _) => "押下中",
+                            (_, 0) => "OFF",
+                            _ => "ON",
+                        });
+                    }
+                    let [w, h] = texture.size();
+                    let press = if index == 1 {
+                        self.value["press_scale"].as_f64().unwrap_or(1.0) as f32
+                    } else {
+                        1.0
+                    };
+                    ui.image((
+                        texture.id(),
+                        egui::vec2(w as f32, h as f32) * factor * press,
+                    ));
+                });
+            }
+        });
+    }
+
     fn candidate(&self, kind: Kind) -> Value {
         let mut value = self.value.clone();
         if kind == Kind::Button && value.get("press_scale").is_some() {
@@ -421,6 +527,7 @@ impl Draft {
                 self.error = error;
             }
         }
+        ctx.request_repaint();
     }
 }
 

@@ -153,6 +153,169 @@ impl MaterialPicker {
         }
     }
 
+    pub(super) fn begin_source_browser(
+        &mut self,
+        root: &Path,
+        kind: Kind,
+        current: &str,
+        sprite: &str,
+    ) {
+        self.begin(root, kind, current);
+        self.open = false;
+        self.selected = current.to_owned();
+        self.variant = sprite.to_owned();
+        if current.to_ascii_lowercase().ends_with(".plist") {
+            match variants(root, current) {
+                Ok(names) => self.variants = names,
+                Err(error) => self.error = error,
+            }
+        }
+    }
+
+    pub(super) fn show_source_browser(&mut self, ui: &mut egui::Ui, root: &Path) -> Option<Choice> {
+        self.source_browser_folders(ui, root);
+        let file = self.source_browser_files(ui);
+        let mut changed = false;
+        if let Some(file) = file.filter(|file| file != &self.selected) {
+            self.selected = file;
+            self.variant.clear();
+            self.variants.clear();
+            match variants(root, &self.selected) {
+                Ok(names) => {
+                    self.variants = names;
+                    self.variant = self.variants.first().cloned().unwrap_or_default();
+                    self.error.clear();
+                    changed = true;
+                }
+                Err(error) => self.error = error,
+            }
+        }
+        let plist = self.selected.to_ascii_lowercase().ends_with(".plist");
+        if plist {
+            changed |= self.source_browser_sprites(ui);
+            self.preview(ui, root);
+        }
+        if !self.error.is_empty() {
+            ui.colored_label(egui::Color32::LIGHT_RED, &self.error);
+        }
+        if changed && self.error.is_empty() && (!plist || !self.variant.is_empty()) {
+            Some(Choice {
+                path: self.selected.clone(),
+                variant: self.variant.clone(),
+            })
+        } else {
+            None
+        }
+    }
+
+    pub(super) fn source_selection_matches(&self, source: &Value) -> bool {
+        if let Some(file) = source["file"].as_str() {
+            return self.selected == file;
+        }
+        source["source"]["plist"].as_str() == Some(self.selected.as_str())
+            && source["source"]["sprite"].as_str() == Some(self.variant.as_str())
+    }
+
+    fn source_browser_folders(&mut self, ui: &mut egui::Ui, root: &Path) {
+        let mut folder = None;
+        ui.horizontal_wrapped(|ui| {
+            if ui
+                .add_enabled(self.folder != "assets", egui::Button::new("上へ"))
+                .clicked()
+                && let Some((parent, _)) = self.folder.rsplit_once('/')
+            {
+                folder = Some(parent.to_owned());
+            }
+            ui.label(&self.folder);
+            ui.menu_button("フォルダー", |ui| {
+                egui::ScrollArea::vertical()
+                    .max_height(180.0)
+                    .show(ui, |ui| {
+                        for (name, directory) in &self.entries {
+                            if *directory && ui.button(format!("{name}/")).clicked() {
+                                folder = Some(format!("{}/{}", self.folder, name));
+                                ui.close_menu();
+                            }
+                        }
+                    });
+            });
+            if ui.button("更新").clicked() {
+                folder = Some(self.folder.clone());
+            }
+        });
+        if let Some(folder) = folder {
+            self.navigate(root, folder);
+        }
+    }
+
+    fn source_browser_files(&mut self, ui: &mut egui::Ui) -> Option<String> {
+        let mut file = None;
+        ui.horizontal_wrapped(|ui| {
+            ui.label("画像ファイル");
+            ui.add(
+                egui::TextEdit::singleline(&mut self.search)
+                    .hint_text("ファイル名を検索")
+                    .desired_width(160.0),
+            );
+            let query = self.search.to_lowercase();
+            let files = self
+                .entries
+                .iter()
+                .filter(|(name, directory)| !directory && name.to_lowercase().contains(&query))
+                .collect::<Vec<_>>();
+            let selected = self
+                .selected
+                .rsplit('/')
+                .next()
+                .filter(|name| !name.is_empty())
+                .unwrap_or("選択してください");
+            egui::ComboBox::from_id_salt("source-browser-file")
+                .selected_text(selected)
+                .width(ui.available_width().clamp(40.0, 360.0))
+                .show_ui(ui, |ui| {
+                    egui::ScrollArea::vertical().max_height(180.0).show_rows(
+                        ui,
+                        22.0,
+                        files.len(),
+                        |ui, range| {
+                            for (name, _) in &files[range] {
+                                let path = format!("./{}/{}", self.folder, name);
+                                if ui.selectable_label(self.selected == path, name).clicked() {
+                                    file = Some(path);
+                                    ui.close_menu();
+                                }
+                            }
+                        },
+                    );
+                });
+        });
+        file
+    }
+
+    fn source_browser_sprites(&mut self, ui: &mut egui::Ui) -> bool {
+        let mut changed = false;
+        ui.horizontal(|ui| {
+            ui.label("スプライト");
+            egui::ComboBox::from_id_salt("source-browser-sprite")
+                .selected_text(&self.variant)
+                .show_ui(ui, |ui| {
+                    egui::ScrollArea::vertical().max_height(180.0).show_rows(
+                        ui,
+                        22.0,
+                        self.variants.len(),
+                        |ui, range| {
+                            for name in &self.variants[range] {
+                                changed |= ui
+                                    .selectable_value(&mut self.variant, name.clone(), name)
+                                    .changed();
+                            }
+                        },
+                    );
+                });
+        });
+        changed
+    }
+
     pub(super) fn show(&mut self, ui: &egui::Ui, root: &Path) -> Option<Choice> {
         if !self.open {
             return None;

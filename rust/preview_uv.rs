@@ -6,7 +6,7 @@ use std::cell::Cell;
 
 #[path = "editor_uv.rs"]
 mod editor_uv;
-use editor_uv::{DRAW, HANDLE_TOLERANCE, MOVE, UvDrag, edited_rect, handle_points};
+use editor_uv::{DRAW, HANDLE_TOLERANCE, MOVE, UvDrag, edited_rect, handle_points, nudge_rect};
 
 thread_local! {
     static UV_RESULT: Cell<[f64; 8]> = const { Cell::new([0.0; 8]) };
@@ -175,34 +175,7 @@ pub extern "C" fn preview_uv_nudge(
     let Some(rect) = pixel_rect(texture, [x, y, w, h]) else {
         return false;
     };
-    if !matches!(direction, -1 | 1) {
-        return false;
-    }
-    let [x, y] = rect.origin();
-    let [w, h] = rect.size();
-    // Field order: x, y, w, h, u0, v0, u1, v1. Each wheel step is one pixel.
-    let (mode, start, axis) = match field {
-        0 => (MOVE, [x, y], 0),
-        1 => (MOVE, [x, y], 1),
-        2 | 6 => (3, [x + w, y], 0),
-        3 | 7 => (5, [x, y + h], 1),
-        4 => (7, [x, y], 0),
-        5 => (1, [x, y], 1),
-        _ => return false,
-    };
-    let mut target = start;
-    // Nudge the selected edge or origin, then reuse the same clipping as pointer editing.
-    target[axis] = start[axis].saturating_add_signed(direction);
-    let Some(rect) = edited_rect(
-        UvDrag {
-            texture,
-            rect,
-            start,
-            mode,
-        },
-        target[0],
-        target[1],
-    ) else {
+    let Some(rect) = nudge_rect(texture, rect, field, direction) else {
         return false;
     };
     store_uv_result(rect, texture) != 0
