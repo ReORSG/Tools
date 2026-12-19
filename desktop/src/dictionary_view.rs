@@ -27,7 +27,7 @@ impl DictionaryView {
                             self.preview = Some(preview);
                             status.clear();
                         }
-                        Err(error) => *status = error,
+                        Err(error) => *status = format!("素材の走査に失敗しました。\n{error}"),
                     }
                 }
                 Err(mpsc::TryRecvError::Empty) => {
@@ -78,7 +78,7 @@ impl DictionaryView {
                 *status = tools_desktop::backup_stamp()
                     .and_then(|stamp| dictionary::generate(root, preview, &stamp))
                     .map(|_| "辞書を保存しました。".into())
-                    .unwrap_or_else(|e| e);
+                    .unwrap_or_else(|error| format!("辞書の保存に失敗しました。\n{error}"));
                 self.preview = None;
             }
         }

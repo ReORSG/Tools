@@ -20,7 +20,9 @@ fn scan(root: &Path) -> Result<Vec<String>, String> {
                 continue;
             }
             let name = entry.file_name();
-            let name = name.to_str().ok_or("Non-UTF8 asset filename")?;
+            let name = name
+                .to_str()
+                .ok_or("UTF-8として扱えない素材ファイル名があります。")?;
             if metadata.is_dir() {
                 if !scene_logic::migration::generated_path(name) {
                     folders.push(entry.path());
@@ -44,11 +46,11 @@ fn scan(root: &Path) -> Result<Vec<String>, String> {
                 || lower == "dict/active.json"
                 || lower.starts_with("dict/generations/")
             {
-                return Err(format!("Reserved asset path: {relative}"));
+                return Err(format!("予約済みの素材パスです: {relative}"));
             }
             files.push(relative);
             if files.len() > resource::MAX_FILES {
-                return Err("Asset count limit exceeded".into());
+                return Err("素材ファイル数の上限を超えています。".into());
             }
         }
     }
@@ -87,11 +89,11 @@ pub fn preview(root: &Path) -> Result<Preview, String> {
     let mut expected = BTreeMap::new();
     for (file, value) in result["outputs"]
         .as_object()
-        .ok_or("Missing dictionary outputs")?
+        .ok_or("辞書の出力データを取得できません。")?
     {
         let bytes = serde_json::to_vec(value).map_err(|e| e.to_string())?;
         if bytes.len() > write::MAX_WRITE {
-            return Err(format!("{file}: output too large"));
+            return Err(format!("{file}: 辞書の出力サイズが上限を超えています。"));
         }
         let target = path::resolve(root, file, false).map_err(|e| e.to_string())?;
         let hash = if target.exists() {
@@ -112,7 +114,7 @@ pub fn preview(root: &Path) -> Result<Preview, String> {
 pub fn generate(root: &Path, previous: &Preview, _stamp: &str) -> Result<(), String> {
     let current = preview(root)?;
     if current.outputs != previous.outputs || current.expected != previous.expected {
-        return Err("Asset or dictionary contents changed; scan again".into());
+        return Err("素材または辞書が変更されています。もう一度走査してください。".into());
     }
     for (file, bytes) in current.outputs {
         let expected = current.expected[&file].as_deref();
