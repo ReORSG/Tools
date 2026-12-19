@@ -754,16 +754,18 @@ impl App {
                     false,
                     false,
                 );
+                let query = list_ui::SearchQuery::new(&self.file_search);
                 let files = self
                     .files
                     .iter()
                     .filter(|file| self.editor != Editor::Scene || self.scene_files.includes(file))
                     .filter(|file| {
-                        list_ui::matches_search(file, &self.file_search)
+                        query.matches(file)
                             || self.editor == Editor::Quest
-                                && self.quest_catalog.label(file).is_some_and(|label| {
-                                    list_ui::matches_search(label, &self.file_search)
-                                })
+                                && self
+                                    .quest_catalog
+                                    .label(file)
+                                    .is_some_and(|label| query.matches(label))
                     })
                     .map(|file| list_ui::Item {
                         key: file,

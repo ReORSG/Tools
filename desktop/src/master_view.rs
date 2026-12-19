@@ -17,6 +17,7 @@ pub struct MasterEditor {
     preview_identity: Option<(std::path::PathBuf, String)>,
     preview_error: String,
     icon_preview: Option<MasterIcon>,
+    statistics: Option<Result<Value, String>>,
     sub_effect: String,
     tactic_target: String,
     tactic_effect: String,
@@ -35,6 +36,7 @@ struct MasterRows {
     keys: Vec<String>,
     labels: Vec<String>,
     search_text: Vec<String>,
+    filtered: Option<(String, std::sync::Arc<[usize]>)>,
 }
 
 impl MasterRows {
@@ -45,6 +47,7 @@ impl MasterRows {
             keys: Vec::new(),
             labels: Vec::new(),
             search_text: Vec::new(),
+            filtered: None,
         };
         data.refresh_labels(document.editor, collections);
         Ok(data)
@@ -63,6 +66,7 @@ impl MasterRows {
         self.keys.clear();
         self.labels.clear();
         self.search_text.clear();
+        self.filtered = None;
         for (index, row) in self.rows.iter().enumerate() {
             let name = if editor == Editor::Character {
                 names[&row[0]].as_str().unwrap_or_default()
@@ -76,8 +80,26 @@ impl MasterRows {
             };
             self.keys.push(index.to_string());
             self.labels.push(format!("{id} {name}"));
-            self.search_text.push(format!("{} {name}", row.join(" ")));
+            self.search_text
+                .push(format!("{} {name}", row.join(" ")).to_lowercase());
         }
+    }
+    fn filtered(&mut self, query: &str) -> std::sync::Arc<[usize]> {
+        if let Some((previous, indices)) = &self.filtered
+            && previous == query
+        {
+            return indices.clone();
+        }
+        let query_words = crate::list_ui::SearchQuery::new(query);
+        let indices: std::sync::Arc<[usize]> = self
+            .search_text
+            .iter()
+            .enumerate()
+            .filter(|(_, text)| query_words.matches_normalized(text))
+            .map(|(index, _)| index)
+            .collect();
+        self.filtered = Some((query.to_owned(), indices.clone()));
+        indices
     }
 }
 
@@ -90,7 +112,10 @@ impl MasterEditor {
         let mut cache = match self.cache.take() {
             Some(cache) if cache.source == document.text => cache,
             _ => match MasterRows::load(document, &self.collections) {
-                Ok(cache) => cache,
+                Ok(cache) => {
+                    self.statistics = None;
+                    cache
+                }
                 Err(error) => {
                     ui.colored_label(egui::Color32::LIGHT_RED, error);
                     return;
@@ -108,6 +133,7 @@ impl MasterEditor {
             self.list_and_detail(ui, document, columns, &mut cache, status)
         };
         if changed {
+            self.statistics = None;
             match tools_core::csv::encode(
                 columns,
                 &cache.rows,
@@ -176,6 +202,7 @@ impl MasterEditor {
         self.search.clear();
         self.row_list = Default::default();
         self.cache = None;
+        self.statistics = None;
         self.id_draft = None;
         self.collections = json!({});
         self.selections = Value::Null;
@@ -247,6 +274,7 @@ impl MasterEditor {
             }
         });
         if changed {
+            self.statistics = None;
             cache.refresh_labels(document.editor, &self.collections);
         }
         (changed, reveal)
@@ -269,21 +297,19 @@ impl MasterEditor {
             false,
             false,
         );
-        let items = cache
-            .search_text
-            .iter()
-            .enumerate()
-            .filter(|(_, text)| crate::list_ui::matches_search(text, &self.search))
-            .map(|(index, _)| crate::list_ui::Item {
-                key: &cache.keys[index],
-                label: &cache.labels[index],
-                tooltip: &cache.labels[index],
-            })
-            .collect::<Vec<_>>();
-        ui.label(format!("表示 {} / {}件", items.len(), cache.rows.len()));
-        if let Some(key) = self.row_list.show(
+        let filtered = cache.filtered(&self.search);
+        ui.label(format!("表示 {} / {}件", filtered.len(), cache.rows.len()));
+        if let Some(key) = self.row_list.show_indexed(
             ui,
-            &items,
+            filtered.len(),
+            |position| {
+                let index = filtered[position];
+                crate::list_ui::Item {
+                    key: &cache.keys[index],
+                    label: &cache.labels[index],
+                    tooltip: &cache.labels[index],
+                }
+            },
             cache.keys.get(self.selected).map(String::as_str),
             &search,
             crate::list_ui::Options {
@@ -317,13 +343,7 @@ impl MasterEditor {
             false,
             false,
         );
-        let filtered = cache
-            .search_text
-            .iter()
-            .enumerate()
-            .filter(|(_, text)| crate::list_ui::matches_search(text, &self.search))
-            .map(|(index, _)| index)
-            .collect::<Vec<_>>();
+        let filtered = cache.filtered(&self.search);
         ui.label(format!("表示 {} / {}件", filtered.len(), cache.rows.len()));
         if let Some(row) = cache.rows.get(self.selected)
             && let Some(index) = columns.iter().position(|column| *column == "IconID")
@@ -463,6 +483,9 @@ impl MasterEditor {
                             ui.end_row();
                         }
                     });
+                if changed {
+                    self.statistics = None;
+                }
                 changed |= self.character_detail(&mut panels[0], document, rows, status);
                 self.preview(&mut panels[1], document, &rows[self.selected][0], status);
             });
@@ -637,7 +660,15 @@ impl MasterEditor {
                 Err(error) => *status = error,
             }
         }
-        ui.collapsing("BP別統計", |ui| show_statistics(ui, rows));
+        if changed {
+            self.statistics = None;
+        }
+        ui.collapsing("BP別統計", |ui| {
+            let stats = self
+                .statistics
+                .get_or_insert_with(|| tools_core::character::bp_statistics(&json!(rows)));
+            show_statistics(ui, stats);
+        });
         changed
     }
 
@@ -873,8 +904,8 @@ fn new_row(
     }
     Ok(row)
 }
-fn show_statistics(ui: &mut egui::Ui, rows: &[Vec<String>]) {
-    match tools_core::character::bp_statistics(&json!(rows)) {
+fn show_statistics(ui: &mut egui::Ui, stats: &Result<Value, String>) {
+    match stats {
         Ok(stats) => {
             ui.label(format!(
                 "対象 {} / 除外 {}",

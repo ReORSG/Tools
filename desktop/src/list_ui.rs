@@ -1,14 +1,24 @@
 use eframe::egui;
 use std::ops::Range;
 
-pub fn matches_search(text: &str, query: &str) -> bool {
-    if query.trim().is_empty() {
-        return true;
+pub struct SearchQuery(Vec<String>);
+
+impl SearchQuery {
+    pub fn new(query: &str) -> Self {
+        Self(query.split_whitespace().map(str::to_lowercase).collect())
     }
-    let text = text.to_lowercase();
-    query
-        .split_whitespace()
-        .all(|word| text.contains(&word.to_lowercase()))
+
+    pub fn matches_normalized(&self, text: &str) -> bool {
+        self.0.iter().all(|word| text.contains(word))
+    }
+
+    pub fn matches(&self, text: &str) -> bool {
+        self.0.is_empty() || self.matches_normalized(&text.to_lowercase())
+    }
+}
+
+pub fn matches_search(text: &str, query: &str) -> bool {
+    SearchQuery::new(query).matches(text)
 }
 
 pub struct Search {
@@ -88,6 +98,7 @@ pub struct Options<'a> {
 #[derive(Default)]
 pub struct ListState {
     focused: Option<String>,
+    focused_index: Option<usize>,
     focus_id: Option<egui::Id>,
     visible: Range<usize>,
 }
@@ -101,24 +112,50 @@ impl ListState {
         search: &Search,
         options: Options<'_>,
     ) -> Option<String> {
-        if items.is_empty() {
+        self.show_indexed(
+            ui,
+            items.len(),
+            |index| Item {
+                key: items[index].key,
+                label: items[index].label,
+                tooltip: items[index].tooltip,
+            },
+            selected,
+            search,
+            options,
+        )
+    }
+
+    pub fn show_indexed<'a>(
+        &mut self,
+        ui: &mut egui::Ui,
+        count: usize,
+        item_at: impl Fn(usize) -> Item<'a>,
+        selected: Option<&str>,
+        search: &Search,
+        options: Options<'_>,
+    ) -> Option<String> {
+        if count == 0 {
             self.visible = 0..0;
             ui.label("該当する項目がありません。");
             return None;
         }
-        let current = self
-            .focused
-            .as_deref()
-            .and_then(|key| items.iter().position(|item| item.key == key))
-            .or_else(|| selected.and_then(|key| items.iter().position(|item| item.key == key)));
+        let position = |key| (0..count).find(|index| item_at(*index).key == key);
         let mut activate = search.enter.then_some(0);
         let mut focus = (search.down || search.enter).then_some(0);
         if self
             .focus_id
             .is_some_and(|id| ui.memory(|memory| memory.has_focus(id)))
         {
-            let current = current.unwrap_or(0);
-            let last = items.len() - 1;
+            let current = self
+                .focused_index
+                .filter(|index| {
+                    *index < count && self.focused.as_deref() == Some(item_at(*index).key)
+                })
+                .or_else(|| self.focused.as_deref().and_then(position))
+                .or_else(|| selected.and_then(position))
+                .unwrap_or(0);
+            let last = count - 1;
             let page = if options.select_on_move {
                 50
             } else {
@@ -152,9 +189,7 @@ impl ListState {
             activate = focus;
         }
         if options.reveal {
-            focus = selected
-                .and_then(|key| items.iter().position(|item| item.key == key))
-                .or(focus);
+            focus = selected.and_then(position).or(focus);
         }
         let mut area = egui::ScrollArea::vertical().id_salt(options.id);
         if let Some(height) = options.max_height {
@@ -174,10 +209,10 @@ impl ListState {
                 first as f32 * (options.row_height + ui.spacing().item_spacing.y),
             );
         }
-        area.show_rows(ui, options.row_height, items.len(), |ui, range| {
+        area.show_rows(ui, options.row_height, count, |ui, range| {
             self.visible = range.clone();
             for index in range {
-                let item = &items[index];
+                let item = item_at(index);
                 let response = ui
                     .push_id(item.key, |ui| {
                         ui.add_sized(
@@ -194,6 +229,7 @@ impl ListState {
                 }
                 if response.has_focus() || focus == Some(index) || response.clicked() {
                     self.focused = Some(item.key.to_owned());
+                    self.focused_index = Some(index);
                     self.focus_id = Some(response.id);
                     ui.memory_mut(|memory| {
                         memory.set_focus_lock_filter(
@@ -210,6 +246,6 @@ impl ListState {
                 }
             }
         });
-        activate.map(|index| items[index].key.to_owned())
+        activate.map(|index| item_at(index).key.to_owned())
     }
 }

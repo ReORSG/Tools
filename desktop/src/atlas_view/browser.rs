@@ -105,12 +105,11 @@ impl Browser {
             false,
             false,
         );
+        let query = crate::list_ui::SearchQuery::new(&self.filter);
         let entries: Vec<_> = self
             .entries
             .iter()
-            .filter(|(name, directory)| {
-                *directory || crate::list_ui::matches_search(name, &self.filter)
-            })
+            .filter(|(name, directory)| *directory || query.matches(name))
             .collect();
         let directories = entries.iter().filter(|(_, directory)| *directory).count();
         ui.label(format!(

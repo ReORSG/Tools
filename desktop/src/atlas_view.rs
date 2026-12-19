@@ -193,10 +193,11 @@ impl AtlasView {
             false,
         );
         let mut chosen = self.pending_frame.take();
+        let query = crate::list_ui::SearchQuery::new(&self.filter);
         let items = self
             .frames
             .iter()
-            .filter(|name| crate::list_ui::matches_search(name, &self.filter))
+            .filter(|name| query.matches(name))
             .map(|name| crate::list_ui::Item {
                 key: name,
                 label: name,
