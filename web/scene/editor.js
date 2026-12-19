@@ -4,6 +4,7 @@
  * Y upward). Canvas uses actual texture bounds; no CSS-sized placeholders.
  */
 const SceneStudio=(()=>{
+ const {clock,readPreviewText,writePreviewLayoutInput,registryPlan,validSceneName}=ScenePreviewRuntime;
  const W=1280,H=720,ROOT='assets/';
  function updateIsometric(record,iso,fromWorld,px=record.px,py=record.py){
   if(!iso){record.px=px;record.py=py;return true;}
@@ -26,14 +27,14 @@ const SceneStudio=(()=>{
  let imageCache=new Map(),visible=new Set(),toggleStates=new Map(),selected='',selectedKeys=new Set(),marquee=null,pan={x:0,y:0},zoom=1,
      groupVisibility=new Map(),groupOffsets=new Map(),animationFrame=0,animationTimer=null,
      showGrid=false,snap=true,snapAlign=true,snapGap=true,snapStep=1,snapGuides=[],drag=null,panDrag=null,previewPress=null,skipClick=false,renderPending=false,drawEditorPending=false,version=0,searchText='',animationInfo=new Map(),previewAnimationTimer=null,previewAnimationPlaying=true,playingAudio=new Map(),audioCache=new Map(),pausedAnimations=new Set(),animationEpoch=new Map(),allowHcaDecoder=false,sceneContextMenu=null,assetClipboard=null,pasteCount=0,layerDragKey=null,expandedScrollGroups=new Set(),editorPreviewSync=false;
- let previewClock, previewClockLifecycle, previewDocument=null,previewLayers=[],previewFindings=[],previewBackdrop=false;
+ let previewClockLifecycle, previewDocument=null,previewLayers=[],previewFindings=[],previewBackdrop=false;
  const previewData=()=>previewDocument??state.doc?.data;
  function previewRoots(){return previewDocument?readEntries(previewDocument):normalized();}
  function previewScrollGroups(){return scrollGroups(previewData());}
  function clearPreviewPress(){
   const press=previewPress;
   previewPress=null;
-  previewClock?.preview_input_cancel();
+  ScenePreviewRuntime.current?.preview_input_cancel();
   const canvas=press&&el('preview');
   if(canvas?.hasPointerCapture?.(press.id)){
    try{canvas.releasePointerCapture(press.id);}
@@ -95,34 +96,6 @@ const SceneStudio=(()=>{
   return previewRootEntries.map(([groupIndex,index,ref,key])=>{
    const [name,item]=registries[groupIndex][index];return {name,item,group:groups[groupIndex],key,ref};
   });
- }
- function clock(){
-  if(!previewClock){
-   const bytes=Uint8Array.from(atob(window.__SCENE_PREVIEW_WASM_B64__),char=>char.charCodeAt(0));
-   previewClock=new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports;
-  }
-  return previewClock;
- }
- const previewEncoder=new TextEncoder(),previewDecoder=new TextDecoder();
- function readPreviewText(core,pointer,length){
-  return previewDecoder.decode(new Uint8Array(core.memory.buffer,pointer,length));
- }
- function registryPlan(operation,input){
-  const core=clock();
-  writePreviewLayoutInput(core,JSON.stringify(input));
-  const length=core[operation]();
-  if(!length)throw Error('Invalid Scene registry input');
-  return JSON.parse(readPreviewText(core,core.editor_registry_bytes(),length));
- }
- function writePreviewLayoutInput(core,input){
-  const bytes=previewEncoder.encode(input),ptr=core.preview_layout_buffer(bytes.length);
-  if(!ptr)throw Error('Scene preview layout exceeds the size limit');
-  new Uint8Array(core.memory.buffer,ptr,bytes.length).set(bytes);
- }
- function validSceneName(name){
-  const core=clock();
-  writePreviewLayoutInput(core,name);
-  return Boolean(core.preview_scene_name_valid());
  }
  function frameFor(entry){
   const key=JSON.stringify([entry.item.file,entry.item.key]);
@@ -360,8 +333,8 @@ const SceneStudio=(()=>{
  }
  function stopSceneAudio(type){
   for(const kind of ['bgm','se'])if(!type||kind===type)audioGeneration[kind]++;
-  if(!type||type==='bgm'){cancelPendingBgm();previewClock?.stop_preview_bgm();}
-  if((!type||type==='se')&&previewClock)previewClock.clear_effects();
+  if(!type||type==='bgm'){cancelPendingBgm();ScenePreviewRuntime.current?.stop_preview_bgm();}
+  if((!type||type==='se')&&ScenePreviewRuntime.current)ScenePreviewRuntime.current.clear_effects();
   for(const [player,entry] of playingAudio)if(!type||entry.type===type){untrackScenePlayer(player);releasePlayer(player);}
   if(!type||type==='bgm'){activeBgmName='';updateAudioControls();}
  }
@@ -433,12 +406,8 @@ const SceneStudio=(()=>{
   }
   const raw=JSON.stringify({group:e.group,state,parameters});
   if(rasterKeys.has(raw))return rasterKeys.get(raw);
-  const core=clock(),bytes=previewEncoder.encode(raw),pointer=core.preview_layout_buffer(bytes.length);
-  if(!pointer)return raw;
-  new Uint8Array(core.memory.buffer,pointer,bytes.length).set(bytes);
-  const length=core.preview_raster_key();
-  if(!length)return raw;
-  const key=readPreviewText(core,core.preview_raster_key_bytes(),length);
+  const key=ScenePreviewRuntime.rasterKey(raw);
+  if(key===null)return raw;
   if(rasterKeys.size>=96)rasterKeys.clear();
   rasterKeys.set(raw,key);
   return key;
@@ -1073,7 +1042,7 @@ const SceneStudio=(()=>{
   }
  }
  function returnToEditedPreview(){
-  previewClock?.preview_route_cancel();setPreviewDocument(null);
+  ScenePreviewRuntime.current?.preview_route_cancel();setPreviewDocument(null);
  }
  function previewHit(event,followPress=false){
   const p=toCanvas(event,false),{entries,assignments}=previewSnapshot();
@@ -3993,6 +3962,6 @@ const SceneStudio=(()=>{
   const finding=state.doc.findings||[];const significant=finding.filter(x=>x.severity==='error');
   if(significant.length)el('message').textContent='検証エラー: '+significant.slice(0,2).map(x=>x.message).join(' / ');
  }
- function reset(){previewDocument=null;previewLayers=[];previewFindings=[];previewClock?.preview_route_cancel();textEditorView=null;for(const job of textRasterQueue){job.status='cancelled';job.complete(job);}textRasterQueue=[];textRasterCache.clear();cancelScrollDrag();scrollMoveEnabled=false;endNudge();layerSelectionAnchor=null;selectionInitialized=false;renderedDoc=null;previewBgmName='';searchText='';closeSceneContextMenu();audioCache.clear();allowHcaDecoder=false;stopSceneAnimation();stopSceneAudio();animationInfo.clear();animationSheets.clear();lastAnimationImage.clear();previewAnimationPlaying=true;snapGuides=[];if(animationTimer){clearInterval(animationTimer);animationTimer=null;}animationFrame=0;groupVisibility.clear();groupOffsets.clear();expandedScrollGroups.clear();editorPreviewSync=false;visible.clear();toggleStates.clear();togglePreviewConfig.clear();clearPreviewPress();selected='';selectedKeys.clear();marquee=null;drag=null;panDrag=null;assetClipboard=null;pasteCount=0;layerDragKey=null;pausedAnimations.clear();animationEpoch.clear();zoom=1;pan={x:0,y:0};version++;imageCache.clear();}
+ function reset(){previewDocument=null;previewLayers=[];previewFindings=[];ScenePreviewRuntime.current?.preview_route_cancel();textEditorView=null;for(const job of textRasterQueue){job.status='cancelled';job.complete(job);}textRasterQueue=[];textRasterCache.clear();cancelScrollDrag();scrollMoveEnabled=false;endNudge();layerSelectionAnchor=null;selectionInitialized=false;renderedDoc=null;previewBgmName='';searchText='';closeSceneContextMenu();audioCache.clear();allowHcaDecoder=false;stopSceneAnimation();stopSceneAudio();animationInfo.clear();animationSheets.clear();lastAnimationImage.clear();previewAnimationPlaying=true;snapGuides=[];if(animationTimer){clearInterval(animationTimer);animationTimer=null;}animationFrame=0;groupVisibility.clear();groupOffsets.clear();expandedScrollGroups.clear();editorPreviewSync=false;visible.clear();toggleStates.clear();togglePreviewConfig.clear();clearPreviewPress();selected='';selectedKeys.clear();marquee=null;drag=null;panDrag=null;assetClipboard=null;pasteCount=0;layerDragKey=null;pausedAnimations.clear();animationEpoch.clear();zoom=1;pan={x:0,y:0};version++;imageCache.clear();}
  return {render,reset,readEntries,keyboard,scrollLimits,updateDraftStatus,updateToolbar,validSceneName,refreshFindings:()=>drawSoon(),selection:()=>[...selectedKeys],previewOrder:()=>previewSnapshot().entries.map(e=>e.ref),previewState:()=>({toggles:Object.fromEntries(toggleStates),visible:previewSnapshot().entries.map(e=>e.ref),visibleGroups:[...previewSnapshot().visibleGroups],scroll:Object.fromEntries([...groupOffsets].map(([k,v])=>[k,{...v}])),playing:previewAnimationPlaying,animationFrame,pausedAnimations:[...pausedAnimations]})};
 })();

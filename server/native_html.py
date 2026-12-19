@@ -31,6 +31,7 @@ def build_html(web_root: Path = WEB_ROOT) -> str:
         'quest/waves.js',
         'quest/enemies.js',
         'motion/editor.js',
+        'scene/runtime/wasm.js',
         'scene/editor.js',
         'viewer/atlas_viewer.js',
         'motion/stage.js',
