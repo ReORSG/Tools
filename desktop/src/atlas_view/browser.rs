@@ -11,7 +11,7 @@ pub(super) struct Browser {
     folder: String,
     entries: Vec<(String, bool)>,
     filter: String,
-    focus: Option<egui::Id>,
+    navigation: crate::list_ui::ListState,
 }
 
 impl Browser {
@@ -20,7 +20,7 @@ impl Browser {
             self.root = root.to_owned();
             self.folder = "assets".into();
             self.filter.clear();
-            self.focus = None;
+            self.navigation = Default::default();
             match tools_platform::read::read_at(root, LAST_DIRECTORY, MAX_DIRECTORY_BYTES) {
                 Ok(bytes) => {
                     let folder: String = serde_json::from_slice(&bytes)
@@ -40,7 +40,7 @@ impl Browser {
         if !assets.try_exists().map_err(|error| error.to_string())? {
             self.folder = "assets".into();
             self.entries.clear();
-            self.focus = None;
+            self.navigation = Default::default();
             return Ok(());
         }
         if let Err(error) = self.navigate(root, self.folder.clone()) {
@@ -62,7 +62,7 @@ impl Browser {
         )?;
         self.folder = folder;
         self.entries = entries;
-        self.focus = None;
+        self.navigation = Default::default();
         Ok(())
     }
 
@@ -97,89 +97,68 @@ impl Browser {
                 *status = error;
             }
         });
-        ui.add(
-            egui::TextEdit::singleline(&mut self.filter)
-                .hint_text("このディレクトリ内を検索")
-                .desired_width(f32::INFINITY),
+        let search = crate::list_ui::search(
+            ui,
+            "atlas-search",
+            &mut self.filter,
+            "ファイル名を検索",
+            false,
+            false,
         );
-        let search = self.filter.to_lowercase();
         let entries: Vec<_> = self
             .entries
             .iter()
-            .filter(|(name, _)| search.is_empty() || name.to_lowercase().contains(&search))
+            .filter(|(name, directory)| {
+                *directory || crate::list_ui::matches_search(name, &self.filter)
+            })
             .collect();
-        ui.label(format!("{}件", entries.len()));
-        let files: Vec<_> = entries
+        let directories = entries.iter().filter(|(_, directory)| *directory).count();
+        ui.label(format!(
+            "{directories}フォルダー / {}素材",
+            entries.len() - directories
+        ));
+        let labels = entries
             .iter()
-            .enumerate()
-            .filter_map(|(index, (_, directory))| (!directory).then_some(index))
-            .collect();
-        let current = selected
-            .rsplit_once('/')
-            .filter(|(folder, _)| *folder == self.folder)
-            .and_then(|(_, name)| files.iter().position(|index| entries[*index].0 == name));
-        let navigation = self
-            .focus
-            .filter(|id| ui.ctx().memory(|m| m.has_focus(*id)))
-            .and_then(|_| {
-                let current = current?;
-                let last = files.len().checked_sub(1)?;
-                [
-                    (egui::Key::ArrowUp, current.saturating_sub(1)),
-                    (egui::Key::ArrowDown, (current + 1).min(last)),
-                    (egui::Key::Home, 0),
-                    (egui::Key::End, last),
-                ]
-                .into_iter()
-                .find_map(|(key, index)| {
-                    ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, key))
-                        .then_some(files[index])
-                })
-            });
-        let mut chosen = None;
-        let mut list = egui::ScrollArea::vertical().id_salt("atlas-directory");
-        if let Some(index) = navigation {
-            list = list.vertical_scroll_offset(index as f32 * (28.0 + ui.spacing().item_spacing.y));
-        }
-        list.show_rows(ui, 28.0, entries.len(), |ui, range| {
-            for index in range {
-                let (name, directory) = entries[index];
-                let path = format!("{}/{}", self.folder, name);
-                let label = if *directory {
+            .map(|(name, directory)| {
+                if *directory {
                     format!("{name}/")
                 } else {
                     name.clone()
-                };
-                let response = ui
-                    .add_sized(
-                        [ui.available_width(), 28.0],
-                        egui::Button::new(label)
-                            .selected(path == selected)
-                            .wrap_mode(egui::TextWrapMode::Truncate),
-                    )
-                    .on_hover_text(&path);
-                if response.has_focus() {
-                    ui.ctx().memory_mut(|memory| {
-                        memory.set_focus_lock_filter(
-                            response.id,
-                            egui::EventFilter {
-                                vertical_arrows: true,
-                                ..Default::default()
-                            },
-                        )
-                    });
                 }
-                if response.clicked() || navigation == Some(index) {
-                    response.request_focus();
-                    self.focus = Some(response.id);
-                    if *directory {
-                        folder = Some(path);
-                    } else if path != selected || response.clicked() {
-                        chosen = Some(path);
-                    }
-                }
-            }
-        });
+            })
+            .collect::<Vec<_>>();
+        let paths = entries
+            .iter()
+            .map(|(name, _)| format!("{}/{name}", self.folder))
+            .collect::<Vec<_>>();
+        let items = labels
+            .iter()
+            .zip(&paths)
+            .map(|(label, path)| crate::list_ui::Item {
+                key: path,
+                label,
+                tooltip: path,
+            })
+            .collect::<Vec<_>>();
+        let mut chosen = self.navigation.show(
+            ui,
+            &items,
+            Some(selected),
+            &search,
+            crate::list_ui::Options {
+                id: "atlas-directory",
+                row_height: 28.0,
+                max_height: None,
+                select_on_move: false,
+                reveal: false,
+            },
+        );
+        if let Some(path) = chosen.as_ref()
+            && let Some(index) = paths.iter().position(|item| item == path)
+            && entries[index].1
+        {
+            folder = chosen.take();
+        }
         if let Some(folder) = folder {
             match self.navigate(root, folder) {
                 Ok(()) => {

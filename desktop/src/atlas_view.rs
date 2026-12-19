@@ -13,6 +13,7 @@ pub struct AtlasView {
     particle: bool,
     frames: Vec<String>,
     filter: String,
+    frame_list: crate::list_ui::ListState,
     selected: String,
     pending_frame: Option<String>,
     pixels: Option<scene::Pixels>,
@@ -123,6 +124,8 @@ impl AtlasView {
         self.root = root.into();
         self.file = file.into();
         self.selected.clear();
+        self.filter.clear();
+        self.frame_list = Default::default();
         self.texture = None;
         self.pixels = particle;
         Ok(())
@@ -158,24 +161,65 @@ impl AtlasView {
             }
             return;
         }
-        ui.text_edit_singleline(&mut self.filter);
+        self.show_sprites(ui, root, status);
+    }
+
+    fn show_sprites(&mut self, ui: &mut egui::Ui, root: &Path, status: &mut String) {
+        let (rect, _) = ui.allocate_exact_size(ui.available_size(), egui::Sense::hover());
+        let left_width = (rect.width() * 0.32).max(150.0).min(rect.width() * 0.48);
+        let left_rect = egui::Rect::from_min_size(rect.min, egui::vec2(left_width, rect.height()));
+        let right_rect =
+            egui::Rect::from_min_max(egui::pos2(left_rect.right() + 8.0, rect.top()), rect.max);
+        let mut left = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt("sprite-list")
+                .max_rect(left_rect)
+                .layout(egui::Layout::top_down(egui::Align::Min)),
+        );
+        left.set_clip_rect(left_rect.intersect(ui.clip_rect()));
+        let mut right = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt("sprite-preview")
+                .max_rect(right_rect)
+                .layout(egui::Layout::top_down(egui::Align::Min)),
+        );
+        right.set_clip_rect(right_rect.intersect(ui.clip_rect()));
+        let search = crate::list_ui::search(
+            &mut left,
+            "sprite-search",
+            &mut self.filter,
+            "スプライト名を検索",
+            false,
+            false,
+        );
         let mut chosen = self.pending_frame.take();
-        egui::ScrollArea::vertical()
-            .max_height(160.0)
-            .show(ui, |ui| {
-                for frame in self.frames.iter().filter(|frame| {
-                    frame
-                        .to_ascii_lowercase()
-                        .contains(&self.filter.to_ascii_lowercase())
-                }) {
-                    if ui
-                        .selectable_label(self.selected == *frame, frame)
-                        .clicked()
-                    {
-                        chosen = Some(frame.clone());
-                    }
-                }
-            });
+        let items = self
+            .frames
+            .iter()
+            .filter(|name| crate::list_ui::matches_search(name, &self.filter))
+            .map(|name| crate::list_ui::Item {
+                key: name,
+                label: name,
+                tooltip: name,
+            })
+            .collect::<Vec<_>>();
+        left.label(format!("表示 {} / {}件", items.len(), self.frames.len()));
+        chosen = self
+            .frame_list
+            .show(
+                &mut left,
+                &items,
+                Some(&self.selected),
+                &search,
+                crate::list_ui::Options {
+                    id: "sprite-rows",
+                    row_height: 26.0,
+                    max_height: None,
+                    select_on_move: true,
+                    reveal: false,
+                },
+            )
+            .or(chosen);
         if let Some(frame) = chosen {
             let source = format!("./{}", self.file);
             let result = AssetPath::new(&source, PathUse::Authoring)
@@ -192,7 +236,7 @@ impl AtlasView {
                 });
             match result {
                 Ok((pixels, _)) => {
-                    self.texture = Some(ui.ctx().load_texture(
+                    self.texture = Some(right.ctx().load_texture(
                         &frame,
                         egui::ColorImage::from_rgba_unmultiplied(
                             pixels.size.map(|n| n as usize),
@@ -208,18 +252,20 @@ impl AtlasView {
             }
         }
         if let (Some(texture), Some(pixels)) = (&self.texture, &self.pixels) {
-            ui.label(format!("{} x {}", pixels.size[0], pixels.size[1]));
-            ui.add(egui::Image::new(texture).max_size(egui::vec2(ui.available_width(), 350.0)));
-            if ui.button("Export PNG").clicked() {
+            right.strong(&self.selected);
+            right.label(format!("{} × {} px", pixels.size[0], pixels.size[1]));
+            if right.button("PNGを保存").clicked() {
                 *status = export(root, &self.selected, pixels).unwrap_or_else(|error| error);
             }
+            let available = right.available_size().max(egui::vec2(1.0, 1.0));
+            right.add(egui::Image::new(texture).max_size(available));
         }
     }
 }
 impl AtlasView {
     fn show_motion(&mut self, ui: &mut egui::Ui, root: &Path, status: &mut String) {
         if self.motions.is_empty() {
-            ui.label("No motions");
+            ui.label("再生できるモーションがありません。");
             return;
         }
         egui::ComboBox::from_id_salt("viewer-motion")
@@ -235,7 +281,7 @@ impl AtlasView {
             *status = format!("{}: {key}: {error}", self.file);
             return;
         }
-        if ui.button("Export frame PNG").clicked() {
+        if ui.button("現在のフレームをPNG保存").clicked() {
             *status = self
                 .animation
                 .capture()
