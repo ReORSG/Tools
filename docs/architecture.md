@@ -23,7 +23,7 @@ cargo run --locked --manifest-path desktop/Cargo.toml
   - properties は素材と各種プロパティの編集、rendering は描画資源と再生時刻、preview は入力判定・遷移・重ね合わせと音声を扱います。
 - `desktop/src/scene_view/preview/audio.rs`：Rustの音声取得・デコードとrodioによるOS音声出力。BGMのループ、SEの同時再生、音量調整、停止に対応します。HCAの変換には利用者の許可と外部デコーダーが必要です。
 - `desktop/src/scenes/scene.rs` と `desktop/src/asset_views/animation_view.rs`：画像・plist・フォント・アニメーションを解決し、SceneLogic のフレーム計画を描画します。特殊なBlendは `platform/src/render/gpu.rs` のGPU描画を使用します。
-- `desktop/src/documents/master.rs`、`desktop/src/editors/master_view.rs`、`desktop/src/editors/effects_view.rs`：各Master CSVと効果辞書の編集・参照検証。
+- `desktop/src/documents/formats/master.rs`、`desktop/src/editors/master_view.rs`、`desktop/src/editors/effects_view.rs`：各Master CSVと効果辞書の編集・参照検証。
 - `desktop/src/quests/`、`desktop/src/editors/formation_view.rs`、`desktop/src/editors/gacha.rs`、`desktop/src/motion/`：Questの編集・再採番・一括生成、編成、ガチャ、Quest遷移辞書、モーション編集。
 - `desktop/src/asset_views/atlas_view.rs`、`desktop/src/publishing/dictionary_view.rs`：plistスプライト閲覧・PNG出力、辞書生成。
 - `desktop/src/distribution/publication.rs`、`desktop/src/publishing/publication_view.rs`：共通Rustロジックによる公開データの検証・圧縮・Hash照合、新規ZIPの確定保存。旧GUIの公開出力も同じ実行ファイルを呼び出します。

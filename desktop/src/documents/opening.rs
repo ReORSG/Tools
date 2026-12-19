@@ -1,4 +1,4 @@
-use super::{Document, Editor, master, other_documents};
+use super::{Document, Editor, master, quest_routes};
 use crate::scene_catalog;
 use std::path::Path;
 use tools_platform::{path, read, write};
@@ -18,7 +18,7 @@ impl Document {
                     logical
                 }
             }
-            Editor::QuestRoutes => other_documents::ROUTES.to_owned(),
+            Editor::QuestRoutes => quest_routes::ROUTES.to_owned(),
             Editor::Formation => "out/data/formation/formation.csv".to_owned(),
             _ => return Err("Invalid fixed editor path".into()),
         };
@@ -101,7 +101,7 @@ impl Document {
                 tools_core::tool_catalog::gacha_path(name, 0)?,
                 serde_json::json!({"R":[],"SR":[],"SSR":[],"UR":[]}),
             ),
-            Editor::QuestRoutes => (other_documents::ROUTES.into(), serde_json::json!({})),
+            Editor::QuestRoutes => (quest_routes::ROUTES.into(), serde_json::json!({})),
             Editor::Motion => {
                 let stamp = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)

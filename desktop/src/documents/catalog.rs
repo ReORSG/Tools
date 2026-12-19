@@ -1,4 +1,4 @@
-use super::{Editor, master, other_documents};
+use super::{Editor, master, quest_routes};
 use crate::scene_catalog;
 use std::path::Path;
 use tools_platform::{path, read};
@@ -74,7 +74,7 @@ impl Editor {
                     | "out/gacha/gacha_normal_0.json"
                     | "out/gacha/gacha_rare_0.json"
             ),
-            Self::QuestRoutes => file == other_documents::ROUTES,
+            Self::QuestRoutes => file == quest_routes::ROUTES,
             Self::Motion => file
                 .strip_prefix("out/")
                 .is_some_and(|name| name.ends_with(".bmtproj.json") && !name.contains('/')),

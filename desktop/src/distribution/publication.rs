@@ -1,5 +1,5 @@
 //! Native filesystem and ZIP adapter for the shared public data plan.
-use crate::{dictionary, other_documents};
+use crate::{dictionary, documents::quest_routes};
 use std::{
     collections::BTreeMap,
     fs,
@@ -96,11 +96,11 @@ fn inputs(root: &Path, options: &Options) -> Result<BTreeMap<String, Vec<u8>>, S
         load(
             root,
             &mut input,
-            other_documents::ROUTES,
+            quest_routes::ROUTES,
             quest::MAX_BYTES,
             true,
         )?;
-        if let Some(raw) = input.get(other_documents::ROUTES) {
+        if let Some(raw) = input.get(quest_routes::ROUTES) {
             let routes = tools_core::quest_routes::parse(raw)?;
             if routes
                 .as_object()
@@ -108,7 +108,7 @@ fn inputs(root: &Path, options: &Options) -> Result<BTreeMap<String, Vec<u8>>, S
             {
                 let file = crate::scene_catalog::resolve(root, "quest/quest_select")?;
                 load(root, &mut input, &file, read::MAX_READ, false)?;
-                other_documents::validate_route_scene(&input[&file], &routes)?;
+                quest_routes::validate_route_scene(&input[&file], &routes)?;
             }
         }
     }

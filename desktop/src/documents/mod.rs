@@ -2,15 +2,24 @@ mod catalog;
 mod drafts;
 mod editor;
 mod encoding;
+mod formats;
 mod history;
-pub mod master;
 mod opening;
-pub mod other_documents;
 pub mod quest_generation;
 mod saving;
 mod timestamp;
 
 pub use editor::Editor;
+pub use formats::master;
+pub(crate) use formats::quest_routes;
+
+// Keep the published import paths for consumers of the desktop library.
+pub mod other_documents {
+    pub use super::formats::gacha::{gacha_encode, master_ids};
+    pub use super::formats::motion::{import_asset, motion_encode, motion_relative};
+    pub use super::formats::quest_routes::{ROUTE_SCENE, ROUTES, route_candidates, route_encode};
+}
+
 pub use timestamp::backup_stamp;
 
 use crate::scene_catalog;

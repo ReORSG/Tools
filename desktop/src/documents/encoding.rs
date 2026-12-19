@@ -1,4 +1,5 @@
-use super::{Document, Editor, master, other_documents};
+use super::formats::{gacha, motion};
+use super::{Document, Editor, master, quest_routes};
 use crate::{parse_scene, scene_graph};
 use std::path::Path;
 impl Editor {
@@ -21,13 +22,11 @@ impl Editor {
 impl Document {
     pub(super) fn encoded(&self) -> Result<String, String> {
         match self.editor {
-            Editor::Gacha => {
-                other_documents::gacha_encode(&self.root, &self.text, self.reference.as_ref())
-            }
+            Editor::Gacha => gacha::gacha_encode(&self.root, &self.text, self.reference.as_ref()),
             Editor::QuestRoutes => {
-                other_documents::route_encode(&self.root, &self.text, self.reference.as_ref())
+                quest_routes::route_encode(&self.root, &self.text, self.reference.as_ref())
             }
-            Editor::Motion => other_documents::motion_encode(&self.root, &self.text),
+            Editor::Motion => motion::motion_encode(&self.root, &self.text),
             Editor::Scene => self.editor.encode(
                 &self.root,
                 &self.file,
