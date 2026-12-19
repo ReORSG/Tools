@@ -44,7 +44,7 @@ function sceneTransitionFields(soundOptions){
    try{
     const result=await api('/api/files?kind=scene');
     if(!picker.isConnected||token!==request)return;
-    const names=[...new Set((result.files||[]).map(f=>/^out\/scene\/([^/]+)\.json$/.exec(f.path)?.[1]).filter(validSceneFilename))].sort();
+    const names=ScenePreviewRuntime.sceneCandidates(result.files||[]);
     const previous=picker.value;picker.replaceChildren(new Option('（選択してください）',''),...names.map(n=>new Option(n,n)));if(names.includes(previous))picker.value=previous;
     candidates.replaceChildren(...names.map(n=>new Option(n,n)));status.textContent=`保存済み候補 ${names.length}件。条件付き遷移では入力対象を指定できます。`;
    }catch(error){if(picker.isConnected&&token===request)status.textContent='候補を取得できませんでした。シーン名の直接入力または再取得が可能です。';}
@@ -65,18 +65,13 @@ function sceneTransitionFields(soundOptions){
   }else throw Error('遷移方式を確認してください。');
   const core=clock();
   writePreviewLayoutInput(core,JSON.stringify(transition));
-  const issue=core.preview_transition_validate(),row=core.preview_transition_issue_row();
+  const issue=core.editor_transition_validate(),row=core.preview_transition_issue_row();
   if(issue===4)throw Error(`条件付き遷移は1〜${MAX_SCENE_ROUTES}件指定してください。`);
   if(issue===3&&row<0)throw Error(`条件 ${-row}：条件名が重複しています。`);
   if(issue===3&&row>0)throw Error(`条件 ${row}：条件名は英字と _ のみ（1〜128文字）で指定してください。`);
   if(issue===2&&row>0)throw Error(`条件 ${row}：遷移先シーン名を確認してください。`);
   if(issue===2&&mode==='normal')throw Error(`遷移先シーン名は${SCENE_NAME_FORMAT}で指定してください。`);
   if(issue)throw Error('シーン遷移を検証できませんでした。');
-  if(mode==='normal'&&SCENE_RESERVED.test(transition.scene))throw Error(`遷移先シーン名は${SCENE_NAME_FORMAT}で指定してください。`);
-  if(mode==='conditional'){
-   const reserved=transition.routes.findIndex(route=>SCENE_RESERVED.test(route.scene));
-   if(reserved>=0)throw Error(`条件 ${reserved+1}：遷移先シーン名を確認してください。`);
-  }
   return transition;
  }
  function actionInputMarkup(se,transition){

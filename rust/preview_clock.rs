@@ -9,6 +9,9 @@ mod editor_snap;
 mod editor_transform;
 #[cfg(target_arch = "wasm32")]
 mod preview;
+#[cfg(any(target_arch = "wasm32", test))]
+#[path = "documents/scene_files.rs"]
+mod scene_files;
 
 #[cfg(target_arch = "wasm32")]
 mod presentation;

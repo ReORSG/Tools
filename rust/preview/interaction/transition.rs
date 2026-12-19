@@ -118,13 +118,30 @@ pub extern "C" fn preview_transition_destination() -> *const u8 {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn preview_transition_validate() -> u32 {
+    validate_transition(false)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn editor_transition_validate() -> u32 {
+    validate_transition(true)
+}
+
+fn validate_transition(check_filenames: bool) -> u32 {
     ISSUE_ROW.set(0);
     crate::preview::input_buffer::with_input(|bytes| {
         let Some(value) = preview_json(bytes) else {
             return 1;
         };
         match TransitionBinding::parse(&value) {
-            Ok(_) => 0,
+            Ok(_) => {
+                if check_filenames
+                    && let Some(row) = crate::scene_files::reserved_destination(&value)
+                {
+                    ISSUE_ROW.set(row);
+                    return validation_code(TransitionBindingError::Scene) as u32;
+                }
+                0
+            }
             Err(error) => {
                 ISSUE_ROW.set(validation_row(&value, &error));
                 validation_code(error) as u32

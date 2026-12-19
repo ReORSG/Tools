@@ -37,6 +37,17 @@ const setup=(doc,globals={})=>{
  return {editor,visible,click};
 };
 
+test('Scene candidates preserve order across packets and discard interrupted requests',()=>{
+ const context=vm.createContext({TextEncoder,TextDecoder,atob,window:{__SCENE_PREVIEW_WASM_B64__:wasm}});
+ vm.runInContext(fs.readFileSync(path.join(__dirname,'../web/scene/runtime/wasm.js'),'utf8'),context);
+ const pick=vm.runInContext('ScenePreviewRuntime.sceneCandidates',context);
+ const files=Array(4096).fill({path:'out/scene/z.json'});
+ files.push({path:'out/scene/a.json'},{path:'out/scene/aux.json'},{path:'out/scene/\uD800.json'});
+ assert.deepEqual(Array.from(pick(files)),['a','z']);
+ assert.throws(()=>pick([...files,null]),/path/);
+ assert.deepEqual(Array.from(pick([])),[]);
+});
+
 test('slice preview enables linear smoothing on the output and repeated tile',()=>{
  const contexts=[];
  const {editor}=setup(root({}),{document:{addEventListener(){},createElement(tag){
