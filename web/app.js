@@ -875,10 +875,9 @@ function parseQuestStatusValue(key,kind,raw){
  try{return toolsPreview('quest.editor_status_value',{kind,raw:String(raw)});}
  catch(error){throw Error(`${key}: ${error.message}`);}
 }
-function questSkillIdForComparison(value){
- return toolsPreview('quest.editor_skill_id',{value:String(value)});
+function duplicateQuestSkillIds(first,second){
+ return toolsPreview('quest.editor_duplicate_skills',{first:String(first),second:String(second)});
 }
-function duplicateQuestSkillIds(first,second){const id=questSkillIdForComparison(first);return id!==null&&id!==0&&id===questSkillIdForComparison(second);}
 function openQuestStatusEditor(enemyId){
  const doc=state.doc?.data;if(!doc)return;
  const current=doc.enemy_status?.[enemyId];

@@ -1,7 +1,7 @@
 'use strict';
 // All references are explicitly selected or imported; a SID range is only a hint.
 const QuestRouteStudio=(()=>{
- const PAGE_SIZE=50,SUGGESTION_LIMIT=100,MAX_IMPORT_BYTES=5*1024*1024,MAX_ID=4294967295;
+ const PAGE_SIZE=50,SUGGESTION_LIMIT=100,MAX_IMPORT_BYTES=5*1024*1024;
  let model=null,rows=[],page=0,filter='',kind='',buttons=new Set(),quests=new Map();
  const storyLabel=ident=>{const s=quests.get(ident)?.story;return s?`${s.kind} 第${s.part}部 / ID ${s.incremental} / 話数 ${s.episode}`:'採番範囲外・分類未確定';};
  const issue=([key,id])=>!buttons.has(key)?'ボタン未確認':!quests.has(id)?'Questなし':'参照候補あり';
@@ -54,9 +54,11 @@ const QuestRouteStudio=(()=>{
   modal(index<0?'Quest対応を追加':'Quest対応を編集',`<p>保存済みの実ボタン名とQuestIDを完全一致で選択します。候補一覧は入力に応じて更新します。</p>${field('route-key','正式ボタンキー（実ボタン名と一致）',row[0],'text','list="route-key-options" autocomplete="off" autofocus')}<datalist id="route-key-options"></datalist><p class="muted" id="route-key-status"></p>${field('route-id','QuestID / sid（正規10進整数）',row[1],'text','list="route-id-options" inputmode="numeric" autocomplete="off"')}<datalist id="route-id-options"></datalist><p class="muted" id="route-id-status"></p>`,host=>{
    const key=$('#route-key',host).value,text=$('#route-id',host).value;
    if(!buttons.has(key))throw Error('保存済みSceneの一意なボタン名を完全一致で指定してください。');
-   if(!/^(0|[1-9][0-9]{0,9})$/.test(text)||Number(text)>MAX_ID||!quests.has(Number(text)))throw Error('実在するQuestの正規10進IDを指定してください。');
+   let questId;
+   try{questId=toolsPreview('quest.editor_route_id',{text});}catch{questId=null;}
+   if(questId===null||!quests.has(questId))throw Error('実在するQuestの正規10進IDを指定してください。');
    if(rows.some(([existing],i)=>existing===key&&index!==i))throw Error('ボタンキーが登録済みです。既存対応を編集してください。');
-   const next=[key,Number(text)];if(index<0)rows.push(next);else rows[index]=next;
+   const next=[key,questId];if(index<0)rows.push(next);else rows[index]=next;
    dirty();drawRows();return true;
   },'対応を反映');
   const key=$('#route-key'),id=$('#route-id'),used=new Set(rows.filter((_,i)=>i!==index).map(r=>r[0]));

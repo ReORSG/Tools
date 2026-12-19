@@ -21,6 +21,13 @@ pub(super) fn handle(op: &str, v: &Value) -> Result<Value> {
         }
         "quest.editor_percent" => quest::editor_percent(text(v, "raw")?),
         "quest.editor_drop_tsv" => quest::editor_drop_tsv(text(v, "text")?),
+        "quest.editor_duplicate_skills" => {
+            let first = quest::public_skill_id(&v["first"]).ok();
+            Ok(json!(first.is_some_and(
+                |id| id != 0 && quest::public_skill_id(&v["second"]) == Ok(id)
+            )))
+        }
+        "quest.editor_route_id" => as_json(crate::canonical(text(v, "text")?, 0, u32::MAX as u64)?),
         "quest.editor_skill_id" => as_json(quest::public_skill_id(&v["value"]).ok()),
         "quest.editor_open" => quest::editor_open(text(v, "content")?.as_bytes()),
         "quest.editor_json_check" => quest::editor_json_check(text(v, "content")?.as_bytes()),
