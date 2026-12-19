@@ -199,8 +199,35 @@ pub fn bp_statistics(rows: &Value) -> Result<Value> {
             }
         }
     }
-    let groups:Vec<_>=grouped.into_iter().map(|(bp,mut lists)|{let count=lists[0].len();let fields:Vec<_>=lists.iter_mut().map(|v|{v.sort_unstable();let mid=v.len()/2;let median=if v.len().is_multiple_of(2){(v[mid-1] as f64+v[mid] as f64)/2.0}else{v[mid] as f64};json!({"mean":v.iter().map(|n|*n as u64).sum::<u64>() as f64/v.len() as f64,"median":median,"max":v[v.len()-1],"min":v[0]})}).collect();json!({"bp":bp,"count":count,"fields":fields})}).collect();
+    let groups: Vec<_> = grouped
+        .into_iter()
+        .map(|(bp, mut lists)| {
+            let count = lists[0].len();
+            let fields: Vec<_> = lists
+                .iter_mut()
+                .map(|values| field_statistics(values))
+                .collect();
+            json!({"bp":bp,"count":count,"fields":fields})
+        })
+        .collect();
     Ok(json!({"groups":groups,"excluded":excluded,"included":rows.len()-excluded}))
+}
+fn field_statistics(values: &mut [u32]) -> Value {
+    let count = values.len();
+    let (mut sum, mut min, mut max) = (0u64, u32::MAX, 0u32);
+    for &value in values.iter() {
+        sum += u64::from(value);
+        min = min.min(value);
+        max = max.max(value);
+    }
+    // Mean = sum / count; median = middle value, or the mean of the two middle values.
+    let (lower, middle, _) = values.select_nth_unstable(count / 2);
+    let median = if count.is_multiple_of(2) {
+        (f64::from(*lower.iter().max().expect("even nonempty group")) + f64::from(*middle)) / 2.0
+    } else {
+        f64::from(*middle)
+    };
+    serde_json::json!({"mean":sum as f64/count as f64,"median":median,"max":max,"min":min})
 }
 pub fn compose_id(variant: u32, flag: u32, base: u32) -> Result<u32> {
     if variant > 99 || flag > 2 || !(1000..=9999).contains(&base) {
