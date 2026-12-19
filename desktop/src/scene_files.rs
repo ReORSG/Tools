@@ -89,6 +89,9 @@ impl SceneFiles {
                 scene_catalog::folder(&document.file).to_owned(),
                 scene_catalog::name(&document.file)
                     .unwrap_or_default()
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or_default()
                     .to_owned(),
             ));
         }

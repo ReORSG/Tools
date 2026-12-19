@@ -179,11 +179,18 @@ fn scene_material_validation_and_save_use_the_same_resource_geometry() {
         .unwrap();
     assert_eq!(document.file, "out/scene/battle/guild/renamed.json");
     assert_eq!(
-        tools_desktop::scene_catalog::resolve(&root, "renamed").unwrap(),
+        tools_desktop::scene_catalog::resolve(&root, "battle/guild/renamed").unwrap(),
         document.file
     );
     let graph: serde_json::Value = serde_json::from_slice(&fs::read(&graph_path).unwrap()).unwrap();
-    assert_eq!(graph["nodes"]["renamed"]["path"], document.file);
+    assert_eq!(
+        graph["nodes"]["battle/guild/renamed"]["path"],
+        document.file
+    );
+    assert_eq!(
+        graph["nodes"]["reference"]["destinations"],
+        json!(["battle/guild/renamed"])
+    );
     // Simulate a stop after the destination and referring Scene were written,
     // before the previous Scene path could be removed.
     let source_bytes = fs::read(root.join(&document.file)).unwrap();

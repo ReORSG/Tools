@@ -273,6 +273,7 @@ impl Document {
         if editor == Editor::Scene {
             let (folder, name) = name.rsplit_once('/').unwrap_or(("", name));
             let file = scene_catalog::destination(folder, name)?;
+            let name = scene_catalog::name(&file).ok_or("Invalid Scene name")?;
             if scene_catalog::catalogue(root, None)?.contains_key(name) {
                 return Err(format!("Scene名が重複しています: {name}"));
             }
@@ -522,7 +523,8 @@ impl Document {
         }
         let destination = scene_catalog::destination(folder, name)?;
         let mut value = tools_core::json::parse(self.text.as_bytes(), write::MAX_WRITE)?;
-        value["scene"] = serde_json::json!(name);
+        value["scene"] =
+            serde_json::json!(scene_catalog::name(&destination).ok_or("Invalid Scene name")?);
         let text = serde_json::to_string_pretty(&value).map_err(|e| e.to_string())?;
         let previous = std::mem::replace(&mut self.text, text);
         let previous_file = self.file.clone();
@@ -563,10 +565,8 @@ impl Document {
         };
         let destination = if self.editor == Editor::Scene {
             let scene = parse_scene(content.as_bytes(), None)?;
-            requested.unwrap_or(scene_catalog::destination(
-                scene_catalog::folder(&self.file),
-                &scene.scene,
-            )?)
+            let (folder, name) = scene.scene.rsplit_once('/').unwrap_or(("", &scene.scene));
+            requested.unwrap_or(scene_catalog::destination(folder, name)?)
         } else {
             self.file.clone()
         };

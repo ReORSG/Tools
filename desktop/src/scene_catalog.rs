@@ -12,7 +12,7 @@ pub fn destination(folder: &str, scene: &str) -> Result<String, String> {
     } else {
         format!("out/scene/{folder}/{scene}.json")
     };
-    if name(&file) != Some(scene) {
+    if scene.contains('/') || name(&file).is_none() {
         return Err("無効なシーン名またはフォルダーです。".into());
     }
     Ok(file)
@@ -80,7 +80,13 @@ pub fn resolve(root: &Path, scene: &str) -> Result<String, String> {
     if SceneName::new(scene).is_none() {
         return Err("無効なScene名です。".into());
     }
-    catalogue(root, None)?
-        .remove(scene)
-        .ok_or_else(|| format!("Sceneが見つかりません: {scene}"))
+    let file = format!("out/scene/{scene}.json");
+    if path::resolve(root, &file, false)
+        .map_err(|error| error.to_string())?
+        .is_file()
+    {
+        Ok(file)
+    } else {
+        Err(format!("Sceneが見つかりません: {scene}"))
+    }
 }
