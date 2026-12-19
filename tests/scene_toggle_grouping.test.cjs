@@ -10,7 +10,7 @@ const artifacts=execFileSync('cargo',['build','--offline','--locked','--release'
  '--target','wasm32-unknown-unknown','--bin','scene-preview-clock','--message-format=json'],
  {cwd:path.join(__dirname,'..'),encoding:'utf8'}).trim().split(/\r?\n/).map(line=>JSON.parse(line));
 const wasm=fs.readFileSync(artifacts.find(entry=>entry.executable).executable).toString('base64');
-const source=fs.readFileSync(path.join(__dirname,'../web/scene_editor.js'),'utf8');
+const source=fs.readFileSync(path.join(__dirname,'../web/scene/editor.js'),'utf8');
 const marker='return {render,reset,readEntries,';
 assert.ok(source.includes(marker));
 const instrumented=source.replace(marker,

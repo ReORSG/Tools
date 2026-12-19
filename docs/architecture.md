@@ -38,17 +38,17 @@ cargo run --locked --manifest-path desktop/Cargo.toml
 - `server/storage.py`、`server/paths.py`：アセット参照を`./assets/`、書き出しを`./out/`に制限。出力リポジトリは `./out/` 自体で、旧 `./out/assets/` は作成しません。Quest／Sceneは `out/quest/`・`out/scene/` に固定。原子的保存・SHA-256・バックアップ。
 - `platform/src/quest_store.rs`：Questの一覧・表示名・再採番・一括生成の保存をRustで処理。複数ファイルの更新は共通排他、先行バックアップ、競合確認、失敗時の巻き戻しを伴います。
 - `server/bridge.py`／`engines/motion/`：ゲーム素材の読み込み、Preset評価、Cocos 1.x Motion姿勢計算、plist画像抽出。
-- `server/scene_buttons.py`：通常ボタンの可変長・押下縮小の追加契約、端画像の片側反転・旧横並び切り出し・別UV／独立右端の解決、反復寸法検証、原寸RGBA合成、イベント追加ボタンの走査。`server/scene_render.py`でプレビュー画像を生成し、`web/scene_editor.js`で押下縮小を一時描画変換として適用します。`server/bridge.py`・`server/scene_uv.py`で構造と実素材を保存前に検証します。
+- `server/scene_buttons.py`：通常ボタンの可変長・押下縮小の追加契約、端画像の片側反転・旧横並び切り出し・別UV／独立右端の解決、反復寸法検証、原寸RGBA合成、イベント追加ボタンの走査。`server/scene_render.py`でプレビュー画像を生成し、`web/scene/editor.js`で押下縮小を一時描画変換として適用します。`server/bridge.py`・`server/scene_uv.py`で構造と実素材を保存前に検証します。
 - `server/scene_render.py`、`server/scene_uv.py`、`server/scene_features.py`：Sceneの画像・直接編集用UV数値変換・スライス画像・Cocos UIアニメーション、イベント・スクロール定義の検証。
 - `server/viewer_diagnostics.py`：Bone・Spriteの位置と色・Blend診断、UV/Y／髪表示補正。すべてプレビュー専用。
 - `server/gpu_preview.py`：Rust `platform` のwgpuレンダラーへ描画要求を送信。GPUデバイスとテクスチャを再利用し、失敗時はRustのCPU画像処理に切り替えます。
 - `engines/quest/`：Questの構造検証・敵定義と配置に統合した分類/表示フィールドの検証・正確なDecimal Drop一括編集。独立した分類/表示JSONの読込・書込・結合APIは廃止。Quest全項目でnullを拒否し、表示値の未解決は0とする。
 - `server/asset_dictionary.py`：拡張子別辞書生成とファイル保護。
-- `server/quest_routes.py` / `web/quest_route_editor.js`：Quest遷移辞書の編集・分類候補・実Scene/Quest参照検証。`/api/quest-routes/open`（読込）、`import`（JSON/CSV/TSV解析）、`validate`、`save`（明示確認・固定パス・SHA-256）。`server/public_data.py` のQuest出力に連携し、`server/quest_index.py` で参照保護の再採番禁止を行います。
-- `web/scene_editor.js`：素材・UV編集は新規配置と同じフォルダーUIと`/api/scene/folder`を利用し、現在のディレクトリだけを列挙します。設定中の素材・UVは状態／部品ごとのdraftで管理し、閲覧先や検索条件と分離します。
-- `web/scene_editor.js`、`web/motion_stage.js`、`web/atlas_viewer.js`、`web/app.js`：各エディタの表示・操作。
-- `server/extra_masters.py`、`server/master_paths.py`、`web/extra_master_editors.js`：Skill・Ability・Tactics・Offline ItemのCSV編集共通処理。Offline Itemは固定パスで、効果辞書に依存しません。
-- `web/formation_studio.html`：提供されたHTMLエディタの共通UIへの埋め込み。
+- `server/quest_routes.py` / `web/quest/routes.js`：Quest遷移辞書の編集・分類候補・実Scene/Quest参照検証。`/api/quest-routes/open`（読込）、`import`（JSON/CSV/TSV解析）、`validate`、`save`（明示確認・固定パス・SHA-256）。`server/public_data.py` のQuest出力に連携し、`server/quest_index.py` で参照保護の再採番禁止を行います。
+- `web/scene/editor.js`：素材・UV編集は新規配置と同じフォルダーUIと`/api/scene/folder`を利用し、現在のディレクトリだけを列挙します。設定中の素材・UVは状態／部品ごとのdraftで管理し、閲覧先や検索条件と分離します。
+- `web/scene/editor.js`、`web/motion/stage.js`、`web/assets/atlas_viewer.js`、`web/app.js`：各エディタの表示・操作。
+- `server/extra_masters.py`、`server/master_paths.py`、`web/masters/additional.js`：Skill・Ability・Tactics・Offline ItemのCSV編集共通処理。Offline Itemは固定パスで、効果辞書に依存しません。
+- `web/formation/studio.html`：提供されたHTMLエディタの共通UIへの埋め込み。
 
 旧GUIの同梱・起動API、旧解像度変換、Skill計算用補助JSONの生成機能は廃止。
 

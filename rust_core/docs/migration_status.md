@@ -54,7 +54,7 @@
 |モーションPreset|engines/motion/presets.py|motion.rs, motion_edit.rs：Base、複製、Preview、差分Override、保存データ、承認検証、公開データ|
 |説明文からコード|web/master_description_parser.js・tests/fixtures/gs_source|description.rs：Skill、Ability、Tactics、辞書テンプレート、段階判定、警告、変更列|
 |マスター|server/extra_masters.py、master_effect_dictionary.py|masters.rs, effect_dictionary.rs：コード定数、拡張辞書の読み込み・変更、選択肢・メタデータ|
-|キャラクター|web/character_master_editor.js・server/character_master.py|character.rs：BP別平均・中央値・最大・最小、合成ID、編集中CSV、素材パス、表示名|
+|キャラクター|web/masters/character.js・server/character_master.py|character.rs：BP別平均・中央値・最大・最小、合成ID、編集中CSV、素材パス、表示名|
 |ガチャ|server/gacha_tables.py|gacha.rs, tool_catalog.rs：既存比率検証、Character Master参照、読込形式・所定パス|
 |編成|server/formation_csv.py|formation.rs：既存のCSV検証・正規化を引き継ぐ|
 |素材辞書|server/asset_dictionary.py|resource.rs：辞書集約、ハッシュ順、現在内容との比較・更新計画|

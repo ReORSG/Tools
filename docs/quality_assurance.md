@@ -83,7 +83,7 @@ python -B -m unittest discover -s tests -p test_tools_core_integration.py -v
 python -B -m unittest discover -s tests -p test_scene_animation_startup.py -v
 node --test tests/scene_attached_text.test.cjs tests/scene_show_existing.test.cjs tests/scene_toggle_grouping.test.cjs
 node --check web/app.js
-node --check web/scene_editor.js
+node --check web/scene/editor.js
 python -B package_release.py --native
 ```
 

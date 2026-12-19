@@ -75,7 +75,7 @@ ID,Name,Description,GridID1,Effect,GridID2,Effect,GridID3,Effect,GridID4,Effect,
 
 **注意：** `Name` / `Description`が`=`, `+`, `-`, `@`で始まる場合、CSV式としての解釈を避けるため、出力処理が先頭に`'`を付けます。出力された文字列と入力値がこの点で異なる可能性があります。先頭の空白に続く数式開始文字も対象とし、Prefix付与後のUTF-16コード単位数を保存前に検証します。
 
-**実装根拠：** `server/formation_csv.py`の`HEADERS`、`validate_effect()`、`normalize_formation_csv()`、`web/formation_studio.html`のID再採番処理。
+**実装根拠：** `server/formation_csv.py`の`HEADERS`、`validate_effect()`、`normalize_formation_csv()`、`web/formation/studio.html`のID再採番処理。
 
 ## 3. クエスト編集：Quest JSON
 
@@ -491,7 +491,7 @@ Scene編集で画像／ボタン／トグルを相互変換できる。変換は
 
 **注意：** これは編集データの構造です。ツール内プレビューで実際のゲーム遷移やスクリプト条件を評価するものではありません。
 
-**実装根拠：** `web/app.js`の新規Scene、`web/scene_editor.js`の各Widget生成・保存、`server/bridge.py`の`validate_scene()`、`server/scene_features.py`、`server/scene_uv.py`、`tests/test_scene_studio.py`。
+**実装根拠：** `web/app.js`の新規Scene、`web/scene/editor.js`の各Widget生成・保存、`server/bridge.py`の`validate_scene()`、`server/scene_features.py`、`server/scene_uv.py`、`tests/test_scene_studio.py`。
 
 ## 5. モーション調整：編集用プロジェクト
 
@@ -765,10 +765,10 @@ Questの確率・配置情報、SceneのUV・レイヤー情報などは、**正
 | 説明対象 | 関連する実装コード・試験 |
 |---|---|
 | パス・保存・バックアップ | `server/paths.py`、`server/storage.py`、`server/native_bridge.py` |
-| 編成CSV | `server/formation_csv.py`、`web/formation_studio.html`、`tests/test_formation_contract.py` |
+| 編成CSV | `server/formation_csv.py`、`web/formation/studio.html`、`tests/test_formation_contract.py` |
 | Quest | `engines/quest/quest_core.py`、`tests/fixtures/quest/101.json`、`tests/test_native_operations.py` |
-| Scene | `server/bridge.py`、`server/scene_features.py`、`server/scene_uv.py`、`web/scene_editor.js`、`tests/test_scene_studio.py` |
-| アセット付属テキスト | `server/scene_text.py`、`server/paths.py`、`server/native_bridge.py`、`web/scene_editor.js`、`tests/test_scene_attached_text.py`、`tests/scene_attached_text.test.cjs` |
+| Scene | `server/bridge.py`、`server/scene_features.py`、`server/scene_uv.py`、`web/scene/editor.js`、`tests/test_scene_studio.py` |
+| アセット付属テキスト | `server/scene_text.py`、`server/paths.py`、`server/native_bridge.py`、`web/scene/editor.js`、`tests/test_scene_attached_text.py`、`tests/scene_attached_text.test.cjs` |
 | Motionプロジェクト・Client出力 | `engines/motion/core.py`、`engines/motion/presets.py`、`server/native_bridge.py` |
 | アセット辞書 | `server/asset_dictionary.py`、`tests/test_asset_dictionary.py` |
 | 下書き・画面状態 | `server/drafts.py`、`server/native_bridge.py` |

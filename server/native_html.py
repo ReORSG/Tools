@@ -15,14 +15,32 @@ WEB_ROOT = Path(__file__).resolve().parent.parent / 'web'
 def build_html(web_root: Path = WEB_ROOT) -> str:
     html = (web_root / 'index.html').read_text(encoding='utf-8')
     css = (web_root / 'styles.css').read_text(encoding='utf-8')
-    # The formation iframe expects the parent bridge. Keep the original WebView
-    # initialization order independent of the order of deferred browser tags.
+    # Only packaged scripts are allowed. Keep the bootstrap after all feature definitions.
     scripts = (
-        'runtime/wasm.js', 'app.js', 'scene_editor.js', 'motion_stage.js',
-        'atlas_viewer.js', 'gacha_editor.js', 'character_master_editor.js',
-        'extra_master_editors.js', 'quest_route_editor.js',
+        'runtime/wasm.js',
+        'app.js',
+        'publishing/export.js',
+        'workspace/files.js',
+        'quest/files.js',
+        'scene/filename.js',
+        'workspace/documents.js',
+        'quest/rewards.js',
+        'formation/host.js',
+        'quest/status.js',
+        'quest/generator.js',
+        'quest/waves.js',
+        'quest/enemies.js',
+        'motion/editor.js',
+        'scene/editor.js',
+        'assets/atlas_viewer.js',
+        'motion/stage.js',
+        'masters/character.js',
+        'masters/additional.js',
+        'gacha/editor.js',
+        'quest/routes.js',
+        'runtime/start.js',
     )
-    formation = (web_root / 'formation_studio.html').read_bytes()
+    formation = (web_root / 'formation/studio.html').read_bytes()
     formation_b64 = base64.b64encode(formation).decode('ascii')
     inline_setup = ('<script>window.__FORMATION_HTML_B64__='
                     + json.dumps(formation_b64) + ';</script>')
