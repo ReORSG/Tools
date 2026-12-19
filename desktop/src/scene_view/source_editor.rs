@@ -285,10 +285,21 @@ impl Draft {
 
     fn button_fields(&mut self, ui: &mut egui::Ui, root: &std::path::Path) {
         let mut repeat = self.value.get("repeat_width").is_some();
-        if ui
-            .checkbox(&mut repeat, "可変長（端＋中央の反復）")
-            .changed()
-        {
+        let previous_repeat = repeat;
+        ui.horizontal_wrapped(|ui| {
+            ui.label("画像構成");
+            egui::ComboBox::from_id_salt("button-image-layout")
+                .selected_text(if repeat {
+                    "可変長（端＋中央の反復）"
+                } else {
+                    "1枚の画像・UV"
+                })
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut repeat, false, "1枚の画像・UV");
+                    ui.selectable_value(&mut repeat, true, "可変長（端＋中央の反復）");
+                });
+        });
+        if repeat != previous_repeat {
             if repeat {
                 self.value["repeat_width"] = json!(240);
                 for state in ["idle", "on push"] {
@@ -321,10 +332,21 @@ impl Draft {
             });
         }
         let mut scaled = self.value.get("press_scale").is_some();
-        if ui
-            .checkbox(&mut scaled, "押下時は通常画像を縮小する")
-            .changed()
-        {
+        let previous_scaled = scaled;
+        ui.horizontal_wrapped(|ui| {
+            ui.label("押下時の見た目");
+            egui::ComboBox::from_id_salt("button-press-appearance")
+                .selected_text(if scaled {
+                    "通常画像を縮小する"
+                } else {
+                    "別の画像に切り替える"
+                })
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut scaled, false, "別の画像に切り替える");
+                    ui.selectable_value(&mut scaled, true, "通常画像を縮小する");
+                });
+        });
+        if scaled != previous_scaled {
             if scaled {
                 self.value["press_scale"] = json!(0.9);
             } else {
@@ -369,7 +391,20 @@ impl Draft {
         let mut mode = previous.to_owned();
         ui.push_id(state, |ui| {
             egui::ComboBox::from_id_salt("edge-layout")
-                .selected_text(format!("{state}: {mode}"))
+                .selected_text(format!(
+                    "{}：{}",
+                    if state == "idle" {
+                        "押下前"
+                    } else {
+                        "押下中"
+                    },
+                    match mode.as_str() {
+                        "right" => "右端のみ",
+                        "separate" => "左右別指定",
+                        "both" => "左右一体画像",
+                        _ => "左端のみ",
+                    }
+                ))
                 .show_ui(ui, |ui| {
                     for (value, label) in [
                         ("left", "左端のみ"),
@@ -437,22 +472,26 @@ impl Draft {
         if !slots.contains(&self.slot) {
             self.slot = slots.first().cloned().unwrap_or_default();
         }
-        egui::ComboBox::from_id_salt("source-slot")
-            .selected_text(if self.slot.is_empty() {
-                "素材"
-            } else {
-                &self.slot
-            })
-            .show_ui(ui, |ui| {
+        if slots.len() > 1 {
+            ui.horizontal_wrapped(|ui| {
+                ui.label("編集対象");
                 for slot in slots {
-                    let label = if slot.is_empty() {
-                        "素材".to_owned()
-                    } else {
-                        slot.clone()
-                    };
+                    let mut label = uv_editor::slot_label(&slot);
+                    if (slot.ends_with("/idle") || slot.ends_with("/on push"))
+                        && let Some(state) = self.value.pointer(&slot)
+                        && state.get("repeat").is_some()
+                    {
+                        label.push_str(match state["edge_layout"]["mode"].as_str() {
+                            Some("separate") => "・左端",
+                            Some("right") => "・右端",
+                            Some("both") => "・左右一体",
+                            _ => "・端",
+                        });
+                    }
                     ui.selectable_value(&mut self.slot, slot, label);
                 }
             });
+        }
     }
 
     fn copy_uv(&mut self) {
