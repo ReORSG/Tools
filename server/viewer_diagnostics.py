@@ -5,7 +5,7 @@ Responses contain no filesystem absolute paths.
 """
 from __future__ import annotations
 from pathlib import Path
-from . import bridge
+from .viewer.pose import load_movement, rasterize
 from engines.motion.animation import viewer_core
 
 MAX_DIAGNOSTIC_PARTS = 2048
@@ -14,10 +14,7 @@ MAX_DIAGNOSTIC_PARTS = 2048
 def inspect_pose(path: Path, root: Path, armature: str, motion: str, frame: int) -> dict:
     if not (0 <= frame <= 100_000):
         raise ValueError('フレーム番号は0～100000で指定してください。')
-    model = bridge._cached_model(path, root, armature)
-    movement = next((item for item in model.movements if item.name == motion), None)
-    if movement is None:
-        raise ValueError('選択したMotionがありません。')
+    model, movement = load_movement(path, root, armature, motion)
     actual = min(frame, movement.duration - 1)
     draws = viewer_core.armature_bone_draws(model, movement, [actual])[actual]
     parts = viewer_core.compose_pose(model, movement, actual, bone_draws=draws)
@@ -56,29 +53,16 @@ def render_pose(path: Path, root: Path, armature: str, motion: str, frame: int,
     """Safe diagnostic frame: pixel transforms unchanged in the source model."""
     if hair_layer not in ('original', 'swap', 'front', 'back'):
         raise ValueError('不明なレイヤー表示設定です。')
-    model = bridge._cached_model(path, root, armature)
-    movement = next((item for item in model.movements if item.name == motion), None)
-    if movement is None:
-        raise ValueError('選択したMotionがありません。')
+    model, movement = load_movement(path, root, armature, motion)
     if not isinstance(frame, int) or frame < 0 or frame >= movement.duration:
         raise ValueError('Motion範囲内のフレームを指定してください。')
     hidden = set(hidden_names.split(',')) - {''} if hidden_names else set()
     bone_names = {item.name for item in model.bones}
     if not hidden.issubset(bone_names) or len(hidden) > 64:
         raise ValueError('表示切替の対象Boneを確認してください。')
-    from . import gpu_preview
-    draws = viewer_core.armature_bone_draws(model, movement, [frame])[frame]
-    pose=viewer_core.compose_pose(model,movement,frame,hidden=frozenset(hidden),hair_layer=hair_layer,bone_draws=draws)
-    image=gpu_preview.render(pose,620,520,flip_uv_x=flip_uv_x,flip_uv_y=flip_uv_y,
-                             flip_screen_y=flip_screen_y)
-    # Overlays are drawn from the same pose without editing the asset model.
-    # The CPU diagnostic path paints Bone labels on the source-independent copy.
-    if image is None or bounds:
-        image, _ = viewer_core.render_armature(
-            model, movement, frame, 620, 520, 1.0, (0, 0),
-            show_bounds=bounds, hidden=frozenset(hidden),
-            flip_uv_x=flip_uv_x, flip_uv_y=flip_uv_y,
-            flip_screen_y=flip_screen_y, hair_layer=hair_layer, bone_draws=draws,
-        )
+    image = rasterize(
+        model, movement, frame, bounds=bounds, hidden=frozenset(hidden),
+        flip_uv_x=flip_uv_x, flip_uv_y=flip_uv_y, flip_screen_y=flip_screen_y, hair_layer=hair_layer,
+    )
     from .raster_bridge import encode_png
     return encode_png(image)
