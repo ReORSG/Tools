@@ -199,7 +199,7 @@ pub fn bp_statistics(rows: &Value) -> Result<Value> {
             }
         }
     }
-    let groups:Vec<_>=grouped.into_iter().map(|(bp,mut lists)|{let count=lists[0].len();let fields:Vec<_>=lists.iter_mut().map(|v|{v.sort_unstable();let mid=v.len()/2;let median=if v.len()%2==0{(v[mid-1] as f64+v[mid] as f64)/2.0}else{v[mid] as f64};json!({"mean":v.iter().map(|n|*n as u64).sum::<u64>() as f64/v.len() as f64,"median":median,"max":v[v.len()-1],"min":v[0]})}).collect();json!({"bp":bp,"count":count,"fields":fields})}).collect();
+    let groups:Vec<_>=grouped.into_iter().map(|(bp,mut lists)|{let count=lists[0].len();let fields:Vec<_>=lists.iter_mut().map(|v|{v.sort_unstable();let mid=v.len()/2;let median=if v.len().is_multiple_of(2){(v[mid-1] as f64+v[mid] as f64)/2.0}else{v[mid] as f64};json!({"mean":v.iter().map(|n|*n as u64).sum::<u64>() as f64/v.len() as f64,"median":median,"max":v[v.len()-1],"min":v[0]})}).collect();json!({"bp":bp,"count":count,"fields":fields})}).collect();
     Ok(json!({"groups":groups,"excluded":excluded,"included":rows.len()-excluded}))
 }
 pub fn compose_id(variant: u32, flag: u32, base: u32) -> Result<u32> {
