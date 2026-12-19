@@ -35,7 +35,7 @@ impl MasterEditor {
         self.load_catalogs(document, status);
         self.selected = self.selected.min(rows.len().saturating_sub(1));
         let (rect, _) = ui.allocate_exact_size(ui.available_size(), egui::Sense::hover());
-        let width = (rect.width() * 0.31).max(160.0).min(rect.width() * 0.46);
+        let width = (rect.width() * 0.25).max(180.0).min(rect.width() * 0.40);
         let left_rect = egui::Rect::from_min_size(rect.min, egui::vec2(width, rect.height()));
         let right_rect =
             egui::Rect::from_min_max(egui::pos2(left_rect.right() + 8.0, rect.top()), rect.max);
@@ -193,10 +193,10 @@ impl MasterEditor {
                 .flatten()
         }) {
             self.selected = matches[index];
-            list = list.vertical_scroll_offset(index as f32 * (38.0 + ui.spacing().item_spacing.y));
+            list = list.vertical_scroll_offset(index as f32 * (26.0 + ui.spacing().item_spacing.y));
         }
         ui.label(format!("表示 {}件", matches.len()));
-        list.show_rows(ui, 38.0, matches.len(), |ui, range| {
+        list.show_rows(ui, 26.0, matches.len(), |ui, range| {
             for &index in &matches[range] {
                 let row = &rows[index];
                 let name = if document.editor == Editor::Character {
@@ -205,19 +205,21 @@ impl MasterEditor {
                     row.get(1).map(String::as_str).unwrap_or_default()
                 };
                 let label = format!(
-                    "{}\n{name}",
+                    "{} {name}",
                     if row[0].is_empty() {
                         "ID未設定"
                     } else {
                         &row[0]
                     }
                 );
-                let response = ui.add_sized(
-                    [ui.available_width(), 38.0],
-                    egui::Button::new(label)
-                        .selected(self.selected == index)
-                        .wrap_mode(egui::TextWrapMode::Truncate),
-                );
+                let response = ui
+                    .add_sized(
+                        [ui.available_width(), 26.0],
+                        egui::Button::new(&label)
+                            .selected(self.selected == index)
+                            .wrap_mode(egui::TextWrapMode::Truncate),
+                    )
+                    .on_hover_text(&label);
                 if response.clicked() || navigation.is_some() && self.selected == index {
                     self.selected = index;
                     response.request_focus();
@@ -236,6 +238,34 @@ impl MasterEditor {
         rows: &mut [Vec<String>],
         status: &mut String,
     ) -> bool {
+        if document.editor == Editor::Character {
+            if rows.get(self.selected).is_none() {
+                ui.label("一覧から行を選択してください。");
+                return false;
+            }
+            let mut changed = false;
+            ui.columns(2, |panels| {
+                let row = &mut rows[self.selected];
+                egui::Grid::new("character-fields")
+                    .num_columns(2)
+                    .spacing([6.0, 3.0])
+                    .show(&mut panels[0], |ui| {
+                        for (column, cell) in columns.iter().zip(row.iter_mut()) {
+                            ui.label(*column);
+                            changed |= ui
+                                .add_enabled_ui(document.writable(), |ui| {
+                                    ui.set_max_width(140.0);
+                                    field(ui, document.editor, column, cell, &Value::Null)
+                                })
+                                .inner;
+                            ui.end_row();
+                        }
+                    });
+                changed |= self.character_detail(&mut panels[0], document, rows, status);
+                self.preview(&mut panels[1], document, &rows[self.selected][0], status);
+            });
+            return changed;
+        }
         let Some(row) = rows.get_mut(self.selected) else {
             ui.label("一覧から行を選択するか、新しい行を追加してください。");
             return false;
@@ -342,9 +372,6 @@ impl MasterEditor {
                 });
             });
         }
-        if document.editor == Editor::Character {
-            changed |= self.character_detail(ui, document, rows, status);
-        }
         changed
     }
 
@@ -405,7 +432,6 @@ impl MasterEditor {
                 Err(error) => *status = error,
             }
         }
-        self.preview(ui, document, &rows[self.selected][0], status);
         ui.collapsing("BP別統計", |ui| show_statistics(ui, rows));
         changed
     }
@@ -466,7 +492,7 @@ fn choose(ui: &mut egui::Ui, id: &str, cell: &mut String, values: &[(String, Str
         });
     egui::ComboBox::from_id_salt(id)
         .selected_text(label)
-        .width(220.0)
+        .width(ui.available_width().min(220.0))
         .show_ui(ui, |ui| {
             for (value, label) in values {
                 ui.selectable_value(cell, value.clone(), label);
