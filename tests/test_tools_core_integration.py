@@ -133,7 +133,9 @@ class GachaIntegration(unittest.TestCase):
                 writer = csv.writer(stream)
                 writer.writerow(gacha_tables.CSV_COLUMNS)
                 for identifier in range(1001, 1005):
-                    writer.writerow([identifier, 0, 0, 100, 10, 10, 0, 0, 0, 0, 0, 0, 0, 0])
+                    writer.writerow([identifier, 0, 1, 100, 10, 10, 0, 0, 0, 0, 0, 0, 0, 0])
+                # A zero-BP row remains in the CSV but must not become a draw candidate.
+                writer.writerow([1006, 0, 0, 100, 10, 10, 0, 0, 0, 0, 0, 0, 0, 0])
             master = gacha_tables.load_master(root, relative)
             self.assertEqual(master['ids'], [1001, 1002, 1003, 1004])
             self.assertFalse(gacha_tables.read_table(root, 'rare')['exists'])
@@ -158,9 +160,9 @@ class GachaIntegration(unittest.TestCase):
 class SourceMasterIntegration(unittest.TestCase):
     def test_all_master_editors_preserve_csv_and_metadata(self):
         examples = {
-            'skill': ['11', 'name,skill', 'line\r\nend', 'RND_3', 'SELF_BUFF_ATK', '1', '7', '5'],
+            'skill': ['11', 'name,skill', 'line\r\nend', 'RND_3', 'SELF_BUFF_ATK', '1', '7', '5', '8'],
             'ability': ['21', 'name', 'description', 'SELF_BUFF_ATK', 'ALWAYS', '1', ''],
-            'tactics': ['31', 'name', 'description', '4', 'PARTY_ALL', 'Time', '5', 'BUFF_ATK', '5', '0'],
+            'tactics': ['31', 'name', 'description', '4', 'PARTY_ALL', 'Time', '5', 'BUFF_ATK', '5', '0', '9'],
             'offline_item': ['5', 'name', 'item.png'],
         }
         with tempfile.TemporaryDirectory() as directory:
@@ -208,10 +210,10 @@ class CharacterMasterIntegration(unittest.TestCase):
             root = Path(directory)
             skill_path = root / extra_masters.DEFAULTS['skill']
             skill_path.parent.mkdir(parents=True)
-            skill_path.write_text(','.join(extra_masters.SKILL_COLUMNS) + '\n11,,,ENEMY_ONE_ATTACK,,1,,\n', encoding='utf-8')
+            skill_path.write_text(','.join(extra_masters.SKILL_COLUMNS) + '\n11,,,ENEMY_ONE_ATTACK,,1,,,8\n', encoding='utf-8')
             tactics_path = root / extra_masters.DEFAULTS['tactics']
             tactics_path.parent.mkdir(parents=True)
-            tactics_path.write_text(','.join(extra_masters.TACTICS_COLUMNS) + '\n1,,,1,PARTY_ALL,,0,BUFF_ATK,1,0\n', encoding='utf-8')
+            tactics_path.write_text(','.join(extra_masters.TACTICS_COLUMNS) + '\n1,,,1,PARTY_ALL,,0,BUFF_ATK,1,0,9\n', encoding='utf-8')
             row = [1001, 0, 1, 100, 10, 10, 1, 11, 0, 1, 0, 0, 0, 0]
             self.assertTrue(character_master.inspect(root, [row])['valid'])
             relative = character_master.DEFAULT_PATH
