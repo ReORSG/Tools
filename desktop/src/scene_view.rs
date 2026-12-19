@@ -1,4 +1,5 @@
 mod actions;
+mod activation;
 mod audio;
 mod background_editor;
 mod camera;
@@ -551,61 +552,9 @@ impl SceneEditor {
                 let point = (input_allowed && self.playback.interactive())
                     .then(|| ui.input(|input| input.pointer.interact_pos()))
                     .flatten();
-                let hits = point
-                    .filter(|point| response.rect.contains(*point))
-                    .map(|point| {
-                        let local = point - response.rect.min;
-                        frame
-                            .hits(view, [f64::from(local.x), f64::from(local.y)])
-                            .into_iter()
-                            .map(|hit| scene_logic::input::Hit {
-                                target: match hit.target {
-                                    scene_logic::input::Target::Button(a) => {
-                                        scene_logic::input::Target::Button(a.clone())
-                                    }
-                                    scene_logic::input::Target::Toggle(a) => {
-                                        scene_logic::input::Target::Toggle(a.clone())
-                                    }
-                                    scene_logic::input::Target::Background(a) => {
-                                        scene_logic::input::Target::Background(a.clone())
-                                    }
-                                },
-                                enabled: hit.enabled,
-                            })
-                            .collect::<Vec<_>>()
-                    })
-                    .unwrap_or_default();
-                let background = point.and_then(|point| {
-                    let local = point - response.rect.min;
-                    let position = [f64::from(local.x), f64::from(local.y)];
-                    let within = (0..2).all(|axis| {
-                        (view.origin[axis]..view.origin[axis] + view.size[axis])
-                            .contains(&position[axis])
-                    });
-                    let reference = AssetRef::parse("background.main")?;
-                    (within
-                        && scene
-                            .assets
-                            .background
-                            .get("main")
-                            .is_some_and(|record| record.get("button").is_some()))
-                    .then_some(reference)
-                });
-                let background_target = background
-                    .clone()
-                    .map(scene_logic::input::Target::Background);
-                let top = hits
-                    .iter()
-                    .rev()
-                    .find(|hit| hit.enabled)
-                    .map(|hit| &hit.target)
-                    .or({
-                        if hits.is_empty() {
-                            background_target.as_ref()
-                        } else {
-                            None
-                        }
-                    });
+
+                let hit = activation::PreviewHit::at(point, &response, &scene, &frame, view);
+                let top = hit.top();
                 if input_allowed
                     && self.playback.interactive()
                     && response.hovered()
@@ -625,13 +574,7 @@ impl SceneEditor {
                         self.playback.press = Some((reference.clone(), self.revision));
                     } else {
                         self.playback.press = None;
-                        self.pointer.press(
-                            context,
-                            0,
-                            &hits,
-                            background,
-                            scene_logic::input::HitSelection::Frontmost,
-                        );
+                        hit.press(&mut self.pointer, context);
                     }
                 }
                 if ui.input(|input| input.pointer.primary_released()) {
@@ -669,54 +612,19 @@ impl SceneEditor {
                                 Err(error) => *status = format!("{error:?}"),
                             },
                             scene_logic::input::Target::Button(reference) => {
-                                let result = (|| -> Result<(), String> {
-                                    let actions = prepared
-                                        .bind_actions(std::iter::empty(), &BTreeMap::new())
-                                        .map_err(|e| format!("{e:?}"))?;
-                                    let release = scene_logic::input::Release {
-                                        press: scene_logic::input::Press {
-                                            pointer: 0,
-                                            target: scene_logic::input::Target::Button(&reference),
-                                            context,
-                                        },
-                                        activate: true,
-                                    };
-                                    if let Some(scene_logic::document::ControlIntent::Button(
-                                        intent,
-                                    )) = actions.intent(release).map_err(|e| format!("{e:?}"))?
-                                    {
-                                        let mut overrides = self
-                                            .preview_groups
-                                            .iter()
-                                            .map(|(name, visible)| (name.as_str(), *visible))
-                                            .collect();
-                                        intent
-                                            .apply_scroll(&visibility.groups, &mut overrides)
-                                            .map_err(|e| format!("{e:?}"))?;
-                                        self.preview_groups = overrides
-                                            .into_iter()
-                                            .map(|(name, visible)| (name.to_owned(), visible))
-                                            .collect();
-                                        if let Some(next) = intent
-                                            .next_scene(
-                                                scene_logic::document::ActionOutcome::NoAction,
-                                                |condition| {
-                                                    Some(condition == self.preview_condition)
-                                                },
-                                            )
-                                            .map_err(|e| format!("{e:?}"))?
-                                        {
-                                            self.pending_scene = Some(Self::request_scene(
-                                                ui.ctx(),
-                                                document.root(),
-                                                next,
-                                                Self::texture_pool(&self.visuals.assets),
-                                            ));
-                                            ui.ctx().request_repaint();
-                                        }
+                                let result = activation::activate_button(
+                                    &prepared,
+                                    context,
+                                    &reference,
+                                    visibility,
+                                    &self.preview_condition,
+                                    &mut self.preview_groups,
+                                )
+                                .map(|next| {
+                                    if let Some(name) = next {
+                                        self.queue_transition(ui, document, name);
                                     }
-                                    Ok(())
-                                })();
+                                });
                                 if let Err(error) = result {
                                     *status = error;
                                 } else {
@@ -728,41 +636,10 @@ impl SceneEditor {
                                 }
                             }
                             scene_logic::input::Target::Background(reference) => {
-                                let button = &prepared.layout.nodes[&reference].data["button"];
-                                self.audio
-                                    .effect_record(document.root(), &prepared.layout, button);
-                                if let Some(transition) = button.get("transition") {
-                                    let next =
-                                        scene_logic::document::TransitionBinding::parse(transition)
-                                            .map_err(|error| format!("{error:?}"))
-                                            .and_then(|binding| {
-                                                binding
-                                                    .as_transition()
-                                                    .resolve(|condition| {
-                                                        Some(condition == self.preview_condition)
-                                                    })
-                                                    .map(|name| {
-                                                        name.map(|name| name.as_str().to_owned())
-                                                    })
-                                                    .map_err(|error| format!("{error:?}"))
-                                            });
-                                    match next {
-                                        Ok(Some(name)) => {
-                                            if let Some(name) =
-                                                scene_logic::transition::SceneName::new(&name)
-                                            {
-                                                self.pending_scene = Some(Self::request_scene(
-                                                    ui.ctx(),
-                                                    document.root(),
-                                                    name,
-                                                    Self::texture_pool(&self.visuals.assets),
-                                                ));
-                                                ui.ctx().request_repaint();
-                                            }
-                                        }
-                                        Ok(None) => {}
-                                        Err(error) => *status = error,
-                                    }
+                                if let Err(error) =
+                                    self.activate_background(ui, document, &prepared, &reference)
+                                {
+                                    *status = error;
                                 }
                             }
                         }
