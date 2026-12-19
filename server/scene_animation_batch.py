@@ -9,10 +9,7 @@ Never trust paths from the cache key: resolve through scene_render._asset_path.
 from __future__ import annotations
 
 import base64
-import hashlib
-import json
 import os
-import tempfile
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor, Future
 from pathlib import Path
@@ -22,6 +19,7 @@ from PIL import Image
 
 from . import scene_logic
 from .bridge import same_animation_revision
+from .scene_rendering import sheet_cache
 from .scene_render import (_asset_path, animation_raster_frames, prepare_animation_raster,
                            render_animation_raster, animation_source_signature)
 
@@ -42,91 +40,35 @@ _READY_BYTES = 0
 _FAILED: OrderedDict[tuple, str] = OrderedDict()
 
 
-
 def _cache_directory() -> Path:
     base = os.environ.get('LOCALAPPDATA') or os.environ.get('XDG_CACHE_HOME')
     return (Path(base) if base else Path.home() / '.cache') / 'development_tool_suite' / 'animation_sheets_v2'
 
 
 def _disk_path(key: tuple) -> Path:
-    source, signature, motion, start, count = key
-    file = Path(source)
-    dependencies = {}
-    source_digest = None
-    for name, modified, digest in signature:
-        path = Path(name)
-        if modified == -1:
-            raise ValueError("Missing animation cache dependency")
-        if path == file:
-            source_digest = digest
-        elif digest is not None:
-            relative = Path(os.path.relpath(path, file.parent)).as_posix()
-            dependencies[relative] = digest
-    if source_digest is None:
-        raise ValueError("Missing animation source digest")
-    preimage = scene_logic.call('pose-cache-preimage', {
-        'version': CACHE_FORMAT_VERSION, 'source': source_digest,
-        'dependencies': dependencies, 'parameters': [motion, start, count],
-    })
-    digest = hashlib.sha256(bytes.fromhex(preimage)).hexdigest()
-    return _cache_directory() / (digest + '.json')
+    filename = sheet_cache.filename(key, CACHE_FORMAT_VERSION)
+    return _cache_directory() / filename
 
 
 def _disk_read(key: tuple, path: Path | None = None) -> dict | None:
     try:
-        if path is None:
-            path = _disk_path(key)
-        if path.stat().st_size > MAX_DISK_ENTRY_BYTES:
-            return None
-        data = json.loads(path.read_bytes())
-        if not isinstance(data, dict) or data.get('start') != key[-2] or data.get('count') != key[-1]:
-            return None
-        pages = data.get('pages', [data])
-        if not isinstance(pages, list) or not pages or len(pages) > BATCH_FRAMES:
-            return None
-        if not all(isinstance(p, dict) and isinstance(p.get('image'), str) and
-                   p['image'].startswith('data:image/png;base64,') and
-                   len(p['image']) < MAX_DISK_ENTRY_BYTES for p in pages):
-            return None
-        os.utime(path, None)  # LRU by access time, without a database.
-        return data
+        return sheet_cache.read(
+            _disk_path(key) if path is None else path, key,
+            entry_limit=MAX_DISK_ENTRY_BYTES, max_frames=BATCH_FRAMES,
+        )
     except (OSError, ValueError, TypeError, UnicodeError):
         return None
 
 
 def _disk_write(path: Path, sheet: dict) -> None:
-    # Cache errors must never prevent the original animation from rendering.
-    temporary: Path | None = None
+    # Disk cache errors must not prevent rendering an already prepared sheet.
     try:
-        raw = json.dumps(sheet, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
-        if len(raw) > MAX_DISK_ENTRY_BYTES:
-            return
-        directory = _cache_directory()
-        directory.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(dir=directory, prefix='.writing_', suffix='.tmp', delete=False) as stream:
-            temporary = Path(stream.name)
-            stream.write(raw)
-        os.replace(temporary, path)
-        temporary = None
-        files = sorted(((p.stat().st_mtime_ns, p, p.stat().st_size)
-                        for p in directory.glob('*.json') if p.is_file()), reverse=True)
-        total = sum(size for _, _, size in files)
-        for _, file, size in reversed(files):
-            if total <= MAX_DISK_CACHE_BYTES:
-                break
-            try:
-                file.unlink()
-                total -= size
-            except OSError:
-                pass
+        sheet_cache.write(
+            _cache_directory(), path, sheet,
+            entry_limit=MAX_DISK_ENTRY_BYTES, cache_limit=MAX_DISK_CACHE_BYTES,
+        )
     except (OSError, TypeError, ValueError):
         pass
-    finally:
-        if temporary is not None:
-            try:
-                temporary.unlink(missing_ok=True)
-            except OSError:
-                pass
 
 
 def _load_or_raster(root: Path, entry: dict, start: int, count: int, key: tuple) -> dict | None:
@@ -146,6 +88,14 @@ def _load_or_raster(root: Path, entry: dict, start: int, count: int, key: tuple)
         _disk_write(cache_path, sheet)
     return sheet
 
+
+def _image_bytes(sheet: dict) -> int:
+    # Base64 data URIs are ASCII, so their character count is their byte length.
+    if 'pages' not in sheet:
+        return len(sheet['image'])
+    return sum(len(page['image']) for page in sheet['pages'])
+
+
 def _collect_finished() -> None:
     global _READY_BYTES
     for key, future in list(_PENDING.items()):
@@ -161,10 +111,10 @@ def _collect_finished() -> None:
             continue
         if ready is None:
             continue
-        size = sum(len(page['image']) for page in ready['pages']) if 'pages' in ready else len(ready['image'])
+        size = _image_bytes(ready)
         while _READY and (len(_READY) >= MAX_SHEETS or _READY_BYTES + size > MAX_CACHE_BYTES):
             _, old = _READY.popitem(last=False)
-            _READY_BYTES -= sum(len(page['image']) for page in old['pages']) if 'pages' in old else len(old['image'])
+            _READY_BYTES -= _image_bytes(old)
         if size <= MAX_CACHE_BYTES:
             _READY[key] = ready
             _READY_BYTES += size
@@ -243,7 +193,6 @@ def _raster_sheet(root: Path, entry: dict, start: int, count: int) -> dict:
 
 
 def animation_sheet(root: Path, entry: object, start: object, count: object) -> dict:
-    global _READY_BYTES
     if not isinstance(entry, dict) or not isinstance(entry.get('key'), str) or not entry['key']:
         raise ValueError('AnimationのMotionが不正です。')
     if type(start) is not int or not 0 <= start <= 50000:

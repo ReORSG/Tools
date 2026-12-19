@@ -500,6 +500,20 @@ class SceneAnimationStartupTests(unittest.TestCase):
         assert batch.animation_source_signature(tmp_path, source) == before
 
 
+    def test_disk_cache_evicts_by_age_then_path_and_keeps_exact_limit(self):
+        directory = batch._cache_directory()
+        directory.mkdir()
+        for name, stamp in [('b.json', 2), ('a.json', 2), ('z.json', 1), ('other.tmp', 1)]:
+            path = directory / name
+            path.write_bytes(b'x')
+            os.utime(path, (stamp, stamp))
+
+        sheet = {'start': 0, 'count': 1, 'image': 'data:image/png;base64,AA=='}
+        size = len(json.dumps(sheet, separators=(',', ':')).encode())
+        with patch.object(batch, 'MAX_DISK_CACHE_BYTES', size + 1):
+            batch._disk_write(directory / 'new.json', sheet)
+        self.assertEqual({p.name for p in directory.iterdir()}, {'other.tmp', 'b.json', 'new.json'})
+
     def test_corrupt_disk_cache_is_regenerated(self):
         tmp_path = self.tmp_path
         entry = motion_asset(tmp_path)
