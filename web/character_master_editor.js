@@ -8,11 +8,6 @@ const CharacterMasterStudio = (() => {
  const STATS_FIELDS=Object.freeze([{key:'HP',index:3,max:0xffffffff},{key:'攻撃',index:4,max:65535},{key:'防御',index:5,max:65535},{key:'速度',index:6,max:32}]);
  let rows=[],path='',hash=null,selected=-1,query='',page=0,files=[],names={},revision=0,session=0,previewRevision=0,loading=false,statsVisible=false,statsMetric=0;
 
- function asStatInteger(value, limit){
-  if(typeof value!=='number' && (typeof value!=='string'||!/^[0-9]+$/.test(value.trim())))return null;
-  const number=Number(value);
-  return Number.isSafeInteger(number)&&number>=0&&number<=limit?number:null;
- }
  // Display one metric at a time. BP and sample counts remain visible, so the
  // statistics can be read without a 18-column horizontal table.
  function selectStatisticsMetric(metric){
@@ -79,24 +74,22 @@ const CharacterMasterStudio = (() => {
  }
  function selectRow(index){selected=index;renderList();renderDetail();}
  function idParts(value){
-  const id=asStatInteger(value,9929999);if(id===null)return null;
-  try{return toolsPreview('character.id_parts',{id});}catch{return null;}
+  try{return toolsPreview('character.editor_id',{id:value});}catch{return null;}
  }
- function idHint(item){
-  const parts=idParts(item[0]);
+ function idHint(item,parts=idParts(item[0])){
   if(!parts)return '合成IDが不正です。種別0～2・基礎ID1000～9999が必要です。';
   return `BP違い識別 ${parts.variant} / ${['通常','神技','鬼謀'][parts.flag]} / 基礎ID ${parts.base}`+(parts.variant&&Number(item[2])!==parts.variant?'（BP列との不一致）':'');
  }
  function renderDetail(){
   const host=$('#character-master-detail');if(!host)return;
   if(selected<0||!rows[selected]){host.innerHTML='<div class="blank">左のCharacterIDを選択するか、新しい行を追加してください。</div>';return;}
-  const item=rows[selected], idx=selected;
+  const item=rows[selected], idx=selected, parts=idParts(item[0]);
   host.innerHTML=`<div class="panel-heading"><h2>CharacterID: ${esc(item[0])}</h2>${button('この行を削除','character-delete','ghost mini')}</div><div class="character-fields">${COLS.map((key,i)=>{
     const value=item[i];
     if(i===1)return `<label>${key}<select data-character-field="${i}">${!ATTR.some((_,n)=>String(value)===String(n))?`<option value="${esc(value)}" selected>不正な値: ${esc(value)}</option>`:''}${ATTR.map((name,n)=>`<option value="${n}" ${String(value)===String(n)?'selected':''}>${esc(name)} (${n})</option>`).join('')}</select></label>`;
     if(i===6)return `<label>${key}<select data-character-field="${i}">${!SPEED.some((_,n)=>String(value)===String(n))?`<option value="${esc(value)}" selected>不正な値: ${esc(value)}</option>`:''}${SPEED.map((name,n)=>`<option value="${n}" ${String(value)===String(n)?'selected':''}>${esc(name)} (${n})</option>`).join('')}</select></label>`;
     return `<label>${key}<input type="text" inputmode="numeric" data-character-field="${i}" value="${esc(value)}"></label>`;
-   }).join('')}</div><p id="character-id-hint" class="muted" role="status">${esc(idHint(item))}</p><details class="character-id-builder"><summary>合成IDを組み立てる</summary><div class="character-fields"><label>BP違い識別<input id="character-id-variant" inputmode="numeric" value="${idParts(item[0])?.variant??0}"></label><label>種別<select id="character-id-flag">${['通常','神技','鬼謀'].map((name,n)=>`<option value="${n}" ${idParts(item[0])?.flag===n?'selected':''}>${name}</option>`).join('')}</select></label><label>基礎ID<input id="character-id-base" inputmode="numeric" value="${idParts(item[0])?.base??''}"></label></div><button type="button" class="btn mini secondary" id="character-id-apply">IDへ反映（BP違い識別が非0ならBPも更新）</button></details><p class="muted">Skill＝Skill1、UF＝Skill2。両方0（Skill未所持）も有効です。Characteristic等の原本値は変更せず保持します。</p><h3>キャラクター素材プレビュー</h3><div id="character-master-preview" role="status">素材を確認中です。</div>`;
+   }).join('')}</div><p id="character-id-hint" class="muted" role="status">${esc(idHint(item,parts))}</p><details class="character-id-builder"><summary>合成IDを組み立てる</summary><div class="character-fields"><label>BP違い識別<input id="character-id-variant" inputmode="numeric" value="${parts?.variant??0}"></label><label>種別<select id="character-id-flag">${['通常','神技','鬼謀'].map((name,n)=>`<option value="${n}" ${parts?.flag===n?'selected':''}>${name}</option>`).join('')}</select></label><label>基礎ID<input id="character-id-base" inputmode="numeric" value="${parts?.base??''}"></label></div><button type="button" class="btn mini secondary" id="character-id-apply">IDへ反映（BP違い識別が非0ならBPも更新）</button></details><p class="muted">Skill＝Skill1、UF＝Skill2。両方0（Skill未所持）も有効です。Characteristic等の原本値は変更せず保持します。</p><h3>キャラクター素材プレビュー</h3><div id="character-master-preview" role="status">素材を確認中です。</div>`;
   host.querySelectorAll('[data-character-field]').forEach(field=>field.oninput=()=>{
     if(selected!==idx)return;
     const column=Number(field.dataset.characterField), raw=field.value;
@@ -108,11 +101,15 @@ const CharacterMasterStudio = (() => {
     if(column===0){host.querySelector('h2').textContent=`CharacterID: ${raw}`;renderList();drawPreview(idx);}
   });
   host.querySelector('#character-id-apply').onclick=async()=>{
-   const variant=asStatInteger(host.querySelector('#character-id-variant').value,99),flag=asStatInteger(host.querySelector('#character-id-flag').value,2),base=asStatInteger(host.querySelector('#character-id-base').value,9999);
-   if(variant===null||flag===null||base===null||base<1000){notice('合成IDの各項目を確認してください。',true);return;}
+   const fields=toolsPreview('character.editor_id',{
+    variant:host.querySelector('#character-id-variant').value,
+    flag:host.querySelector('#character-id-flag').value,
+    base:host.querySelector('#character-id-base').value
+   });
+   if(!fields){notice('合成IDの各項目を確認してください。',true);return;}
    const currentSession=session,currentRevision=revision;
    try{
-    const result=await api('/api/character-master/apply-id',{rows,index:idx,variant,flag,base});
+    const result=await api('/api/character-master/apply-id',{rows,index:idx,...fields});
     if(currentSession!==session||currentRevision!==revision||selected!==idx||!host.isConnected)return;
     rows=result.rows;
     setDirty();renderList();renderDetail();refreshStatistics();

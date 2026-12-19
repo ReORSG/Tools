@@ -106,3 +106,37 @@ fn atlas_canvas_clamps_extreme_aspect_ratios_and_zoom() {
         );
     }
 }
+
+#[test]
+fn character_editor_accepts_padded_digits_without_coercing_invalid_fields() {
+    let parts = json!({"variant":99,"flag":2,"base":9999});
+    for fields in [
+        json!({"id":"\u{feff}009929999 "}),
+        json!({"id":9929999}),
+        json!({"variant":"099","flag":"2","base":"9999"}),
+    ] {
+        assert_eq!(invoke("character.editor_id", fields).unwrap(), parts);
+    }
+    for id in [
+        json!(null),
+        json!(""),
+        json!("1e3"),
+        json!(true),
+        json!(1000.5),
+        json!("\u{85}1000"),
+        json!(9930000),
+    ] {
+        assert_eq!(
+            invoke("character.editor_id", json!({"id":id})).unwrap(),
+            Value::Null
+        );
+    }
+    assert_eq!(
+        invoke(
+            "character.editor_id",
+            json!({"variant":"0","flag":"","base":"1000"})
+        )
+        .unwrap(),
+        Value::Null
+    );
+}

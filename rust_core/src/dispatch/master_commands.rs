@@ -37,6 +37,10 @@ pub(super) fn handle(op: &str, v: &Value) -> Result<Value> {
         "character.collection_groups" => {
             as_json(character::collection_groups(&typed::<Vec<u32>>(&v["ids"])?))
         }
+        "character.editor_id" => Ok(character::editor_id(v).map_or(
+            Value::Null,
+            |(variant, flag, base)| json!({"variant":variant,"flag":flag,"base":base}),
+        )),
         "character.id_parts" => {
             let (variant, flag, base) = character::character_id(
                 typed(&v["id"])?,

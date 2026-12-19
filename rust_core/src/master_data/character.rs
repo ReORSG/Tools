@@ -164,6 +164,32 @@ fn stat_int(v: &Value, max: u32) -> Option<u32> {
             })
     }
 }
+/// Browser fields use ECMAScript whitespace (BOM included, NEL excluded).
+fn editor_number(value: &Value) -> Option<u32> {
+    match value.as_str() {
+        Some(raw) => {
+            let digits =
+                raw.trim_matches(|c: char| c == '\u{feff}' || (c != '\u{85}' && c.is_whitespace()));
+            unsigned(digits, 0, MAX_ID.into()).ok().map(|id| id as u32)
+        }
+        None => stat_int(value, MAX_ID),
+    }
+}
+
+pub(crate) fn editor_id(input: &Value) -> Option<(u32, u32, u32)> {
+    let id = if let Some(value) = input.get("id") {
+        editor_number(value)?
+    } else {
+        compose_id(
+            editor_number(&input["variant"])?,
+            editor_number(&input["flag"])?,
+            editor_number(&input["base"])?,
+        )
+        .ok()?
+    };
+    character_id(id, None).ok()
+}
+
 pub fn bp_statistics(rows: &Value) -> Result<Value> {
     use serde_json::json;
     use std::collections::BTreeMap;

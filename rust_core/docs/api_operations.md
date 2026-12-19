@@ -82,6 +82,7 @@
 - resource.confirm
 
 - character.collection_groups
+- character.editor_id
 - character.id_parts
 - formation.editor_amount
 - formation.editor_csv
