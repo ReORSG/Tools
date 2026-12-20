@@ -140,7 +140,7 @@ def display_names(root: Path, ids: list[int]) -> dict[str, str]:
     for group, selected in groups.items():
         relative = f'assets/memorial/json/collection/{group}.json'
         try:
-            data = json.loads(read_bytes(root, relative, MAX_CHARACTER_MASTER_BYTES).decode('utf-8'))
+            data = json.loads(read_bytes(root, relative, MAX_CHARACTER_MASTER_BYTES).decode('utf-8-sig'))
             names.update(tools_core.call('character.display_names', {'ids': selected, 'collections': {group: data}}))
         except (OSError, StorageError, ValueError, UnicodeError, json.JSONDecodeError):
             continue

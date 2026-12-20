@@ -43,6 +43,14 @@ struct MasterRows {
     filtered: Option<(String, std::sync::Arc<[usize]>)>,
 }
 
+fn character_name_id(value: &str) -> Option<u32> {
+    let value = value.trim();
+    if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    value.parse().ok()
+}
+
 impl MasterRows {
     fn load(document: &Document, collections: &Value) -> Result<Self, String> {
         let mut data = Self {
@@ -61,7 +69,7 @@ impl MasterRows {
         let ids = if editor == Editor::Character {
             self.rows
                 .iter()
-                .filter_map(|row| row[0].parse::<u32>().ok())
+                .filter_map(|row| character_name_id(&row[0]))
                 .collect::<Vec<_>>()
         } else {
             Vec::new()
@@ -73,7 +81,9 @@ impl MasterRows {
         self.filtered = None;
         for (index, row) in self.rows.iter().enumerate() {
             let name = if editor == Editor::Character {
-                names[&row[0]].as_str().unwrap_or_default()
+                character_name_id(&row[0])
+                    .and_then(|id| names[id.to_string()].as_str())
+                    .unwrap_or_default()
             } else {
                 row.get(1).map(String::as_str).unwrap_or_default()
             };
