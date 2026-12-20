@@ -3367,6 +3367,7 @@ dependencies = [
 name = "tools-platform"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "freetype-rs",
  "image",
  "pollster",

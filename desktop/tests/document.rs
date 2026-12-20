@@ -448,3 +448,33 @@ fn native_publication_preserves_sources_and_verifies_zip() {
     assert!(!invalid.exists());
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn gzip_embedded_atlas_draws_through_the_scene_image_resolver() {
+    use scene_logic::asset::{AssetPath, ImageSource, PathUse, TextureStorage};
+    let root = std::env::temp_dir().join(format!("tools-gzip-atlas-{}", std::process::id()));
+    fs::create_dir_all(root.join("assets")).unwrap();
+    // A synthetic one-pixel red PNG, gzip compressed and stored as plist data.
+    let plist = r#"<plist version="1.0"><dict>
+        <key>frames</key><dict><key>red</key><dict>
+        <key>frame</key><string>{{0,0},{1,1}}</string>
+        <key>sourceSize</key><string>{1,1}</string>
+        <key>offset</key><string>{0,0}</string>
+        <key>rotated</key><false/></dict></dict>
+        <key>metadata</key><dict><key>textureImageData</key><data>H4sIAAAAAAACCusM8HPn5ZLiYmBg4PX0cAkC0owgzMEGJOVFj3SCJVwcQyrmJP84f+CDPAMrA+P/zpm2skAJBk9XP5d1TglNADlhCmtGAAAA</data></dict>
+        </dict></plist>"#;
+    fs::write(root.join("assets/sheet.plist"), plist).unwrap();
+    let path = AssetPath::new("./assets/sheet.plist", PathUse::Authoring).unwrap();
+    let result = tools_desktop::scene::image(
+        &root,
+        ImageSource::PlistSprite {
+            path,
+            sprite: "red",
+            texture: Some(TextureStorage::Embedded),
+        },
+    );
+    fs::remove_dir_all(root).unwrap();
+    let (pixels, _) = result.unwrap();
+    assert_eq!(pixels.size, [1, 1]);
+    assert_eq!(pixels.rgba.as_slice(), &[255, 0, 0, 255]);
+}

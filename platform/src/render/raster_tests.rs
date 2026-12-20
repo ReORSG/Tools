@@ -103,6 +103,33 @@ fn codec_roundtrip_rejects_corrupt_png_end_chunk() {
 }
 
 #[test]
+fn embedded_gzip_images_decode_all_members_and_reject_corruption() {
+    use flate2::{Compression, write::GzEncoder};
+    use std::io::Write;
+
+    fn gzip(bytes: &[u8]) -> Vec<u8> {
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+        encoder.write_all(bytes).unwrap();
+        encoder.finish().unwrap()
+    }
+
+    let source = [255, 0, 0, 255, 0, 255, 0, 128];
+    let (_, png) = codec::encode(&json!({"dimensions":[2,1]}), source.as_slice()).unwrap();
+    let split = png.len() / 2;
+    let concatenated = [gzip(&png[..split]), gzip(&png[split..])].concat();
+    let request = json!({"embedded":true});
+    for encoded in [png.clone(), gzip(&png), concatenated.clone()] {
+        let (_, decoded) = codec::decode(&request, encoded.as_slice()).unwrap();
+        assert_eq!(decoded, source);
+    }
+    let mut truncated = concatenated;
+    truncated.truncate(truncated.len() - 4);
+    assert!(codec::decode(&request, truncated.as_slice()).is_err());
+    let oversized = gzip(&vec![0; 16 * 1024 * 1024 + 1]);
+    assert!(codec::decode(&request, oversized.as_slice()).is_err());
+}
+
+#[test]
 #[ignore = "requires a native GPU adapter"]
 fn native_gpu_reuses_device_and_preserves_sprite_order() {
     let mut renderer = gpu::Renderer::new().unwrap();

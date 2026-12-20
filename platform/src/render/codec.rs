@@ -1,10 +1,12 @@
 use crate::path::invalid;
+use flate2::read::MultiGzDecoder;
 use image::{ExtendedColorType, ImageEncoder, ImageReader, codecs::png::PngEncoder};
 use serde_json::{Value, json};
 use std::io::{self, Cursor, Read};
 
 const MAX_PIXELS: usize = 40_000_000;
 const MAX_BYTES: usize = MAX_PIXELS * 4;
+const MAX_EMBEDDED_BYTES: usize = 16 * 1024 * 1024;
 
 fn dimensions(request: &Value) -> io::Result<[u32; 2]> {
     serde_json::from_value(request["dimensions"].clone()).map_err(io::Error::other)
@@ -105,11 +107,33 @@ fn complete_jpeg(data: &[u8]) -> bool {
     false
 }
 
+fn embedded_image(content: Vec<u8>) -> io::Result<Vec<u8>> {
+    if content.is_empty() || content.len() > MAX_EMBEDDED_BYTES {
+        return Err(invalid("Invalid embedded image size"));
+    }
+    if !content.starts_with(&[0x1f, 0x8b]) {
+        return Ok(content);
+    }
+    // Decode all gzip members, checking their trailers and bounding the inflated image.
+    let mut decoded = Vec::new();
+    MultiGzDecoder::new(content.as_slice())
+        .take(MAX_EMBEDDED_BYTES as u64 + 1)
+        .read_to_end(&mut decoded)
+        .map_err(|error| invalid(&format!("Invalid gzip embedded image: {error}")))?;
+    if decoded.is_empty() || decoded.len() > MAX_EMBEDDED_BYTES {
+        return Err(invalid("Invalid decompressed embedded image size"));
+    }
+    Ok(decoded)
+}
+
 pub fn decode(request: &Value, input: impl Read) -> io::Result<(Value, Vec<u8>)> {
     let mut content = Vec::new();
     input.take(MAX_BYTES as u64 + 1).read_to_end(&mut content)?;
     if content.len() > MAX_BYTES {
         return Err(invalid("Encoded image exceeds limit"));
+    }
+    if request["embedded"].as_bool().unwrap_or(false) {
+        content = embedded_image(content)?;
     }
     let reader = ImageReader::new(Cursor::new(&content)).with_guessed_format()?;
     let format = reader

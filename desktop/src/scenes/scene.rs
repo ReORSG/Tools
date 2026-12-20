@@ -46,8 +46,19 @@ impl Pixels {
 }
 
 pub fn decode(root: &Path, bytes: &[u8]) -> Result<Pixels, String> {
-    let (meta, rgba) = invoke(&json!({"root":root,"operation":"image_decode"}), bytes)
-        .map_err(|e| e.to_string())?;
+    decode_image(root, bytes, false)
+}
+
+pub fn decode_embedded(root: &Path, bytes: &[u8]) -> Result<Pixels, String> {
+    decode_image(root, bytes, true)
+}
+
+fn decode_image(root: &Path, bytes: &[u8], embedded: bool) -> Result<Pixels, String> {
+    let (meta, rgba) = invoke(
+        &json!({"root":root,"operation":"image_decode","embedded":embedded}),
+        bytes,
+    )
+    .map_err(|e| e.to_string())?;
     let size = ["width", "height"].map(|key| meta[key].as_u64().unwrap_or_default() as u32);
     Ok(Pixels::new(size, rgba))
 }
@@ -147,6 +158,7 @@ pub fn clear_image_cache() {
 fn file_image(root: &Path, relative: &str) -> Result<Pixels, String> {
     cached_image(root, relative, || {
         decode(root, &asset_bytes(root, relative)?)
+            .map_err(|error| format!("assets/{relative}: {error}"))
     })
 }
 
@@ -275,7 +287,8 @@ pub fn atlas_with_image(
         .map_err(|e| format!("{}: {e:?}", source.relative()))?;
     let image = match texture {
         AtlasTexture::Embedded(bytes) => {
-            cached_image(root, source.relative(), || decode(root, &bytes))?
+            cached_image(root, source.relative(), || decode_embedded(root, &bytes))
+                .map_err(|error| format!("{}: embedded image: {error}", source.relative()))?
         }
         AtlasTexture::External(_) if explicit_image.is_some() => {
             file_image(root, explicit_image.unwrap().relative())?

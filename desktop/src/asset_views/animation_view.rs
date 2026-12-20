@@ -366,7 +366,8 @@ impl Animation {
                         .map_err(|e| format!("{key}: particle texture: {e:?}"))?;
                         let pixels = match texture {
                             scene_logic::atlas::ParticleTexture::Embedded(bytes) => {
-                                scene::decode(root, &bytes)?
+                                scene::decode_embedded(root, &bytes)
+                                    .map_err(|error| format!("{key}: embedded image: {error}"))?
                             }
                             scene_logic::atlas::ParticleTexture::External(file) => {
                                 let path = AssetPath::new(&file, self.usage)

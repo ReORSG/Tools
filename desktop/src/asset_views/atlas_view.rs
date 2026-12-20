@@ -106,7 +106,8 @@ impl AtlasView {
                     .map_err(|error| format!("{file}: particle texture: {error:?}"))?;
                     particle = Some(match texture {
                         scene_logic::atlas::ParticleTexture::Embedded(bytes) => {
-                            scene::decode(root, &bytes)?
+                            scene::decode_embedded(root, &bytes)
+                                .map_err(|error| format!("{file}: embedded image: {error}"))?
                         }
                         scene_logic::atlas::ParticleTexture::External(file) => {
                             let path = AssetPath::new(&file, PathUse::Authoring)
