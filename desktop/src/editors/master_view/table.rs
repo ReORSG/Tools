@@ -38,6 +38,9 @@ impl MasterEditor {
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.add_sized([64.0, row_height], egui::Label::new("行"));
+                    if super::preview::icon_column(document.editor).is_some() {
+                        ui.add_sized([40.0, row_height], egui::Label::new("Icon"));
+                    }
                     if character {
                         ui.add_sized([96.0, row_height], egui::Label::new("charaNo"));
                         ui.add_sized([180.0, row_height], egui::Label::new("キャラクター名"));
@@ -98,6 +101,7 @@ impl MasterEditor {
                     self.table_view = false;
                     self.reveal_selection = true;
                 }
+                self.show_icon_thumbnail(ui, document, columns, &cache.rows[index], row_height);
                 if character {
                     ui.add_sized(
                         [96.0, row_height],

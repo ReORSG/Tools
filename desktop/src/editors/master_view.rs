@@ -20,7 +20,7 @@ pub struct MasterEditor {
     character_preview: crate::atlas_view::AtlasView,
     preview_identity: Option<(std::path::PathBuf, String)>,
     preview_error: String,
-    icon_preview: Option<MasterIcon>,
+    icon_previews: std::collections::VecDeque<MasterIcon>,
     statistics: Option<Result<Value, String>>,
     sub_effect: String,
     tactic_target: String,
