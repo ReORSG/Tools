@@ -284,8 +284,8 @@ pub fn apply_id(rows: &Value, index: usize, variant: u32, flag: u32, base: u32) 
     }
     Ok(Value::Array(rows))
 }
-/// Collection record -> right-facing asset path. Actual asset load is SceneLogic/host.
-pub fn preview_path(record: &Value) -> Result<String> {
+/// The original decimal token is preserved for display and asset filenames.
+pub fn chara_no(record: &Value) -> Result<String> {
     let n = if let Some(s) = record["charaNo"].as_str() {
         s.to_owned()
     } else {
@@ -301,6 +301,12 @@ pub fn preview_path(record: &Value) -> Result<String> {
     {
         return Err("charaNo不正".into());
     }
+    Ok(n)
+}
+
+/// Collection record -> right-facing asset path. Actual asset load is SceneLogic/host.
+pub fn preview_path(record: &Value) -> Result<String> {
+    let n = chara_no(record)?;
     Ok(format!(
         "{}/mini_{n}_r.ExportJson",
         crate::tool_catalog::ENEMY_DIRECTORY

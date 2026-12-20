@@ -29,6 +29,7 @@ pub struct MasterEditor {
 }
 
 struct MasterIcon {
+    editor: Editor,
     root: std::path::PathBuf,
     name: String,
     texture: Result<egui::TextureHandle, String>,
@@ -435,9 +436,7 @@ impl MasterEditor {
         };
         ui.heading(format!("ID: {}", row[0]));
         let mut changed = false;
-        if let Some(index) = columns.iter().position(|column| *column == "IconID") {
-            self.show_icon(ui, document, &row[index]);
-        }
+        self.show_row_icon(ui, document, columns, row);
         let choices = &self.selections["choices"];
         egui::Grid::new("master-fields")
             .num_columns(2)

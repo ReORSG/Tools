@@ -28,9 +28,8 @@ impl MasterEditor {
         ui.label(format!("表示 {} / {}件", filtered.len(), cache.rows.len()));
         if filtered.contains(&self.selected)
             && let Some(row) = cache.rows.get(self.selected)
-            && let Some(index) = columns.iter().position(|column| *column == "IconID")
         {
-            self.show_icon(ui, document, &row[index]);
+            self.show_row_icon(ui, document, columns, row);
         }
         let row_height = 30.0;
         let character = document.editor == Editor::Character;
@@ -40,6 +39,7 @@ impl MasterEditor {
                 ui.horizontal(|ui| {
                     ui.add_sized([64.0, row_height], egui::Label::new("行"));
                     if character {
+                        ui.add_sized([96.0, row_height], egui::Label::new("charaNo"));
                         ui.add_sized([180.0, row_height], egui::Label::new("キャラクター名"));
                     }
                     for column in columns {
@@ -99,6 +99,10 @@ impl MasterEditor {
                     self.reveal_selection = true;
                 }
                 if character {
+                    ui.add_sized(
+                        [96.0, row_height],
+                        egui::Label::new(self.chara_no_label(&cache.rows[index][0])).truncate(),
+                    );
                     let name = cache.labels[index]
                         .split_once(' ')
                         .map_or("", |(_, name)| name);
