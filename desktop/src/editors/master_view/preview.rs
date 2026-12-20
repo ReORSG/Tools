@@ -54,7 +54,8 @@ impl MasterEditor {
             self.preview_identity = Some(identity);
             let result = (|| -> Result<(), String> {
                 let id = id.parse::<u32>().map_err(|_| "CharacterIDが不正です。")?;
-                let file = format!("assets/memorial/json/collection/{id}.json");
+                let (_, _, base) = tools_core::character::character_id(id, None)?;
+                let file = format!("assets/memorial/json/collection/{base}.json");
                 let bytes = tools_platform::read::read_at(
                     document.root(),
                     &file,

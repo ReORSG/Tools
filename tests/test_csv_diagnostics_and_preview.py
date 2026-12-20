@@ -98,21 +98,21 @@ def test_character_preview_reports_invalid_collection_without_fallback(tmp_path)
         folder = tmp_path / 'assets/image/character/sprite'
         folder.mkdir(parents=True)
         fixture = Path(__file__).parent / 'fixtures/motion'
-        (folder / 'mini_17_r.ExportJson').write_bytes((fixture / 'synthetic.ExportJson').read_bytes())
-        collection = tmp_path / 'assets/memorial/json/collection/17.json'
+        (folder / 'mini_1017_r.ExportJson').write_bytes((fixture / 'synthetic.ExportJson').read_bytes())
+        collection = tmp_path / 'assets/memorial/json/collection/1017.json'
         collection.parent.mkdir(parents=True)
         for record in ({}, [], {'charaNo': None}, {'charaNo': True},
                        {'charaNo': -1}, {'charaNo': 1.5}, {'charaNo': ''},
                        {'charaNo': '../17'}, {'charaNo': '１２'}, {'charaNo': '1' * 256}):
             collection.write_text(json.dumps(record), encoding='utf-8')
-            response = bridge.request('/api/character-master/preview', {'id': 17})
+            response = bridge.request('/api/character-master/preview', {'id': 11017})
             assert response['ok'], response
             result = response['data']
             assert result['kind'] == 'missing', record
             assert result['path'] == collection.relative_to(tmp_path).as_posix()
             assert 'charaNoが未設定または不正' in result['message']
         collection.write_text('{invalid', encoding='utf-8')
-        response = bridge.request('/api/character-master/preview', {'id': 17})
+        response = bridge.request('/api/character-master/preview', {'id': 11017})
         assert response['ok'] and response['data']['kind'] == 'missing'
         assert 'collection JSONを読み込めません' in response['data']['message']
     finally:
@@ -169,12 +169,12 @@ def test_browser_character_exportjson_preview_renders_image(tmp_path):
     for name in ('synthetic.plist', 'synthetic.png'):
         (folder / name).write_bytes((fixture / name).read_bytes())
     (folder / 'mini_891_r.ExportJson').write_bytes((fixture / 'synthetic.ExportJson').read_bytes())
-    collection = tmp_path / 'assets/memorial/json/collection/17.json'
+    collection = tmp_path / 'assets/memorial/json/collection/1017.json'
     collection.parent.mkdir(parents=True)
     collection.write_text(json.dumps({'charaNo': 891}), encoding='utf-8')
     file = tmp_path / 'out/data/character/character_master.csv'
     file.parent.mkdir(parents=True)
-    file.write_text(','.join(CHAR_COLUMNS) + '\n17,0,1,100,20,10,13,1,0,0,0,0,0,0\n', encoding='utf-8')
+    file.write_text(','.join(CHAR_COLUMNS) + '\n11017,0,1,100,20,10,13,1,0,0,0,0,0,0\n', encoding='utf-8')
     bridge = NativeBridge(tmp_path)
     try:
         with playwright.sync_playwright() as api:
@@ -188,7 +188,7 @@ def test_browser_character_exportjson_preview_renders_image(tmp_path):
                 page.locator('#character-master-path').fill('out/data/character/character_master.csv')
                 page.locator('[data-action=character-open]').click()
                 expect(page.locator('#character-master-preview')).to_contain_text('mini_891_r.ExportJson')
-                expect(page.locator('#character-master-preview')).to_contain_text('CharacterID: 17 / charaNo: 891')
+                expect(page.locator('#character-master-preview')).to_contain_text('CharacterID: 11017 / charaNo: 891')
                 image = page.locator('#character-preview-image')
                 expect(image).to_have_attribute('src', re.compile(r'^data:image/png;base64,'))
                 page.wait_for_function('() => {const img=document.querySelector("#character-preview-image");return img&&img.naturalWidth>0;}')

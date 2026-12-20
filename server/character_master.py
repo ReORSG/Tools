@@ -161,7 +161,8 @@ def save_master(root: Path, request: object) -> dict:
 def preview(root: Path, character_id: object) -> dict:
     """Resolve CharacterID through collection JSON before selecting a right-facing model."""
     ident = _positive_int(character_id, 'CharacterID', 0, U32-1)
-    collection = f'{COLLECTION_FOLDER}/{ident}.json'
+    base = tools_core.call('character.id_parts', {'id': ident})['base']
+    collection = f'{COLLECTION_FOLDER}/{base}.json'
     try:
         if not safe_relative(root, collection).is_file():
             return {'kind': 'missing', 'path': collection,

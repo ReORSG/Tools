@@ -119,9 +119,9 @@ def test_new_csv_and_bad_paths(app):
 @pytest.mark.unit
 def test_character_name_is_display_only(app):
     bridge, root, original = app
-    path=root/'assets/memorial/json/collection/CUT.json'
+    path=root/'assets/memorial/json/collection/1001.json'
     path.parent.mkdir(parents=True)
-    path.write_text('{"unitList":[{"charaName":"テスト騎士"}]}',encoding='utf-8')
+    path.write_text('{"name":"テスト騎士"}',encoding='utf-8')
     doc = _unwrap(bridge.request('/api/character-master/open',{'path':'out/data/character/char.csv'}))
     assert doc['names']['1001']=='テスト騎士'
     assert doc['rows']==[original]
@@ -161,7 +161,7 @@ def test_character_preview_uses_collection_chara_no_and_right_facing_exportjson(
     (assets / 'synthetic.png').write_bytes((fixture / 'synthetic.png').read_bytes())
     for value, token in [(765, '765'), ('0765', '0765')]:
         collection.write_text(json.dumps({'charaNo': value}), encoding='utf-8-sig')
-        result = _unwrap(bridge.request('/api/character-master/preview', {'id': 1001}))
+        result = _unwrap(bridge.request('/api/character-master/preview', {'id': 11001}))
         assert result['kind'] == 'motion'
         assert result['path'] == f'assets/image/character/sprite/mini_{token}_r.ExportJson'
         assert result['charaNo'] == token

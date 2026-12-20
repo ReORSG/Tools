@@ -39,7 +39,7 @@ Character・Skill・Ability・Tactics・Offline Itemは1ページ最大50件を�
 
 ## Characterの合成ID
 
-IDは `bp_variant * 100000 + character_flag * 10000 + base_character_id` の整数です。構成要素は順に0～99、0～2、1000～9999（最大ID 9929999）、非ゼロのbp_variantはCSVのBPと一致させます。Character・ガチャ・公開出力で共通検証します。一意性は合成ID全体で検証し、既存値を自動変換しません。画面は直接入力・構成表示・明示的な合成操作に対応します。正式名は下位4桁で固定4ファイルのunitListを参照し、参照不可ならIDを表示します。承認済みのcharaNoプレビューは変更しません。
+IDは `bp_variant * 100000 + character_flag * 10000 + base_character_id` の整数です。構成要素は順に0～99、0～2、1000～9999（最大ID 9929999）、非ゼロのbp_variantはCSVのBPと一致させます。Character・ガチャ・公開出力で共通検証します。一意性は合成ID全体で検証し、既存値を自動変換しません。画面は直接入力・構成表示・明示的な合成操作に対応します。一覧名は基礎IDの個別collection JSONの name を優先し、未解決なら同じJSONの charaNo による肩書なし名称を参照します。両方が未解決なら合成IDを表示します。
 
 ## Character・Questの速度（SpeedRank）
 
@@ -97,7 +97,7 @@ Studioは既存どおり1始まりの連番を生成します。公開前検証�
 
 ## キャラクター素材のプレビュー
 
-CharacterIDをファイル名として `./assets/memorial/json/collection/<ID>.json` を読み込み、ルートオブジェクトの `charaNo` から `./assets/image/character/sprite/mini_<charaNo>_r.ExportJson` を選択し、ExportJsonのモーション静止画を表示します。`charaNo` は0以上の整数または半角数字のみの文字列（ゼロ埋めは保持）として扱います。対応JSONの欠落・破損、`charaNo` の欠落・不正、対応素材の欠落時にはプレビュー欄に理由を表示し、CSV編集・保存は継続できます。CharacterIDの直接参照、`_l.ExportJson`、plistのみへの自動代替は行いません。
+合成CharacterIDの下位4桁（基礎ID）をファイル名として `./assets/memorial/json/collection/<base_character_id>.json` を読み込み、ルートオブジェクトの `charaNo` から `./assets/image/character/sprite/mini_<charaNo>_r.ExportJson` を選択し、ExportJsonのモーション静止画を表示します。`charaNo` は0以上の整数または半角数字のみの文字列（ゼロ埋めは保持）として扱います。対応JSONの欠落・破損、`charaNo` の欠落・不正、対応素材の欠落時にはプレビュー欄に理由を表示し、CSV編集・保存は継続できます。CharacterIDの直接参照、`_l.ExportJson`、plistのみへの自動代替は行いません。
 
 ## CSV読み込みエラー
 
