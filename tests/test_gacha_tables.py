@@ -57,6 +57,8 @@ def test_character_display_names_from_fixed_collection_files_are_optional(tmp_pa
     folder = tmp_path / 'assets/memorial/json/collection'
     folder.mkdir(parents=True)
     (folder / 'CUT.json').write_text(json.dumps({'unitList': [{'charaName': '表示名A'}, {'charaName': '<悪意の入力>'}]}), encoding='utf-8')
+    (folder / '1001.json').write_text(json.dumps({'charaNo':1001}), encoding='utf-8-sig')
+    (folder / '1002.json').write_text(json.dumps({'charaNo':1002}), encoding='utf-8')
     assert display_names(tmp_path, [1001, 1002, 2001, 1000, 5001, 11001, 21001, 1311001, 31001]) == {
         '1001': '表示名A', '1002': '<悪意の入力>', '11001':'表示名A', '21001':'表示名A', '1311001':'表示名A'}
     variants = {'R':[1001], 'SR':[11001], 'SSR':[21001], 'UR':[1311001]}
@@ -213,6 +215,8 @@ def test_browser_gacha_candidate_edit_validation_and_save(tmp_path):
     collection = tmp_path / "assets/memorial/json/collection"
     collection.mkdir(parents=True)
     (collection / "CUT.json").write_text(json.dumps({"unitList": [{"charaName": "検索対象A"}, {"charaName": "検索対象B"}]}), encoding="utf-8")
+    (collection / "1001.json").write_text(json.dumps({"charaNo":1001}), encoding="utf-8")
+    (collection / "1002.json").write_text(json.dumps({"charaNo":1002}), encoding="utf-8")
     service = NativeBridge(tmp_path)
     with sync.sync_playwright() as play:
         browser = play.chromium.launch(headless=True, executable_path=chromium_path(), args=['--no-sandbox'])

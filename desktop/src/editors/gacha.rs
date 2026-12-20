@@ -77,6 +77,7 @@ impl GachaEditor {
             .flat_map(|rarity| table[*rarity].as_array().into_iter().flatten())
             .filter_map(|value| u32::try_from(value.as_u64()?).ok())
             .collect::<Vec<_>>();
+        tools_desktop::master::load_character_records(doc.root(), &ids, &mut self.collections);
         let names = tools_core::character::display_names(&ids, &self.collections);
         if let Ok(summary) = tools_core::gacha::editor_summary(&table) {
             egui::Grid::new("gacha-probability-table")
@@ -263,6 +264,11 @@ impl GachaEditor {
             }
         }
         if self.picker {
+            tools_desktop::master::load_character_records(
+                doc.root(),
+                &self.available,
+                &mut self.collections,
+            );
             let response = egui::Modal::new(egui::Id::new("gacha-candidate-picker-modal")).show(
                 ui.ctx(),
                 |ui| {

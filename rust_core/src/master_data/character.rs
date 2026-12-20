@@ -306,10 +306,28 @@ pub fn preview_path(record: &Value) -> Result<String> {
         crate::tool_catalog::ENEMY_DIRECTORY
     ))
 }
-fn collection_entry(id: u32) -> Option<(&'static str, usize)> {
-    let (_, _, base) = character_id(id, None).ok()?;
-    let prefix = base / 1000;
-    let tail = base % 1000;
+pub fn collection_groups(ids: &[u32]) -> BTreeMap<u32, Vec<u32>> {
+    let mut groups = BTreeMap::<u32, Vec<u32>>::new();
+    for &id in ids {
+        if let Ok((_, _, base)) = character_id(id, None) {
+            groups.entry(base).or_default().push(id);
+        }
+    }
+    groups
+}
+
+fn collection_entry(record: &Value) -> Option<(&'static str, usize)> {
+    let number = if let Some(value) = record["charaNo"].as_u64() {
+        u32::try_from(value).ok()?
+    } else {
+        let value = record["charaNo"].as_str()?;
+        if !value.bytes().all(|byte| byte.is_ascii_digit()) {
+            return None;
+        }
+        value.parse::<u32>().ok()?
+    };
+    let prefix = number / 1000;
+    let tail = number % 1000;
     if !(1..=4).contains(&prefix) || tail == 0 {
         return None;
     }
@@ -319,28 +337,22 @@ fn collection_entry(id: u32) -> Option<(&'static str, usize)> {
     ))
 }
 
-pub fn collection_groups(ids: &[u32]) -> BTreeMap<&'static str, Vec<u32>> {
-    let mut groups = BTreeMap::<&str, Vec<u32>>::new();
-    for id in ids {
-        if let Some((group, _)) = collection_entry(*id) {
-            groups.entry(group).or_default().push(*id);
-        }
-    }
-    groups
-}
-
 pub fn display_names(ids: &[u32], collections: &Value) -> Value {
-    use serde_json::{json, Map};
-    let mut names = Map::new();
-    for id in ids {
-        if let Some((key, index)) = collection_entry(*id) {
-            if let Some(s) = collections[key]["unitList"]
-                .as_array()
-                .and_then(|rows| rows.get(index))
-                .and_then(|r| r["charaName"].as_str())
-                .filter(|s| !s.is_empty())
-            {
-                names.insert(id.to_string(), json!(s));
+    let mut names = serde_json::Map::new();
+    for (base, ids) in collection_groups(ids) {
+        let record = &collections[base.to_string()];
+        let name = record["name"]
+            .as_str()
+            .filter(|name| !name.is_empty())
+            .or_else(|| {
+                let (key, index) = collection_entry(record)?;
+                collections[key]["unitList"].as_array()?.get(index)?["charaName"]
+                    .as_str()
+                    .filter(|name| !name.is_empty())
+            });
+        if let Some(name) = name {
+            for id in ids {
+                names.insert(id.to_string(), Value::String(name.to_owned()));
             }
         }
     }

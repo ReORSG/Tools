@@ -72,14 +72,30 @@ pub fn editor_metadata(root: &Path, editor: Editor) -> Result<serde_json::Value,
 pub fn character_collections(root: &Path) -> serde_json::Value {
     let mut collections = serde_json::json!({});
     for group in ["CUT", "STICK", "HIT", "SHOOT"] {
-        let file = format!("assets/memorial/json/collection/{group}.json");
-        if let Ok(raw) = read::read_at(root, &file, read::MAX_READ)
-            && let Ok(value) = tools_core::json::parse(&raw, read::MAX_READ)
-        {
-            collections[group] = value;
-        }
+        collections[group] = read_collection(root, group);
     }
     collections
+}
+
+fn read_collection(root: &Path, key: &str) -> serde_json::Value {
+    let file = format!("assets/memorial/json/collection/{key}.json");
+    read::read_at(root, &file, read::MAX_READ)
+        .ok()
+        .and_then(|raw| tools_core::json::parse(&raw, read::MAX_READ).ok())
+        .unwrap_or_default()
+}
+
+pub fn load_character_records(root: &Path, ids: &[u32], collections: &mut serde_json::Value) {
+    for base in character::collection_groups(ids).keys() {
+        let key = base.to_string();
+        if collections.get(&key).is_none() {
+            let record = read_collection(root, &key);
+            collections[&key] = serde_json::json!({
+                "name": record["name"],
+                "charaNo": record["charaNo"],
+            });
+        }
+    }
 }
 
 fn reference_ids(

@@ -52,7 +52,7 @@ fn character_name_id(value: &str) -> Option<u32> {
 }
 
 impl MasterRows {
-    fn load(document: &Document, collections: &Value) -> Result<Self, String> {
+    fn load(document: &Document, collections: &mut Value) -> Result<Self, String> {
         let mut data = Self {
             source: document.text.clone(),
             rows: master::rows(document.editor, document.text.as_bytes())?,
@@ -61,11 +61,12 @@ impl MasterRows {
             search_text: Vec::new(),
             filtered: None,
         };
-        data.refresh_labels(document.editor, collections);
+        data.refresh_labels(document, collections);
         Ok(data)
     }
 
-    fn refresh_labels(&mut self, editor: Editor, collections: &Value) {
+    fn refresh_labels(&mut self, document: &Document, collections: &mut Value) {
+        let editor = document.editor;
         let ids = if editor == Editor::Character {
             self.rows
                 .iter()
@@ -74,6 +75,7 @@ impl MasterRows {
         } else {
             Vec::new()
         };
+        master::load_character_records(document.root(), &ids, collections);
         let names = tools_core::character::display_names(&ids, collections);
         self.keys.clear();
         self.labels.clear();
@@ -129,7 +131,7 @@ impl MasterEditor {
         self.load_catalogs(document, status);
         let mut cache = match self.cache.take() {
             Some(cache) if cache.source == document.text => cache,
-            _ => match MasterRows::load(document, &self.collections) {
+            _ => match MasterRows::load(document, &mut self.collections) {
                 Ok(cache) => {
                     self.statistics = None;
                     cache
@@ -164,7 +166,7 @@ impl MasterEditor {
                 Ok(text) => {
                     document.text = text;
                     cache.source.clone_from(&document.text);
-                    cache.refresh_labels(document.editor, &self.collections);
+                    cache.refresh_labels(document, &mut self.collections);
                 }
                 Err(error) => {
                     *status = error;
@@ -329,7 +331,7 @@ impl MasterEditor {
         });
         if changed {
             self.statistics = None;
-            cache.refresh_labels(document.editor, &self.collections);
+            cache.refresh_labels(document, &mut self.collections);
         }
         (changed, reveal)
     }

@@ -48,6 +48,35 @@ fn character_contract() {
     assert!(character::validate_rows(&invalid, character::References::default()).is_err());
 }
 #[test]
+fn character_names_follow_individual_collection_and_chara_no() {
+    let collections = json!({
+        "1234": {"name": "Title Alice", "charaNo": 2002},
+        "1235": {"charaNo": 2002},
+        "1236": {"name": "Bob", "charaNo": 2000},
+        "1237": {"charaNo": 2000},
+        "1238": {"charaNo": 2999},
+        "1239": {"name": "Unmatched", "charaNo": 2002},
+        "STICK": {"unitList": [{"charaName": "Wrong"}, {"charaName": "Alice"}]}
+    });
+    assert_eq!(
+        character::display_names(
+            &[1234, 11234, 1301234, 1235, 1236, 1237, 1238, 1239, 2002],
+            &collections
+        ),
+        json!({"1234":"Title Alice","11234":"Title Alice","1301234":"Title Alice",
+               "1235":"Alice","1236":"Bob","1239":"Unmatched"})
+    );
+    assert_eq!(
+        character::collection_groups(&[1234, 1301234])[&1234],
+        vec![1234, 1301234]
+    );
+    assert_eq!(
+        character::preview_path(&collections["1234"]).unwrap(),
+        "assets/image/character/sprite/mini_2002_r.ExportJson"
+    );
+}
+
+#[test]
 fn masters_python() {
     let f = fixture();
     assert_eq!(

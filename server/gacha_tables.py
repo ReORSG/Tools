@@ -130,18 +130,27 @@ def save_table(root: Path, request: object) -> dict:
 
 
 def display_names(root: Path, ids: list[int]) -> dict[str, str]:
-    """Optional, display-only character names from the four fixed collection files.
+    """Display-only character names from individual collections and group files.
 
     Never infer rarity or alter a Character Master record based on these files.
     Missing/invalid user assets are a presentation fallback, not a validation error.
     """
     groups = tools_core.call('character.collection_groups', {'ids': [i for i in ids if type(i) is int and 0 <= i <= 0xffffffff]})
-    names = {}
-    for group, selected in groups.items():
-        relative = f'assets/memorial/json/collection/{group}.json'
+    collections = {}
+    for key in ('CUT', 'STICK', 'HIT', 'SHOOT', *groups):
+        relative = f'assets/memorial/json/collection/{key}.json'
         try:
             data = json.loads(read_bytes(root, relative, MAX_CHARACTER_MASTER_BYTES).decode('utf-8-sig'))
-            names.update(tools_core.call('character.display_names', {'ids': selected, 'collections': {group: data}}))
+            if isinstance(data, dict):
+                if key in groups:
+                    collections[key] = {field: data.get(field) for field in ('name', 'charaNo')}
+                else:
+                    rows = data.get('unitList')
+                    if isinstance(rows, list):
+                        collections[key] = {'unitList': [
+                            {'charaName': row.get('charaName')} if isinstance(row, dict) else None
+                            for row in rows
+                        ]}
         except (OSError, StorageError, ValueError, UnicodeError, json.JSONDecodeError):
             continue
-    return names
+    return tools_core.call('character.display_names', {'ids': [i for group in groups.values() for i in group], 'collections': collections})
