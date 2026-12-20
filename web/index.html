@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>制作ツール</title>
+<link rel="stylesheet" href="/web/styles.css">
+<script defer src="/web/runtime/wasm.js"></script>
+<script defer src="/web/app.js"></script>
+<script defer src="/web/publishing/export.js"></script>
+<script defer src="/web/workspace/files.js"></script>
+<script defer src="/web/quest/files.js"></script>
+<script defer src="/web/scene/filename.js"></script>
+<script defer src="/web/workspace/documents.js"></script>
+<script defer src="/web/quest/rewards.js"></script>
+<script defer src="/web/formation/host.js"></script>
+<script defer src="/web/quest/status.js"></script>
+<script defer src="/web/quest/generator.js"></script>
+<script defer src="/web/quest/waves.js"></script>
+<script defer src="/web/quest/enemies.js"></script>
+<script defer src="/web/motion/editor.js"></script>
+<script defer src="/web/scene/runtime/wasm.js"></script>
+<script defer src="/web/scene/canvas/placement.js"></script>
+<script defer src="/web/scene/canvas/window.js"></script>
+<script defer src="/web/scene/forms/transition.js"></script>
+<script defer src="/web/scene/audio/playback.js"></script>
+<script defer src="/web/scene/audio/dialog.js"></script>
+<script defer src="/web/scene/editor.js"></script>
+<script defer src="/web/viewer/atlas_viewer.js"></script>
+<script defer src="/web/motion/stage.js"></script>
+<script defer src="/web/masters/character.js"></script>
+<script defer src="/web/masters/additional.js"></script>
+<script defer src="/web/gacha/editor.js"></script>
+<script defer src="/web/quest/routes.js"></script>
+<script defer src="/web/runtime/start.js"></script>
+</head>
+<body>
+<div class="app-shell">
+<aside class="sidebar" aria-label="ツール一覧">
+  <div class="logo-block"><div class="mark">編</div><div><strong>制作ツール</strong></div></div>
+  <nav id="navigation" aria-label="ツールを切り替える">
+    <button type="button" data-route="home" title="ツール一覧" aria-label="ツール一覧" class="nav-item"><span class="nav-full"><span class="nav-symbol">▦</span> ツール一覧</span><span class="nav-compact" aria-hidden="true">一覧</span></button>
+    <button type="button" data-route="motion" title="モーション調整" aria-label="モーション調整" class="nav-item active"><span class="nav-full"><span class="nav-symbol">▶</span> モーション調整</span><span class="nav-compact" aria-hidden="true">モーション</span></button>
+    <button type="button" data-route="formation" title="編成編集" aria-label="編成編集" class="nav-item"><span class="nav-full"><span class="nav-symbol">◇</span> 編成編集</span><span class="nav-compact" aria-hidden="true">編成</span></button>
+    <button type="button" data-route="atlas" title="素材ビューアー" aria-label="素材ビューアー" class="nav-item"><span class="nav-full"><span class="nav-symbol">▤</span> 素材ビューアー</span><span class="nav-compact" aria-hidden="true">素材</span></button>
+    <button type="button" data-route="quest" title="クエスト編集" aria-label="クエスト編集" class="nav-item"><span class="nav-full"><span class="nav-symbol">≡</span> クエスト編集</span><span class="nav-compact" aria-hidden="true">クエスト</span></button>
+    <button type="button" data-route="quest_routes" title="ストーリー・Quest遷移辞書" aria-label="ストーリー・Quest遷移辞書" class="nav-item"><span class="nav-full">ストーリー・Quest遷移辞書</span><span class="nav-compact" aria-hidden="true">Quest辞書</span></button>
+    <button type="button" data-route="scene" title="シーン編集" aria-label="シーン編集" class="nav-item"><span class="nav-full"><span class="nav-symbol">⊞</span> シーン編集</span><span class="nav-compact" aria-hidden="true">シーン</span></button>
+    <button type="button" data-route="dictionary" title="アセット辞書" aria-label="アセット辞書" class="nav-item"><span class="nav-full"><span class="nav-symbol">▣</span> アセット辞書</span><span class="nav-compact" aria-hidden="true">辞書</span></button>
+    <button type="button" data-route="gacha" title="ガチャ排出編集" aria-label="ガチャ排出編集" class="nav-item"><span class="nav-full"><span class="nav-symbol">表</span> ガチャ排出編集</span><span class="nav-compact" aria-hidden="true">ガチャ</span></button>
+    <button type="button" data-route="character" title="キャラクターマスター編集" aria-label="キャラクターマスター編集" class="nav-item"><span class="nav-full">キャラクターマスター編集</span><span class="nav-compact" aria-hidden="true">Character</span></button>
+    <button type="button" data-route="skillmaster" title="スキルマスター編集" aria-label="スキルマスター編集" class="nav-item"><span class="nav-full">スキルマスター編集</span><span class="nav-compact" aria-hidden="true">Skill</span></button>
+    <button type="button" data-route="abilitymaster" title="Abilityマスター編集" aria-label="Abilityマスター編集" class="nav-item"><span class="nav-full">Abilityマスター編集</span><span class="nav-compact" aria-hidden="true">Ability</span></button>
+    <button type="button" data-route="tacticsmaster" title="タクティクスマスター編集" aria-label="タクティクスマスター編集" class="nav-item"><span class="nav-full">タクティクスマスター編集</span><span class="nav-compact" aria-hidden="true">Tactics</span></button>
+    <button type="button" data-route="offline_itemmaster" title="オフラインアイテムマスター編集" aria-label="オフラインアイテムマスター編集" class="nav-item"><span class="nav-full">オフラインアイテムマスター編集</span><span class="nav-compact" aria-hidden="true">Offline Item</span></button>
+  </nav>
+  <div class="sidebar-end"><div class="ux-sidebar-utilities"><button id="tool-finder-open" type="button" class="nav-item" title="ツール検索（Ctrl+K）">ツール検索</button><button id="shortcut-help-open" type="button" class="nav-item" title="キーボード操作（F1）">操作ヘルプ</button><button id="notification-history-open" type="button" class="nav-item" title="この起動中の通知履歴">通知履歴</button></div><button id="exit-app" type="button" class="nav-item" title="アプリケーションを終了">終了</button></div>
+</aside>
+<div class="app-main">
+  <div class="ux-workspace-status"><span id="breadcrumb">制作ツール</span><span id="workspace-state" role="status" hidden></span></div>
+  <main class="workspace" id="view" tabindex="-1"><div class="empty-state">読み込み中です。</div></main>
+</div>
+</div>
+<div id="operation-status" role="status" aria-live="polite" aria-atomic="true" hidden><span class="operation-spinner" aria-hidden="true"></span><span id="operation-label">処理中</span></div>
+<div id="notification" role="status" aria-live="polite" class="toast" hidden></div>
+<button id="notification-dismiss" type="button" class="btn secondary mini" aria-label="通知を閉じる" hidden>閉じる</button>
+<div id="modal-host"></div>
+</body>
+</html>

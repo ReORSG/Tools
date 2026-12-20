@@ -1,0 +1,137 @@
+'use strict';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {execFileSync}=require('node:child_process');
+const fs=require('node:fs');
+const path=require('node:path');
+const vm=require('node:vm');
+
+const root=path.resolve(__dirname,'..');
+const output=execFileSync('cargo',['build','--offline','--locked','--release',
+ '--manifest-path','rust_core/Cargo.toml','--bin','tools-preview',
+ '--target','wasm32-unknown-unknown','--message-format=json'],{cwd:root,encoding:'utf8'});
+const artifact=output.trim().split(/\r?\n/).map(line=>JSON.parse(line)).find(event=>event.executable);
+const window={__TOOLS_PREVIEW_WASM_B64__:fs.readFileSync(artifact.executable).toString('base64')};
+const context=vm.createContext({window,TextEncoder,TextDecoder,atob});
+vm.runInContext(fs.readFileSync(path.join(root,'web/runtime/wasm.js'),'utf8'),context);
+
+test('search preserves row identity and order across WASM batches and subsequent commands',()=>{
+ const rows=Array.from({length:8300},(_,i)=>({name:'Entry '+i}));
+ const query='  409\uFEFFENTRY ';
+ const found=context.searchRows(rows,query,row=>row.name);
+ const expected=rows.filter(row=>row.name.includes('409'));
+ assert.equal(found.length,expected.length);
+ found.forEach((row,i)=>assert.equal(row,expected[i]));
+ assert.equal(context.toolsPreview('character.editor_id',{id:' 001000 '}).base,1000);
+ assert.equal(context.toolsPreview('character.editor_id',{id:'1e3'}),null);
+ assert.equal(context.toolsPreview('quest.editor_route_id',{text:'0'}),0);
+ assert.throws(()=>context.toolsPreview('quest.editor_route_id',{text:'4294967296'}));
+ assert.equal(context.searchRows(rows,'ENTRY 8299',row=>row.name)[0],rows.at(-1));
+});
+
+test('WebView refuses a non-advancing module transfer before appending chunks',async()=>{
+ context.api=async()=>({next:0,total:4,base64:'AAAA'});
+ await assert.rejects(context.loadRuntimeModule('tools'),/transfer failed/);
+});
+
+test('motion edits validate draft values and repair marker indices in the same request',()=>{
+ const sequence={id:'s',stages:['wait','wait'],stage_ids:['a','b'],wait_after_ticks:[3,0],
+  movement_after:[{target:[1,2],speed_px_per_tick:4,start_on:'motion_end'},null]};
+ const markers=[{when:{anchor:'stage_start',sequence_id:'s',stage_id:'a',stage_index:0},approved:true}];
+ const edit=(field,value)=>context.toolsPreview('motion.preview_change',{sequence,markers,
+  change:{index:0,field,value,number:value.trim()?Number(value):null}});
+ assert.equal(edit('wait','').previous,3);
+ assert.equal(edit('wait','9007199254740991').sequence.wait_after_ticks[0],Number.MAX_SAFE_INTEGER);
+ assert.equal(edit('speed','0').previous,4);
+ assert.equal(edit('target_x','-100000').sequence.movement_after[0].target[0],-100000);
+ const result=edit('stage_id','b');
+ assert.equal(result.markers[0].when.stage_index,1);
+ assert.equal(result.markers[0].approved,false);
+});
+
+test('timeline batches marker ticks and refreshes after an in-place motion edit',()=>{
+ const sequence={id:'s',start_tick:3,stages:['wait','attack'],stage_ids:['a','b'],wait_after_ticks:[2,0]};
+ const markers=[{when:{stage_id:'b',anchor:'stage_start',offset_ticks:-1}},{when:{stage_id:'unknown'}}];
+ const calls=[];
+ const editor=vm.createContext({
+  state:{motion:{sequence,markers}},
+  toolsPreview(op,input){calls.push(op);return context.toolsPreview(op,input);},
+ });
+ vm.runInContext(fs.readFileSync(path.join(root,'web/motion/editor.js'),'utf8'),editor);
+ editor.markMotionDirty=()=>{};
+ const intervals=editor.calcMotionIntervals();
+ assert.equal(editor.markerTick(markers[0]),28);
+ assert.equal(editor.markerTick(markers[1]),0);
+ assert.equal(editor.motionEnd(),53);
+ assert.deepEqual(calls,['motion.preview_timeline']);
+ editor.changeMotion((_s,rows)=>{rows[0].when.offset_ticks=2;},false);
+ assert.equal(editor.markerTick(markers[0]),31);
+ const marker=context.toolsPreview('motion.preview_new_marker',{
+  intervals,tick:1,id:'m',kind:'reaction_motion',sequence_id:'s',
+ });
+ assert.equal(marker.when.stage_id,'a');
+ assert.equal(marker.when.offset_ticks,-2);
+ assert.equal(marker.settings.motion,'damage');
+ assert.deepEqual(Array.from(context.toolsPreview('motion.preview_shift',{offsets:[0,3,-4,null,0.5],delta:-7})),[-7,-4,-11,-7,-7]);
+});
+
+test('generator accepts padded enemy IDs and rejects syntax before overflow or duplicates',()=>{
+ const ids=(text,toggle)=>Array.from(context.toolsPreview('quest.editor_enemy_ids',{text,toggle}));
+ assert.deepEqual(ids('0001\uFEFF, 0,4294967295'),[1,0,4294967295]);
+ assert.deepEqual(ids('1,2,3',2),[1,3]);
+ assert.deepEqual(ids('',0),[0]);
+ assert.throws(()=>ids('4294967296,\u00851'),/\u30ab\u30f3\u30de/);
+ assert.throws(()=>ids('1,01,4294967296'),/\u7bc4\u56f2/);
+ assert.throws(()=>ids('1,01'),/\u91cd\u8907/);
+ const rewards=context.toolsPreview('quest.editor_rewards',{rows:[['1','2'],['1','3']]});
+ assert.deepEqual(Array.from(rewards,row=>row.count),[2,3]);
+ assert.throws(()=>context.toolsPreview('quest.editor_rewards',{rows:[['01','2']]}),/Item ID/);
+});
+
+test('Atlas selection keeps the first smallest frame and refreshes after a sheet switch',()=>{
+ const frame=(x,size)=>({x,y:0,packed_width:size,packed_height:size});
+ const sheet={frames:[frame(0,100),frame(10,20),frame(10,20)],image_size:[100,100]};
+ const other={frames:[frame(10,20)],image_size:[100,100]};
+ const pick=(atlas,x)=>context.atlasFrameAt(atlas,{left:7,top:1,width:50,height:50},{clientX:x,clientY:2});
+ assert.equal(pick(sheet,12),sheet.frames[1]);
+ assert.equal(pick(sheet,22),sheet.frames[0]);
+ assert.equal(pick(other,22),undefined);
+ assert.equal(pick(sheet,12),sheet.frames[1]);
+ assert.equal(pick(sheet,57),undefined);
+});
+
+test('extra slots distinguish the selected owner and report conflicting partial drafts',()=>{
+ const rows=context.toolsPreview('quest.editor_multi_rows',{selected:2,multi:[3,'4'],others:[[1,[3]]]});
+ assert.equal(rows.length,9);
+ assert.equal(rows[0].occupied,true);
+ assert.equal(rows[1].disabled,true);
+ assert.equal(rows[1].occupied,false);
+ assert.equal(rows[2].checked,true);
+ assert.equal(rows[2].occupied,true);
+ assert.equal(rows[3].checked,false);
+ const toggle=(multi,slot,checked)=>Array.from(context.toolsPreview('quest.editor_multi_toggle',{multi,slot,checked}));
+ assert.deepEqual(toggle([4,3,3],2,true),[2,3,4]);
+ assert.deepEqual(toggle([3,4,3],3,false),[4]);
+});
+
+test('formation grid selection wins over capacity and removal selects the first remaining grid',()=>{
+ const edit=(grids,grid,action='select')=>context.toolsPreview('formation.editor_grid',{grids,grid,action});
+ const full=[1,3,4,6,8];
+ assert.equal(edit(full,3).kind,'select');
+ assert.equal(edit(full,5).kind,'full');
+ assert.equal(edit([1,4,6],2).index,1);
+ assert.equal(edit(full,1,'remove').next,3);
+ assert.equal(edit([8],8,'remove').next,null);
+ assert.throws(()=>edit([3,1],2));
+});
+
+test('decimal IDs preserve field-specific ranges and reject malformed browser input',()=>{
+ for(const field of ['quest','enemy','drop_item','character_preview']){
+  for(const text of ['','01','+1',' 1','1.0','1e2','\uFF11','\uD800']){
+   assert.equal(context.validEditorId(field,text),false);
+  }
+  assert.equal(context.validEditorId(field,'0'),field!=='drop_item');
+  assert.equal(context.validEditorId(field,'4294967295'),true);
+  assert.equal(context.validEditorId(field,'4294967296'),field==='character_preview');
+ }
+});

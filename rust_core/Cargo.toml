@@ -1,0 +1,24 @@
+[package]
+name = "tools_core"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.89"
+description = "Offline authoring logic independent of SceneLogic"
+publish = false
+
+[dependencies]
+game_logic = { package = "GameLogic", path = "../GameLogic", features = ["master-source"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order"] }
+encoding_rs = "0.8"
+sha2 = "0.10"
+unicode-normalization = "0.1"
+regex = "1"
+indexmap = "=2.7.1"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "tools-core"
+path = "src/main.rs"

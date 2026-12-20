@@ -1,0 +1,79 @@
+mod enemy;
+mod finding;
+mod placement;
+mod rewards;
+
+use super::{
+    contract::MAX_WAVE_DIGITS,
+    waves::{sorted_waves, wave_digits},
+};
+use enemy::validate_status;
+use finding::finding;
+pub use finding::Finding;
+pub use rewards::reward_capacity;
+use rewards::validate_rewards;
+use serde_json::Value;
+
+pub fn validate(doc: &Value) -> Vec<Finding> {
+    let mut out = vec![];
+    let Some(o) = doc.as_object() else {
+        finding(
+            &mut out,
+            "QUEST_ROOT_TYPE",
+            "/",
+            "Questルートはオブジェクトです",
+        );
+        return out;
+    };
+    let status = &doc["enemy_status"];
+    validate_status(status, &mut out);
+    validate_rewards(&doc["clear_rewards"], &mut out);
+    let waves = sorted_waves(doc);
+    for key in o.keys() {
+        if ["enemy_status", "clear_rewards"].contains(&key.as_str()) {
+            continue;
+        }
+        match wave_digits(key) {
+            None => finding(
+                &mut out,
+                "QUEST_UNKNOWN_ROOT",
+                format!("/{key}"),
+                "未対応ルートキー",
+            ),
+            Some(s) if s.len() > MAX_WAVE_DIGITS => finding(
+                &mut out,
+                "QUEST_WAVE_INDEX_TOOL_LIMIT",
+                format!("/{key}"),
+                "Wave番号上限超過",
+            ),
+            _ => {}
+        }
+    }
+    if o.is_empty() {
+        finding(&mut out, "QUEST_EMPTY", "/", "Waveが1つ以上必要です");
+    }
+    if !o.contains_key("wave1") {
+        finding(&mut out, "QUEST_WAVE1_MISSING", "/wave1", "wave1が必要です");
+    }
+    if waves
+        .iter()
+        .enumerate()
+        .any(|(i, w)| *w != format!("wave{}", i + 1))
+    {
+        finding(&mut out, "QUEST_WAVE_GAP", "/", "Wave番号は欠番なしです");
+    }
+    for w in &waves {
+        placement::validate_wave(w, doc, status, &mut out);
+    }
+    if out.is_empty() {
+        for w in &waves {
+            placement::validate_counts(w, doc, status, &mut out);
+        }
+    }
+    if out.is_empty() {
+        if let Err(e) = reward_capacity(doc) {
+            finding(&mut out, "QUEST_REWARD_CAPACITY", "/", e);
+        }
+    }
+    out
+}

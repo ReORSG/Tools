@@ -1,0 +1,381 @@
+mod browser;
+use eframe::egui;
+use scene_logic::asset::{AssetPath, ImageSource, PathUse};
+use std::path::{Path, PathBuf};
+use tools_desktop::{plist, scene};
+use tools_platform::{invoke, path, read, write};
+
+#[derive(Default)]
+pub struct AtlasView {
+    browser: browser::Browser,
+    root: PathBuf,
+    file: String,
+    particle: bool,
+    frames: Vec<String>,
+    filter: String,
+    frame_list: crate::list_ui::ListState,
+    selected: String,
+    pending_frame: Option<String>,
+    pixels: Option<scene::Pixels>,
+    texture: Option<egui::TextureHandle>,
+    motions: Vec<(String, String)>,
+    animation: crate::asset_views::MotionPreview,
+    selected_motion: usize,
+}
+impl AtlasView {
+    pub fn focus_browser_search(&mut self) {
+        self.browser.focus_search = true;
+    }
+    pub fn refresh_browser(&mut self, root: &Path) -> Result<(), String> {
+        if self.browser.root != root {
+            *self = Self::default();
+        }
+        self.browser.refresh(root)
+    }
+
+    pub fn show_browser(&mut self, ui: &mut egui::Ui, root: &Path, status: &mut String) {
+        if self.browser.root != root
+            && let Err(error) = self.refresh_browser(root)
+        {
+            *status = error;
+            return;
+        }
+        if let Some(file) = self.browser.show(ui, root, &self.file, status) {
+            match self.open(root, &file) {
+                Ok(()) => status.clear(),
+                Err(error) => *status = format!("{file}: {error}"),
+            }
+        }
+    }
+
+    pub fn open(&mut self, root: &Path, file: &str) -> Result<(), String> {
+        let source = format!("./{file}");
+        AssetPath::new(&source, PathUse::Authoring).map_err(|e| format!("{e:?}"))?;
+        let bytes = read::read_at(root, file, read::MAX_READ).map_err(|e| e.to_string())?;
+        let mut motions = Vec::new();
+        let mut frames = Vec::new();
+        let mut particle = None;
+        if file.to_ascii_lowercase().ends_with(".exportjson") {
+            let document = tools_desktop::parse_export(&bytes, read::MAX_READ)?;
+            if document.kind() == scene_logic::export::Kind::Widget {
+                for key in document
+                    .widget_actions()
+                    .map_err(|e| format!("{e:?}"))?
+                    .keys()
+                {
+                    motions.push((String::new(), (*key).to_owned()));
+                }
+            } else {
+                for animation in document.raw()["animation_data"]
+                    .as_array()
+                    .ok_or("Missing animations")?
+                {
+                    let owner = animation["name"].as_str().ok_or("Missing armature name")?;
+                    for movement in animation["mov_data"]
+                        .as_array()
+                        .ok_or("Missing movements")?
+                    {
+                        motions.push((
+                            owner.into(),
+                            movement["name"]
+                                .as_str()
+                                .ok_or("Missing movement name")?
+                                .into(),
+                        ));
+                    }
+                }
+            }
+        } else {
+            let document = plist::parse(&bytes)?;
+            match plist::kind(&document) {
+                plist::Kind::Atlas => {
+                    frames = scene_logic::atlas::plist_frame_geometry(&document)
+                        .map_err(|e| format!("{file}: {e:?}"))?
+                        .into_keys()
+                        .collect();
+                }
+                plist::Kind::Particle => {
+                    let source = AssetPath::new(&source, PathUse::Authoring)
+                        .map_err(|e| format!("{e:?}"))?;
+                    let texture = scene_logic::atlas::particle_texture_source(
+                        &document,
+                        source,
+                        None,
+                        PathUse::Authoring,
+                    )
+                    .map_err(|error| format!("{file}: particle texture: {error:?}"))?;
+                    particle = Some(match texture {
+                        scene_logic::atlas::ParticleTexture::Embedded(bytes) => {
+                            scene::decode(root, &bytes)?
+                        }
+                        scene_logic::atlas::ParticleTexture::External(file) => {
+                            let path = AssetPath::new(&file, PathUse::Authoring)
+                                .map_err(|e| format!("{e:?}"))?;
+                            scene::image(root, ImageSource::File { path, uv: None })?.0
+                        }
+                    });
+                }
+                plist::Kind::Unsupported => return Err(format!("{file}: 未対応のplist構造です")),
+            }
+        }
+        self.pending_frame = frames.first().cloned();
+        self.frames = frames;
+        self.motions = motions;
+        self.selected_motion = 0;
+        self.animation = Default::default();
+        self.particle = particle.is_some();
+        self.root = root.into();
+        self.file = file.into();
+        self.selected.clear();
+        self.filter.clear();
+        self.frame_list = Default::default();
+        self.texture = None;
+        self.pixels = particle;
+        Ok(())
+    }
+    pub fn show(&mut self, ui: &mut egui::Ui, root: &Path, status: &mut String) {
+        if self.root != root || self.file.is_empty() {
+            ui.label("plist または ExportJson を選択してください。");
+            return;
+        }
+        ui.heading(self.file.rsplit('/').next().unwrap_or(&self.file))
+            .on_hover_text(&self.file);
+        if self.file.to_ascii_lowercase().ends_with(".exportjson") {
+            self.show_motion(ui, root, status);
+            return;
+        }
+        if self.particle {
+            ui.label("パーティクル設定・参照テクスチャ");
+            if let Some(pixels) = &self.pixels {
+                let texture = self.texture.get_or_insert_with(|| {
+                    ui.ctx().load_texture(
+                        "particle-texture",
+                        egui::ColorImage::from_rgba_unmultiplied(
+                            pixels.size.map(|n| n as usize),
+                            &pixels.rgba,
+                        ),
+                        egui::TextureOptions::LINEAR,
+                    )
+                });
+                ui.label(format!("{} × {} px", pixels.size[0], pixels.size[1]));
+                ui.add(
+                    egui::Image::new(&*texture).max_size(egui::vec2(ui.available_width(), 350.0)),
+                );
+            }
+            return;
+        }
+        self.show_sprites(ui, root, status);
+    }
+
+    fn show_sprites(&mut self, ui: &mut egui::Ui, root: &Path, status: &mut String) {
+        let (rect, _) = ui.allocate_exact_size(ui.available_size(), egui::Sense::hover());
+        let left_width = (rect.width() * 0.32).max(150.0).min(rect.width() * 0.48);
+        let left_rect = egui::Rect::from_min_size(rect.min, egui::vec2(left_width, rect.height()));
+        let right_rect =
+            egui::Rect::from_min_max(egui::pos2(left_rect.right() + 8.0, rect.top()), rect.max);
+        let mut left = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt("sprite-list")
+                .max_rect(left_rect)
+                .layout(egui::Layout::top_down(egui::Align::Min)),
+        );
+        left.set_clip_rect(left_rect.intersect(ui.clip_rect()));
+        let mut right = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt("sprite-preview")
+                .max_rect(right_rect)
+                .layout(egui::Layout::top_down(egui::Align::Min)),
+        );
+        right.set_clip_rect(right_rect.intersect(ui.clip_rect()));
+        let search = crate::list_ui::search(
+            &mut left,
+            "sprite-search",
+            &mut self.filter,
+            "スプライト名を検索",
+            false,
+            false,
+        );
+        let mut chosen = self.pending_frame.take();
+        let query = crate::list_ui::SearchQuery::new(&self.filter);
+        let items = self
+            .frames
+            .iter()
+            .filter(|name| query.matches(name))
+            .map(|name| crate::list_ui::Item {
+                key: name,
+                label: name,
+                tooltip: name,
+            })
+            .collect::<Vec<_>>();
+        left.label(format!("表示 {} / {}件", items.len(), self.frames.len()));
+        chosen = self
+            .frame_list
+            .show(
+                &mut left,
+                &items,
+                Some(&self.selected),
+                &search,
+                crate::list_ui::Options {
+                    id: "sprite-rows",
+                    row_height: 26.0,
+                    max_height: None,
+                    select_on_move: true,
+                    reveal: false,
+                },
+            )
+            .or(chosen);
+        if let Some(frame) = chosen {
+            let source = format!("./{}", self.file);
+            let result = AssetPath::new(&source, PathUse::Authoring)
+                .map_err(|e| format!("{e:?}"))
+                .and_then(|path| {
+                    scene::image(
+                        root,
+                        ImageSource::PlistSprite {
+                            path,
+                            sprite: &frame,
+                            texture: None,
+                        },
+                    )
+                });
+            match result {
+                Ok((pixels, _)) => {
+                    self.texture = Some(right.ctx().load_texture(
+                        &frame,
+                        egui::ColorImage::from_rgba_unmultiplied(
+                            pixels.size.map(|n| n as usize),
+                            &pixels.rgba,
+                        ),
+                        egui::TextureOptions::LINEAR,
+                    ));
+                    self.selected = frame;
+                    self.pixels = Some(pixels);
+                    status.clear();
+                }
+                Err(error) => *status = error,
+            }
+        }
+        if let (Some(texture), Some(pixels)) = (&self.texture, &self.pixels) {
+            right.strong(&self.selected);
+            right.label(format!("{} × {} px", pixels.size[0], pixels.size[1]));
+            if right.button("PNGを保存").clicked() {
+                *status = export(root, &self.selected, pixels).unwrap_or_else(|error| error);
+            }
+            let available = right.available_size().max(egui::vec2(1.0, 1.0));
+            right.add(egui::Image::new(texture).max_size(available));
+        }
+    }
+}
+impl AtlasView {
+    fn show_motion(&mut self, ui: &mut egui::Ui, root: &Path, status: &mut String) {
+        if self.motions.is_empty() {
+            ui.label("再生できるモーションがありません。");
+            return;
+        }
+        egui::ComboBox::from_id_salt("viewer-motion")
+            .selected_text(&self.motions[self.selected_motion].1)
+            .show_ui(ui, |ui| {
+                for (index, (owner, key)) in self.motions.iter().enumerate() {
+                    ui.selectable_value(&mut self.selected_motion, index, format!("{owner} {key}"));
+                }
+            });
+        let (owner, key) = &self.motions[self.selected_motion];
+        let source = serde_json::json!({"file":format!("./{}",self.file),"key":key,"armature_name":if owner.is_empty(){None}else{Some(owner)}});
+        if let Err(error) = self.animation.show_asset(ui, root, source) {
+            *status = format!("{}: {key}: {error}", self.file);
+            return;
+        }
+        if ui.button("現在のフレームをPNG保存").clicked() {
+            *status = self
+                .animation
+                .capture()
+                .and_then(|pixels| export(root, key, &pixels))
+                .unwrap_or_else(|e| e);
+        }
+    }
+}
+fn export(root: &Path, label: &str, pixels: &scene::Pixels) -> Result<String, String> {
+    let (_, bytes) = invoke(
+        &serde_json::json!({"root":root,"operation":"image_encode","dimensions":pixels.size}),
+        pixels.rgba.as_slice(),
+    )
+    .map_err(|e| e.to_string())?;
+    let name: String = label
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || matches!(c, '_' | '-' | '.') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .take(90)
+        .collect();
+    let name = name.trim_matches(['.', '_']);
+    let name = if name.is_empty() { "export" } else { name };
+    for index in 1..10000 {
+        let suffix = if index == 1 {
+            String::new()
+        } else {
+            format!("_{index}")
+        };
+        let file = format!("out/viewer/{name}{suffix}.png");
+        if path::resolve(root, &file, false)
+            .map_err(|e| e.to_string())?
+            .exists()
+        {
+            continue;
+        }
+        write::atomic_write(
+            root,
+            &file,
+            &bytes,
+            write::WritePolicy::Authored {
+                expected: None,
+                overwrite: false,
+            },
+        )
+        .map_err(|e| e.to_string())?;
+        return Ok(file);
+    }
+    Err("No free export filename".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn opening_atlas_displays_first_sprite_using_page_texture() {
+        let root = std::env::temp_dir().join(format!("tools-viewer-page-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("assets")).unwrap();
+        let (_, png) = tools_platform::invoke(
+            &serde_json::json!({"root":root,"operation":"image_encode","dimensions":[4,4]}),
+            &[255u8; 64][..],
+        )
+        .unwrap();
+        std::fs::write(root.join("assets/page.png"), png).unwrap();
+        std::fs::write(root.join("assets/atlas.plist"), r#"<plist><dict><key>metadata</key><dict><key>realTextureFileName</key><string>C:/export/atlas.png</string><key>textureFileName</key><string>atlas.pvr.ccz</string></dict><key>frames</key><dict><key>page.png</key><dict><key>body.png</key><dict><key>frame</key><string>{{0,0},{4,4}}</string></dict></dict></dict></dict></plist>"#).unwrap();
+        let mut viewer = AtlasView::default();
+        viewer.open(&root, "assets/atlas.plist").unwrap();
+        let mut status = String::new();
+        let ctx = egui::Context::default();
+        let output = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(800.0, 600.0),
+                )),
+                ..Default::default()
+            },
+            |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| viewer.show(ui, &root, &mut status));
+            },
+        );
+        assert!(status.is_empty(), "{status}");
+        let texture = viewer.texture.as_ref().unwrap().id();
+        assert!(ctx.tessellate(output.shapes, output.pixels_per_point).iter().any(|shape| matches!(&shape.primitive, egui::epaint::Primitive::Mesh(mesh) if mesh.texture_id == texture)));
+        assert_eq!(viewer.pixels.as_ref().unwrap().rgba.as_ref(), &[255u8; 64]);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}
