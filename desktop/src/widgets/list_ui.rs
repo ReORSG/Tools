@@ -12,6 +12,61 @@ pub fn path_label(ui: &mut egui::Ui, path: &str) {
         .on_hover_text(path);
 }
 
+/// Keep navigation labels on a single line even when the parent panel is narrow.
+pub fn navigation_row(
+    ui: &mut egui::Ui,
+    label: &str,
+    selected: bool,
+    tooltip: &str,
+) -> egui::Response {
+    ui.add_sized(
+        [ui.available_width().max(1.0), ui.spacing().interact_size.y],
+        egui::Button::new(label)
+            .selected(selected)
+            .wrap_mode(egui::TextWrapMode::Truncate),
+    )
+    .on_hover_text(tooltip)
+}
+
+/// Draw each ancestor as a directly selectable, non-wrapping path segment.
+pub fn folder_path(ui: &mut egui::Ui, path: &str, root: &str) -> Option<String> {
+    let mut destination = None;
+    egui::ScrollArea::horizontal()
+        .id_salt("folder-breadcrumb")
+        .stick_to_right(true)
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                let mut prefix = root.to_owned();
+                if ui
+                    .add(egui::Button::new(root).wrap_mode(egui::TextWrapMode::Extend))
+                    .clicked()
+                {
+                    destination = Some(prefix.clone());
+                }
+                for component in path
+                    .strip_prefix(root)
+                    .unwrap_or(path)
+                    .trim_start_matches('/')
+                    .split('/')
+                    .filter(|part| !part.is_empty())
+                {
+                    prefix.push('/');
+                    prefix.push_str(component);
+                    ui.label("/");
+                    if ui
+                        .add(egui::Button::new(component).wrap_mode(egui::TextWrapMode::Extend))
+                        .on_hover_text(&prefix)
+                        .clicked()
+                    {
+                        destination = Some(prefix.clone());
+                    }
+                }
+            });
+        });
+    destination
+}
+
 pub struct Search {
     pub response: egui::Response,
     pub changed: bool,

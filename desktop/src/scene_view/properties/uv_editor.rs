@@ -330,17 +330,10 @@ impl Draft {
             self.image_area(ui, width, height.min(280.0));
             self.settings(ui, advanced);
         } else {
-            ui.horizontal_top(|ui| {
-                let left = (width - 12.0) * 0.62;
-                ui.vertical(|ui| {
-                    ui.set_width(left);
-                    self.image_area(ui, left, height);
-                });
-                ui.add_space(8.0);
-                ui.vertical(|ui| {
-                    ui.set_width((width - left - 24.0).max(1.0));
-                    self.settings(ui, advanced);
-                });
+            ui.columns(2, |columns| {
+                let left = columns[0].available_width();
+                self.image_area(&mut columns[0], left, height);
+                self.settings(&mut columns[1], advanced);
             });
         }
     }

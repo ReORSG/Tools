@@ -290,9 +290,11 @@ impl Draft {
     fn button_fields(&mut self, ui: &mut egui::Ui, root: &std::path::Path) {
         let mut repeat = self.value.get("repeat_width").is_some();
         let previous_repeat = repeat;
-        ui.horizontal_wrapped(|ui| {
+        ui.vertical(|ui| {
             ui.label("画像構成");
             egui::ComboBox::from_id_salt("button-image-layout")
+                .width(ui.available_width().max(1.0))
+                .truncate()
                 .selected_text(if repeat {
                     "可変長（端＋中央の反復）"
                 } else {
@@ -337,9 +339,11 @@ impl Draft {
         }
         let mut scaled = self.value.get("press_scale").is_some();
         let previous_scaled = scaled;
-        ui.horizontal_wrapped(|ui| {
+        ui.vertical(|ui| {
             ui.label("押下時の見た目");
             egui::ComboBox::from_id_salt("button-press-appearance")
+                .width(ui.available_width().max(1.0))
+                .truncate()
                 .selected_text(if scaled {
                     "通常画像を縮小する"
                 } else {
@@ -395,6 +399,8 @@ impl Draft {
         let mut mode = previous.to_owned();
         ui.push_id(state, |ui| {
             egui::ComboBox::from_id_salt("edge-layout")
+                .width(ui.available_width().max(1.0))
+                .truncate()
                 .selected_text(format!(
                     "{}：{}",
                     if state == "idle" {

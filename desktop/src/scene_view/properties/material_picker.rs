@@ -178,12 +178,13 @@ impl MaterialPicker {
         root: &Path,
     ) -> Option<Choice> {
         self.source_browser_folders(ui, root);
-        let file = self.source_browser_files(ui);
+        let file = self.source_browser_files(ui, root);
         let mut changed = false;
         if let Some(file) = file.filter(|file| file != &self.selected) {
             self.selected = file;
             self.variant.clear();
             self.variants.clear();
+            self.variant_search.clear();
             match variants(root, &self.selected) {
                 Ok(names) => {
                     self.variants = names;
@@ -221,8 +222,7 @@ impl MaterialPicker {
     }
 
     fn source_browser_folders(&mut self, ui: &mut egui::Ui, root: &Path) {
-        let mut folder = None;
-        crate::list_ui::path_label(ui, &self.folder);
+        let mut folder = crate::list_ui::folder_path(ui, &self.folder, "assets");
         ui.horizontal_wrapped(|ui| {
             if ui
                 .add_enabled(self.folder != "assets", egui::Button::new("上へ"))
@@ -231,18 +231,9 @@ impl MaterialPicker {
             {
                 folder = Some(parent.to_owned());
             }
-            ui.menu_button("フォルダー", |ui| {
-                egui::ScrollArea::vertical()
-                    .max_height(180.0)
-                    .show(ui, |ui| {
-                        for (name, directory) in &self.entries {
-                            if *directory && ui.button(format!("{name}/")).clicked() {
-                                folder = Some(format!("{}/{}", self.folder, name));
-                                ui.close_menu();
-                            }
-                        }
-                    });
-            });
+            if ui.button("assets").clicked() {
+                folder = Some("assets".into());
+            }
             if ui.button("更新").clicked() {
                 folder = Some(self.folder.clone());
             }
@@ -252,72 +243,101 @@ impl MaterialPicker {
         }
     }
 
-    fn source_browser_files(&mut self, ui: &mut egui::Ui) -> Option<String> {
-        let mut file = None;
-        ui.horizontal_wrapped(|ui| {
-            ui.label("画像ファイル");
-            ui.add(
-                egui::TextEdit::singleline(&mut self.search)
-                    .hint_text("ファイル名を検索")
-                    .desired_width(160.0),
+    fn source_browser_files(&mut self, ui: &mut egui::Ui, root: &Path) -> Option<String> {
+        if let Some((name, directory)) = self.browser_list(ui, 180.0) {
+            let path = format!("{}/{}", self.folder, name);
+            if directory {
+                self.navigate(root, path);
+            } else {
+                return Some(format!("./{path}"));
+            }
+        }
+        None
+    }
+
+    fn browser_list(&mut self, ui: &mut egui::Ui, height: f32) -> Option<(String, bool)> {
+        ui.add(
+            egui::TextEdit::singleline(&mut self.search)
+                .hint_text("ファイル名を検索")
+                .desired_width(ui.available_width()),
+        );
+        let query = self.search.to_lowercase();
+        let entries = self
+            .entries
+            .iter()
+            .filter(|(name, directory)| *directory || name.to_lowercase().contains(&query))
+            .collect::<Vec<_>>();
+        let mut clicked = None;
+        egui::ScrollArea::vertical()
+            .id_salt("material-directory-entries")
+            .max_height(height)
+            .auto_shrink([false, true])
+            .show_rows(
+                ui,
+                ui.spacing().interact_size.y,
+                entries.len(),
+                |ui, range| {
+                    for &(name, directory) in &entries[range] {
+                        let path = format!("./{}/{}", self.folder, name);
+                        let label = if *directory {
+                            format!("📁 {name}/")
+                        } else {
+                            name.clone()
+                        };
+                        if crate::list_ui::navigation_row(ui, &label, self.selected == path, &path)
+                            .clicked()
+                        {
+                            clicked = Some((name.clone(), *directory));
+                        }
+                    }
+                },
             );
-            let query = self.search.to_lowercase();
-            let files = self
-                .entries
-                .iter()
-                .filter(|(name, directory)| !directory && name.to_lowercase().contains(&query))
-                .collect::<Vec<_>>();
-            let selected = self
-                .selected
-                .rsplit('/')
-                .next()
-                .filter(|name| !name.is_empty())
-                .unwrap_or("選択してください");
-            egui::ComboBox::from_id_salt("source-browser-file")
-                .selected_text(selected)
-                .width(ui.available_width().clamp(40.0, 360.0))
-                .show_ui(ui, |ui| {
-                    egui::ScrollArea::vertical().max_height(180.0).show_rows(
-                        ui,
-                        22.0,
-                        files.len(),
-                        |ui, range| {
-                            for (name, _) in &files[range] {
-                                let path = format!("./{}/{}", self.folder, name);
-                                if ui.selectable_label(self.selected == path, name).clicked() {
-                                    file = Some(path);
-                                    ui.close_menu();
-                                }
-                            }
-                        },
-                    );
-                });
-        });
-        file
+        clicked
     }
 
     fn source_browser_sprites(&mut self, ui: &mut egui::Ui) -> bool {
         let mut changed = false;
-        ui.horizontal(|ui| {
-            ui.label("スプライト");
-            egui::ComboBox::from_id_salt("source-browser-sprite")
-                .selected_text(&self.variant)
-                .show_ui(ui, |ui| {
-                    egui::ScrollArea::vertical().max_height(180.0).show_rows(
-                        ui,
-                        22.0,
-                        self.variants.len(),
-                        |ui, range| {
-                            for name in &self.variants[range] {
-                                changed |= ui
-                                    .selectable_value(&mut self.variant, name.clone(), name)
-                                    .changed();
-                            }
-                        },
-                    );
-                });
-        });
+        ui.label("スプライト");
+        crate::list_ui::path_label(ui, &self.variant);
+        if let Some(name) = self.variant_list(ui, 140.0) {
+            changed = self.variant != name;
+            self.variant = name;
+        }
         changed
+    }
+
+    fn variant_list(&mut self, ui: &mut egui::Ui, height: f32) -> Option<String> {
+        ui.add(
+            egui::TextEdit::singleline(&mut self.variant_search)
+                .hint_text("スプライト・モーション名を検索")
+                .desired_width(ui.available_width()),
+        );
+        let query = self.variant_search.to_lowercase();
+        let variants = self
+            .variants
+            .iter()
+            .filter(|name| name.to_lowercase().contains(&query))
+            .collect::<Vec<_>>();
+        let mut selected = None;
+        egui::ScrollArea::vertical()
+            .id_salt("material-variants")
+            .max_height(height)
+            .auto_shrink([false, true])
+            .show_rows(
+                ui,
+                ui.spacing().interact_size.y,
+                variants.len(),
+                |ui, range| {
+                    for name in &variants[range] {
+                        if crate::list_ui::navigation_row(ui, name, self.variant == **name, name)
+                            .clicked()
+                        {
+                            selected = Some((*name).clone());
+                        }
+                    }
+                },
+            );
+        selected
     }
 
     pub(in crate::scene_view) fn show(&mut self, ui: &egui::Ui, root: &Path) -> Option<Choice> {
@@ -327,7 +347,7 @@ impl MaterialPicker {
         let response =
             egui::Modal::new(egui::Id::new("scene-material-picker")).show(ui.ctx(), |ui| {
                 let screen = ui.ctx().screen_rect();
-                let width = (screen.width() - 48.0).clamp(1.0, 720.0);
+                let width = (screen.width() - 48.0).clamp(1.0, 1000.0);
                 let body_height = (screen.height() - 120.0).max(1.0);
                 ui.set_width(width);
                 ui.heading("素材を選択");
@@ -336,112 +356,16 @@ impl MaterialPicker {
                     .max_height(body_height)
                     .auto_shrink([false, true])
                     .show(ui, |ui| {
-                        ui.horizontal_top(|ui| {
-                            ui.vertical(|ui| {
-                                ui.set_width((width - 32.0) * 0.48);
-                                crate::list_ui::path_label(ui, &self.folder);
-                                ui.horizontal_wrapped(|ui| {
-                                    if let Some((parent, _)) = self.folder.rsplit_once('/')
-                                        && ui.button("上のフォルダー").clicked()
-                                    {
-                                        self.navigate(root, parent.to_owned());
-                                    }
-                                    if ui.button("再読み込み").clicked() {
-                                        self.navigate(root, self.folder.clone());
-                                    }
-                                });
-                                ui.text_edit_singleline(&mut self.search);
-                                let query = self.search.to_lowercase();
-                                let filtered = self
-                                    .entries
-                                    .iter()
-                                    .filter(|(name, _)| name.to_lowercase().contains(&query))
-                                    .collect::<Vec<_>>();
-                                let clicked = egui::ScrollArea::vertical()
-                                    .max_height(300.0)
-                                    .show_rows(ui, 28.0, filtered.len(), |ui, range| {
-                                        let mut clicked = None;
-                                        for &(name, directory) in &filtered[range] {
-                                            let path = format!("./{}/{}", self.folder, name);
-                                            if ui
-                                                .add_sized(
-                                                    [ui.available_width(), 28.0],
-                                                    egui::Button::new(if *directory {
-                                                        format!("{name}/")
-                                                    } else {
-                                                        name.clone()
-                                                    })
-                                                    .selected(self.selected == path)
-                                                    .wrap_mode(egui::TextWrapMode::Truncate),
-                                                )
-                                                .clicked()
-                                            {
-                                                clicked = Some((name.clone(), *directory));
-                                            }
-                                        }
-                                        clicked
-                                    })
-                                    .inner;
-                                if let Some((name, directory)) = clicked {
-                                    let path = format!("{}/{}", self.folder, name);
-                                    if directory {
-                                        self.navigate(root, path);
-                                    } else {
-                                        self.selected = format!("./{path}");
-                                        self.variant.clear();
-                                        self.variants.clear();
-                                        self.variant_search.clear();
-                                        match variants(root, &self.selected) {
-                                            Ok(variants) => {
-                                                self.variants = variants;
-                                                self.error.clear();
-                                                self.variant = self
-                                                    .variants
-                                                    .first()
-                                                    .cloned()
-                                                    .unwrap_or_default();
-                                            }
-                                            Err(error) => self.error = error,
-                                        }
-                                    }
-                                }
+                        self.source_browser_folders(ui, root);
+                        if ui.available_width() >= 640.0 {
+                            ui.columns(2, |columns| {
+                                self.modal_file_list(&mut columns[0], root);
+                                self.modal_preview(&mut columns[1], root);
                             });
-                            // A vertical Separator fills the auto-sized modal height and
-                            // feeds the previous frame size back into the next frame.
-                            ui.add_space(8.0);
-                            ui.vertical(|ui| {
-                                ui.set_width((width - 32.0) * 0.52);
-                                if !self.selected.is_empty() {
-                                    ui.add(egui::Label::new(&self.selected).wrap());
-                                }
-                                if !self.variants.is_empty() {
-                                    ui.add(egui::Label::new(&self.variant).wrap());
-                                    ui.text_edit_singleline(&mut self.variant_search);
-                                    let query = self.variant_search.to_lowercase();
-                                    let variants = self
-                                        .variants
-                                        .iter()
-                                        .filter(|variant| variant.to_lowercase().contains(&query))
-                                        .collect::<Vec<_>>();
-                                    egui::ScrollArea::vertical()
-                                        .id_salt("material-variants")
-                                        .max_height(160.0)
-                                        .show_rows(ui, 22.0, variants.len(), |ui, range| {
-                                            for variant in &variants[range] {
-                                                ui.selectable_value(
-                                                    &mut self.variant,
-                                                    (*variant).clone(),
-                                                    *variant,
-                                                );
-                                            }
-                                        });
-                                }
-                                if !self.error.is_empty() {
-                                    ui.add(egui::Label::new(&self.error).wrap());
-                                }
-                                self.preview(ui, root);
-                            });
-                        });
+                        } else {
+                            self.modal_file_list(ui, root);
+                            self.modal_preview(ui, root);
+                        }
                     });
                 let needs_variant = self.selected.to_ascii_lowercase().ends_with(".plist")
                     || self.selected.to_ascii_lowercase().ends_with(".exportjson");
@@ -468,6 +392,44 @@ impl MaterialPicker {
             self.open = false;
         }
         None
+    }
+
+    fn modal_file_list(&mut self, ui: &mut egui::Ui, root: &Path) {
+        if let Some((name, directory)) = self.browser_list(ui, 300.0) {
+            let path = format!("{}/{}", self.folder, name);
+            if directory {
+                self.navigate(root, path);
+            } else {
+                self.selected = format!("./{path}");
+                self.variant.clear();
+                self.variants.clear();
+                self.variant_search.clear();
+                match variants(root, &self.selected) {
+                    Ok(names) => {
+                        self.variant = names.first().cloned().unwrap_or_default();
+                        self.variants = names;
+                        self.error.clear();
+                    }
+                    Err(error) => self.error = error,
+                }
+            }
+        }
+    }
+
+    fn modal_preview(&mut self, ui: &mut egui::Ui, root: &Path) {
+        if !self.selected.is_empty() {
+            crate::list_ui::path_label(ui, &self.selected);
+        }
+        if !self.variants.is_empty() {
+            crate::list_ui::path_label(ui, &self.variant);
+            if let Some(variant) = self.variant_list(ui, 180.0) {
+                self.variant = variant;
+            }
+        }
+        if !self.error.is_empty() {
+            ui.label(&self.error);
+        }
+        self.preview(ui, root);
     }
 
     fn preview(&mut self, ui: &mut egui::Ui, root: &Path) {
@@ -617,8 +579,8 @@ impl SceneEditor {
                     self.replace_target = Some(slot.clone());
                     self.replace_picker.begin(root, kind, current);
                 }
-                ui.label(current);
             });
+            crate::list_ui::path_label(ui, current);
         }
         let Some(choice) = self.replace_picker.show(ui, root) else {
             return false;
@@ -681,6 +643,74 @@ mod tests {
             list_folder(&root, "assets/image", extensions(Kind::Animation)).unwrap(),
             [("empty".into(), true), ("d.ExportJson".into(), false)]
         );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn narrow_source_browser_navigates_long_folder_names_in_one_line() {
+        let root =
+            std::env::temp_dir().join(format!("tools-narrow-browser-{}", std::process::id()));
+        let folder = "deep_folder_with_a_very_long_name_for_navigation";
+        std::fs::create_dir_all(root.join("assets/image").join(folder)).unwrap();
+        let mut picker = MaterialPicker::default();
+        picker.begin_source_browser(&root, Kind::Image, "./assets/image/file.png", "");
+        let ctx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(300., 450.));
+        let render = |picker: &mut MaterialPicker, events| {
+            ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        picker.show_source_browser(ui, &root);
+                    });
+                },
+            )
+        };
+        let output = render(&mut picker, vec![]);
+        let point = output
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.text().contains("deep_folder") => {
+                    assert_eq!(text.galley.rows.len(), 1);
+                    Some(text.pos + text.galley.rect.center().to_vec2())
+                }
+                _ => None,
+            })
+            .unwrap();
+        let click = |picker: &mut MaterialPicker, point| {
+            render(picker, vec![egui::Event::PointerMoved(point)]);
+            for pressed in [true, false] {
+                render(
+                    picker,
+                    vec![egui::Event::PointerButton {
+                        pos: point,
+                        pressed,
+                        button: egui::PointerButton::Primary,
+                        modifiers: egui::Modifiers::NONE,
+                    }],
+                );
+            }
+        };
+        click(&mut picker, point);
+        assert_eq!(picker.folder, format!("assets/image/{folder}"));
+        let output = render(&mut picker, vec![]);
+        let parent = output
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.text() == "上へ" => {
+                    Some(text.pos + text.galley.rect.center().to_vec2())
+                }
+                _ => None,
+            })
+            .unwrap();
+        click(&mut picker, parent);
+        assert_eq!(picker.folder, "assets/image");
         std::fs::remove_dir_all(root).unwrap();
     }
 
