@@ -11,6 +11,21 @@ use std::{
 };
 
 type PendingScene = std::sync::mpsc::Receiver<Result<resources::LoadedScene, String>>;
+use scene_logic::document::{OverlayBounds, OverlayCommand, OverlayOptions};
+
+pub(in crate::scene_view) enum OverlayAction {
+    Open(String),
+    Close,
+}
+
+impl From<OverlayCommand<'_>> for OverlayAction {
+    fn from(command: OverlayCommand<'_>) -> Self {
+        match command {
+            OverlayCommand::Open(scene) => Self::Open(scene.as_str().into()),
+            OverlayCommand::Close => Self::Close,
+        }
+    }
+}
 
 mod composite;
 pub(in crate::scene_view) use composite::{DrawBatch, draw_batches};
@@ -30,6 +45,10 @@ pub(in crate::scene_view) struct Rendered {
 
 struct Layer {
     branch: String,
+    parent: Option<usize>,
+    opened: bool,
+    options: OverlayOptions,
+    outside_press: bool,
     document: Document,
     editor: SceneEditor,
     initial_on: BTreeSet<String>,
@@ -39,7 +58,6 @@ struct Layer {
 pub(in crate::scene_view) struct OverlayPreview {
     key: Option<(PathBuf, String, Vec<String>)>,
     layers: Vec<Layer>,
-    hidden: BTreeSet<String>,
     choice: String,
     error: Option<String>,
 }
@@ -47,12 +65,64 @@ pub(in crate::scene_view) struct OverlayPreview {
 impl OverlayPreview {
     pub fn reset(&mut self, ctx: &egui::Context) {
         for layer in &mut self.layers {
+            layer.opened = false;
+            layer.outside_press = false;
             layer.editor.preview_on.clone_from(&layer.initial_on);
             layer.editor.preview_groups.clear();
             layer.editor.scroll = Default::default();
             layer.editor.pointer.cancel();
             layer.editor.audio.stop();
             layer.editor.playback.restart(ctx.input(|input| input.time));
+        }
+    }
+
+    pub fn apply(
+        &mut self,
+        source: Option<usize>,
+        commands: Vec<OverlayAction>,
+        ctx: &egui::Context,
+    ) {
+        for command in commands {
+            match command {
+                OverlayAction::Open(name) => {
+                    if let Some(layer) = self
+                        .layers
+                        .iter_mut()
+                        .find(|layer| layer.parent == source && layer.branch == name)
+                        && !layer.opened
+                    {
+                        layer.opened = true;
+                        layer.editor.preview_on.clone_from(&layer.initial_on);
+                        layer.editor.preview_groups.clear();
+                        layer.editor.scroll = Default::default();
+                        layer.editor.playback.restart(ctx.input(|input| input.time));
+                    }
+                }
+                OverlayAction::Close => {
+                    if let Some(index) = source {
+                        self.close(index);
+                    }
+                }
+            }
+        }
+        ctx.request_repaint();
+    }
+
+    fn close(&mut self, index: usize) {
+        for current in index..self.layers.len() {
+            if current != index
+                && self.layers[current]
+                    .parent
+                    .is_none_or(|parent| parent < index)
+            {
+                break;
+            }
+            let layer = &mut self.layers[current];
+            layer.opened = false;
+            layer.outside_press = false;
+            layer.editor.pointer.cancel();
+            layer.editor.scroll.cancel_drag();
+            layer.editor.audio.stop();
         }
     }
 
@@ -65,22 +135,48 @@ impl OverlayPreview {
         status: &mut String,
     ) -> bool {
         let mut names = scene.overlays.clone();
+        let mut options = scene.overlay_options;
         let mut change = None;
         ui.collapsing("オーバーレイScene", |ui| {
+            let mut configured = options.is_some();
+            if ui.checkbox(&mut configured, "子Sceneの表示設定").changed() {
+                options = configured.then(OverlayOptions::default);
+            }
+            if let Some(options) = &mut options {
+                ui.checkbox(&mut options.dim_below, "下層を暗転");
+                ui.checkbox(&mut options.close_on_outside_tap, "枠外タップで閉じる");
+                let mut bounds_enabled =
+                    options.window_bounds.is_some() || options.close_on_outside_tap;
+                ui.add_enabled_ui(!options.close_on_outside_tap, |ui| {
+                    ui.checkbox(&mut bounds_enabled, "ウィンドウ枠を設定");
+                });
+                if bounds_enabled {
+                    let bounds = options.window_bounds.get_or_insert(OverlayBounds {
+                        px: 0.,
+                        py: 0.,
+                        width: 640.,
+                        height: 400.,
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label("X / Y");
+                        ui.add(egui::DragValue::new(&mut bounds.px));
+                        ui.add(egui::DragValue::new(&mut bounds.py));
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label("幅 / 高さ");
+                        ui.add(egui::DragValue::new(&mut bounds.width).range(1.0..=f64::MAX));
+                        ui.add(egui::DragValue::new(&mut bounds.height).range(1.0..=f64::MAX));
+                    });
+                } else {
+                    options.window_bounds = None;
+                }
+            }
             egui::ScrollArea::vertical()
                 .max_height(128.0)
                 .id_salt("overlay-order")
                 .show(ui, |ui| {
                     for (index, name) in scene.overlays.iter().enumerate() {
                         ui.horizontal(|ui| {
-                            let mut shown = !self.hidden.contains(name);
-                            if ui.checkbox(&mut shown, "表示").changed() {
-                                if shown {
-                                    self.hidden.remove(name);
-                                } else {
-                                    self.hidden.insert(name.clone());
-                                }
-                            }
                             ui.label(name);
                             if ui.add_enabled(index > 0, egui::Button::new("↑")).clicked() {
                                 change = Some((index, Some(index - 1)));
@@ -101,7 +197,18 @@ impl OverlayPreview {
                 if let Some(destination) = destination {
                     names.swap(index, destination);
                 } else {
-                    self.hidden.remove(&names.remove(index));
+                    let name = &names[index];
+                    let referenced = scene.layout().ok().is_some_and(|layout| {
+                        layout.nodes.values().any(|node| {
+                            scene_logic::document::button_overlay_commands(node.data)
+                                .is_ok_and(|commands| commands.iter().any(|command| matches!(command, OverlayCommand::Open(target) if target.as_str() == name)))
+                        })
+                    });
+                    if referenced {
+                        *status = format!("{name}: 開くボタンのイベントを先に削除してください。");
+                    } else {
+                        names.remove(index);
+                    }
                 }
             }
             ui.horizontal(|ui| {
@@ -151,10 +258,15 @@ impl OverlayPreview {
                 }
             });
         });
-        if names == scene.overlays {
+        if names == scene.overlays && options == scene.overlay_options {
             return false;
         }
         value["overlays"] = serde_json::json!(names);
+        if let Some(options) = options {
+            value["overlay_options"] = serde_json::json!(options);
+        } else if let Some(fields) = value.as_object_mut() {
+            fields.remove("overlay_options");
+        }
         true
     }
 
@@ -168,16 +280,8 @@ impl OverlayPreview {
         if self.key.as_ref() == Some(&key) {
             return self.error.clone().map_or(Ok(()), Err);
         }
-        if self
-            .key
-            .as_ref()
-            .is_some_and(|previous| previous.0 != key.0 || previous.1 != key.1)
-        {
-            self.hidden.clear();
-        }
         self.key = Some(key);
         self.layers.clear();
-        self.hidden.retain(|name| scene.overlays.contains(name));
         let result = self.load(ctx, root, scene);
         self.error = result.as_ref().err().cloned();
         result
@@ -200,30 +304,38 @@ impl OverlayPreview {
         let mut ordered = ordered.into_iter();
         let mut layers = Vec::new();
         let mut textures = resources::TexturePool::new();
-        for branch in &scene.overlays {
-            let mut pending = 1;
-            while pending > 0 {
-                let parsed = ordered.next().ok_or("Incomplete overlay resolution")?;
-                let document = documents.pop_front().ok_or("Missing overlay document")?;
-                pending = pending - 1 + parsed.overlays.len();
-                let mut editor = SceneEditor {
-                    preview: true,
-                    ..Default::default()
-                };
-                editor.reload(ctx, &document, &parsed, textures.clone());
-                textures.extend(SceneEditor::texture_pool(&editor.visuals.assets));
-                let (prepared, _) = parsed
-                    .prepare_editor(scene::LIMITS)
-                    .map_err(|error| format!("{}: {error:?}", parsed.scene))?;
-                editor.reload_labels(ctx, &document, &prepared);
-                editor.preview_on = prepared.initial_on.clone();
-                layers.push(Layer {
-                    branch: branch.clone(),
-                    document,
-                    editor,
-                    initial_on: prepared.initial_on,
-                });
+        let mut parents = vec![(None, scene.overlays.len())];
+        while let Some((parent, remaining)) = parents.last_mut() {
+            if *remaining == 0 {
+                parents.pop();
+                continue;
             }
+            *remaining -= 1;
+            let parent = *parent;
+            let parsed = ordered.next().ok_or("Incomplete overlay resolution")?;
+            let document = documents.pop_front().ok_or("Missing overlay document")?;
+            parents.push((Some(layers.len()), parsed.overlays.len()));
+            let mut editor = SceneEditor {
+                preview: true,
+                ..Default::default()
+            };
+            editor.reload(ctx, &document, &parsed, textures.clone());
+            textures.extend(SceneEditor::texture_pool(&editor.visuals.assets));
+            let (prepared, _) = parsed
+                .prepare_editor(scene::LIMITS)
+                .map_err(|error| format!("{}: {error:?}", parsed.scene))?;
+            editor.reload_labels(ctx, &document, &prepared);
+            editor.preview_on = prepared.initial_on.clone();
+            layers.push(Layer {
+                branch: parsed.scene.clone(),
+                parent,
+                opened: false,
+                options: parsed.overlay_options.unwrap_or_default(),
+                outside_press: false,
+                document,
+                editor,
+                initial_on: prepared.initial_on,
+            });
         }
         self.layers = layers;
         Ok(())
@@ -238,12 +350,14 @@ impl OverlayPreview {
         paused: bool,
         interactive: bool,
     ) -> Rendered {
-        let mut claimed = false;
+        let top = self.layers.iter().rposition(|layer| layer.opened);
         let mut transition = None;
         let mut batches = Vec::new();
+        let mut commands = Vec::new();
+        let mut outside_close = None;
         // Evaluate input front to back; submit the resulting draw batches back to front.
         for (index, layer) in self.layers.iter_mut().enumerate().rev() {
-            if self.hidden.contains(&layer.branch) {
+            if !layer.opened {
                 layer.editor.pointer.cancel();
                 layer.editor.scroll.cancel_drag();
                 layer.editor.audio.stop();
@@ -265,9 +379,24 @@ impl OverlayPreview {
             if !interactive {
                 layer.editor.pointer.cancel();
             }
+            let is_top = top == Some(index);
+            let outside = if is_top && interactive {
+                outside_input(ui, response, layer)
+            } else {
+                layer.outside_press = false;
+                (false, false)
+            };
+            if outside.1 {
+                outside_close = Some(index);
+            }
+            let allowed = is_top && interactive && !outside.0;
+            if !allowed {
+                layer.editor.pointer.cancel();
+                layer.editor.scroll.cancel_drag();
+            }
             layer.editor.overlay_pass = Some(OverlayPass {
                 response: response.clone(),
-                allowed: !claimed,
+                allowed,
                 claimed: false,
                 batch: None,
             });
@@ -275,20 +404,76 @@ impl OverlayPreview {
                 .editor
                 .show_scene(&mut child, &mut layer.document, status, false, true);
             let pass = layer.editor.overlay_pass.take().expect("overlay pass");
-            claimed |= pass.claimed;
+            if is_top {
+                commands = std::mem::take(&mut layer.editor.pending_overlay_commands);
+            }
             if let Some(next) = layer.editor.pending_scene.take() {
                 transition = Some(next);
             }
-            if let Some(batch) = pass.batch {
+            if let Some(mut batch) = pass.batch {
+                batch.dim_below = layer.options.dim_below;
                 batches.push(batch);
             }
         }
+        if let Some(index) = outside_close {
+            self.close(index);
+            ui.ctx().request_repaint();
+        } else if top.is_some() && !commands.is_empty() {
+            self.apply(top, commands, ui.ctx());
+        }
         Rendered {
             batches: batches.into_iter().rev().collect(),
-            claimed,
+            claimed: top.is_some(),
             transition,
         }
     }
+}
+
+fn outside_input(ui: &egui::Ui, response: &egui::Response, layer: &mut Layer) -> (bool, bool) {
+    let size = [
+        f64::from(response.rect.width()),
+        f64::from(response.rect.height()),
+    ];
+    let Some(view) = scene_logic::geometry::Viewport::show_all(size, [0.0; 4]) else {
+        layer.outside_press = false;
+        return (true, false);
+    };
+    ui.input(|input| {
+        let point = input
+            .pointer
+            .interact_pos()
+            .filter(|point| response.rect.contains(*point));
+        let outside = point.is_some_and(|point| {
+            let local = point - response.rect.min;
+            // Logical x/y = offset from canvas center / scale, with y increasing upward.
+            let logical = [
+                (f64::from(local.x) - view.center[0]) / view.scale,
+                (view.center[1] - f64::from(local.y)) / view.scale,
+            ];
+            layer
+                .options
+                .window_bounds
+                .is_some_and(|bounds| !bounds.contains(logical))
+        });
+        if input.pointer.primary_pressed() {
+            layer.outside_press = outside && layer.options.close_on_outside_tap;
+        }
+        if response.dragged()
+            || input
+                .events
+                .iter()
+                .any(|event| matches!(event, egui::Event::PointerGone))
+        {
+            layer.outside_press = false;
+        }
+        let close = input.pointer.button_clicked(egui::PointerButton::Primary)
+            && layer.outside_press
+            && outside;
+        if input.pointer.primary_released() || !input.pointer.primary_down() {
+            layer.outside_press = false;
+        }
+        (outside || layer.outside_press, close)
+    })
 }
 
 #[cfg(test)]

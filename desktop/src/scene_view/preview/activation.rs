@@ -87,6 +87,11 @@ impl PreviewHit {
     }
 }
 
+pub(in crate::scene_view) struct ButtonActivation<'a> {
+    pub next: Option<scene_logic::transition::SceneName<'a>>,
+    pub overlays: Vec<super::overlays::OverlayAction>,
+}
+
 pub(in crate::scene_view) fn activate_button<'a>(
     prepared: &'a PreparedDocument<'a>,
     context: Context,
@@ -94,7 +99,7 @@ pub(in crate::scene_view) fn activate_button<'a>(
     visibility: &Visibility<'_>,
     condition: &str,
     preview_groups: &mut BTreeMap<String, bool>,
-) -> Result<Option<scene_logic::transition::SceneName<'a>>, String> {
+) -> Result<ButtonActivation<'a>, String> {
     let actions = prepared
         .bind_actions(std::iter::empty(), &BTreeMap::new())
         .map_err(|e| format!("{e:?}"))?;
@@ -121,13 +126,24 @@ pub(in crate::scene_view) fn activate_button<'a>(
             .map(|(name, visible)| (name.to_owned(), visible))
             .collect();
 
-        return intent
+        let next = intent
             .next_scene(scene_logic::document::ActionOutcome::NoAction, |key| {
                 Some(key == condition)
             })
-            .map_err(|e| format!("{e:?}"));
+            .map_err(|e| format!("{e:?}"))?;
+        return Ok(ButtonActivation {
+            next,
+            overlays: intent
+                .overlay_commands
+                .into_iter()
+                .map(Into::into)
+                .collect(),
+        });
     }
-    Ok(None)
+    Ok(ButtonActivation {
+        next: None,
+        overlays: Vec::new(),
+    })
 }
 impl SceneEditor {
     pub(in crate::scene_view) fn activate_background(

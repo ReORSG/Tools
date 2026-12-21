@@ -92,6 +92,7 @@ pub struct SceneEditor {
     preview_gpu_texture: crate::gpu_canvas::SceneComposite,
     overlays: overlays::OverlayPreview,
     overlay_pass: Option<overlays::OverlayPass>,
+    pending_overlay_commands: Vec<overlays::OverlayAction>,
 }
 
 impl SceneEditor {
@@ -457,6 +458,7 @@ impl SceneEditor {
         );
         let plans = frame.draw_with_resources(view, surface, &labels, &animation_parts);
         let batch = overlays::DrawBatch {
+            dim_below: false,
             plans: plans
                 .into_iter()
                 .map(|(reference, plan)| (reference.clone(), plan))
@@ -557,8 +559,13 @@ impl SceneEditor {
                                     &self.preview_condition,
                                     &mut self.preview_groups,
                                 )
-                                .map(|next| {
-                                    if let Some(name) = next {
+                                .map(|activation| {
+                                    if self.overlay_pass.is_some() {
+                                        self.pending_overlay_commands.extend(activation.overlays);
+                                    } else {
+                                        self.overlays.apply(None, activation.overlays, ui.ctx());
+                                    }
+                                    if let Some(name) = activation.next {
                                         self.queue_transition(ui, document, name);
                                     }
                                 });

@@ -1,6 +1,7 @@
 use super::*;
 
 pub(in crate::scene_view) struct DrawBatch {
+    pub dim_below: bool,
     pub plans: Vec<(AssetRef, scene_logic::drawing::DrawPlan)>,
     pub textures: BTreeMap<u32, egui::TextureId>,
     pub pixels: BTreeMap<u32, scene::Pixels>,
@@ -24,6 +25,9 @@ pub(in crate::scene_view) fn draw_batches(
         });
     if !custom_blend {
         for batch in batches {
+            if batch.dim_below {
+                painter.rect_filled(rect, 0.0, egui::Color32::from_black_alpha(153));
+            }
             crate::gpu_canvas::draw_meshes(
                 painter,
                 rect,
@@ -39,6 +43,14 @@ pub(in crate::scene_view) fn draw_batches(
     let mut plans = Vec::new();
     let mut pixels = BTreeMap::new();
     for batch in batches {
+        if batch.dim_below {
+            let id = u32::try_from(pixels.len()).map_err(|_| "Overlay texture ID overflow")?;
+            pixels.insert(id, scene::Pixels::new([1, 1], vec![255, 255, 255, 255]));
+            plans.push((
+                AssetRef::parse("background.main").expect("fixed asset reference"),
+                dim_plan(surface, id),
+            ));
+        }
         let mut ids = BTreeMap::new();
         for (reference, mut plan) in batch.plans {
             for quad in &mut plan.quads {
@@ -67,4 +79,31 @@ pub(in crate::scene_view) fn draw_batches(
         .collect::<Vec<_>>();
     let pixels = pixels.iter().map(|(id, image)| (*id, image)).collect();
     composite.draw(painter, rect, surface, &plans, &pixels, renderer)
+}
+
+fn dim_plan(surface: Surface, texture: u32) -> scene_logic::drawing::DrawPlan {
+    use scene_logic::drawing::{DrawPlan, Quad};
+    DrawPlan {
+        scissor: [
+            0.0,
+            0.0,
+            f64::from(surface.framebuffer[0]),
+            f64::from(surface.framebuffer[1]),
+        ],
+        quads: vec![Quad {
+            texture,
+            vertices: [
+                [-1., 1., 0., 0.],
+                [-1., -1., 0., 1.],
+                [1., -1., 1., 1.],
+                [-1., 1., 0., 0.],
+                [1., -1., 1., 1.],
+                [1., 1., 1., 0.],
+            ],
+            uv: scene_logic::uv::UvRect::FULL,
+            tiled: false,
+            tint: [0., 0., 0., 0.60],
+            blend: scene_logic::animation::DEFAULT_BLEND,
+        }],
+    }
 }
