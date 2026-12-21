@@ -303,17 +303,22 @@ impl SceneEditor {
                 loader.reload(&ctx, &document, &scene, textures);
                 loader.reload_labels(&ctx, &document, &prepared);
                 for (reference, (_, animation)) in &mut loader.visuals.animations {
-                    if prepared.initial_visible.contains(reference.as_str())
-                        && let Err(error) = animation.pose(
+                    if prepared.initial_visible.contains(reference.as_str()) {
+                        if let Err(error) = animation.pose(
                             document.root(),
                             &ctx,
                             0.0,
                             &mut loader.visuals.next_animation_texture,
-                        )
-                    {
-                        loader
-                            .error
-                            .push_str(&format!("{}: {error}\n", reference.as_str()));
+                        ) {
+                            loader
+                                .error
+                                .push_str(&format!("{}: {error}\n", reference.as_str()));
+                        }
+                        for warning in animation.warnings() {
+                            loader
+                                .error
+                                .push_str(&format!("{}: {warning}\n", reference.as_str()));
+                        }
                     }
                 }
                 Ok(LoadedScene {

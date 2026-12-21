@@ -1,6 +1,6 @@
 use eframe::egui;
 use scene_logic::{
-    animation::particle::GravityEmitter,
+    animation::particle::{GravityEmitter, ParticleError},
     asset::{AssetPath, ImageSource, PathUse},
     document::FrameAnimationPart,
     drawing::{ContentBounds, Rect},
@@ -167,6 +167,7 @@ pub struct Animation {
     owner: Option<String>,
     textures: BTreeMap<String, Texture>,
     emitters: BTreeMap<String, GravityEmitter>,
+    unsupported_emitters: BTreeSet<String>,
     warnings: BTreeSet<String>,
     last_pose: Option<(f64, Vec<FrameAnimationPart>, Rect)>,
 }
@@ -281,6 +282,7 @@ impl Animation {
             owner: value["armature_name"].as_str().map(str::to_owned),
             textures: BTreeMap::new(),
             emitters: BTreeMap::new(),
+            unsupported_emitters: BTreeSet::new(),
             warnings: BTreeSet::new(),
             last_pose: None,
         })
@@ -354,12 +356,24 @@ impl Animation {
                         .map_err(|e| format!("{}: particle reference {name:?}: {e:?}", self.base))?
                         .ok_or_else(|| format!("{}: particle plist missing: {name}", self.base))?;
                     let key = source.relative().to_owned();
+                    if self.unsupported_emitters.contains(&key) {
+                        continue;
+                    }
                     if !self.emitters.contains_key(&key) {
                         let bytes = read::read_at(root, &format!("assets/{key}"), read::MAX_READ)
                             .map_err(|e| e.to_string())?;
                         let plist = plist::parse(&bytes)?;
-                        let emitter =
-                            GravityEmitter::from_plist(&plist).map_err(|e| format!("{e:?}"))?;
+                        let emitter = match GravityEmitter::from_plist(&plist) {
+                            Ok(emitter) => emitter,
+                            Err(ParticleError::UnsupportedMode) => {
+                                self.warnings.insert(format!(
+                                    "{key}: UnsupportedMode (particle display skipped)"
+                                ));
+                                self.unsupported_emitters.insert(key);
+                                continue;
+                            }
+                            Err(error) => return Err(format!("{key}: {error:?}")),
+                        };
                         let texture = scene_logic::atlas::particle_texture_source(
                             &plist, source, None, self.usage,
                         )
@@ -654,6 +668,47 @@ mod tests {
             "particle display must render after its visible interval starts"
         );
         assert!(animation.emitters.contains_key("animation/spark.plist"));
+        let unsupported = fs::read_to_string(folder.join("spark.plist"))
+            .unwrap()
+            .replace(
+                "<key>emitterType</key><integer>0</integer>",
+                "<key>emitterType</key><integer>1</integer>",
+            );
+        fs::write(folder.join("radius.plist"), unsupported).unwrap();
+        let mut radius_export = export.clone();
+        radius_export["config_file_path"] = json!(["hero.plist", "radius.plist"]);
+        radius_export["armature_data"][0]["bone_data"][0]["display_data"][1] =
+            json!({"name":"radius.plist","displayType":2});
+        radius_export["armature_data"][0]["bone_data"].as_array_mut().unwrap().push(
+            json!({"name":"background","display_data":[{"name":"body.png","plist":"hero.plist"}]})
+        );
+        fs::write(folder.join("radius.ExportJson"), radius_export.to_string()).unwrap();
+        let mut radius = Animation::load(
+            &root,
+            &json!({"file":"./assets/animation/radius.ExportJson","key":"flash"}),
+        )
+        .unwrap();
+        for time in [1.0, 1.5] {
+            let (parts, _) = radius.pose(&root, &ctx, time, &mut next).unwrap();
+            assert_eq!(
+                parts.len(),
+                1,
+                "the sprite must render when a particle is unsupported"
+            );
+        }
+        assert!(
+            radius
+                .unsupported_emitters
+                .contains("animation/radius.plist")
+        );
+        assert_eq!(radius.warnings().count(), 1);
+        assert!(
+            radius
+                .warnings()
+                .next()
+                .unwrap()
+                .contains("UnsupportedMode")
+        );
         fs::write(
             folder.join("empty.plist"),
             "<plist><dict><key>frames</key><dict/></dict></plist>",

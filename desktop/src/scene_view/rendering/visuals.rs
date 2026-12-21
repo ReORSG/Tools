@@ -45,6 +45,7 @@ impl Visuals {
         let mut animation_bounds = BTreeMap::new();
         for (reference, (_, animation)) in &mut self.animations {
             if visible.contains(reference.as_str()) {
+                let warning_count = animation.warnings().count();
                 match animation.pose(
                     document.root(),
                     ui.ctx(),
@@ -52,6 +53,13 @@ impl Visuals {
                     &mut self.next_animation_texture,
                 ) {
                     Ok((parts, bounds)) => {
+                        if animation.warnings().count() > warning_count {
+                            *status = format!(
+                                "{}: {}",
+                                reference.as_str(),
+                                animation.warnings().collect::<Vec<_>>().join("; ")
+                            );
+                        }
                         animation_parts.insert(reference.clone(), parts);
                         animation_bounds.insert(reference.clone(), bounds);
                     }
