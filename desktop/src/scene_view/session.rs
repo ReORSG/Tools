@@ -161,11 +161,11 @@ impl SceneEditor {
             self.revision = self.revision.wrapping_add(1);
         }
         if preview_changed || entering_scene {
-            self.overlays.reset(ui.ctx());
+            self.overlays.reset();
         }
         if self.overlay_pass.is_none()
             && self.preview
-            && let Err(error) = self.overlays.sync(ui.ctx(), document.root(), scene)
+            && let Err(error) = self.overlays.sync(document.root(), scene)
         {
             ui.colored_label(egui::Color32::LIGHT_RED, &error);
             *status = error;
@@ -215,7 +215,7 @@ impl SceneEditor {
                 self.pointer.cancel();
                 self.preview_scroll = Default::default();
                 self.playback.restart(ui.input(|input| input.time));
-                self.overlays.reset(ui.ctx());
+                self.overlays.reset();
             }
             if ui.button("表示状態を反映").clicked()
                 && let Some(graph) = graph

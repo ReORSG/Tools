@@ -118,6 +118,11 @@ impl SceneEditor {
         self.workspace_id = None;
         self.editing.layers.clear_focus();
         self.audio.stop();
+        self.visuals = Default::default();
+        self.source.clear();
+        self.gpu = None;
+        self.gpu_texture = Default::default();
+        self.preview_gpu_texture = Default::default();
         self.destination = None;
         self.pending_scene = None;
         self.overlays = Default::default();
@@ -413,8 +418,8 @@ impl SceneEditor {
                     &response,
                     status,
                     &self.preview_condition,
-                    self.playback.paused(),
-                    self.playback.interactive(),
+                    &self.playback,
+                    &self.visuals.assets,
                 );
                 overlay_batches = rendered.batches;
                 input_allowed = !rendered.claimed;

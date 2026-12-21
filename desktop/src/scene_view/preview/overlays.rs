@@ -63,16 +63,15 @@ pub(in crate::scene_view) struct OverlayPreview {
 }
 
 impl OverlayPreview {
-    pub fn reset(&mut self, ctx: &egui::Context) {
+    pub fn reset(&mut self) {
         for layer in &mut self.layers {
             layer.opened = false;
             layer.outside_press = false;
-            layer.editor.preview_on.clone_from(&layer.initial_on);
-            layer.editor.preview_groups.clear();
-            layer.editor.scroll = Default::default();
-            layer.editor.pointer.cancel();
             layer.editor.audio.stop();
-            layer.editor.playback.restart(ctx.input(|input| input.time));
+            layer.editor = SceneEditor {
+                preview: true,
+                ..Default::default()
+            };
         }
     }
 
@@ -123,6 +122,10 @@ impl OverlayPreview {
             layer.editor.pointer.cancel();
             layer.editor.scroll.cancel_drag();
             layer.editor.audio.stop();
+            layer.editor = SceneEditor {
+                preview: true,
+                ..Default::default()
+            };
         }
     }
 
@@ -270,29 +273,19 @@ impl OverlayPreview {
         true
     }
 
-    pub fn sync(
-        &mut self,
-        ctx: &egui::Context,
-        root: &Path,
-        scene: &SceneDocument,
-    ) -> Result<(), String> {
+    pub fn sync(&mut self, root: &Path, scene: &SceneDocument) -> Result<(), String> {
         let key = (root.to_owned(), scene.scene.clone(), scene.overlays.clone());
         if self.key.as_ref() == Some(&key) {
             return self.error.clone().map_or(Ok(()), Err);
         }
         self.key = Some(key);
         self.layers.clear();
-        let result = self.load(ctx, root, scene);
+        let result = self.load(root, scene);
         self.error = result.as_ref().err().cloned();
         result
     }
 
-    fn load(
-        &mut self,
-        ctx: &egui::Context,
-        root: &Path,
-        scene: &SceneDocument,
-    ) -> Result<(), String> {
+    fn load(&mut self, root: &Path, scene: &SceneDocument) -> Result<(), String> {
         let mut documents = VecDeque::new();
         let ordered = scene_logic::document::resolve_overlays(scene, |name| {
             let document = navigation::load(root, name)?;
@@ -303,7 +296,6 @@ impl OverlayPreview {
         .map_err(|error| error.to_string())?;
         let mut ordered = ordered.into_iter();
         let mut layers = Vec::new();
-        let mut textures = resources::TexturePool::new();
         let mut parents = vec![(None, scene.overlays.len())];
         while let Some((parent, remaining)) = parents.last_mut() {
             if *remaining == 0 {
@@ -315,17 +307,13 @@ impl OverlayPreview {
             let parsed = ordered.next().ok_or("Incomplete overlay resolution")?;
             let document = documents.pop_front().ok_or("Missing overlay document")?;
             parents.push((Some(layers.len()), parsed.overlays.len()));
-            let mut editor = SceneEditor {
+            let editor = SceneEditor {
                 preview: true,
                 ..Default::default()
             };
-            editor.reload(ctx, &document, &parsed, textures.clone());
-            textures.extend(SceneEditor::texture_pool(&editor.visuals.assets));
             let (prepared, _) = parsed
                 .prepare_editor(scene::LIMITS)
                 .map_err(|error| format!("{}: {error:?}", parsed.scene))?;
-            editor.reload_labels(ctx, &document, &prepared);
-            editor.preview_on = prepared.initial_on.clone();
             layers.push(Layer {
                 branch: parsed.scene.clone(),
                 parent,
@@ -347,9 +335,12 @@ impl OverlayPreview {
         response: &egui::Response,
         status: &mut String,
         condition: &str,
-        paused: bool,
-        interactive: bool,
+        playback: &crate::scene_view::rendering::playback::Playback,
+        root_assets: &BTreeMap<AssetRef, crate::scene_view::Ready>,
     ) -> Rendered {
+        self.prepare_opened(ui.ctx(), root_assets, status);
+        let paused = playback.paused();
+        let interactive = playback.interactive();
         let top = self.layers.iter().rposition(|layer| layer.opened);
         let mut transition = None;
         let mut batches = Vec::new();
@@ -358,9 +349,6 @@ impl OverlayPreview {
         // Evaluate input front to back; submit the resulting draw batches back to front.
         for (index, layer) in self.layers.iter_mut().enumerate().rev() {
             if !layer.opened {
-                layer.editor.pointer.cancel();
-                layer.editor.scroll.cancel_drag();
-                layer.editor.audio.stop();
                 continue;
             }
             let mut child = ui.new_child(
@@ -425,6 +413,51 @@ impl OverlayPreview {
             batches: batches.into_iter().rev().collect(),
             claimed: top.is_some(),
             transition,
+        }
+    }
+
+    fn prepare_opened(
+        &mut self,
+        ctx: &egui::Context,
+        root_assets: &BTreeMap<AssetRef, crate::scene_view::Ready>,
+        status: &mut String,
+    ) {
+        if !self
+            .layers
+            .iter()
+            .any(|layer| layer.opened && layer.editor.source != layer.document.text)
+        {
+            return;
+        }
+        let mut textures = SceneEditor::texture_pool(root_assets);
+        for layer in &self.layers {
+            if layer.opened {
+                textures.extend(SceneEditor::texture_pool(&layer.editor.visuals.assets));
+            }
+        }
+        for layer in &mut self.layers {
+            if !layer.opened || layer.editor.source == layer.document.text {
+                continue;
+            }
+            let result = (|| -> Result<(), String> {
+                let parsed = tools_desktop::parse_scene(
+                    layer.document.text.as_bytes(),
+                    Some(&layer.branch),
+                )?;
+                let (prepared, _) = parsed
+                    .prepare_editor(scene::LIMITS)
+                    .map_err(|error| format!("{error:?}"))?;
+                layer
+                    .editor
+                    .reload(ctx, &layer.document, &parsed, textures.clone());
+                layer.editor.reload_labels(ctx, &layer.document, &prepared);
+                textures.extend(SceneEditor::texture_pool(&layer.editor.visuals.assets));
+                Ok(())
+            })();
+            if let Err(error) = result {
+                *status = format!("{}: {error}", layer.branch);
+                layer.opened = false;
+            }
         }
     }
 }

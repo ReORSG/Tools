@@ -102,6 +102,13 @@ fn overlay_button_and_outside_tap_open_and_close_modal_layer() {
     };
     click(&mut editor, &mut document, &mut status, center);
     assert!(editor.overlays.layers[0].opened, "{status}");
+    frame(&mut editor, &mut document, &mut status, vec![]);
+    assert_eq!(
+        editor.overlays.layers[0].editor.visuals.assets[&reference]
+            .texture
+            .id(),
+        texture
+    );
     let outside = center + egui::vec2(100., 0.);
     let drag_end = outside + egui::vec2(60., 0.);
     let button = |pos, pressed| egui::Event::PointerButton {
@@ -146,6 +153,7 @@ fn overlay_button_and_outside_tap_open_and_close_modal_layer() {
         center + egui::vec2(100., 0.),
     );
     assert!(!editor.overlays.layers[0].opened, "{status}");
+    assert!(editor.overlays.layers[0].editor.visuals.assets.is_empty());
     click(&mut editor, &mut document, &mut status, center);
     assert!(editor.overlays.layers[0].opened);
     click(&mut editor, &mut document, &mut status, center);
@@ -180,7 +188,13 @@ fn preview_order_and_input_follow_saved_overlay_order() {
     }
     let mut base = empty("base");
     base["overlays"] = json!(["hud", "picker"]);
-    let image = json!({"file":"./assets/ui/hud.png","uv":{"u0":0,"v0":0,"u1":1,"v1":1}});
+    let (_, png) = tools_platform::invoke(
+        &json!({"root":root,"operation":"image_encode","dimensions":[32,32]}),
+        [0u8, 0, 255, 255].repeat(32 * 32).as_slice(),
+    )
+    .unwrap();
+    fs::write(root.join("assets/ui/base.png"), png).unwrap();
+    let image = json!({"file":"./assets/ui/base.png","uv":{"u0":0,"v0":0,"u1":1,"v1":1}});
     base["assets"]["ui"]["toggle button"]["switch"] = json!({"px":0,"py":0,"sx":10,"sy":10,"rotate":0,"default":"off","state":{"off":image,"on":image}});
     base["asset_order"] = json!(["ui.toggle button.switch"]);
     fs::write(root.join("out/scene/base.json"), base.to_string()).unwrap();
@@ -198,7 +212,7 @@ fn preview_order_and_input_follow_saved_overlay_order() {
             ..Default::default()
         };
         let mut status = String::new();
-        let initial = ctx.run(
+        let _ = ctx.run(
             egui::RawInput {
                 screen_rect: screen,
                 ..Default::default()
@@ -209,13 +223,13 @@ fn preview_order_and_input_follow_saved_overlay_order() {
             },
         );
         assert!(status.is_empty(), "{status}");
-        let textures: Vec<_> = editor
-            .overlays
-            .layers
-            .iter()
-            .map(|layer| layer.editor.visuals.assets[&reference].texture.id())
-            .collect();
-        assert!(!initial.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Mesh(mesh) if textures.contains(&mesh.texture_id))));
+        assert!(
+            editor
+                .overlays
+                .layers
+                .iter()
+                .all(|layer| layer.editor.visuals.assets.is_empty())
+        );
         editor.overlays.apply(
             None,
             vec![
@@ -234,6 +248,12 @@ fn preview_order_and_input_follow_saved_overlay_order() {
                     .show(ctx, |ui| editor.show(ui, &mut document, &mut status));
             },
         );
+        let textures: Vec<_> = editor
+            .overlays
+            .layers
+            .iter()
+            .map(|layer| layer.editor.visuals.assets[&reference].texture.id())
+            .collect();
         let meshes: Vec<_> = output
             .shapes
             .iter()
