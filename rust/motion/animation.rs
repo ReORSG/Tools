@@ -387,24 +387,14 @@ pub fn bone_draws(input: &str) -> Result<String, String> {
                 pose_at(&bones, authored_frame).map_err(|error| format!("{error:?}"))?;
             let mut draws = evaluated
                 .into_iter()
-                .zip(&bones)
                 .zip(&layout)
-                .map(|((bone, input), &(source, _))| {
+                .map(|(bone, &(source, _))| {
                     let track = &tracks[source];
                     let particles = &particles[source];
                     if bone.matrix.0.iter().any(|value| !value.is_finite()) {
                         return Err("Non-finite bone matrix".to_owned());
                     }
-                    // Quantize interpolated 8-bit channels using the Python ties-to-even rule.
-                    let color =
-                        input
-                            .timeline
-                            .sample_at(authored_frame)
-                            .map_or([255; 4], |sample| {
-                                sample.color.map(|channel| {
-                                    channel.round_ties_even().clamp(0.0, 255.0) as u8
-                                })
-                            });
+                    let color = scene_logic::animation::particle::owner_tint_bytes(bone.tint);
                     let blend = (bone.draw.blend != INVALID_BONE_BLEND).then_some(bone.draw.blend);
                     let skin = bone
                         .display
