@@ -39,7 +39,7 @@ impl FormationEditor {
         };
         self.selected = self.selected.min(rows.as_array().unwrap().len() - 1);
         let (rect, _) = ui.allocate_exact_size(ui.available_size(), egui::Sense::hover());
-        let list_width = (rect.width() * 0.24).max(160.0).min(rect.width() * 0.40);
+        let list_width = (rect.width() * 0.33).max(340.0).min(rect.width() * 0.45);
         let left_rect = egui::Rect::from_min_size(rect.min, egui::vec2(list_width, rect.height()));
         let right_rect =
             egui::Rect::from_min_max(egui::pos2(left_rect.right() + 10.0, rect.top()), rect.max);
@@ -232,30 +232,41 @@ impl FormationEditor {
         let row = &mut rows[self.selected];
         let mut changed = false;
         ui.strong(format!("編成 {}", self.selected + 1));
-        egui::Grid::new("formation-metadata").show(ui, |ui| {
+        ui.push_id("formation-metadata", |ui| {
             for (key, label, limit) in [("name", "名前", 20), ("description", "説明", 256)] {
                 let mut text = row[key].as_str().unwrap_or_default().to_owned();
-                ui.label(label);
-                let response = if key == "name" {
-                    ui.add(
-                        egui::TextEdit::singleline(&mut text)
-                            .desired_width(260.0)
-                            .char_limit(limit),
-                    )
-                } else {
-                    ui.add(
-                        egui::TextEdit::multiline(&mut text)
-                            .desired_width(260.0)
-                            .char_limit(limit)
-                            .desired_rows(2),
-                    )
-                };
+                let response = ui
+                    .horizontal(|ui| {
+                        ui.add_sized(
+                            [44.0, ui.spacing().interact_size.y],
+                            egui::Label::new(label).wrap_mode(egui::TextWrapMode::Extend),
+                        );
+                        let width = (ui.available_width() - 80.0).max(1.0);
+                        let response = if key == "name" {
+                            ui.add(
+                                egui::TextEdit::singleline(&mut text)
+                                    .desired_width(width)
+                                    .char_limit(limit),
+                            )
+                        } else {
+                            ui.add(
+                                egui::TextEdit::multiline(&mut text)
+                                    .desired_width(width)
+                                    .char_limit(limit)
+                                    .desired_rows(2),
+                            )
+                        };
+                        ui.add(
+                            egui::Label::new(format!("{} / {limit}", text.encode_utf16().count()))
+                                .wrap_mode(egui::TextWrapMode::Extend),
+                        );
+                        response
+                    })
+                    .inner;
                 if response.changed() {
                     row[key] = serde_json::json!(text);
                     changed = true;
                 }
-                ui.label(format!("{} / {limit}", text.encode_utf16().count()));
-                ui.end_row();
             }
         });
         ui.separator();
