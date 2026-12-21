@@ -137,12 +137,24 @@ pub fn plan_reference_event(input: &str) -> Result<String, String> {
         .cloned()
         .ok_or("Invalid events")?;
     let event_type = request["type"].as_str().ok_or("Invalid event type")?;
-    let target = request["target"].as_str().ok_or("Invalid event target")?;
+    let target = || request["target"].as_str().ok_or("Invalid event target");
     let event = match event_type {
-        "hide" | "show_existing" => serde_json::json!({"type":event_type,"target":target}),
+        "hide" | "show_existing" => serde_json::json!({"type":event_type,"target":target()?}),
         "show_scroll_group" | "hide_scroll_group" | "toggle_scroll_group" => {
-            serde_json::json!({"type":event_type,"group":target})
+            serde_json::json!({"type":event_type,"group":target()?})
         }
+        "open_overlay" if kind == Kind::Button => {
+            let target = target()?;
+            if scene_logic::transition::SceneName::new(target).is_none()
+                || !request["overlays"]
+                    .as_array()
+                    .is_some_and(|names| names.iter().any(|name| name.as_str() == Some(target)))
+            {
+                return Err("Unregistered overlay Scene".into());
+            }
+            serde_json::json!({"type":"open_overlay","scene":target})
+        }
+        "close_overlay" if kind == Kind::Button => serde_json::json!({"type":"close_overlay"}),
         _ => return Err("Invalid event type".into()),
     };
     events.push(event.clone());
