@@ -857,13 +857,13 @@ mod tests {
             "particle display must render after its visible interval starts"
         );
         assert!(animation.emitters.contains_key("animation/spark.plist"));
-        let unsupported = fs::read_to_string(folder.join("spark.plist"))
+        let radius_settings = fs::read_to_string(folder.join("spark.plist"))
             .unwrap()
             .replace(
                 "<key>emitterType</key><integer>0</integer>",
-                "<key>emitterType</key><integer>1</integer>",
+                "<key>emitterType</key><integer>1</integer><key>maxRadius</key><real>20</real><key>minRadius</key><real>4</real>",
             );
-        fs::write(folder.join("radius.plist"), unsupported).unwrap();
+        fs::write(folder.join("radius.plist"), &radius_settings).unwrap();
         super::clear_asset_names();
         let mut radius_export = export.clone();
         radius_export["config_file_path"] = json!(["hero.plist", "radius.plist"]);
@@ -873,6 +873,26 @@ mod tests {
             json!({"name":"background","display_data":[{"name":"body.png","plist":"hero.plist"}]})
         );
         fs::write(folder.join("radius.ExportJson"), radius_export.to_string()).unwrap();
+        let mut radius = Animation::load(
+            &root,
+            &json!({"file":"./assets/animation/radius.ExportJson","key":"flash"}),
+        )
+        .unwrap();
+        let (parts, _) = radius.pose(&root, &ctx, 1.5, &mut next).unwrap();
+        assert!(
+            parts.len() > 1,
+            "Radius particles and the sprite must render"
+        );
+        assert!(radius.emitters.contains_key("animation/radius.plist"));
+        assert_eq!(radius.warnings().count(), 0);
+        fs::write(
+            folder.join("radius.plist"),
+            radius_settings.replace(
+                "<key>emitterType</key><integer>1</integer>",
+                "<key>emitterType</key><integer>2</integer>",
+            ),
+        )
+        .unwrap();
         let mut radius = Animation::load(
             &root,
             &json!({"file":"./assets/animation/radius.ExportJson","key":"flash"}),
