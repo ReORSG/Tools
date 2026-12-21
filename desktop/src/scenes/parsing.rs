@@ -11,6 +11,6 @@ pub fn parse_export(
     bytes: &[u8],
     limit: usize,
 ) -> Result<scene_logic::export::ExportDocument, String> {
-    let value = tools_core::json::parse(bytes, limit)?;
-    scene_logic::export::ExportDocument::from_value(value).map_err(|e| format!("{e:?}"))
+    scene_logic::export::ExportDocument::parse(bytes, limit.min(tools_core::json::MAX_JSON_BYTES))
+        .map_err(|e| format!("{e:?}"))
 }

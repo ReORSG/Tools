@@ -2806,6 +2806,7 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "xml-rs",
 ]
 
 [[package]]
@@ -3359,7 +3360,6 @@ dependencies = [
  "serde_json",
  "tools-platform",
  "tools_core",
- "xml-rs",
  "zip",
 ]
 
