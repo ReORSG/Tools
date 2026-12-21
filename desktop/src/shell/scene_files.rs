@@ -36,14 +36,16 @@ impl SceneFiles {
                 );
             }
         });
-        crate::list_ui::path_label(
-            ui,
-            if current.is_empty() {
-                "scene"
-            } else {
-                &current
-            },
-        );
+        if let Some(folder) = crate::list_ui::folder_path(ui, &format!("scene/{current}"), "scene")
+        {
+            self.folder = Some(
+                folder
+                    .strip_prefix("scene")
+                    .unwrap_or_default()
+                    .trim_start_matches('/')
+                    .into(),
+            );
+        }
         egui::ScrollArea::vertical()
             .id_salt("scene-folder-list")
             .max_height(160.0)
@@ -53,12 +55,7 @@ impl SceneFiles {
                         && folder.rsplit_once('/').map_or("", |(parent, _)| parent) == current
                     {
                         let name = folder.rsplit('/').next().unwrap_or_default();
-                        if ui
-                            .add(
-                                egui::Button::new(format!("📁 {name}"))
-                                    .wrap_mode(egui::TextWrapMode::Truncate),
-                            )
-                            .on_hover_text(&folder)
+                        if crate::list_ui::navigation_row(ui, &format!("📁 {name}"), false, &folder)
                             .clicked()
                         {
                             self.folder = Some(folder);
@@ -114,28 +111,31 @@ impl SceneFiles {
         }
         let response =
             egui::Modal::new(egui::Id::new("scene-file-relocate")).show(ui.ctx(), |ui| {
+                ui.set_width((ui.ctx().screen_rect().width() - 48.0).clamp(1.0, 720.0));
                 ui.heading("シーンの名前変更・移動");
                 ui.label("シーン名（ファイル名と共通）");
                 ui.text_edit_singleline(name);
                 ui.label("フォルダー（小文字英数字・_、空欄はルート）");
-                ui.horizontal(|ui| {
-                    ui.text_edit_singleline(folder);
-                    egui::ComboBox::from_id_salt("relocate-folder")
-                        .selected_text("既存フォルダー")
-                        .show_ui(ui, |ui| {
-                            for existing in Self::folders(files) {
-                                ui.selectable_value(
-                                    folder,
-                                    existing.clone(),
-                                    if existing.is_empty() {
-                                        "ルート"
-                                    } else {
-                                        &existing
-                                    },
-                                );
+                ui.add(egui::TextEdit::singleline(folder).desired_width(ui.available_width()));
+                egui::ComboBox::from_id_salt("relocate-folder")
+                    .width(ui.available_width().max(1.0))
+                    .truncate()
+                    .selected_text("既存フォルダー")
+                    .show_ui(ui, |ui| {
+                        for existing in Self::folders(files) {
+                            let label = if existing.is_empty() {
+                                "ルート"
+                            } else {
+                                &existing
+                            };
+                            if crate::list_ui::navigation_row(ui, label, *folder == existing, label)
+                                .clicked()
+                            {
+                                *folder = existing;
+                                ui.close_menu();
                             }
-                        });
-                });
+                        }
+                    });
                 let destination = scene_catalog::destination(folder, name);
                 if let Ok(file) = &destination {
                     crate::list_ui::path_label(ui, file);

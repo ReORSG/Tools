@@ -103,19 +103,27 @@ impl TransitionEditor {
                     }
                 });
                 if draft.mode != 0 {
-                    ui.columns(2, |columns| {
+                    let fields = |draft: &mut Draft, ui: &mut egui::Ui| {
                         if draft.mode == 1 {
-                            columns[0].label("遷移先");
-                            columns[0].add(
+                            ui.label("遷移先");
+                            ui.add(
                                 egui::TextEdit::singleline(&mut draft.scene)
                                     .hint_text("遷移先シーン名")
-                                    .desired_width(f32::INFINITY),
+                                    .desired_width(ui.available_width()),
                             );
                         } else {
-                            draft.route_fields(&mut columns[0]);
+                            draft.route_fields(ui);
                         }
-                        draft.destination_browser(&mut columns[1]);
-                    });
+                    };
+                    if ui.available_width() >= 640.0 {
+                        ui.columns(2, |columns| {
+                            fields(draft, &mut columns[0]);
+                            draft.destination_browser(&mut columns[1]);
+                        });
+                    } else {
+                        fields(draft, ui);
+                        draft.destination_browser(ui);
+                    }
                 }
                 if !draft.error.is_empty() {
                     ui.label(&draft.error);
@@ -278,14 +286,16 @@ impl Draft {
                     .to_owned();
             }
         });
-        crate::list_ui::path_label(
-            ui,
-            if self.folder.is_empty() {
-                "scene"
-            } else {
-                &self.folder
-            },
-        );
+        if let Some(folder) =
+            crate::list_ui::folder_path(ui, &format!("scene/{}", self.folder), "scene")
+        {
+            self.folder = folder
+                .strip_prefix("scene")
+                .unwrap_or_default()
+                .trim_start_matches('/')
+                .into();
+            self.search_all = false;
+        }
         let mut folders = BTreeSet::new();
         for file in self.candidates.values() {
             let mut folder = scene_catalog::folder(file);
@@ -300,19 +310,17 @@ impl Draft {
         }
         egui::ScrollArea::vertical()
             .id_salt("transition-folders")
-            .max_height(100.0)
+            .max_height(160.0)
+            .auto_shrink([false, true])
             .show(ui, |ui| {
                 for folder in folders {
-                    if ui
-                        .add(
-                            egui::Button::new(format!(
-                                "📁 {}",
-                                folder.rsplit('/').next().unwrap_or_default()
-                            ))
-                            .wrap_mode(egui::TextWrapMode::Truncate),
-                        )
-                        .on_hover_text(&folder)
-                        .clicked()
+                    if crate::list_ui::navigation_row(
+                        ui,
+                        &format!("📁 {}", folder.rsplit('/').next().unwrap_or_default()),
+                        false,
+                        &folder,
+                    )
+                    .clicked()
                     {
                         self.folder = folder;
                         self.search_all = false;

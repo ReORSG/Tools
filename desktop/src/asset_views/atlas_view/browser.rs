@@ -74,8 +74,7 @@ impl Browser {
         selected: &str,
         status: &mut String,
     ) -> Option<String> {
-        crate::list_ui::path_label(ui, &self.folder);
-        let mut folder = None;
+        let mut folder = crate::list_ui::folder_path(ui, &self.folder, "assets");
         ui.horizontal(|ui| {
             if ui
                 .add_enabled(self.folder != "assets", egui::Button::new("上へ"))
