@@ -32,6 +32,15 @@ fn visit_asset(value: &mut Value, button: bool, visit: &mut impl FnMut(&mut Valu
         if let Some(transition) = value.get_mut("transition") {
             visit_transition(transition, visit);
         }
+        if let Some(events) = value.get_mut("events").and_then(Value::as_array_mut) {
+            for event in events {
+                if event["type"] == "open_overlay"
+                    && let Some(scene) = event.get_mut("scene")
+                {
+                    visit(scene);
+                }
+            }
+        }
         return;
     }
     if let Some(events) = value.get_mut("events").and_then(Value::as_array_mut) {

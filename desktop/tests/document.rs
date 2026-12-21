@@ -117,6 +117,7 @@ fn scene_material_validation_and_save_use_the_same_resource_geometry() {
     referring["assets"]["ui"]["button"]["go"] = json!({
         "px":0,"py":0,"sx":1,"sy":1,"rotate":0,
         "state":{"idle":state,"on push":state},
+        "events":[{"type":"open_overlay","scene":"sample"}],
         "transition":{"mode":"conditional","routes":[{"condition":"ready","scene":"sample"}]}
     });
     referring["assets"]["ui"]["toggle button"]["menu"] = json!({
@@ -126,6 +127,7 @@ fn scene_material_validation_and_save_use_the_same_resource_geometry() {
             "critical":false,"prefetch":false,"data":{
                 "px":0,"py":0,"sx":1,"sy":1,"rotate":0,
                 "state":{"idle":state,"on push":state},
+                "events":[{"type":"open_overlay","scene":"sample"}],
                 "transition":{"mode":"normal","scene":"sample"}
             }}}]
     });
@@ -156,6 +158,15 @@ fn scene_material_validation_and_save_use_the_same_resource_geometry() {
     let updated: serde_json::Value =
         serde_json::from_slice(&fs::read(root.join(referring_path)).unwrap()).unwrap();
     assert_eq!(updated["overlays"], json!(["renamed"]));
+    assert_eq!(
+        updated["assets"]["ui"]["button"]["go"]["events"][0]["scene"],
+        "renamed"
+    );
+    assert_eq!(
+        updated["assets"]["ui"]["toggle button"]["menu"]["events"][0]["asset"]["data"]["events"][0]
+            ["scene"],
+        "renamed"
+    );
     assert_eq!(
         updated["assets"]["ui"]["button"]["go"]["transition"]["routes"][0]["scene"],
         "renamed"
