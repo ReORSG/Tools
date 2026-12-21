@@ -13,7 +13,7 @@ use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, Weak},
 };
 use tools_desktop::{plist, scene};
 use tools_platform::{path, read};
@@ -153,9 +153,27 @@ fn companion_image<'a>(
 
 struct Texture {
     id: u32,
+    last_used: u64,
+    shared: Arc<SharedTexture>,
+}
+
+struct SharedTexture {
     size: TextureSize,
     handle: egui::TextureHandle,
     pixels: scene::Pixels,
+}
+
+impl std::ops::Deref for Texture {
+    type Target = SharedTexture;
+    fn deref(&self) -> &Self::Target {
+        &self.shared
+    }
+}
+
+type TextureCacheKey = (usize, [u32; 2], String);
+thread_local! {
+    static TEXTURES: std::cell::RefCell<BTreeMap<TextureCacheKey, Weak<SharedTexture>>> =
+        const { std::cell::RefCell::new(BTreeMap::new()) };
 }
 
 pub struct Animation {
@@ -175,6 +193,8 @@ pub struct Animation {
     unsupported_emitters: BTreeSet<String>,
     warnings: BTreeSet<String>,
     last_pose: Option<(f64, Vec<FrameAnimationPart>, Rect)>,
+    finished: bool,
+    pose_sequence: u64,
 }
 
 impl Animation {
@@ -320,6 +340,8 @@ impl Animation {
             unsupported_emitters: BTreeSet::new(),
             warnings: BTreeSet::new(),
             last_pose: None,
+            finished: false,
+            pose_sequence: 0,
         })
     }
 
@@ -380,6 +402,10 @@ impl Animation {
         self.warnings.iter().map(String::as_str)
     }
 
+    pub fn finished(&self) -> bool {
+        self.finished
+    }
+
     pub fn pose(
         &mut self,
         root: &Path,
@@ -388,7 +414,7 @@ impl Animation {
         next: &mut u32,
     ) -> Result<(Vec<FrameAnimationPart>, Rect), String> {
         if let Some((previous, parts, bounds)) = &self.last_pose
-            && *previous == elapsed
+            && (*previous == elapsed || (self.finished && elapsed >= *previous))
         {
             return Ok((parts.clone(), *bounds));
         }
@@ -412,16 +438,18 @@ impl Animation {
             .map_err(|e| format!("{e:?}"))?;
         let mut result = Vec::new();
         let mut bounds = ContentBounds::default();
+        let mut used = BTreeSet::new();
+        let finished;
         if self.document.kind() == Kind::Armature {
             let movement = self
                 .document
                 .armature_movement(self.owner.as_deref(), &self.key)
                 .map_err(|e| format!("{e:?}"))?;
-            for draw in movement
+            let pose = movement
                 .render_pose(elapsed)
-                .map_err(|e| format!("{e:?}"))?
-                .draw
-            {
+                .map_err(|e| format!("{e:?}"))?;
+            finished = pose.finished;
+            for draw in pose.draw {
                 if draw.display.kind == 2 {
                     let name = draw
                         .display
@@ -471,6 +499,7 @@ impl Animation {
                         self.emitters.insert(key.clone(), emitter);
                     }
                     let texture = &self.textures[&key];
+                    used.insert(texture.id);
                     let tint = scene_logic::animation::particle::owner_tint_bytes(draw.tint);
                     for particle in draw
                         .particles(&self.emitters[&key], texture.pixels.size)
@@ -530,6 +559,7 @@ impl Animation {
                     &mut self.textures,
                     next,
                 )?;
+                used.insert(texture.id);
                 if self.usage == PathUse::Authoring
                     && binding.validate_extent(texture.size).is_err()
                 {
@@ -574,6 +604,7 @@ impl Animation {
                         &mut self.textures,
                         next,
                     )?;
+                    used.insert(texture.id);
                     bindings.insert(index, (texture.id, texture.size));
                 } else if let Some(label) = &node.label {
                     let key = format!("widget-label:{index}");
@@ -585,6 +616,7 @@ impl Animation {
                             .insert(key.clone(), upload(ctx, &key, pixels, next)?);
                     }
                     let texture = &self.textures[&key];
+                    used.insert(texture.id);
                     bindings.insert(index, (texture.id, texture.size));
                 }
             }
@@ -593,6 +625,7 @@ impl Animation {
                     Ok(bindings.get(&index).map(|(_, size)| size.extent()))
                 })
                 .map_err(|e| format!("{e:?}"))?;
+            finished = pose.finished;
             for draw in pose.draw {
                 if let Some((id, size)) = bindings.get(&draw.node)
                     && let Some(geometry) =
@@ -616,7 +649,39 @@ impl Animation {
             .map_err(|e| format!("{e:?}"))?
             .unwrap_or_else(|| scene::centered([1.0, 1.0]));
         self.last_pose = Some((elapsed, result.clone(), bounds));
+        self.finished = finished;
+        self.retain_render_cache(&used, 64 * 1024 * 1024, 2048);
         Ok((result, bounds))
+    }
+
+    fn retain_render_cache(&mut self, used: &BTreeSet<u32>, byte_limit: usize, entry_limit: usize) {
+        self.pose_sequence = self.pose_sequence.wrapping_add(1);
+        let mut bytes = 0usize;
+        for texture in self.textures.values_mut() {
+            bytes = bytes.saturating_add(texture.pixels.rgba.len());
+            if used.contains(&texture.id) {
+                texture.last_used = self.pose_sequence;
+            }
+        }
+        if bytes <= byte_limit && self.textures.len() <= entry_limit {
+            return;
+        }
+        let mut eviction: Vec<_> = self
+            .textures
+            .iter()
+            .filter(|(_, texture)| !used.contains(&texture.id))
+            .map(|(key, texture)| (texture.last_used, key.clone()))
+            .collect();
+        eviction.sort_unstable();
+        for (_, key) in eviction {
+            if bytes <= byte_limit && self.textures.len() <= entry_limit {
+                break;
+            }
+            if let Some(texture) = self.textures.remove(&key) {
+                bytes = bytes.saturating_sub(texture.pixels.rgba.len());
+                self.emitters.remove(&key);
+            }
+        }
     }
 }
 
@@ -628,18 +693,32 @@ fn upload(
 ) -> Result<Texture, String> {
     let size =
         TextureSize::new(pixels.size[0], pixels.size[1]).ok_or("Invalid animation texture")?;
-    let handle = ctx.load_texture(
-        key,
-        egui::ColorImage::from_rgba_unmultiplied(pixels.size.map(|n| n as usize), &pixels.rgba),
-        egui::TextureOptions::LINEAR,
-    );
     let id = *next;
     *next = next.checked_add(1).ok_or("Texture ID overflow")?;
+    let manager = Arc::as_ptr(&ctx.tex_manager()) as usize;
+    let cache_key = (manager, pixels.size, pixels.digest().to_owned());
+    let shared = TEXTURES.with_borrow_mut(|cache| {
+        cache.retain(|_, texture| texture.strong_count() != 0);
+        if let Some(texture) = cache.get(&cache_key).and_then(Weak::upgrade) {
+            return texture;
+        }
+        let handle = ctx.load_texture(
+            key,
+            egui::ColorImage::from_rgba_unmultiplied(pixels.size.map(|n| n as usize), &pixels.rgba),
+            egui::TextureOptions::LINEAR,
+        );
+        let texture = Arc::new(SharedTexture {
+            size,
+            handle,
+            pixels,
+        });
+        cache.insert(cache_key, Arc::downgrade(&texture));
+        texture
+    });
     Ok(Texture {
         id,
-        size,
-        handle,
-        pixels,
+        last_used: 0,
+        shared,
     })
 }
 fn resolve_texture<'a>(
@@ -696,6 +775,34 @@ mod tests {
     use std::fs;
 
     #[test]
+    fn identical_animation_textures_share_pixels_and_gpu_handles() {
+        let ctx = egui::Context::default();
+        let mut next = 0;
+        let first = upload(
+            &ctx,
+            "first",
+            scene::Pixels::new([1, 1], vec![10, 20, 30, 255]),
+            &mut next,
+        )
+        .unwrap();
+        let second = upload(
+            &ctx,
+            "second",
+            scene::Pixels::new([1, 1], vec![10, 20, 30, 255]),
+            &mut next,
+        )
+        .unwrap();
+        assert_ne!(first.id, second.id);
+        assert_eq!(first.handle.id(), second.handle.id());
+        assert!(Arc::ptr_eq(&first.pixels.rgba, &second.pixels.rgba));
+        let weak = Arc::downgrade(&first.shared);
+        drop(first);
+        assert!(weak.upgrade().is_some());
+        drop(second);
+        assert!(weak.upgrade().is_none());
+    }
+
+    #[test]
     fn widget_labels_render_and_reuse_raster_texture() {
         let root = std::env::temp_dir().join(format!("tools-widget-label-{}", std::process::id()));
         let folder = root.join("assets/animation");
@@ -731,6 +838,33 @@ mod tests {
             assert_eq!(later.len(), 1);
             assert_eq!(animation.gpu_pixels().next().unwrap().0, texture);
             assert_eq!(animation.gpu_pixels().count(), 1);
+            let (finished, _) = animation.pose(&root, ctx, 2., &mut next).unwrap();
+            assert!(animation.finished());
+            assert_eq!(finished.len(), 1);
+            assert_eq!(
+                animation
+                    .pose(&root, ctx, 1000., &mut next)
+                    .unwrap()
+                    .0
+                    .len(),
+                1
+            );
+            assert_eq!(animation.last_pose.as_ref().unwrap().0, 2.0);
+            for key in ["unused-a", "unused-b"] {
+                animation.textures.insert(
+                    key.into(),
+                    upload(
+                        ctx,
+                        key,
+                        scene::Pixels::new([1, 1], vec![255; 4]),
+                        &mut next,
+                    )
+                    .unwrap(),
+                );
+            }
+            animation.retain_render_cache(&BTreeSet::from([texture]), 1, 1);
+            assert_eq!(animation.textures.len(), 1);
+            assert_eq!(animation.gpu_pixels().next().unwrap().0, texture);
         });
         fs::remove_dir_all(root).unwrap();
     }

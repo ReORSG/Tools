@@ -78,12 +78,14 @@ impl Visuals {
         for reference in animation_parts.keys() {
             self.assets.remove(reference);
         }
-        if self
-            .animations
-            .keys()
-            .any(|reference| visible.contains(reference.as_str()) && playback.running(reference))
-        {
-            ui.ctx().request_repaint();
+        if self.animations.keys().any(|reference| {
+            visible.contains(reference.as_str())
+                && playback.running(reference)
+                && !self.animations[reference].1.finished()
+                && animation_parts.contains_key(reference)
+        }) {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(16));
         }
 
         AnimationFrame {

@@ -109,6 +109,7 @@ impl MotionPreview {
             self.time = seconds;
             self.playing = false;
         } else {
+            let was_playing = self.playing;
             ui.horizontal(|ui| {
                 ui.checkbox(&mut self.playing, "再生");
                 ui.add(
@@ -140,8 +141,15 @@ impl MotionPreview {
                 }
             }
             if self.playing {
+                if !was_playing
+                    && self
+                        .animation
+                        .as_ref()
+                        .is_some_and(|animation| animation.finished())
+                {
+                    self.time = 0.0;
+                }
                 self.time += f64::from(ui.input(|input| input.stable_dt));
-                ui.ctx().request_repaint();
             }
         }
         let animation = self.animation.as_mut().ok_or("Animation not loaded")?;
@@ -149,6 +157,9 @@ impl MotionPreview {
         let (parts, bounds) = animation
             .pose(root, ui.ctx(), self.time, &mut self.texture_id)
             .inspect_err(|_| self.playing = false)?;
+        if seconds.is_none() && animation.finished() {
+            self.playing = false;
+        }
         for warning in animation.warnings() {
             ui.colored_label(egui::Color32::YELLOW, warning);
         }
@@ -188,7 +199,14 @@ impl MotionPreview {
         );
         if seconds.is_none() && response.clicked() {
             self.playing = !self.playing;
+            if self.playing && animation.finished() {
+                self.time = 0.0;
+            }
             ui.ctx().request_repaint();
+        }
+        if self.playing {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(16));
         }
         let dimensions = [f64::from(size.x), f64::from(size.y)];
         let view = if parts.is_empty() {
@@ -237,16 +255,37 @@ impl MotionPreview {
                 .any(|quad| quad.blend != scene_logic::animation::DEFAULT_BLEND)
         });
         self.pixels = if custom_blend {
-            let pixels = animation.gpu_pixels().collect();
-            Some(crate::asset_views::gpu_canvas::render_gpu(
-                &painter,
-                response.rect,
-                surface,
-                &plans,
-                &pixels,
-                &mut self.renderer,
-                &mut self.texture,
-            )?)
+            if self
+                .displayed
+                .as_ref()
+                .is_some_and(|(previous_surface, previous_plans)| {
+                    *previous_surface == surface
+                        && previous_plans
+                            .iter()
+                            .map(|(reference, plan)| (reference, plan))
+                            .eq(plans.iter().map(|(reference, plan)| (*reference, plan)))
+                })
+                && let (Some(texture), Some(pixels)) = (&self.texture, &self.pixels)
+            {
+                painter.image(
+                    texture.id(),
+                    response.rect,
+                    egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
+                    egui::Color32::WHITE,
+                );
+                Some(pixels.clone())
+            } else {
+                let pixels = animation.gpu_pixels().collect();
+                Some(crate::asset_views::gpu_canvas::render_gpu(
+                    &painter,
+                    response.rect,
+                    surface,
+                    &plans,
+                    &pixels,
+                    &mut self.renderer,
+                    &mut self.texture,
+                )?)
+            }
         } else {
             crate::asset_views::gpu_canvas::draw_meshes(
                 &painter,
