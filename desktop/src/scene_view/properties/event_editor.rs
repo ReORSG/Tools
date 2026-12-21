@@ -23,6 +23,8 @@ const BUTTON_EVENTS: &[(&str, &str)] = &[
     ("show_scroll_group", "グループ表示"),
     ("hide_scroll_group", "グループ非表示"),
     ("toggle_scroll_group", "グループ表示切替"),
+    ("open_overlay", "オーバーレイを開く"),
+    ("close_overlay", "オーバーレイを閉じる"),
 ];
 const TOGGLE_EVENTS: &[(&str, &str)] = &[
     ("hide", "アセット非表示"),
@@ -83,10 +85,6 @@ impl EventEditor {
             self.picker.close();
             return None;
         }
-        let groups = value["scroll_groups"]
-            .as_object()
-            .map(|groups| groups.keys().cloned().collect::<Vec<_>>())
-            .unwrap_or_default();
         let roots = layout
             .nodes
             .iter()
@@ -115,7 +113,7 @@ impl EventEditor {
                     }
                 });
             draft.list(ui);
-            draft.add(ui, root, &roots, &groups, &layout.layers, &mut self.picker);
+            draft.add(ui, root, &roots, scene, &layout.layers, &mut self.picker);
             if !draft.error.is_empty() {
                 ui.label(&draft.error);
             }
@@ -168,6 +166,7 @@ impl Draft {
                             event["target"]
                                 .as_str()
                                 .or_else(|| event["group"].as_str())
+                                .or_else(|| event["scene"].as_str())
                                 .or_else(|| event["asset"]["name"].as_str())
                                 .unwrap_or_default()
                         ));
@@ -198,7 +197,7 @@ impl Draft {
         ui: &mut egui::Ui,
         root: &std::path::Path,
         roots: &[String],
-        groups: &[String],
+        scene: &SceneDocument,
         layers: &[AssetRef],
         picker: &mut material_picker::MaterialPicker,
     ) {
@@ -264,9 +263,21 @@ impl Draft {
                 }
                 self.events.push(json!({"type":"show","asset":{"group":"image","name":name,"layer":layers.len(),"data":data,"critical":false,"prefetch":false}}));
             }
+        } else if self.event_type == "close_overlay" {
+            if ui.button("イベント追加").clicked() {
+                self.events.push(json!({"type":"close_overlay"}));
+            }
         } else {
             let group_event = self.event_type.ends_with("scroll_group");
-            let candidates = if group_event { groups } else { roots };
+            let overlay_event = self.event_type == "open_overlay";
+            let groups = scene.scroll_groups.keys().cloned().collect::<Vec<_>>();
+            let candidates = if group_event {
+                &groups
+            } else if overlay_event {
+                &scene.overlays
+            } else {
+                roots
+            };
             egui::ComboBox::from_id_salt("event-target")
                 .selected_text(if self.target.is_empty() {
                     "対象を選択"
@@ -290,6 +301,8 @@ impl Draft {
             {
                 let event = if group_event {
                     json!({"type":self.event_type,"group":self.target})
+                } else if overlay_event {
+                    json!({"type":"open_overlay","scene":self.target})
                 } else {
                     json!({"type":self.event_type,"target":self.target})
                 };
