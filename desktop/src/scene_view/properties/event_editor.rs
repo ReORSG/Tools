@@ -234,7 +234,7 @@ impl Draft {
                 self.source = Some(choice);
             }
             if let Some(choice) = &self.source {
-                ui.label(&choice.path);
+                crate::list_ui::path_label(ui, &choice.path);
             }
             if ui
                 .add_enabled(self.source.is_some(), egui::Button::new("イベント追加"))
@@ -281,6 +281,8 @@ impl Draft {
                 roots
             };
             egui::ComboBox::from_id_salt("event-target")
+                .width(ui.available_width().max(1.0))
+                .truncate()
                 .selected_text(if self.target.is_empty() {
                     "対象を選択"
                 } else {
@@ -291,7 +293,17 @@ impl Draft {
                         .iter()
                         .filter(|target| target.as_str() != self.owner.as_str())
                     {
-                        ui.selectable_value(&mut self.target, target.clone(), target);
+                        if crate::list_ui::navigation_row(
+                            ui,
+                            target,
+                            self.target == *target,
+                            target,
+                        )
+                        .clicked()
+                        {
+                            self.target = target.clone();
+                            ui.close_menu();
+                        }
                     }
                 });
             if ui

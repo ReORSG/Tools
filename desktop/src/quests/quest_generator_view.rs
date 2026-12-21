@@ -109,7 +109,7 @@ impl Generator {
                             .show(ui, |ui| {
                                 for path in paths {
                                     if let Some(path) = path.as_str() {
-                                        ui.label(path);
+                                        crate::list_ui::path_label(ui, path);
                                     }
                                 }
                             });

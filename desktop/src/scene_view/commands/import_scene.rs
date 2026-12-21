@@ -40,10 +40,12 @@ impl ImportScene {
         let mut result = None;
         egui::Window::new("別シーンからアセットをコピー")
             .open(&mut open)
-            .default_width(450.0)
+            .default_width(720.0)
             .show(ctx, |ui| {
                 let previous = self.file.clone();
                 egui::ComboBox::from_id_salt("copy-source-scene")
+                    .width(ui.available_width().max(1.0))
+                    .truncate()
                     .selected_text(if self.file.is_empty() {
                         "シーンを選択"
                     } else {
@@ -51,7 +53,12 @@ impl ImportScene {
                     })
                     .show_ui(ui, |ui| {
                         for file in &self.files {
-                            ui.selectable_value(&mut self.file, file.clone(), file);
+                            if crate::list_ui::navigation_row(ui, file, self.file == *file, file)
+                                .clicked()
+                            {
+                                self.file = file.clone();
+                                ui.close_menu();
+                            }
                         }
                     });
                 if previous != self.file {
