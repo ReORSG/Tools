@@ -222,6 +222,7 @@ impl MaterialPicker {
 
     fn source_browser_folders(&mut self, ui: &mut egui::Ui, root: &Path) {
         let mut folder = None;
+        crate::list_ui::path_label(ui, &self.folder);
         ui.horizontal_wrapped(|ui| {
             if ui
                 .add_enabled(self.folder != "assets", egui::Button::new("上へ"))
@@ -230,7 +231,6 @@ impl MaterialPicker {
             {
                 folder = Some(parent.to_owned());
             }
-            ui.label(&self.folder);
             ui.menu_button("フォルダー", |ui| {
                 egui::ScrollArea::vertical()
                     .max_height(180.0)
@@ -339,7 +339,7 @@ impl MaterialPicker {
                         ui.horizontal_top(|ui| {
                             ui.vertical(|ui| {
                                 ui.set_width((width - 32.0) * 0.48);
-                                ui.add(egui::Label::new(&self.folder).wrap());
+                                crate::list_ui::path_label(ui, &self.folder);
                                 ui.horizontal_wrapped(|ui| {
                                     if let Some((parent, _)) = self.folder.rsplit_once('/')
                                         && ui.button("上のフォルダー").clicked()

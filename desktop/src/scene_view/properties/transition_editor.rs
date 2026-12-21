@@ -277,12 +277,15 @@ impl Draft {
                     .map_or("", |(parent, _)| parent)
                     .to_owned();
             }
-            ui.label(if self.folder.is_empty() {
+        });
+        crate::list_ui::path_label(
+            ui,
+            if self.folder.is_empty() {
                 "scene"
             } else {
                 &self.folder
-            });
-        });
+            },
+        );
         let mut folders = BTreeSet::new();
         for file in self.candidates.values() {
             let mut folder = scene_catalog::folder(file);
@@ -301,10 +304,14 @@ impl Draft {
             .show(ui, |ui| {
                 for folder in folders {
                     if ui
-                        .button(format!(
-                            "📁 {}",
-                            folder.rsplit('/').next().unwrap_or_default()
-                        ))
+                        .add(
+                            egui::Button::new(format!(
+                                "📁 {}",
+                                folder.rsplit('/').next().unwrap_or_default()
+                            ))
+                            .wrap_mode(egui::TextWrapMode::Truncate),
+                        )
+                        .on_hover_text(&folder)
                         .clicked()
                     {
                         self.folder = folder;

@@ -7,6 +7,11 @@ pub fn matches_search(text: &str, query: &str) -> bool {
     SearchQuery::new(query).matches(text)
 }
 
+pub fn path_label(ui: &mut egui::Ui, path: &str) {
+    ui.add(egui::Label::new(path).wrap_mode(egui::TextWrapMode::Truncate))
+        .on_hover_text(path);
+}
+
 pub struct Search {
     pub response: egui::Response,
     pub changed: bool,

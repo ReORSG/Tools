@@ -74,7 +74,7 @@ impl Browser {
         selected: &str,
         status: &mut String,
     ) -> Option<String> {
-        ui.label(&self.folder);
+        crate::list_ui::path_label(ui, &self.folder);
         let mut folder = None;
         ui.horizontal(|ui| {
             if ui

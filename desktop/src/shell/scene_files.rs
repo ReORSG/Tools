@@ -35,12 +35,15 @@ impl SceneFiles {
                         .into(),
                 );
             }
-            ui.label(if current.is_empty() {
+        });
+        crate::list_ui::path_label(
+            ui,
+            if current.is_empty() {
                 "scene"
             } else {
                 &current
-            });
-        });
+            },
+        );
         egui::ScrollArea::vertical()
             .id_salt("scene-folder-list")
             .max_height(160.0)
@@ -50,7 +53,14 @@ impl SceneFiles {
                         && folder.rsplit_once('/').map_or("", |(parent, _)| parent) == current
                     {
                         let name = folder.rsplit('/').next().unwrap_or_default();
-                        if ui.button(format!("📁 {name}")).clicked() {
+                        if ui
+                            .add(
+                                egui::Button::new(format!("📁 {name}"))
+                                    .wrap_mode(egui::TextWrapMode::Truncate),
+                            )
+                            .on_hover_text(&folder)
+                            .clicked()
+                        {
                             self.folder = Some(folder);
                         }
                     }
@@ -128,7 +138,7 @@ impl SceneFiles {
                 });
                 let destination = scene_catalog::destination(folder, name);
                 if let Ok(file) = &destination {
-                    ui.label(file);
+                    crate::list_ui::path_label(ui, file);
                 }
                 if document.dirty() {
                     ui.label("未保存の編集内容も保存します。");
