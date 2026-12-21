@@ -52,7 +52,9 @@ impl EventEditor {
         let layout = scene.layout().ok()?;
         let node = layout.nodes.get(reference)?;
         let kind = reference.parts().0;
-        if node.owner.is_some() || !matches!(kind, Kind::Button | Kind::Toggle) {
+        if !matches!(kind, Kind::Button | Kind::Toggle)
+            || (kind == Kind::Toggle && node.owner.is_some())
+        {
             return None;
         }
         ui.separator();
