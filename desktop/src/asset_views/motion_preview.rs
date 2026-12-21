@@ -157,8 +157,9 @@ impl MotionPreview {
         let (parts, bounds) = animation
             .pose(root, ui.ctx(), self.time, &mut self.texture_id)
             .inspect_err(|_| self.playing = false)?;
-        if seconds.is_none() && animation.finished() {
+        if seconds.is_none() && self.playing && animation.finished() {
             self.playing = false;
+            ui.ctx().request_repaint();
         }
         for warning in animation.warnings() {
             ui.colored_label(egui::Color32::YELLOW, warning);
