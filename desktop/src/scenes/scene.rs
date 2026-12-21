@@ -85,21 +85,21 @@ pub fn encode_scene(root: &Path, text: &str) -> Result<String, String> {
 const IMAGE_CACHE_BYTES: usize = 128 * 1024 * 1024;
 type Revision = (u64, SystemTime);
 
-struct CacheEntry<T> {
-    path: PathBuf,
-    revision: Revision,
+struct CacheEntry<T, K, R> {
+    key: K,
+    revision: R,
     value: T,
     bytes: u64,
 }
 
-struct ResourceCache<T> {
-    entries: VecDeque<CacheEntry<T>>,
+struct ResourceCache<T, K = PathBuf, R = Revision> {
+    entries: VecDeque<CacheEntry<T, K, R>>,
     bytes: u64,
     byte_limit: u64,
     entry_limit: usize,
 }
 
-impl<T: Clone> ResourceCache<T> {
+impl<T: Clone, K: PartialEq, R: PartialEq> ResourceCache<T, K, R> {
     const fn new(byte_limit: u64, entry_limit: usize) -> Self {
         Self {
             entries: VecDeque::new(),
@@ -114,8 +114,8 @@ impl<T: Clone> ResourceCache<T> {
         self.bytes = 0;
     }
 
-    fn get(&mut self, path: &Path, revision: Revision) -> Option<T> {
-        let index = self.entries.iter().position(|entry| entry.path == path)?;
+    fn get(&mut self, key: &K, revision: R) -> Option<T> {
+        let index = self.entries.iter().position(|entry| &entry.key == key)?;
         let entry = self.entries.remove(index)?;
         if entry.revision != revision {
             self.bytes -= entry.bytes;
@@ -126,7 +126,7 @@ impl<T: Clone> ResourceCache<T> {
         Some(value)
     }
 
-    fn insert(&mut self, path: PathBuf, revision: Revision, value: T, bytes: u64) {
+    fn insert(&mut self, key: K, revision: R, value: T, bytes: u64) {
         if bytes >= self.byte_limit {
             return;
         }
@@ -138,7 +138,7 @@ impl<T: Clone> ResourceCache<T> {
             self.bytes -= evicted.bytes;
         }
         self.entries.push_back(CacheEntry {
-            path,
+            key,
             revision,
             value,
             bytes,
@@ -148,10 +148,22 @@ impl<T: Clone> ResourceCache<T> {
 }
 
 static IMAGE_CACHE: Mutex<ResourceCache<Pixels>> =
-    Mutex::new(ResourceCache::new(IMAGE_CACHE_BYTES as u64, usize::MAX));
+    Mutex::new(ResourceCache::new(IMAGE_CACHE_BYTES as u64, 4096));
+
+#[derive(PartialEq, Eq)]
+struct RestoredKey {
+    digest: String,
+    page_size: [u32; 2],
+    output: [u32; 2],
+    copy: scene_logic::atlas::SpriteCopy,
+}
+
+static RESTORED_CACHE: Mutex<ResourceCache<Pixels, RestoredKey, ()>> =
+    Mutex::new(ResourceCache::new(64 * 1024 * 1024, 2048));
 
 pub fn clear_image_cache() {
     IMAGE_CACHE.lock().unwrap().clear();
+    RESTORED_CACHE.lock().unwrap().clear();
     ATLAS_CACHE.with_borrow_mut(ResourceCache::clear);
 }
 
@@ -415,9 +427,21 @@ fn atlas_with_context(
         .restore(texture_size, UvRect::FULL)
         .map_err(|e| format!("{e:?}"))?;
     let copy = plan.copy.ok_or("Empty atlas sprite")?;
+    let key = RestoredKey {
+        digest: image.digest().to_owned(),
+        page_size: image.size,
+        output: plan.output,
+        copy,
+    };
+    let mut cache = RESTORED_CACHE.lock().unwrap();
+    if let Some(pixels) = cache.get(&key, ()) {
+        return Ok(pixels);
+    }
     let cropped = crop_pixels(&image, copy.packed.origin(), copy.packed.size());
     let (_, rgba) = invoke(&json!({"root":root,"operation":"atlas","dimensions":plan.output,"source":copy.packed.size(),"origin":copy.origin,"turns":copy.rotation.upright_quarter_turns()}),cropped.as_slice()).map_err(|e| e.to_string())?;
-    Ok(Pixels::new(plan.output, rgba))
+    let pixels = Pixels::new(plan.output, rgba);
+    cache.insert(key, (), pixels.clone(), pixels.rgba.len() as u64);
+    Ok(pixels)
 }
 
 pub fn image(root: &Path, source: ImageSource<'_>) -> Result<(Pixels, UvRect), String> {

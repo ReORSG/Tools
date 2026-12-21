@@ -358,6 +358,11 @@ mod tests {
         std::fs::write(root.join("assets/page.png"), png).unwrap();
         std::fs::write(root.join("assets/atlas.plist"), r#"<plist><dict><key>metadata</key><dict><key>realTextureFileName</key><string>C:/export/atlas.png</string><key>textureFileName</key><string>atlas.pvr.ccz</string></dict><key>frames</key><dict><key>page.png</key><dict><key>body.png</key><dict><key>frame</key><string>{{0,0},{4,4}}</string></dict></dict></dict></dict></plist>"#).unwrap();
         let mut viewer = AtlasView::default();
+        let atlas = AssetPath::new("./assets/atlas.plist", PathUse::Authoring).unwrap();
+        let first = scene::atlas_with_image(&root, atlas, "page.png/body.png", None, None).unwrap();
+        let second =
+            scene::atlas_with_image(&root, atlas, "page.png/body.png", None, None).unwrap();
+        assert!(std::sync::Arc::ptr_eq(&first.rgba, &second.rgba));
         viewer.open(&root, "assets/atlas.plist").unwrap();
         let mut status = String::new();
         let ctx = egui::Context::default();
