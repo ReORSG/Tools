@@ -560,7 +560,7 @@ impl Animation {
                 .action(&self.document, &self.key)
                 .map_err(|e| format!("{e:?}"))?;
             let mut bindings = BTreeMap::new();
-            for node in &model.nodes {
+            for (index, node) in model.nodes.iter().enumerate() {
                 if let Some(name) = node.image {
                     let binding = resolver
                         .resolve(name, None, &catalog, &sprites, self.usage)
@@ -574,17 +574,27 @@ impl Animation {
                         &mut self.textures,
                         next,
                     )?;
-                    bindings.insert(name, (texture.id, texture.size));
+                    bindings.insert(index, (texture.id, texture.size));
+                } else if let Some(label) = &node.label {
+                    let key = format!("widget-label:{index}");
+                    if !self.textures.contains_key(&key) {
+                        let font = crate::widgets::fonts::preview_font()
+                            .ok_or("No preview font available")?;
+                        let pixels = scene::raster_widget_label(root, label, font)?;
+                        self.textures
+                            .insert(key.clone(), upload(ctx, &key, pixels, next)?);
+                    }
+                    let texture = &self.textures[&key];
+                    bindings.insert(index, (texture.id, texture.size));
                 }
             }
             let pose = model
-                .pose(&action, elapsed, |name| {
-                    Ok(bindings.get(name).map(|(_, size)| size.extent()))
+                .pose_with_labels(&action, elapsed, |index, _| {
+                    Ok(bindings.get(&index).map(|(_, size)| size.extent()))
                 })
                 .map_err(|e| format!("{e:?}"))?;
             for draw in pose.draw {
-                if let Some(name) = model.nodes[draw.node].image
-                    && let Some((id, size)) = bindings.get(name)
+                if let Some((id, size)) = bindings.get(&draw.node)
                     && let Some(geometry) =
                         draw.geometry(*size, *id).map_err(|e| format!("{e:?}"))?
                 {
@@ -684,6 +694,46 @@ mod tests {
     use super::*;
     use serde_json::json;
     use std::fs;
+
+    #[test]
+    fn widget_labels_render_and_reuse_raster_texture() {
+        let root = std::env::temp_dir().join(format!("tools-widget-label-{}", std::process::id()));
+        let folder = root.join("assets/animation");
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("label.ExportJson"), json!({
+            "widgetTree":{"classname":"Panel","options":{"width":100,"height":80},
+                "children":[{"classname":"Label","options":{"name":"caption","width":60,
+                    "height":20,"text":"Loading","fontSize":16}}]},
+            "animation":{"actionlist":[{"name":"action","actionnodelist":[
+                {"name":"caption","actionframelist":[{"frameid":0},{"frameid":60,"positionx":10}]}
+            ]}]}
+        }).to_string()).unwrap();
+        let mut animation = Animation::load(
+            &root,
+            &json!({"file":"./assets/animation/label.ExportJson","key":"action"}),
+        )
+        .unwrap();
+        let ctx = egui::Context::default();
+        let mut next = 0;
+        let _ = ctx.run(egui::RawInput::default(), |ctx| {
+            let (first, _) = animation.pose(&root, ctx, 0., &mut next).unwrap();
+            assert_eq!(first.len(), 1);
+            let (texture, pixels) = animation.gpu_pixels().next().unwrap();
+            assert!(
+                pixels
+                    .rgba
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .any(|pixel| pixel[3] != 0)
+            );
+            let (later, _) = animation.pose(&root, ctx, 0.5, &mut next).unwrap();
+            assert_eq!(later.len(), 1);
+            assert_eq!(animation.gpu_pixels().next().unwrap().0, texture);
+            assert_eq!(animation.gpu_pixels().count(), 1);
+        });
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn dynamic_chain_slots_skip_placeholder_pixels_and_render_independent_content() {

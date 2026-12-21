@@ -1,5 +1,4 @@
 use eframe::egui;
-use std::path::PathBuf;
 
 pub(super) fn configure_style(ctx: &egui::Context) {
     let mut style = (*ctx.style()).clone();
@@ -22,21 +21,5 @@ pub(super) fn configure_style(ctx: &egui::Context) {
 }
 
 pub(super) fn configure_fonts(ctx: &egui::Context) {
-    #[cfg(windows)]
-    if let Some(windows) = std::env::var_os("WINDIR") {
-        let path = PathBuf::from(windows).join("Fonts").join("meiryo.ttc");
-        if let Ok(bytes) = std::fs::read(path) {
-            let mut fonts = egui::FontDefinitions::default();
-            let name = "system-japanese".to_owned();
-            fonts
-                .font_data
-                .insert(name.clone(), egui::FontData::from_owned(bytes).into());
-            for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
-                fonts.families.entry(family).or_default().push(name.clone());
-            }
-            ctx.set_fonts(fonts);
-        }
-    }
-    #[cfg(not(windows))]
-    let _ = ctx;
+    ctx.set_fonts(crate::widgets::fonts::definitions().clone());
 }

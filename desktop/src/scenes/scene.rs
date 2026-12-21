@@ -635,15 +635,31 @@ pub fn raster_label(
     label: scene_logic::text::Label<'_>,
 ) -> Result<(scene_logic::text::Raster, Pixels), String> {
     let raw = asset_bytes(root, label.font().relative())?;
-    let mut request = json!({"root":root,"operation":"font","text":label.text(),"font_size":label.font_size(),"face":label.font().face(),"spacing":label.line_spacing()});
-    let (meta, _) = invoke(&request, raw.as_slice()).map_err(|e| e.to_string())?;
+    let request = json!({"root":root,"operation":"font","text":label.text(),"font_size":label.font_size(),"face":label.font().face(),"spacing":label.line_spacing(),"color":label.rgba()});
+    raster_text(request, &raw)
+}
+
+pub fn raster_widget_label(
+    root: &Path,
+    label: &scene_logic::export::WidgetLabel<'_>,
+    font: &eframe::egui::FontData,
+) -> Result<Pixels, String> {
+    let request = json!({"root":root,"operation":"font","text":label.text,"font_size":label.font_size,
+        "face":font.index,"spacing":0,"color":label.color});
+    raster_text(request, font.font.as_ref()).map(|(_, pixels)| pixels)
+}
+
+fn raster_text(
+    mut request: Value,
+    raw: &[u8],
+) -> Result<(scene_logic::text::Raster, Pixels), String> {
+    let (meta, _) = invoke(&request, raw).map_err(|e| e.to_string())?;
     let bounds = serde_json::from_value(meta["bounds"].clone()).map_err(|e| e.to_string())?;
     let raster =
         scene_logic::text::Raster::from_measured_bounds(bounds).map_err(|e| format!("{e:?}"))?;
     request["dimensions"] = json!(raster.size);
     request["origin"] = json!(raster.draw_origin);
-    request["color"] = json!(label.rgba());
-    let (_, rgba) = invoke(&request, raw.as_slice()).map_err(|e| e.to_string())?;
+    let (_, rgba) = invoke(&request, raw).map_err(|e| e.to_string())?;
     Ok((raster, Pixels::new(raster.size, rgba)))
 }
 
