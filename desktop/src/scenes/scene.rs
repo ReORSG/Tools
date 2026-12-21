@@ -8,7 +8,7 @@ use scene_logic::{
 };
 use serde_json::{Value, json};
 use std::{
-    cell::RefCell,
+    cell::{OnceCell, RefCell},
     collections::{BTreeMap, VecDeque},
     path::{Path, PathBuf},
     rc::Rc,
@@ -195,7 +195,15 @@ fn crop_pixels(image: &Pixels, origin: [u32; 2], size: [u32; 2]) -> Vec<u8> {
 
 struct ParsedAtlas {
     plist: Rc<scene_logic::plist::Value>,
-    frames: Option<BTreeMap<String, scene_logic::atlas::FrameGeometry>>,
+    frames: Option<
+        Result<BTreeMap<String, scene_logic::atlas::FrameGeometry>, scene_logic::atlas::FrameError>,
+    >,
+    dynamic_frames: OnceCell<
+        Result<
+            BTreeMap<String, scene_logic::atlas::AnimationFrameGeometry>,
+            scene_logic::atlas::FrameError,
+        >,
+    >,
 }
 
 const ATLAS_CACHE_BYTES: u64 = 32 * 1024 * 1024;
@@ -219,10 +227,7 @@ fn parsed_atlas(root: &Path, relative: &str) -> Result<Rc<ParsedAtlas>, String> 
         let raw = asset_bytes(root, relative)?;
         let plist = crate::plist::parse(&raw).map_err(|e| format!("{file}: {e}"))?;
         let frames = match crate::plist::kind(&plist) {
-            crate::plist::Kind::Atlas => Some(
-                scene_logic::atlas::plist_frame_geometry(&plist)
-                    .map_err(|e| format!("{file}: {e:?}"))?,
-            ),
+            crate::plist::Kind::Atlas => Some(scene_logic::atlas::plist_frame_geometry(&plist)),
             crate::plist::Kind::Particle => None,
             crate::plist::Kind::Unsupported => {
                 return Err(format!(
@@ -230,7 +235,11 @@ fn parsed_atlas(root: &Path, relative: &str) -> Result<Rc<ParsedAtlas>, String> 
                 ));
             }
         };
-        let atlas = Rc::new(ParsedAtlas { plist, frames });
+        let atlas = Rc::new(ParsedAtlas {
+            plist,
+            frames,
+            dynamic_frames: OnceCell::new(),
+        });
         cache.insert(path, revision, atlas.clone(), revision.0);
         Ok(atlas)
     })
@@ -239,10 +248,57 @@ fn parsed_atlas(root: &Path, relative: &str) -> Result<Rc<ParsedAtlas>, String> 
 // ExportJson config_file_path may contain both sprite atlases and particle
 // emitters. Only valid atlases contribute frames to the sprite index.
 pub fn atlas_frame_names(root: &Path, relative: &str) -> Result<Option<Vec<String>>, String> {
-    Ok(parsed_atlas(root, relative)?
+    let atlas = parsed_atlas(root, relative)?;
+    atlas
         .frames
         .as_ref()
-        .map(|frames| frames.keys().cloned().collect()))
+        .map(|frames| {
+            frames
+                .as_ref()
+                .map(|frames| frames.keys().cloned().collect())
+                .map_err(|error| format!("assets/{relative}: {error:?}"))
+        })
+        .transpose()
+}
+
+fn dynamic_atlas_context(export: AssetPath<'_>, atlas: AssetPath<'_>) -> bool {
+    scene_logic::export::dynamic_frame_kind(export, atlas, "name_00.png").is_some()
+}
+
+impl ParsedAtlas {
+    fn animation_frames(
+        &self,
+        export: AssetPath<'_>,
+        atlas: AssetPath<'_>,
+    ) -> Result<&BTreeMap<String, scene_logic::atlas::AnimationFrameGeometry>, String> {
+        self.dynamic_frames
+            .get_or_init(|| {
+                scene_logic::atlas::animation_plist_frame_geometry(&self.plist, export, atlas)
+            })
+            .as_ref()
+            .map_err(|error| format!("assets/{}: {error:?}", atlas.relative()))
+    }
+}
+
+pub fn animation_atlas_frame_names(
+    root: &Path,
+    export: AssetPath<'_>,
+    source: AssetPath<'_>,
+) -> Result<Option<Vec<String>>, String> {
+    if !dynamic_atlas_context(export, source) {
+        return atlas_frame_names(root, source.relative());
+    }
+    let atlas = parsed_atlas(root, source.relative())?;
+    if atlas.frames.is_none() {
+        return Ok(None);
+    }
+    Ok(Some(
+        atlas
+            .animation_frames(export, source)?
+            .keys()
+            .cloned()
+            .collect(),
+    ))
 }
 
 fn atlas(
@@ -261,12 +317,50 @@ pub fn atlas_with_image(
     storage: Option<scene_logic::asset::TextureStorage>,
     explicit_image: Option<AssetPath<'_>>,
 ) -> Result<Pixels, String> {
-    use scene_logic::atlas::{AtlasTexture, plist_texture};
+    atlas_with_context(root, source, sprite, storage, explicit_image, None)
+}
+
+pub fn animation_atlas_with_image(
+    root: &Path,
+    export: AssetPath<'_>,
+    source: AssetPath<'_>,
+    sprite: &str,
+    explicit_image: Option<AssetPath<'_>>,
+) -> Result<Pixels, String> {
+    atlas_with_context(root, source, sprite, None, explicit_image, Some(export))
+}
+
+fn atlas_with_context(
+    root: &Path,
+    source: AssetPath<'_>,
+    sprite: &str,
+    storage: Option<scene_logic::asset::TextureStorage>,
+    explicit_image: Option<AssetPath<'_>>,
+    export: Option<AssetPath<'_>>,
+) -> Result<Pixels, String> {
+    use scene_logic::atlas::{AnimationFrameGeometry, AtlasTexture, plist_texture};
     let atlas = parsed_atlas(root, source.relative())?;
     let frames = atlas
         .frames
         .as_ref()
         .ok_or_else(|| format!("{}: particle plist has no sprite frames", source.relative()))?;
+    let geometry = if let Some(export) = export
+        && dynamic_atlas_context(export, source)
+    {
+        match atlas.animation_frames(export, source)?.get(sprite) {
+            Some(AnimationFrameGeometry::Static(geometry)) => *geometry,
+            Some(AnimationFrameGeometry::Dynamic(_)) => {
+                return Err(format!("{sprite}: dynamic display has no restored image"));
+            }
+            None => return Err("Missing atlas sprite".into()),
+        }
+    } else {
+        *frames
+            .as_ref()
+            .map_err(|error| format!("assets/{}: {error:?}", source.relative()))?
+            .get(sprite)
+            .ok_or("Missing atlas sprite")?
+    };
     let page = match atlas.plist.as_ref() {
         scene_logic::plist::Value::Object(fields) => fields.get("frames").and_then(|frames| {
             let mut pages = scene_logic::atlas::atlas_page_names(frames);
@@ -316,11 +410,7 @@ pub fn atlas_with_image(
         }
     };
     let texture_size = TextureSize::new(image.size[0], image.size[1]).ok_or("Invalid texture")?;
-    let frame = frames
-        .get(sprite)
-        .ok_or("Missing atlas sprite")?
-        .bind(texture_size)
-        .map_err(|e| format!("{e:?}"))?;
+    let frame = geometry.bind(texture_size).map_err(|e| format!("{e:?}"))?;
     let plan = frame
         .restore(texture_size, UvRect::FULL)
         .map_err(|e| format!("{e:?}"))?;

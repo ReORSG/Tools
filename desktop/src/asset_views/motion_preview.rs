@@ -145,6 +145,7 @@ impl MotionPreview {
             }
         }
         let animation = self.animation.as_mut().ok_or("Animation not loaded")?;
+        animation.show_dynamic_controls(ui, root, &mut self.texture_id);
         let (parts, bounds) = animation
             .pose(root, ui.ctx(), self.time, &mut self.texture_id)
             .inspect_err(|_| self.playing = false)?;

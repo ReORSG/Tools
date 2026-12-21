@@ -69,6 +69,15 @@ impl SceneEditor {
                     ui.label("キャンバスまたはレイヤーから要素を選択してください。");
                 }
 
+                if let Some(reference) = self.editing.layers.selected.as_ref()
+                    && let Some((_, animation)) = self.visuals.animations.get_mut(reference)
+                {
+                    animation.show_dynamic_controls(
+                        ui,
+                        document.root(),
+                        &mut self.visuals.next_animation_texture,
+                    );
+                }
                 changed |= self.edit_record(ui, document, prepared, &mut value, status);
                 if !self.error.is_empty() {
                     ui.collapsing("素材の読み込みエラー", |ui| {

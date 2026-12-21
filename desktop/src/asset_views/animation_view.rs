@@ -4,7 +4,9 @@ use scene_logic::{
     asset::{AssetPath, ImageSource, PathUse},
     document::FrameAnimationPart,
     drawing::{ContentBounds, Rect},
-    export::{Catalog, DisplayAsset, ExportDocument, Kind, Sprite, SpriteIndex},
+    export::{
+        Catalog, DisplayAsset, DynamicDisplayKind, ExportDocument, Kind, Sprite, SpriteIndex,
+    },
     uv::TextureSize,
 };
 use serde_json::Value;
@@ -164,6 +166,9 @@ pub struct Animation {
     frames: Vec<(String, String)>,
     atlas_images: BTreeMap<String, String>,
     key: String,
+    dynamic_slots: BTreeMap<String, DynamicDisplayKind>,
+    dynamic_content: BTreeMap<String, (Texture, [f64; 2])>,
+    dynamic_controls: super::dynamic_preview::Controls,
     owner: Option<String>,
     textures: BTreeMap<String, Texture>,
     emitters: BTreeMap<String, GravityEmitter>,
@@ -253,7 +258,7 @@ impl Animation {
             if !seen.insert(atlas.key().into_owned()) {
                 continue;
             }
-            if let Some(names) = scene::atlas_frame_names(root, atlas.relative())? {
+            if let Some(names) = scene::animation_atlas_frame_names(root, source, atlas)? {
                 let image = companion_image(atlas, &declared_atlases, &declared_images)
                     .map_err(|error| format!("{base}: {error}"))?;
                 if let Some(image) = image {
@@ -271,6 +276,33 @@ impl Animation {
             .as_str()
             .ok_or("Missing animation key")?
             .to_owned();
+        let owner = value["armature_name"].as_str().map(str::to_owned);
+        let dynamic_slots = if document.kind() == Kind::Armature {
+            let sprites = SpriteIndex::new(frames.iter().filter_map(|(name, frame)| {
+                Some(Sprite {
+                    atlas: AssetPath::new(name, usage).ok()?,
+                    frame,
+                })
+            }));
+            document
+                .armature_movement(owner.as_deref(), &key)
+                .map_err(|error| format!("{error:?}"))?
+                .dynamic_slots(
+                    source,
+                    &document
+                        .display_resolver()
+                        .map_err(|error| format!("{error:?}"))?,
+                    &catalog,
+                    &sprites,
+                    usage,
+                )
+                .map_err(|error| format!("{error:?}"))?
+                .into_iter()
+                .map(|slot| (slot.bone.to_owned(), slot.kind))
+                .collect()
+        } else {
+            BTreeMap::new()
+        };
         Ok(Self {
             document,
             base,
@@ -279,7 +311,10 @@ impl Animation {
             frames,
             atlas_images,
             key,
-            owner: value["armature_name"].as_str().map(str::to_owned),
+            owner,
+            dynamic_slots,
+            dynamic_content: BTreeMap::new(),
+            dynamic_controls: Default::default(),
             textures: BTreeMap::new(),
             emitters: BTreeMap::new(),
             unsupported_emitters: BTreeSet::new(),
@@ -291,12 +326,54 @@ impl Animation {
     pub fn gpu_pixels(&self) -> impl Iterator<Item = (u32, &scene::Pixels)> + '_ {
         self.textures
             .values()
+            .chain(self.dynamic_content.values().map(|(texture, _)| texture))
             .map(|texture| (texture.id, &texture.pixels))
     }
     pub fn textures(&self) -> impl Iterator<Item = (u32, egui::TextureId)> + '_ {
         self.textures
             .values()
+            .chain(self.dynamic_content.values().map(|(texture, _)| texture))
             .map(|texture| (texture.id, texture.handle.id()))
+    }
+
+    pub fn show_dynamic_controls(&mut self, ui: &mut egui::Ui, root: &Path, next: &mut u32) {
+        if self.dynamic_slots.is_empty() {
+            return;
+        }
+        let mut controls = std::mem::take(&mut self.dynamic_controls);
+        controls.show(ui, root, self, next);
+        self.dynamic_controls = controls;
+    }
+
+    pub fn dynamic_slots(&self) -> impl Iterator<Item = (&str, DynamicDisplayKind)> {
+        self.dynamic_slots
+            .iter()
+            .map(|(bone, kind)| (bone.as_str(), *kind))
+    }
+
+    pub fn set_dynamic_content(
+        &mut self,
+        ctx: &egui::Context,
+        bone: &str,
+        pixels: Option<scene::Pixels>,
+        pivot: [f64; 2],
+        next: &mut u32,
+    ) -> Result<(), String> {
+        if !self.dynamic_slots.contains_key(bone) {
+            return Err(format!("{bone}: unknown dynamic display slot"));
+        }
+        if !pivot.into_iter().all(f64::is_finite) {
+            return Err("Invalid dynamic display anchor".into());
+        }
+        if let Some(pixels) = pixels {
+            let texture = upload(ctx, bone, pixels, next)?;
+            self.dynamic_content
+                .insert(bone.to_owned(), (texture, pivot));
+        } else {
+            self.dynamic_content.remove(bone);
+        }
+        self.last_pose = None;
+        Ok(())
     }
 
     pub fn warnings(&self) -> impl Iterator<Item = &str> {
@@ -418,19 +495,38 @@ impl Animation {
                     continue;
                 }
                 let mut binding = resolver
-                    .armature_display(draw.display, &catalog, &sprites, self.usage)
+                    .armature_display_for_export(base, draw.display, &catalog, &sprites, self.usage)
                     .map_err(|e| {
                         format!(
                             "{}: sprite {:?}, atlas {:?}: {e:?}",
                             self.base, draw.display.name, draw.display.plist
                         )
                     })?;
+                if let Some(slot) = draw
+                    .dynamic_slot(base, binding)
+                    .map_err(|e| format!("{e:?}"))?
+                {
+                    if let Some((texture, pivot)) = self.dynamic_content.get(slot.bone)
+                        && let Some(geometry) = draw
+                            .dynamic_geometry(texture.size, *pivot, texture.id)
+                            .map_err(|e| format!("{e:?}"))?
+                    {
+                        bounds
+                            .include_transformed(geometry.patch.local, geometry.matrix)
+                            .map_err(|e| format!("{e:?}"))?;
+                        if let Some(part) = FrameAnimationPart::new(geometry, draw.tint, draw.blend)
+                        {
+                            result.push(part);
+                        }
+                    }
+                    continue;
+                }
                 let texture = resolve_texture(
                     root,
                     ctx,
+                    (base, self.usage),
                     binding.asset,
                     &self.atlas_images,
-                    self.usage,
                     &mut self.textures,
                     next,
                 )?;
@@ -472,9 +568,9 @@ impl Animation {
                     let texture = resolve_texture(
                         root,
                         ctx,
+                        (base, self.usage),
                         binding.asset,
                         &self.atlas_images,
-                        self.usage,
                         &mut self.textures,
                         next,
                     )?;
@@ -539,9 +635,9 @@ fn upload(
 fn resolve_texture<'a>(
     root: &Path,
     ctx: &egui::Context,
+    (export, usage): (AssetPath<'_>, PathUse),
     asset: DisplayAsset<'_>,
     atlas_images: &BTreeMap<String, String>,
-    usage: PathUse,
     textures: &'a mut BTreeMap<String, Texture>,
     next: &mut u32,
 ) -> Result<&'a Texture, String> {
@@ -568,7 +664,13 @@ fn resolve_texture<'a>(
                         AssetPath::new(name, usage).map_err(|error| format!("{name}: {error:?}"))
                     })
                     .transpose()?;
-                scene::atlas_with_image(root, sprite.atlas, sprite.frame, None, explicit)?
+                scene::animation_atlas_with_image(
+                    root,
+                    export,
+                    sprite.atlas,
+                    sprite.frame,
+                    explicit,
+                )?
             }
             DisplayAsset::File(_) => scene::image(root, source)?.0,
         };
@@ -582,6 +684,93 @@ mod tests {
     use super::*;
     use serde_json::json;
     use std::fs;
+
+    #[test]
+    fn dynamic_chain_slots_skip_placeholder_pixels_and_render_independent_content() {
+        let root = std::env::temp_dir().join(format!("tools-dynamic-chain-{}", std::process::id()));
+        let folder = root.join("assets/animation");
+        fs::create_dir_all(&folder).unwrap();
+        let (_, png) = tools_platform::invoke(
+            &json!({"root":root,"operation":"image_encode","dimensions":[4,4]}),
+            &[255u8; 64][..],
+        )
+        .unwrap();
+        fs::write(folder.join("chain0.png"), png).unwrap();
+        fs::write(
+            folder.join("chain0.plist"),
+            r#"<plist><dict><key>frames</key><dict>
+            <key>name_00.png</key><dict><key>frame</key><string>{{0,0},{1,1}}</string>
+            <key>sourceColorRect</key><string>{{-2,-2},{1,1}}</string></dict>
+            <key>normal.png</key><dict><key>frame</key><string>{{0,0},{4,4}}</string></dict>
+            </dict></dict></plist>"#,
+        )
+        .unwrap();
+        let export = json!({
+            "config_file_path":["chain0.plist"],
+            "config_png_path":["chain0.png"],
+            "armature_data":[{"name":"test","bone_data":[
+                {"name":"name00","display_data":[{"name":"name_00.png"}]},
+                {"name":"name01","x":30,"display_data":[{"name":"name_00.png"}]},
+                {"name":"background","display_data":[{"name":"normal.png"}]}
+            ]}],
+            "animation_data":[{"name":"test","mov_data":[{"name":"go","dr":60,"mov_bone_data":[
+                {"name":"name00","frame_data":[{"fi":0,"dI":0},{"fi":30,"dI":-1}]}
+            ]}]}]
+        });
+        fs::write(folder.join("chain.ExportJson"), export.to_string()).unwrap();
+        let ctx = egui::Context::default();
+        let mut animation = Animation::load(
+            &root,
+            &json!({"file":"./assets/animation/chain.ExportJson","key":"go"}),
+        )
+        .unwrap();
+        assert_eq!(animation.dynamic_slots().count(), 2);
+        assert!(scene::atlas_frame_names(&root, "animation/chain0.plist").is_err());
+        let mut next = 0;
+        assert_eq!(
+            animation.pose(&root, &ctx, 0.0, &mut next).unwrap().0.len(),
+            1
+        );
+        animation
+            .set_dynamic_content(
+                &ctx,
+                "name00",
+                Some(scene::Pixels::new([2, 1], vec![255; 8])),
+                [0.5, 0.5],
+                &mut next,
+            )
+            .unwrap();
+        assert_eq!(
+            animation.pose(&root, &ctx, 0.0, &mut next).unwrap().0.len(),
+            2
+        );
+        assert_eq!(
+            animation
+                .pose(&root, &ctx, 0.75, &mut next)
+                .unwrap()
+                .0
+                .len(),
+            1
+        );
+        animation
+            .set_dynamic_content(
+                &ctx,
+                "name01",
+                Some(scene::Pixels::new([3, 1], vec![255; 12])),
+                [0.5, 0.5],
+                &mut next,
+            )
+            .unwrap();
+        assert_eq!(
+            animation
+                .pose(&root, &ctx, 0.75, &mut next)
+                .unwrap()
+                .0
+                .len(),
+            2
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn animation_renders_explicit_atlas_and_particle_dependencies() {
@@ -675,6 +864,7 @@ mod tests {
                 "<key>emitterType</key><integer>1</integer>",
             );
         fs::write(folder.join("radius.plist"), unsupported).unwrap();
+        super::clear_asset_names();
         let mut radius_export = export.clone();
         radius_export["config_file_path"] = json!(["hero.plist", "radius.plist"]);
         radius_export["armature_data"][0]["bone_data"][0]["display_data"][1] =
