@@ -2,12 +2,15 @@
 use super::animation_view::Animation;
 use eframe::egui;
 use scene_logic::{
-    asset::{AssetPath, ImageSource, PathUse},
     export::DynamicDisplayKind,
     text::{FontRef, Label},
 };
-use std::{collections::BTreeMap, path::Path};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
 use tools_desktop::scene;
+use tools_platform::{path, read};
 
 #[derive(Default)]
 pub(super) struct Controls {
@@ -15,7 +18,7 @@ pub(super) struct Controls {
 }
 
 struct Draft {
-    image: String,
+    image: Option<PathBuf>,
     text: String,
     font: String,
     font_size: u16,
@@ -26,7 +29,7 @@ struct Draft {
 impl Default for Draft {
     fn default() -> Self {
         Self {
-            image: String::new(),
+            image: None,
             text: String::new(),
             font: String::new(),
             font_size: 32,
@@ -59,24 +62,20 @@ impl Controls {
                             ui.separator();
                             ui.label(format!("{bone} / {}", label(kind)));
                             if kind == DynamicDisplayKind::CharacterImage {
-                                if ui.button("画像を選択").clicked() {
-                                    choose(
-                                        root,
-                                        &mut draft.image,
-                                        &mut draft.status,
-                                        &["png", "jpg", "jpeg", "webp"],
-                                    );
+                                if ui.button("画像を選択").clicked()
+                                    && let Some(file) =
+                                        choose(root, &["png", "jpg", "jpeg", "webp"])
+                                {
+                                    draft.image = Some(file);
+                                    draft.status.clear();
                                 }
-                                ui.label(&draft.image);
+                                if let Some(file) = &draft.image {
+                                    crate::list_ui::path_label(ui, &file.to_string_lossy());
+                                }
                             } else {
                                 ui.text_edit_singleline(&mut draft.text);
                                 if ui.button("フォントを選択").clicked() {
-                                    choose(
-                                        root,
-                                        &mut draft.font,
-                                        &mut draft.status,
-                                        &["ttf", "otf", "ttc"],
-                                    );
+                                    choose_font(root, &mut draft.font, &mut draft.status);
                                 }
                                 ui.label(&draft.font);
                                 ui.add(
@@ -136,35 +135,84 @@ fn label(kind: DynamicDisplayKind) -> &'static str {
     }
 }
 
-fn choose(root: &Path, value: &mut String, status: &mut String, extensions: &[&str]) {
-    let Some(file) = rfd::FileDialog::new()
+fn choose(root: &Path, extensions: &[&str]) -> Option<PathBuf> {
+    rfd::FileDialog::new()
         .set_directory(root.join("assets"))
         .add_filter("Asset", extensions)
         .pick_file()
-    else {
+}
+
+fn choose_font(root: &Path, value: &mut String, status: &mut String) {
+    let Some(file) = choose(root, &["ttf", "otf", "ttc"]) else {
         return;
     };
-    match tools_platform::path::relative(root, &file) {
+    let relative = root
+        .canonicalize()
+        .and_then(|root| path::relative(&root, &file.canonicalize()?));
+    match relative {
         Ok(relative) if relative.starts_with("assets/") => {
             *value = format!("./{relative}");
             status.clear();
         }
-        Ok(_) => *status = "Choose a file within assets".into(),
-        Err(error) => *status = error.to_string(),
+        Ok(_) => *status = "assets内のフォントを選択してください。".into(),
+        Err(error) => *status = format!("フォントはassets内から選択してください: {error}"),
     }
 }
 
 impl Draft {
     fn pixels(&self, root: &Path, kind: DynamicDisplayKind) -> Result<scene::Pixels, String> {
         if kind == DynamicDisplayKind::CharacterImage {
-            let path = AssetPath::new(&self.image, PathUse::Authoring)
-                .map_err(|error| format!("{error:?}"))?;
-            return scene::image(root, ImageSource::File { path, uv: None })
-                .map(|(pixels, _)| pixels);
+            let file = self.image.as_deref().ok_or("画像を選択してください。")?;
+            let parent = file.parent().ok_or("画像の保存先を取得できません。")?;
+            let name = file
+                .file_name()
+                .and_then(|name| name.to_str())
+                .ok_or("画像のファイル名が不正です。")?;
+            // The file dialog grants an explicit preview input, scoped to this single file.
+            let bytes = read::read_at(parent, name, read::MAX_READ)
+                .map_err(|error| format!("画像の読み込みに失敗しました: {error}"))?;
+            return scene::decode(root, &bytes);
         }
         let font = FontRef::new(&self.font).map_err(|error| format!("{error:?}"))?;
         let label = Label::new(&self.text, [0.; 2], font, self.font_size, "#FFFFFFFF")
             .map_err(|error| format!("{error:?}"))?;
         scene::raster_label(root, label).map(|(_, pixels)| pixels)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn selected_image_can_be_outside_the_project_and_uses_canonical_root() {
+        let directory =
+            std::env::temp_dir().join(format!("tools-dynamic-image-{}", std::process::id()));
+        let root = directory.join("project");
+        std::fs::create_dir_all(root.join("assets")).unwrap();
+        let (_, png) = tools_platform::invoke(
+            &serde_json::json!({"root":root,"operation":"image_encode","dimensions":[2,2]}),
+            &[255u8; 16][..],
+        )
+        .unwrap();
+        for file in [
+            root.join("assets/inside.png"),
+            directory.join("outside.png"),
+        ] {
+            std::fs::write(&file, &png).unwrap();
+            let draft = Draft {
+                image: Some(file),
+                ..Draft::default()
+            };
+            let pixels = draft
+                .pixels(
+                    &root.canonicalize().unwrap(),
+                    DynamicDisplayKind::CharacterImage,
+                )
+                .unwrap();
+            assert_eq!(pixels.size, [2, 2]);
+            assert_eq!(pixels.rgba.as_slice(), &[255u8; 16]);
+        }
+        std::fs::remove_dir_all(directory).unwrap();
     }
 }
