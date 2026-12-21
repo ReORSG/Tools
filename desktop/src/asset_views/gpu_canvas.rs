@@ -66,7 +66,11 @@ pub(crate) fn render_gpu(
         &pixels.rgba,
     );
     if let Some(texture) = texture {
-        texture.set(image, egui::TextureOptions::LINEAR);
+        if texture.size() == image.size {
+            texture.set_partial([0, 0], image, egui::TextureOptions::LINEAR);
+        } else {
+            texture.set(image, egui::TextureOptions::LINEAR);
+        }
     } else {
         *texture = Some(painter.ctx().load_texture(
             "scene-composite",

@@ -45,7 +45,13 @@ pub(in crate::scene_view) fn draw_batches(
     for batch in batches {
         if batch.dim_below {
             let id = u32::try_from(pixels.len()).map_err(|_| "Overlay texture ID overflow")?;
-            pixels.insert(id, scene::Pixels::new([1, 1], vec![255, 255, 255, 255]));
+            static DIM_PIXEL: std::sync::OnceLock<scene::Pixels> = std::sync::OnceLock::new();
+            pixels.insert(
+                id,
+                DIM_PIXEL
+                    .get_or_init(|| scene::Pixels::new([1, 1], vec![255, 255, 255, 255]))
+                    .clone(),
+            );
             plans.push((
                 AssetRef::parse("background.main").expect("fixed asset reference"),
                 dim_plan(surface, id),

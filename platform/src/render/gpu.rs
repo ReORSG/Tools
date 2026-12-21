@@ -4,7 +4,6 @@ use std::{
     collections::HashMap,
     io::{self, Read},
 };
-use wgpu::util::DeviceExt;
 
 const MAX_PIXELS: u64 = 12_000_000;
 const MAX_TEXTURE_BYTES: usize = 96 * 1024 * 1024;
@@ -136,6 +135,13 @@ struct CachedTexture {
     last_used: u64,
 }
 
+struct FrameTarget {
+    size: [u32; 2],
+    texture: wgpu::Texture,
+    view: wgpu::TextureView,
+    readback: wgpu::Buffer,
+}
+
 type TextureKey = ([u32; 2], String);
 
 pub struct Renderer {
@@ -148,6 +154,8 @@ pub struct Renderer {
     textures: HashMap<TextureKey, CachedTexture>,
     texture_bytes: usize,
     sequence: u64,
+    target: Option<FrameTarget>,
+    vertices: Option<(usize, wgpu::Buffer)>,
 }
 
 impl Renderer {
@@ -206,6 +214,8 @@ impl Renderer {
             textures: HashMap::new(),
             texture_bytes: 0,
             sequence: 0,
+            target: None,
+            vertices: None,
         })
     }
     fn pipeline(&mut self, blend: [u32; 2]) -> io::Result<()> {
@@ -275,6 +285,66 @@ impl Renderer {
             usage,
             view_formats: &[],
         })
+    }
+
+    fn prepare_target(&mut self, size: [u32; 2]) {
+        if self
+            .target
+            .as_ref()
+            .is_some_and(|target| target.size == size)
+        {
+            return;
+        }
+        let texture = self.texture(
+            size,
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        );
+        let view = texture.create_view(&Default::default());
+        let aligned = (size[0] * 4).div_ceil(256) * 256;
+        let readback = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("Tools reusable readback"),
+            size: u64::from(aligned) * u64::from(size[1]),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        self.target = Some(FrameTarget {
+            size,
+            texture,
+            view,
+            readback,
+        });
+    }
+
+    fn upload_vertices(&mut self, bytes: &[u8]) -> io::Result<()> {
+        if bytes.is_empty() {
+            return Ok(());
+        }
+        if self
+            .vertices
+            .as_ref()
+            .is_none_or(|(capacity, _)| *capacity < bytes.len())
+        {
+            let capacity = bytes
+                .len()
+                .checked_next_power_of_two()
+                .ok_or_else(|| invalid("GPU vertex budget exceeded"))?;
+            if capacity as u64 > self.device.limits().max_buffer_size {
+                return Err(invalid("GPU vertex budget exceeded"));
+            }
+            let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("Tools reusable vertices"),
+                size: capacity as u64,
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            self.vertices = Some((capacity, buffer));
+        }
+        self.queue.write_buffer(
+            &self.vertices.as_ref().expect("allocated vertices").1,
+            0,
+            bytes,
+        );
+        Ok(())
     }
     fn sprite_texture(&mut self, sprite: &Sprite) -> io::Result<wgpu::BindGroup> {
         self.image_texture(
@@ -347,12 +417,9 @@ impl Renderer {
     }
 
     fn draw(&mut self, size: [u32; 2], sprites: &[Sprite]) -> io::Result<Vec<u8>> {
-        let target = self.texture(
-            size,
-            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-        );
-        let view = target.create_view(&Default::default());
+        self.prepare_target(size);
         let mut draws = Vec::new();
+        let mut vertex_bytes = Vec::new();
         for sprite in sprites {
             if sprite
                 .size
@@ -363,21 +430,18 @@ impl Renderer {
             }
             self.pipeline(sprite.blend)?;
             let bind = self.sprite_texture(sprite)?;
-            let vertex = self
-                .device
-                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: None,
-                    contents: &vertices(sprite, size),
-                    usage: wgpu::BufferUsages::VERTEX,
-                });
-            draws.push((sprite.blend, bind, vertex));
+            let start = vertex_bytes.len() as u64;
+            vertex_bytes.extend_from_slice(&vertices(sprite, size));
+            draws.push((sprite.blend, bind, start..vertex_bytes.len() as u64));
         }
+        self.upload_vertices(&vertex_bytes)?;
+        let target = self.target.as_ref().expect("prepared frame");
         let mut encoder = self.device.create_command_encoder(&Default::default());
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: None,
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view,
+                    view: &target.view,
                     resolve_target: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
@@ -391,30 +455,29 @@ impl Renderer {
             for (blend, bind, vertex) in &draws {
                 pass.set_pipeline(&self.pipelines[blend]);
                 pass.set_bind_group(0, bind, &[]);
-                pass.set_vertex_buffer(0, vertex.slice(..));
+                pass.set_vertex_buffer(
+                    0,
+                    self.vertices
+                        .as_ref()
+                        .expect("uploaded vertices")
+                        .1
+                        .slice(vertex.clone()),
+                );
                 pass.draw(0..4, 0..1);
             }
         }
-        self.readback(size, &target, encoder)
+        self.readback(encoder)
     }
-    fn readback(
-        &self,
-        [width, height]: [u32; 2],
-        target: &wgpu::Texture,
-        mut encoder: wgpu::CommandEncoder,
-    ) -> io::Result<Vec<u8>> {
+    fn readback(&self, mut encoder: wgpu::CommandEncoder) -> io::Result<Vec<u8>> {
+        let target = self.target.as_ref().expect("prepared frame");
+        let [width, height] = target.size;
         let stride = width * 4;
         let aligned = stride.div_ceil(256) * 256;
-        let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: None,
-            size: u64::from(aligned) * u64::from(height),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
+        let buffer = &target.readback;
         encoder.copy_texture_to_buffer(
-            target.as_image_copy(),
+            target.texture.as_image_copy(),
             wgpu::TexelCopyBufferInfo {
-                buffer: &buffer,
+                buffer,
                 layout: wgpu::TexelCopyBufferLayout {
                     offset: 0,
                     bytes_per_row: Some(aligned),
@@ -446,6 +509,7 @@ impl Renderer {
         Ok(pixels)
     }
 }
+
 fn extent([width, height]: [u32; 2]) -> wgpu::Extent3d {
     wgpu::Extent3d {
         width,
@@ -499,12 +563,9 @@ impl Renderer {
         {
             return Err(invalid("Invalid Scene framebuffer dimensions"));
         }
-        let target = self.texture(
-            size,
-            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-        );
-        let view = target.create_view(&Default::default());
+        self.prepare_target(size);
         let mut draws = Vec::new();
+        let mut vertex_bytes = Vec::new();
         let mut referenced = std::collections::HashSet::new();
         let mut total = 0u64;
         for quad in quads {
@@ -534,7 +595,7 @@ impl Renderer {
             let blend = quad.blend.map(u32::from);
             self.pipeline(blend)?;
             let bind = self.image_texture(quad.size, quad.pixels, quad.digest.to_owned())?;
-            let mut bytes = Vec::with_capacity(144);
+            let start = vertex_bytes.len() as u64;
             // The two authored triangles [0,2,1] and [1,2,3] form a four-vertex strip.
             for index in [0, 2, 1, 5] {
                 for value in quad.vertices[index]
@@ -542,24 +603,19 @@ impl Renderer {
                     .chain(quad.tint)
                     .chain([if blend[0] == 1 { 1.0 } else { 0.0 }])
                 {
-                    bytes.extend_from_slice(&(value as f32).to_le_bytes());
+                    vertex_bytes.extend_from_slice(&(value as f32).to_le_bytes());
                 }
             }
-            let vertex = self
-                .device
-                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: None,
-                    contents: &bytes,
-                    usage: wgpu::BufferUsages::VERTEX,
-                });
-            draws.push((blend, bind, vertex, [x, y, w, h]));
+            draws.push((blend, bind, start..vertex_bytes.len() as u64, [x, y, w, h]));
         }
+        self.upload_vertices(&vertex_bytes)?;
+        let target = self.target.as_ref().expect("prepared frame");
         let mut encoder = self.device.create_command_encoder(&Default::default());
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: None,
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view,
+                    view: &target.view,
                     resolve_target: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
@@ -573,11 +629,63 @@ impl Renderer {
             for (blend, bind, vertex, [x, y, w, h]) in &draws {
                 pass.set_pipeline(&self.pipelines[blend]);
                 pass.set_bind_group(0, bind, &[]);
-                pass.set_vertex_buffer(0, vertex.slice(..));
+                pass.set_vertex_buffer(
+                    0,
+                    self.vertices
+                        .as_ref()
+                        .expect("uploaded vertices")
+                        .1
+                        .slice(vertex.clone()),
+                );
                 pass.set_scissor_rect(*x, *y, *w, *h);
                 pass.draw(0..4, 0..1);
             }
         }
-        self.readback(size, &target, encoder)
+        self.readback(encoder)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "requires a native GPU adapter"]
+    fn repeated_scene_draws_reuse_frame_allocations() {
+        let mut renderer = Renderer::new().unwrap();
+        let pixels = [64, 128, 192, 255];
+        let quad = SceneQuad {
+            size: [1, 1],
+            pixels: &pixels,
+            digest: "synthetic",
+            vertices: [
+                [-1., 1., 0., 0.],
+                [-1., -1., 0., 1.],
+                [1., -1., 1., 1.],
+                [-1., 1., 0., 0.],
+                [1., -1., 1., 1.],
+                [1., 1., 1., 0.],
+            ],
+            tint: [1.; 4],
+            blend: [770, 771],
+            scissor: [0, 0, 640, 360],
+        };
+        let quads = [quad];
+        let size = [640, 360];
+        let first = renderer.draw_scene(size, &quads).unwrap();
+        let target = renderer.target.as_ref().unwrap().texture.clone();
+        let readback = renderer.target.as_ref().unwrap().readback.clone();
+        let vertex = renderer.vertices.as_ref().unwrap().1.clone();
+        println!("GPU stress process {}", std::process::id());
+        for _ in 0..600 {
+            assert_eq!(renderer.draw_scene(size, &quads).unwrap(), first);
+            assert_eq!(renderer.target.as_ref().unwrap().texture, target);
+            assert_eq!(renderer.target.as_ref().unwrap().readback, readback);
+            assert_eq!(renderer.vertices.as_ref().unwrap().1, vertex);
+            assert_eq!(renderer.textures.len(), 1);
+        }
+        renderer.draw_scene([800, 480], &quads).unwrap();
+        assert_ne!(renderer.target.as_ref().unwrap().texture, target);
+        assert_eq!(renderer.vertices.as_ref().unwrap().1, vertex);
     }
 }
