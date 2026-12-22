@@ -640,9 +640,14 @@ impl SceneEditor {
             response: &response,
             painter: &painter,
         };
-        let (captured, mut changed) =
-            self.gestures
-                .handles(ui, &canvas, &mut self.editing.layers, &mut value, status);
+        let (captured, mut changed) = self.gestures.handles(
+            ui,
+            &canvas,
+            document.root(),
+            &mut self.editing.layers,
+            &mut value,
+            status,
+        );
         if !captured {
             self.gestures
                 .select(ui, &canvas, &mut self.editing.layers, &mut value, &frame);
