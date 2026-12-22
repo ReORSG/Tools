@@ -1,5 +1,5 @@
-use scene_logic::document::SceneDocument;
-use scene_logic::edit::AssetRef;
+use scene_logic::document::{OverlayCommand, SceneDocument, button_overlay_commands};
+use scene_logic::edit::{AssetRef, Kind};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(in crate::scene_view) struct Clipboard {
@@ -73,9 +73,27 @@ impl Clipboard {
         } else {
             f64::from(step) * 32.0
         };
-        let next = scene
+        let mut next = scene
             .copy_roots(&self.source, &self.roots, &names, [distance, -distance])
             .map_err(|error| format!("{error:?}"))?;
+        let mut required = BTreeSet::new();
+        for reference in names.keys() {
+            if reference.parts().0 == Kind::Button {
+                for command in button_overlay_commands(source.nodes[reference].data)? {
+                    if let OverlayCommand::Open(name) = command {
+                        required.insert(name.as_str());
+                    }
+                }
+            }
+        }
+        for name in &self.source.overlays {
+            if required.contains(name.as_str()) && !next.overlays.contains(name) {
+                if name == &next.scene {
+                    return Err(format!("{name}: cyclic overlay Scene reference"));
+                }
+                next.overlays.push(name.clone());
+            }
+        }
         self.step = step;
         Ok((next, selected))
     }

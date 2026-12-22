@@ -499,6 +499,27 @@ fn scene_editor_uploads_texture_and_draws_shared_plan() {
     assert_eq!(pasted.assets.ui.image["test_2"]["px"], 32.0);
     assert_eq!(pasted.assets.ui.image["test_2"]["py"], -32.0);
     assert_eq!(source.assets.ui.image.len(), 1);
+    let mut overlay_source = source.clone();
+    overlay_source.overlays = vec!["picker".into(), "unused".into()];
+    overlay_source.assets.ui.button.insert(
+        "open".into(),
+        json!({"px":0,"py":0,"sx":1,"sy":1,"rotate":0,
+            "state":{"idle":{"file":"./assets/ui/test.png"},"on push":{"file":"./assets/ui/test.png"}},
+            "events":[{"type":"open_overlay","scene":"picker"}]}),
+    );
+    overlay_source.asset_order.push("ui.button.open".into());
+    let roots = std::collections::BTreeSet::from([AssetRef::parse("ui.button.open").unwrap()]);
+    let mut clipboard = clipboard::Clipboard::capture(&overlay_source, &roots).unwrap();
+    let mut destination = source.clone();
+    destination.scene = "other".into();
+    destination.overlays = vec!["existing".into()];
+    let (pasted, _) = clipboard.paste(&destination).unwrap();
+    assert_eq!(pasted.overlays, ["existing", "picker"]);
+    pasted.validate_formal_fields().unwrap();
+    let (pasted_again, _) = clipboard.paste(&pasted).unwrap();
+    assert_eq!(pasted_again.overlays, pasted.overlays);
+    destination.scene = "picker".into();
+    assert!(clipboard.paste(&destination).is_err());
     let mut next = value.clone();
     next["scene"] = json!("next");
     fs::write(root.join("out/scene/next.json"), next.to_string()).unwrap();
