@@ -275,7 +275,15 @@ fn master_and_dictionary_use_existing_rust_encoders() {
     let output: serde_json::Value =
         serde_json::from_slice(&fs::read(root.join("out/dict/png/assets_dict.json")).unwrap())
             .unwrap();
-    assert_eq!(output["same.png"]["paths"].as_object().unwrap().len(), 2);
+    assert_eq!(
+        output["directories"],
+        serde_json::json!(["./assets/a", "./assets/b"])
+    );
+    assert_eq!(output["files"]["same.png"], serde_json::json!([0, 1]));
+    assert_eq!(
+        output["hash_groups"]["same.png"].as_object().unwrap().len(),
+        2
+    );
     fs::remove_dir_all(root).unwrap();
 }
 

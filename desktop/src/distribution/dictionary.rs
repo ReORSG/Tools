@@ -63,13 +63,22 @@ pub(crate) fn metadata(root: &Path) -> Result<Vec<resource::AssetMetadata>, Stri
     let mut counts = BTreeMap::new();
     for file in &files {
         *counts
-            .entry(file.rsplit('/').next().unwrap_or_default().to_owned())
+            .entry(
+                file.rsplit('/')
+                    .next()
+                    .unwrap_or_default()
+                    .to_ascii_lowercase(),
+            )
             .or_insert(0usize) += 1;
     }
     let mut records = Vec::new();
     for file in files {
-        let name = file.rsplit('/').next().unwrap_or_default();
-        let digest = if counts[name] > 1 {
+        let name = file
+            .rsplit('/')
+            .next()
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        let digest = if counts[&name] > 1 {
             read::hash_at(root, &format!("assets/{file}")).map_err(|e| e.to_string())?
         } else {
             // Unique filenames do not require a content hash in the dictionary contract.
@@ -133,4 +142,43 @@ pub fn generate(root: &Path, previous: &Preview, _stamp: &str) -> Result<(), Str
         .map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn generate_preserves_spelling_and_hashes_case_insensitive_candidates() {
+        let root =
+            std::env::temp_dir().join(format!("tools-dictionary-index-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        fs::create_dir_all(root.join("assets/a")).unwrap();
+        fs::create_dir_all(root.join("assets/b")).unwrap();
+        fs::write(root.join("assets/a/same.png"), b"first").unwrap();
+        fs::write(root.join("assets/b/SAME.PNG"), b"second").unwrap();
+        let before = preview(&root).unwrap();
+        generate(&root, &before, "20261223_000000").unwrap();
+        let png: serde_json::Value =
+            serde_json::from_slice(&fs::read(root.join("out/dict/png/assets_dict.json")).unwrap())
+                .unwrap();
+        assert_eq!(
+            png["directories"],
+            serde_json::json!(["./assets/a", "./assets/b"])
+        );
+        assert_eq!(
+            png["files"],
+            serde_json::json!({"same.png":[0],"SAME.PNG":[1]})
+        );
+        assert_eq!(
+            png["hash_groups"]["same.png"][resource::sha256(b"first")],
+            serde_json::json!([0])
+        );
+        assert_eq!(
+            png["hash_groups"]["SAME.PNG"][resource::sha256(b"second")],
+            serde_json::json!([1])
+        );
+        assert_eq!(preview(&root).unwrap().outputs, before.outputs);
+        fs::remove_dir_all(root).unwrap();
+    }
 }
