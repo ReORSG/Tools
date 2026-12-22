@@ -90,14 +90,12 @@ impl App {
                         && let Some(root) = &self.root
                     {
                         let name = if self.editor == Editor::Scene {
-                            self.scene_files.new_name(&self.new_name)
+                            self.scene_files.new_name(self.new_name.trim())
                         } else {
                             self.new_name.clone()
                         };
                         match Document::new_document(root, self.editor, &name) {
-                            Ok(document) => {
-                                self.adopt_document(document);
-                            }
+                            Ok(document) => self.adopt_new_document(document),
                             Err(error) => self.status = error,
                         }
                     }

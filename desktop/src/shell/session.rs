@@ -100,6 +100,27 @@ impl App {
         self.status.clear();
     }
 
+    pub(super) fn adopt_new_document(&mut self, mut document: Document) {
+        if document.editor != Editor::Scene {
+            self.adopt_document(document);
+            return;
+        }
+        let saved = tools_desktop::backup_stamp().and_then(|stamp| document.save(&stamp));
+        self.scene_files.folder =
+            Some(tools_desktop::scene_catalog::folder(&document.file).to_owned());
+        self.adopt_document(document);
+        self.refresh();
+        self.reveal_file = true;
+        match saved {
+            Ok(()) => {
+                self.new_name.clear();
+                self.file_search.clear();
+                self.status = "シーンを作成しました。".into();
+            }
+            Err(error) => self.status = error,
+        }
+    }
+
     pub(super) fn open_preferred_document(&mut self) {
         let Some(root) = &self.root else {
             return;
