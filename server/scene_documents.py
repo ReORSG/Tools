@@ -66,12 +66,6 @@ def save_scene_document(root: Path, original_relative: str, document: dict, *,
     _assert_unique_target(safe_relative(root, SCENE_FOLDER), target, original)
     validate_output_fields(document)
     _validate_overlays(root, original, target, document)
-    background = document['assets']['background'].get('main')
-    if background is not None:
-        file = background['file']
-        if not isinstance(file, str) or not file.startswith('./assets/'):
-            raise StorageError('Invalid background file')
-        background['sha256'] = sha256(read_bytes(root, file[2:], MAX_READ))
     encoded = compact_json_bytes(document)
     if original == target:
         return atomic_write(root, target_relative, encoded,
