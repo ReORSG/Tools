@@ -138,7 +138,17 @@ impl App {
                         });
                     }
                     if ui.button("ソース表示・編集").clicked() {
-                        self.source_open = true;
+                        if document.editor == Editor::Scene {
+                            match document.scene_wire_text() {
+                                Ok(text) => {
+                                    self.scene_source_text = text;
+                                    self.source_open = true;
+                                }
+                                Err(error) => self.status = error,
+                            }
+                        } else {
+                            self.source_open = true;
+                        }
                     }
                     if matches!(
                         document.editor,
@@ -224,14 +234,29 @@ impl App {
                                 });
                             }
                             let editable = document.writable();
+                            let text = if document.editor == Editor::Scene {
+                                &mut self.scene_source_text
+                            } else {
+                                &mut document.text
+                            };
                             ui.add(
-                                egui::TextEdit::multiline(&mut document.text)
+                                egui::TextEdit::multiline(text)
                                     .id_salt(&document.file)
                                     .code_editor()
                                     .interactive(editable)
                                     .desired_width(f32::INFINITY)
                                     .desired_rows(30),
                             );
+                            if document.editor == Editor::Scene
+                                && ui
+                                    .add_enabled(editable, egui::Button::new("編集内容を適用"))
+                                    .clicked()
+                            {
+                                self.status = document
+                                    .replace_scene_wire_text(&self.scene_source_text)
+                                    .map(|_| "編集内容を適用しました。".into())
+                                    .unwrap_or_else(|error| error);
+                            }
                         });
                 }
                 if previous != document.text && document.dirty() && document.supports_draft() {

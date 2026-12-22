@@ -69,6 +69,7 @@ struct App {
     generator_open: bool,
     quest_catalog_open: bool,
     source_open: bool,
+    scene_source_text: String,
     effects_open: bool,
 }
 
@@ -116,6 +117,7 @@ impl App {
             generator_open: false,
             quest_catalog_open: false,
             source_open: false,
+            scene_source_text: String::new(),
             effects_open: false,
         }
     }

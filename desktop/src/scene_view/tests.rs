@@ -15,7 +15,8 @@ fn missing_visuals_are_dashed_and_other_assets_remain_editable() {
     )
     .unwrap();
     fs::write(root.join("assets/good.png"), png).unwrap();
-    let value = json!({"version":2,"scene":"sample","assets":{"bgm":{},"se":{},"background":{},"animation":{},"ui":{"image":{"good":{"file":"./assets/good.png","px":0,"py":0,"sx":1,"sy":1,"rotate":0},"missing":{"file":"./assets/missing.png","px":50,"py":20,"sx":1,"sy":1,"rotate":0},"invalid":{"file":"../bad.png","px":-50,"py":20,"sx":1,"sy":1,"rotate":0}},"button":{},"toggle button":{},"window":{}}},"asset_order":["ui.image.good","ui.image.missing","ui.image.invalid"],"critical":[],"prefetch":[]});
+    let good_hash = tools_platform::read::hash_at(&root, "assets/good.png").unwrap();
+    let value = json!({"version":2,"scene":"sample","assets":{"bgm":{},"se":{},"background":{},"animation":{},"ui":{"image":{"good":{"file":{"name":"good.png","sha256":good_hash},"px":0,"py":0,"sx":1,"sy":1,"rotate":0},"missing":{"file":{"name":"missing.png","sha256":"a".repeat(64)},"px":50,"py":20,"sx":1,"sy":1,"rotate":0},"invalid":{"file":{"name":"bad.png","sha256":"b".repeat(64)},"px":-50,"py":20,"sx":1,"sy":1,"rotate":0}},"button":{},"toggle button":{},"window":{}}},"asset_order":["ui.image.good","ui.image.missing","ui.image.invalid"],"critical":[],"prefetch":[]});
     let path = "out/scene/sample.json";
     fs::write(root.join(path), value.to_string()).unwrap();
     let mut document = Document::open(&root, tools_desktop::Editor::Scene, path).unwrap();
@@ -63,7 +64,7 @@ fn missing_visuals_are_dashed_and_other_assets_remain_editable() {
     assert!(editor.error.contains("ui.image.invalid"));
     assert!(!document.dirty());
     assert!(document.validate().is_err());
-    let scene = SceneDocument::from_value(value, None).unwrap();
+    let scene = SceneDocument::from_resolved_value(value, None).unwrap();
     let roots = [AssetRef::parse("ui.image.good").unwrap()]
         .into_iter()
         .collect();
@@ -111,7 +112,9 @@ fn scene_editor_uploads_texture_and_draws_shared_plan() {
         .push(json!("ui.toggle button.switch"));
     fs::write(
         root.join("out/scene/sample.json"),
-        serde_json::to_string(&value).unwrap(),
+        tools_desktop::encode_wire_scene(&root, value.clone())
+            .unwrap()
+            .to_string(),
     )
     .unwrap();
     let mut document =
@@ -491,7 +494,7 @@ fn scene_editor_uploads_texture_and_draws_shared_plan() {
     ] {
         assert!(layer_output.shapes.iter().any(|shape| matches!(&shape.shape,egui::Shape::Text(text) if text.galley.text() == label)), "layer menu missing {label}");
     }
-    let source = SceneDocument::from_value(value.clone(), None).unwrap();
+    let source = SceneDocument::from_resolved_value(value.clone(), None).unwrap();
     let roots = std::collections::BTreeSet::from([AssetRef::parse("ui.image.test").unwrap()]);
     let mut clipboard = clipboard::Clipboard::capture(&source, &roots).unwrap();
     let (pasted, selected) = clipboard.paste(&source).unwrap();
@@ -522,7 +525,13 @@ fn scene_editor_uploads_texture_and_draws_shared_plan() {
     assert!(clipboard.paste(&destination).is_err());
     let mut next = value.clone();
     next["scene"] = json!("next");
-    fs::write(root.join("out/scene/next.json"), next.to_string()).unwrap();
+    fs::write(
+        root.join("out/scene/next.json"),
+        tools_desktop::encode_wire_scene(&root, next.clone())
+            .unwrap()
+            .to_string(),
+    )
+    .unwrap();
     let original = document.text.clone();
     let original_pixels = editor.visuals.assets[&toggle].image.pixels.rgba.clone();
     editor.preview = true;
@@ -580,24 +589,33 @@ fn background_button_activates_preview_scene_transition() {
     let value = json!({"version":2,"scene":"sample","assets":{"bgm":{},"se":{},"background":{"main":{"file":"./assets/ui/background.png","button":{"transition":{"mode":"normal","scene":"next"}}}},"animation":{},"ui":{"image":{},"button":{},"toggle button":{},"window":{}}},"asset_order":[],"critical":[],"prefetch":[]});
     fs::write(
         root.join("out/scene/sample.json"),
-        serde_json::to_string_pretty(&value).unwrap(),
+        tools_desktop::encode_wire_scene(&root, value.clone())
+            .unwrap()
+            .to_string(),
     )
     .unwrap();
     let mut next = value;
     next["scene"] = json!("next");
     next["assets"]["background"]["main"]["button"]["transition"] = json!({"mode":"back"});
-    fs::write(root.join("out/scene/next.json"), next.to_string()).unwrap();
+    fs::write(
+        root.join("out/scene/next.json"),
+        tools_desktop::encode_wire_scene(&root, next.clone())
+            .unwrap()
+            .to_string(),
+    )
+    .unwrap();
     let mut doc =
         Document::open(&root, tools_desktop::Editor::Scene, "out/scene/sample.json").unwrap();
     doc.validate().unwrap();
     doc.save("20261218_130000").unwrap();
-    let saved: serde_json::Value = serde_json::from_str(&doc.text).unwrap();
+    let saved: serde_json::Value =
+        serde_json::from_slice(&fs::read(root.join("out/scene/sample.json")).unwrap()).unwrap();
     assert_eq!(
         fs::read(root.join("out/scene/sample.json")).unwrap(),
         serde_json::to_vec(&saved).unwrap()
     );
     assert_eq!(
-        saved["assets"]["background"]["main"]["sha256"],
+        saved["assets"]["background"]["main"]["file"]["sha256"],
         tools_core::resource::sha256(&fs::read(root.join("assets/ui/background.png")).unwrap())
     );
     let original = doc.text.clone();
@@ -674,7 +692,7 @@ fn background_button_activates_preview_scene_transition() {
     assert_eq!(editor.file, "out/scene/next.json");
     assert_eq!(doc.text, original);
     let destination = editor.destination.take().unwrap();
-    let scene = SceneDocument::from_value(next, None).unwrap();
+    let scene = SceneDocument::from_resolved_value(next, None).unwrap();
     let (prepared, _) = scene.prepare_editor(scene::LIMITS).unwrap();
     let _ = context.run(egui::RawInput::default(), |ctx| {
         egui::CentralPanel::default().show(ctx, |ui| {
@@ -728,7 +746,9 @@ fn scene_editor_draws_animation_in_both_canvases() {
         .push(json!("animation.hero"));
     fs::write(
         root.join("out/scene/sample.json"),
-        serde_json::to_string(&value).unwrap(),
+        tools_desktop::encode_wire_scene(&root, value.clone())
+            .unwrap()
+            .to_string(),
     )
     .unwrap();
     let mut document =

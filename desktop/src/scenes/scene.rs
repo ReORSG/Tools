@@ -69,15 +69,10 @@ fn asset_bytes(root: &Path, relative: &str) -> Result<Vec<u8>, String> {
 }
 
 pub fn encode_scene(root: &Path, text: &str) -> Result<String, String> {
-    let mut value = tools_core::json::parse(text.as_bytes(), read::MAX_READ)?;
-    if let Some(background) = value["assets"]["background"].get_mut("main") {
-        let file = background["file"]
-            .as_str()
-            .and_then(|file| file.strip_prefix("./assets/"))
-            .ok_or("Invalid background file")?;
-        let digest = tools_core::resource::sha256(&asset_bytes(root, file)?);
-        background["sha256"] = Value::String(digest);
-    }
+    let value = crate::encode_wire_scene(
+        root,
+        tools_core::json::parse(text.as_bytes(), read::MAX_READ)?,
+    )?;
     serde_json::to_string(&value).map_err(|error| error.to_string())
 }
 
@@ -592,7 +587,9 @@ pub fn validate(root: &Path, scene: &SceneDocument, original: &str) -> Result<()
         }
         let raw = read::read_at(root, &file, read::MAX_READ)
             .map_err(|error| format!("{file}: {error}"))?;
-        crate::parse_scene(&raw, Some(name.as_str()))
+        let value =
+            crate::resolve_wire_scene(root, tools_core::json::parse(&raw, read::MAX_READ)?)?;
+        SceneDocument::from_resolved_value(value, Some(name.as_str()))
     })
     .map_err(|error| error.to_string())?;
     for overlay in &overlays {

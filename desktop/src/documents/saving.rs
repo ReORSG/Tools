@@ -47,7 +47,8 @@ impl Document {
         }
         let content = self.encoded()?;
         let editor_text = if self.editor == Editor::Scene {
-            let value = tools_core::json::parse(content.as_bytes(), write::MAX_WRITE)?;
+            let rewritten = scene_graph::rewrite_own_references(&self.text, &self.file)?;
+            let value = tools_core::json::parse(rewritten.as_bytes(), write::MAX_WRITE)?;
             serde_json::to_string_pretty(&value).map_err(|error| error.to_string())?
         } else {
             content.clone()

@@ -353,7 +353,7 @@ impl Draft {
                     .map_err(|e| format!("{e:?}"))?,
             )?
         };
-        let base = SceneDocument::from_value(next.clone(), None)?;
+        let base = SceneDocument::from_resolved_value(next.clone(), None)?;
         let base_layout = base.layout().map_err(|e| format!("{e:?}"))?;
         let mut order = base_layout.layers.clone();
         order.extend(
@@ -385,7 +385,7 @@ impl Draft {
         } else {
             fields.insert("se".into(), json!(self.effect));
         }
-        SceneDocument::from_value(next.clone(), None)?
+        SceneDocument::from_resolved_value(next.clone(), None)?
             .prepare(scene::LIMITS)
             .map_err(|e| format!("{e:?}"))?;
         Ok(next)
@@ -406,7 +406,7 @@ mod tests {
     fn embedded_event_edits_keep_layer_order_and_remove_the_child() {
         let image = json!({"file":"./assets/a.png","uv":{"u0":0,"v0":0,"u1":1,"v1":1}});
         let value = json!({"version":2,"scene":"sample","assets":{"bgm":{},"se":{},"background":{},"animation":{},"ui":{"image":{"first":{"file":"./assets/a.png","px":0,"py":0,"sx":1,"sy":1,"rotate":0}},"button":{},"toggle button":{"owner":{"px":0,"py":0,"sx":1,"sy":1,"rotate":0,"default":"off","state":{"off":image,"on":image}}},"window":{}}},"asset_order":["ui.image.first","ui.toggle button.owner"],"critical":[],"prefetch":[]});
-        let scene = SceneDocument::from_value(value.clone(), None).unwrap();
+        let scene = SceneDocument::from_resolved_value(value.clone(), None).unwrap();
         let mut draft = Draft {
             owner: AssetRef::parse("ui.toggle button.owner").unwrap(),
             events: vec![
@@ -419,14 +419,14 @@ mod tests {
             error: String::new(),
         };
         let next = draft.apply(&scene, &value).unwrap();
-        let inserted = SceneDocument::from_value(next.clone(), None).unwrap();
+        let inserted = SceneDocument::from_resolved_value(next.clone(), None).unwrap();
         assert_eq!(
             inserted.layout().unwrap().layers.last().unwrap().as_str(),
             "ui.image.popup_1"
         );
         draft.events.clear();
         let removed = draft.apply(&inserted, &next).unwrap();
-        let removed = SceneDocument::from_value(removed, None).unwrap();
+        let removed = SceneDocument::from_resolved_value(removed, None).unwrap();
         assert_eq!(
             removed.layout().unwrap().layers,
             scene.layout().unwrap().layers

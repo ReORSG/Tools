@@ -111,6 +111,7 @@ fn node(file: &str, bytes: &[u8]) -> Result<Value, String> {
     {
         return Err(format!("{file}: Scene名またはバージョンが不一致です。"));
     }
+    scene_logic::document::validate_scene_asset_references(&document)?;
     let mut destinations = BTreeSet::new();
     visit_references(&mut document, |target| {
         if let Some(name) = target.as_str() {

@@ -22,7 +22,8 @@ impl SceneEditor {
         let parsed =
             tools_core::json::parse(document.text.as_bytes(), tools_platform::read::MAX_READ)
                 .and_then(|value| {
-                    SceneDocument::from_value(value.clone(), None).map(|scene| (value, scene))
+                    SceneDocument::from_resolved_value(value.clone(), None)
+                        .map(|scene| (value, scene))
                 });
         match parsed {
             Ok(pair) => Some(pair),
@@ -99,6 +100,7 @@ impl SceneEditor {
         let scene_changed = self.file != document.file || self.root != document.root();
         let reload = self.source != document.text || scene_changed || refresh;
         if refresh {
+            tools_desktop::clear_asset_reference_cache();
             self.overlays = Default::default();
             scene::clear_image_cache();
             self.audio.clear_cache();

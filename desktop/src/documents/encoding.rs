@@ -1,12 +1,12 @@
 use super::formats::{gacha, motion};
 use super::{Document, Editor, master, quest_routes};
-use crate::{parse_scene, scene_graph};
+use crate::{parse_resolved_scene, scene_graph};
 use std::path::Path;
 impl Editor {
     fn encode(self, root: &Path, file: &str, text: &str) -> Result<String, String> {
         match self {
             Self::Scene => {
-                let scene = parse_scene(text.as_bytes(), None)?;
+                let scene = parse_resolved_scene(text.as_bytes(), None)?;
                 crate::scene::validate(root, &scene, file)?;
                 crate::scene::encode_scene(root, text)
             }
@@ -37,5 +37,20 @@ impl Document {
     }
     pub fn validate(&self) -> Result<(), String> {
         self.encoded().map(|_| ())
+    }
+
+    pub fn scene_wire_text(&self) -> Result<String, String> {
+        let value =
+            tools_core::json::parse(self.text.as_bytes(), tools_platform::write::MAX_WRITE)?;
+        let wire = crate::encode_wire_scene(&self.root, value)?;
+        serde_json::to_string_pretty(&wire).map_err(|error| error.to_string())
+    }
+
+    pub fn replace_scene_wire_text(&mut self, text: &str) -> Result<(), String> {
+        let value = tools_core::json::parse(text.as_bytes(), tools_platform::write::MAX_WRITE)?;
+        scene_logic::document::SceneDocument::from_value(value.clone(), None)?;
+        let resolved = crate::resolve_wire_scene(&self.root, value)?;
+        self.text = serde_json::to_string_pretty(&resolved).map_err(|error| error.to_string())?;
+        Ok(())
     }
 }

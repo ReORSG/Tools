@@ -7,6 +7,13 @@ pub fn parse_scene(
     let value = tools_core::json::parse(bytes, tools_platform::read::MAX_READ)?;
     scene_logic::document::SceneDocument::from_value(value, name)
 }
+pub fn parse_resolved_scene(
+    bytes: &[u8],
+    name: Option<&str>,
+) -> Result<scene_logic::document::SceneDocument, String> {
+    let value = tools_core::json::parse(bytes, tools_platform::read::MAX_READ)?;
+    scene_logic::document::SceneDocument::from_resolved_value(value, name)
+}
 pub fn parse_export(
     bytes: &[u8],
     limit: usize,

@@ -46,7 +46,13 @@ fn scene_material_validation_and_save_use_the_same_resource_geometry() {
     fs::write(root.join("assets/ui/test.png"), png).unwrap();
     let value = json!({"version":2,"scene":"sample","assets":{"bgm":{},"se":{},"background":{},"animation":{},"ui":{"image":{"test":{"file":"./assets/ui/test.png","px":0,"py":0,"sx":1,"sy":1,"rotate":0,"uv":{"u0":0,"v0":0,"u1":1,"v1":1}}},"button":{},"toggle button":{},"window":{}}},"asset_order":["ui.image.test"],"critical":[],"prefetch":[]});
     let file = "out/scene/sample.json";
-    fs::write(root.join(file), serde_json::to_string(&value).unwrap()).unwrap();
+    fs::write(
+        root.join(file),
+        tools_desktop::encode_wire_scene(&root, value.clone())
+            .unwrap()
+            .to_string(),
+    )
+    .unwrap();
     let mut document = Document::open(&root, Editor::Scene, file).unwrap();
     document.validate().unwrap();
     let mut next = value.clone();
@@ -74,7 +80,11 @@ fn scene_material_validation_and_save_use_the_same_resource_geometry() {
         30.5
     );
     let before = fs::read(root.join(file)).unwrap();
-    assert_eq!(before, serde_json::to_vec(&next).unwrap());
+    assert_eq!(
+        before,
+        serde_json::to_vec(&tools_desktop::encode_wire_scene(&root, next.clone()).unwrap())
+            .unwrap()
+    );
     assert_eq!(document.text, serde_json::to_string_pretty(&next).unwrap());
     assert!(!document.dirty());
     let mut draft = next.clone();
@@ -142,7 +152,7 @@ fn scene_material_validation_and_save_use_the_same_resource_geometry() {
     let referring_path = "out/scene/reference.json";
     fs::write(
         root.join(referring_path),
-        serde_json::to_vec(&referring).unwrap(),
+        serde_json::to_vec(&tools_desktop::encode_wire_scene(&root, referring).unwrap()).unwrap(),
     )
     .unwrap();
     tools_desktop::scene_graph::initialize(&root).unwrap();

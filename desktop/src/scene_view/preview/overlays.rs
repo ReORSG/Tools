@@ -290,7 +290,8 @@ impl OverlayPreview {
         let mut documents = VecDeque::new();
         let ordered = scene_logic::document::resolve_overlays(scene, |name| {
             let document = navigation::load(root, name)?;
-            let parsed = tools_desktop::parse_scene(document.text.as_bytes(), Some(name.as_str()))?;
+            let parsed =
+                tools_desktop::parse_resolved_scene(document.text.as_bytes(), Some(name.as_str()))?;
             documents.push_back(document);
             Ok(parsed)
         })
@@ -444,7 +445,7 @@ impl OverlayPreview {
                 continue;
             }
             let result = (|| -> Result<(), String> {
-                let parsed = tools_desktop::parse_scene(
+                let parsed = tools_desktop::parse_resolved_scene(
                     layer.document.text.as_bytes(),
                     Some(&layer.branch),
                 )?;

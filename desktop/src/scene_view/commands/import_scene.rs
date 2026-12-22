@@ -65,8 +65,9 @@ impl ImportScene {
                     self.selected.clear();
                     self.source = None;
                     match Document::open(document.root(), tools_desktop::Editor::Scene, &self.file)
-                        .and_then(|source| tools_desktop::parse_scene(source.text.as_bytes(), None))
-                    {
+                        .and_then(|source| {
+                            tools_desktop::parse_resolved_scene(source.text.as_bytes(), None)
+                        }) {
                         Ok(source) => self.source = Some(source),
                         Err(error) => *status = error,
                     }

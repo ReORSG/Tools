@@ -195,10 +195,15 @@ pub fn export_scenes(root: &Path, destination: &Path) -> Result<usize, String> {
     };
     for (name, file) in &catalogue {
         let raw = read::read_at(root, file, read::MAX_READ).map_err(|e| format!("{file}: {e}"))?;
-        let document = crate::parse_scene(&raw, Some(name))?;
+        let value =
+            crate::resolve_wire_scene(root, tools_core::json::parse(&raw, read::MAX_READ)?)?;
+        let document =
+            scene_logic::document::SceneDocument::from_resolved_value(value.clone(), Some(name))?;
         crate::scene::validate(root, &document, file).map_err(|e| format!("{file}: {e}"))?;
-        let text = std::str::from_utf8(&raw).map_err(|e| e.to_string())?;
-        let content = crate::scene::encode_scene(root, text)?;
+        let content = crate::scene::encode_scene(
+            root,
+            &serde_json::to_string(&value).map_err(|error| error.to_string())?,
+        )?;
         plan.sources.insert(file.clone(), read::digest(&raw));
         plan.outputs.insert(
             file.strip_prefix("out/")

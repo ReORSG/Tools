@@ -61,7 +61,8 @@ impl Document {
             {
                 return Err("Scene version 2 is required".into());
             }
-            text = serde_json::to_string_pretty(&value).map_err(|error| error.to_string())?;
+            let resolved = crate::resolve_wire_scene(root, value)?;
+            text = serde_json::to_string_pretty(&resolved).map_err(|error| error.to_string())?;
         }
         Ok(Self {
             editor,

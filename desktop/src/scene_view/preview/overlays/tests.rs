@@ -34,7 +34,9 @@ fn overlay_button_and_outside_tap_open_and_close_modal_layer() {
                 "out/scene/{}.json",
                 value["scene"].as_str().unwrap()
             )),
-            value.to_string(),
+            tools_desktop::encode_wire_scene(&root, value.clone())
+                .unwrap()
+                .to_string(),
         )
         .unwrap();
     }
@@ -182,7 +184,9 @@ fn preview_order_and_input_follow_saved_overlay_order() {
         layer["asset_order"] = json!(["ui.toggle button.switch"]);
         fs::write(
             root.join(format!("out/scene/{name}.json")),
-            layer.to_string(),
+            tools_desktop::encode_wire_scene(&root, layer)
+                .unwrap()
+                .to_string(),
         )
         .unwrap();
     }
@@ -197,7 +201,13 @@ fn preview_order_and_input_follow_saved_overlay_order() {
     let image = json!({"file":"./assets/ui/base.png","uv":{"u0":0,"v0":0,"u1":1,"v1":1}});
     base["assets"]["ui"]["toggle button"]["switch"] = json!({"px":0,"py":0,"sx":10,"sy":10,"rotate":0,"default":"off","state":{"off":image,"on":image}});
     base["asset_order"] = json!(["ui.toggle button.switch"]);
-    fs::write(root.join("out/scene/base.json"), base.to_string()).unwrap();
+    fs::write(
+        root.join("out/scene/base.json"),
+        tools_desktop::encode_wire_scene(&root, base.clone())
+            .unwrap()
+            .to_string(),
+    )
+    .unwrap();
     let mut document =
         Document::open(&root, tools_desktop::Editor::Scene, "out/scene/base.json").unwrap();
     let ctx = egui::Context::default();

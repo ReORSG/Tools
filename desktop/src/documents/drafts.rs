@@ -25,6 +25,11 @@ impl Document {
         let tool = self.draft_tool().ok_or("Drafts not supported")?;
         let value = if self.editor == Editor::Formation {
             serde_json::json!({"formations":tools_core::formation::editor_import_draft(&self.text)?})
+        } else if self.editor == Editor::Scene {
+            crate::encode_wire_scene(
+                &self.root,
+                tools_core::json::parse(self.text.as_bytes(), tools_core::drafts::MAX_BYTES)?,
+            )?
         } else {
             tools_core::json::parse(self.text.as_bytes(), tools_core::drafts::MAX_BYTES)?
         };
@@ -71,6 +76,9 @@ impl Document {
             let text = tools_core::formation::editor_csv(rows, true)?;
             tools_core::formation::editor_import_draft(&text)?;
             text
+        } else if self.editor == Editor::Scene {
+            let resolved = crate::resolve_wire_scene(&self.root, value["data"].clone())?;
+            serde_json::to_string_pretty(&resolved).map_err(|error| error.to_string())?
         } else {
             serde_json::to_string_pretty(&value["data"]).map_err(|e| e.to_string())?
         };

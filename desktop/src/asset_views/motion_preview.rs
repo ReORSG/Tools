@@ -166,7 +166,7 @@ impl MotionPreview {
         }
         let reference = AssetRef::parse("animation.preview").ok_or("Invalid preview reference")?;
         // A transient Scene owner lets the same SceneLogic frame projection render the motion.
-        let transient = SceneDocument::from_value(
+        let transient = SceneDocument::from_resolved_value(
             json!({"version":scene_logic::migration::CURRENT_SCENE_VERSION,"scene":"preview","assets":{"bgm":{},"se":{},"background":{},"animation":{"preview":{"file":source["file"],"key":source["key"],"px":0,"py":0,"sx":1,"sy":1,"rotate":0}},"ui":{"image":{},"button":{},"toggle button":{},"window":{}}},"asset_order":["animation.preview"],"critical":[],"prefetch":[]}),
             None,
         )?;

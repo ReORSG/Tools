@@ -295,8 +295,10 @@ impl SceneEditor {
                 let name =
                     scene_logic::transition::SceneName::new(&name).ok_or("Invalid scene name")?;
                 let document = navigation::load(&root, name)?;
-                let scene =
-                    tools_desktop::parse_scene(document.text.as_bytes(), Some(name.as_str()))?;
+                let scene = tools_desktop::parse_resolved_scene(
+                    document.text.as_bytes(),
+                    Some(name.as_str()),
+                )?;
                 let (prepared, _) = scene
                     .prepare_editor(scene::LIMITS)
                     .map_err(|e| format!("{e:?}"))?;
