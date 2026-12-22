@@ -78,18 +78,18 @@ impl Controls {
                                     choose_font(root, &mut draft.font, &mut draft.status);
                                 }
                                 ui.label(&draft.font);
-                                ui.add(
-                                    egui::DragValue::new(&mut draft.font_size)
-                                        .range(1..=512)
-                                        .suffix(" px"),
+                                crate::widgets::numeric_input::drag(
+                                    ui,
+                                    &mut draft.font_size,
+                                    |field| field.range(1..=512).suffix(" px"),
                                 );
                             }
                             ui.horizontal(|ui| {
                                 ui.label("アンカー X / Y");
                                 for value in &mut draft.pivot {
-                                    ui.add(
-                                        egui::DragValue::new(value).range(0.0..=1.0).speed(0.01),
-                                    );
+                                    crate::widgets::numeric_input::drag(ui, value, |field| {
+                                        field.range(0.0..=1.0).speed(0.01)
+                                    });
                                 }
                             });
                             ui.horizontal(|ui| {

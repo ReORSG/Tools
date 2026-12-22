@@ -200,9 +200,10 @@ impl MotionEditor {
         {
             ui.horizontal(|ui| {
                 ui.label("次のMotionまで待機（Tick）");
-                if ui
-                    .add(egui::DragValue::new(&mut wait).range(0..=tools_core::motion::MAX_TICKS))
-                    .changed()
+                if crate::widgets::numeric_input::drag(ui, &mut wait, |field| {
+                    field.range(0..=tools_core::motion::MAX_TICKS)
+                })
+                .changed()
                 {
                     action = Some((
                         "set_wait",
@@ -340,14 +341,17 @@ impl MotionEditor {
                 self.tick = (self.tick + 1.0).min(max);
                 self.playing = false;
             }
-            if ui
+            let slider_changed = ui
                 .add(
                     egui::Slider::new(&mut self.tick, 0.0..=max)
                         .integer()
-                        .suffix(" tick"),
+                        .show_value(false),
                 )
-                .changed()
-            {
+                .changed();
+            let field = crate::widgets::numeric_input::drag(ui, &mut self.tick, |field| {
+                field.range(0.0..=max).max_decimals(0).suffix(" tick")
+            });
+            if slider_changed || field.changed() || field.response.has_focus() {
                 self.playing = false;
             }
             ui.label(format!("/ {total} tick"));

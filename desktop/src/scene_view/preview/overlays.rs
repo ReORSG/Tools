@@ -163,13 +163,13 @@ impl OverlayPreview {
                     });
                     ui.horizontal(|ui| {
                         ui.label("X / Y");
-                        ui.add(egui::DragValue::new(&mut bounds.px));
-                        ui.add(egui::DragValue::new(&mut bounds.py));
+                        crate::widgets::numeric_input::drag(ui, &mut bounds.px, |field| field);
+                        crate::widgets::numeric_input::drag(ui, &mut bounds.py, |field| field);
                     });
                     ui.horizontal(|ui| {
                         ui.label("幅 / 高さ");
-                        ui.add(egui::DragValue::new(&mut bounds.width).range(1.0..=f64::MAX));
-                        ui.add(egui::DragValue::new(&mut bounds.height).range(1.0..=f64::MAX));
+                        crate::widgets::numeric_input::drag(ui, &mut bounds.width, |field| field.range(1.0..=f64::MAX));
+                        crate::widgets::numeric_input::drag(ui, &mut bounds.height, |field| field.range(1.0..=f64::MAX));
                     });
                 } else {
                     options.window_bounds = None;

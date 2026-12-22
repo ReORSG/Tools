@@ -62,8 +62,7 @@ fn number(ui: &mut egui::Ui, value: &mut Value, min: u64, max: u64) -> bool {
         ui.label("不正な値");
         return false;
     };
-    if ui
-        .add(egui::DragValue::new(&mut number).range(min..=max))
+    if crate::widgets::numeric_input::drag(ui, &mut number, |field| field.range(min..=max))
         .changed()
     {
         *value = json!(number);
@@ -171,9 +170,13 @@ impl Form {
                 .drafts
                 .entry("animationeffect".into())
                 .or_default()
-                .show(ui, &mut config["animationeffect"], items::text, |raw| {
-                    tools_core::quest::editor_status_value("animationeffect", raw)
-                });
+                .show_step(
+                    ui,
+                    &mut config["animationeffect"],
+                    items::text,
+                    |raw| tools_core::quest::editor_status_value("animationeffect", raw),
+                    crate::widgets::numeric_input::Step::Unit,
+                );
         });
         ui.separator();
         changed |= self.enemy_choices(ui, root, config, status);
@@ -335,11 +338,12 @@ impl Form {
                                 .drafts
                                 .entry(format!("drop/{index}/{end}"))
                                 .or_default()
-                                .show(
+                                .show_step(
                                     ui,
                                     &mut row["probability_percent"][end],
                                     items::text,
                                     percent,
+                                    crate::widgets::numeric_input::Step::Hundredth,
                                 );
                         }
                         for end in 0..2 {

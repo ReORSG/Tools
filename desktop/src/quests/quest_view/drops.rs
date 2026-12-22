@@ -22,11 +22,12 @@ impl DropEditor {
         let mut changed = false;
         egui::CollapsingHeader::new("Drop一括編集").default_open(true).show(ui, |ui| {
             ui.checkbox(&mut self.all_waves, "全Wave");
-            ui.add(egui::TextEdit::singleline(&mut self.item).hint_text("Item ID（空欄は全Item）"));
-            ui.add(egui::TextEdit::singleline(&mut self.percent).hint_text("重み ×100"));
+            use crate::widgets::numeric_input::{Step, edit_text};
+            edit_text(ui, &mut self.item, Step::Unsigned, |field| field.hint_text("Item ID（空欄は全Item）"));
+            edit_text(ui, &mut self.percent, Step::Hundredth, |field| field.hint_text("重み ×100"));
             ui.checkbox(&mut self.add_missing, "対象Itemの不足を追加");
             if self.add_missing {
-                ui.add(egui::TextEdit::singleline(&mut self.count).hint_text("追加時の個数"));
+                edit_text(ui, &mut self.count, Step::Unsigned, |field| field.hint_text("追加時の個数"));
             }
             let request = json!({"document":document,"scope":if self.all_waves {"quest"} else {"wave"},
                 "current_wave":wave,"item_text":self.item,"percent_text":self.percent,

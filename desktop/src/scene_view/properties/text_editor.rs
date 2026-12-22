@@ -174,13 +174,12 @@ impl Draft {
             for (key, label) in [("offset_x", "Xオフセット"), ("offset_y", "Yオフセット")]
             {
                 let mut number = value[key].as_f64().unwrap_or_default();
-                if ui
-                    .add(
-                        egui::DragValue::new(&mut number)
-                            .prefix(format!("{label} "))
-                            .range(-1_000_000.0..=1_000_000.0),
-                    )
-                    .changed()
+                if crate::widgets::numeric_input::drag(ui, &mut number, |field| {
+                    field
+                        .prefix(format!("{label} "))
+                        .range(-1_000_000.0..=1_000_000.0)
+                })
+                .changed()
                 {
                     value[key] = serde_json::json!(number);
                 }
@@ -188,8 +187,7 @@ impl Draft {
             ui.end_row();
             ui.label("フォントサイズ");
             let mut size = value["font_size"].as_u64().unwrap_or(24);
-            if ui
-                .add(egui::DragValue::new(&mut size).range(1..=512))
+            if crate::widgets::numeric_input::drag(ui, &mut size, |field| field.range(1..=512))
                 .changed()
             {
                 value["font_size"] = serde_json::json!(size);

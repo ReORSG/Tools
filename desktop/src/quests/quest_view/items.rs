@@ -113,14 +113,36 @@ impl FieldDraft {
         format: impl Fn(&Value) -> String,
         parse: impl Fn(&str) -> Result<Value, String>,
     ) -> bool {
+        self.show_step(
+            ui,
+            value,
+            format,
+            parse,
+            crate::widgets::numeric_input::Step::Unsigned,
+        )
+    }
+
+    pub fn show_step(
+        &mut self,
+        ui: &mut egui::Ui,
+        value: &mut Value,
+        format: impl Fn(&Value) -> String,
+        parse: impl Fn(&str) -> Result<Value, String>,
+        step: crate::widgets::numeric_input::Step,
+    ) -> bool {
         if self.source != *value {
             self.source = value.clone();
             self.text = format(value);
             self.error.clear();
         }
-        let response = ui.add(egui::TextEdit::singleline(&mut self.text).desired_width(105.0));
+        let edit = crate::widgets::numeric_input::edit_text(ui, &mut self.text, step, |field| {
+            field.desired_width(105.0)
+        });
         let mut changed = false;
-        if response.changed() {
+        if edit.cancel {
+            self.text = format(value);
+            self.error.clear();
+        } else if edit.commit {
             match parse(&self.text) {
                 Ok(next) => {
                     changed = *value != next;
@@ -128,11 +150,16 @@ impl FieldDraft {
                     self.source = next;
                     self.error.clear();
                 }
-                Err(error) => self.error = error,
+                Err(error) => {
+                    if edit.stepped {
+                        self.text = format(value);
+                    }
+                    self.error = error;
+                }
             }
         }
         if !self.error.is_empty() {
-            response.on_hover_text(&self.error);
+            edit.response.on_hover_text(&self.error);
             ui.colored_label(egui::Color32::LIGHT_RED, "入力値を確認");
         }
         changed

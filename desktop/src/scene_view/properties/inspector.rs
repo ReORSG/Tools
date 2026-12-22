@@ -11,12 +11,14 @@ pub(in crate::scene_view) fn inspector(
         ui.label("位置");
         let moved = ui
             .horizontal(|ui| {
-                let x = ui
-                    .add(egui::DragValue::new(&mut position[0]).prefix("X "))
-                    .changed();
-                let y = ui
-                    .add(egui::DragValue::new(&mut position[1]).prefix("Y "))
-                    .changed();
+                let x = crate::widgets::numeric_input::drag(ui, &mut position[0], |field| {
+                    field.prefix("X ")
+                })
+                .changed();
+                let y = crate::widgets::numeric_input::drag(ui, &mut position[1], |field| {
+                    field.prefix("Y ")
+                })
+                .changed();
                 x || y
             })
             .inner;
@@ -39,13 +41,10 @@ pub(in crate::scene_view) fn inspector(
     }
     if let Some(rotation) = record["rotate"].as_f64() {
         let mut degrees = rotation.to_degrees();
-        if ui
-            .add(
-                egui::DragValue::new(&mut degrees)
-                    .prefix("回転 ")
-                    .suffix("°"),
-            )
-            .changed()
+        if crate::widgets::numeric_input::drag(ui, &mut degrees, |field| {
+            field.prefix("回転 ").suffix("°")
+        })
+        .changed()
         {
             record["rotate"] = serde_json::json!(degrees.to_radians());
             changed = true;
@@ -118,10 +117,7 @@ fn number(ui: &mut egui::Ui, record: &mut Value, key: &str, label: &str) -> bool
     let Some(mut value) = record[key].as_f64() else {
         return false;
     };
-    if ui
-        .add(egui::DragValue::new(&mut value).prefix(label))
-        .changed()
-    {
+    if crate::widgets::numeric_input::drag(ui, &mut value, |field| field.prefix(label)).changed() {
         record[key] = serde_json::json!(value);
         true
     } else {

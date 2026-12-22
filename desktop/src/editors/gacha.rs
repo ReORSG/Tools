@@ -195,10 +195,13 @@ impl GachaEditor {
             }
         }
         ui.horizontal(|ui| {
-            let input = ui.add(
-                egui::TextEdit::singleline(&mut self.candidate)
-                    .hint_text("CharacterID（複数指定可）"),
-            );
+            let input = crate::widgets::numeric_input::edit_text(
+                ui,
+                &mut self.candidate,
+                crate::widgets::numeric_input::Step::Unsigned,
+                |field| field.hint_text("CharacterID（複数指定可）"),
+            )
+            .response;
             let enter = input.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
             if ui
                 .add_enabled(

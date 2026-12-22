@@ -131,16 +131,40 @@ impl MasterEditor {
                         }
                         continue;
                     }
-                    let response = ui
+                    let (response, committed) = ui
                         .push_id(column, |ui| {
                             ui.add_enabled_ui(document.writable(), |ui| {
-                                let edit = egui::TextEdit::singleline(cell);
-                                ui.add_sized([table_column_width(column), row_height], edit)
+                                if numeric_column(document.editor, column) {
+                                    let edit = ui
+                                        .allocate_ui_with_layout(
+                                            egui::vec2(table_column_width(column), row_height),
+                                            egui::Layout::centered_and_justified(
+                                                ui.layout().main_dir(),
+                                            ),
+                                            |ui| {
+                                                crate::widgets::numeric_input::deferred_text(
+                                                    ui,
+                                                    cell,
+                                                    crate::widgets::numeric_input::Step::Unsigned,
+                                                    |field| field,
+                                                )
+                                            },
+                                        )
+                                        .inner;
+                                    let changed = edit.changed();
+                                    (edit.response, changed)
+                                } else {
+                                    let edit = egui::TextEdit::singleline(cell);
+                                    let response = ui
+                                        .add_sized([table_column_width(column), row_height], edit);
+                                    let changed = response.changed();
+                                    (response, changed)
+                                }
                             })
                             .inner
                         })
                         .inner;
-                    changed |= response.changed();
+                    changed |= committed;
                     if response.has_focus() || response.clicked() {
                         self.selected = index;
                     }

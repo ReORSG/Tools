@@ -587,7 +587,7 @@ fn effect_fields(ui: &mut egui::Ui, position: &mut serde_json::Value, grid: u8) 
                 });
             ui.data_mut(|data| data.insert_temp(direction_id, down));
             let mut amount = value.abs();
-            ui.add(egui::DragValue::new(&mut amount).range(0..=10));
+            crate::widgets::numeric_input::drag(ui, &mut amount, |field| field.range(0..=10));
             // The CSV effect stores the level with its selected direction as a signed integer.
             let updated = if down { -amount } else { amount };
             if updated != value {

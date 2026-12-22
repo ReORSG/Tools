@@ -77,22 +77,34 @@ fn status_fields(
                     let edited = drafts
                         .entry(format!("status/{id}/{key}"))
                         .or_default()
-                        .show(ui, &mut field, items::text, |raw| {
-                            let result = quest::editor_status_value(kind, raw)?;
-                            if kind == "identifier"
-                                && result.as_u64().is_some_and(|number| {
-                                    number != 0
-                                        && (other.as_u64() == Some(number)
-                                            || other
-                                                .as_str()
-                                                .and_then(|text| text.parse::<u64>().ok())
-                                                == Some(number))
-                                })
-                            {
-                                return Err("Skill1とUFに同一の非ゼロIDを指定できません。".into());
-                            }
-                            Ok(result)
-                        });
+                        .show_step(
+                            ui,
+                            &mut field,
+                            items::text,
+                            |raw| {
+                                let result = quest::editor_status_value(kind, raw)?;
+                                if kind == "identifier"
+                                    && result.as_u64().is_some_and(|number| {
+                                        number != 0
+                                            && (other.as_u64() == Some(number)
+                                                || other
+                                                    .as_str()
+                                                    .and_then(|text| text.parse::<u64>().ok())
+                                                    == Some(number))
+                                    })
+                                {
+                                    return Err(
+                                        "Skill1とUFに同一の非ゼロIDを指定できません。".into()
+                                    );
+                                }
+                                Ok(result)
+                            },
+                            if kind == "animationeffect" {
+                                crate::widgets::numeric_input::Step::Unit
+                            } else {
+                                crate::widgets::numeric_input::Step::Unsigned
+                            },
+                        );
                     if edited {
                         value[key] = field;
                         changed = true;
@@ -206,9 +218,10 @@ impl PlacementEditor {
                 for field in ["min_count", "max_count"] {
                     if let Some(mut count) = document[wave]["placement"][field].as_u64() {
                         ui.label(field);
-                        if ui
-                            .add(egui::DragValue::new(&mut count).range(1..=9))
-                            .changed()
+                        if crate::widgets::numeric_input::drag(ui, &mut count, |field| {
+                            field.range(1..=9)
+                        })
+                        .changed()
                         {
                             document[wave]["placement"][field] = json!(count);
                             changed = true;

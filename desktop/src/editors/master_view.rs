@@ -416,7 +416,10 @@ impl MasterEditor {
                             changed |= ui
                                 .add_enabled_ui(document.writable(), |ui| {
                                     ui.set_max_width(140.0);
-                                    field(ui, document.editor, column, cell, &Value::Null)
+                                    ui.push_id((self.selected, *column), |ui| {
+                                        field(ui, document.editor, column, cell, &Value::Null)
+                                    })
+                                    .inner
                                 })
                                 .inner;
                             ui.end_row();
@@ -446,7 +449,10 @@ impl MasterEditor {
                     ui.label(*column);
                     changed |= ui
                         .add_enabled_ui(document.writable(), |ui| {
-                            field(ui, document.editor, column, cell, choices)
+                            ui.push_id((self.selected, *column), |ui| {
+                                field(ui, document.editor, column, cell, choices)
+                            })
+                            .inner
                         })
                         .inner;
                     ui.end_row();
@@ -561,7 +567,7 @@ impl MasterEditor {
         ui.collapsing("合成IDを組み立てる", |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.label("BP違い識別");
-                ui.add(egui::DragValue::new(variant).range(0..=99));
+                crate::widgets::numeric_input::drag(ui, variant, |field| field.range(0..=99));
                 egui::ComboBox::from_id_salt("character-flag")
                     .selected_text(["通常", "神技", "鬼謀"][(*flag).min(2) as usize])
                     .show_ui(ui, |ui| {
@@ -571,7 +577,7 @@ impl MasterEditor {
                         }
                     });
                 ui.label("基礎ID");
-                ui.add(egui::DragValue::new(base).range(1000..=9999));
+                crate::widgets::numeric_input::drag(ui, base, |field| field.range(1000..=9999));
                 apply = ui
                     .add_enabled(document.writable(), egui::Button::new("IDへ反映"))
                     .clicked();
@@ -640,6 +646,22 @@ fn choose(ui: &mut egui::Ui, id: &str, cell: &mut String, values: &[(String, Str
         });
     previous != *cell
 }
+fn numeric_column(editor: Editor, column: &str) -> bool {
+    editor == Editor::Character
+        || matches!(
+            column,
+            "ID" | "IconID"
+                | "MainEffectLevel"
+                | "SubEffectLevel"
+                | "ProbabilityLevel"
+                | "EffectLevel"
+                | "Attribute"
+                | "TP"
+                | "Limit"
+                | "Talent"
+        )
+}
+
 fn field(
     ui: &mut egui::Ui,
     editor: Editor,
@@ -694,6 +716,15 @@ fn field(
             egui::TextEdit::multiline(cell)
                 .desired_width(ui.available_width())
                 .desired_rows(4),
+        )
+        .changed()
+    } else if numeric_column(editor, column) {
+        let width = ui.available_width().min(420.0);
+        crate::widgets::numeric_input::deferred_text(
+            ui,
+            cell,
+            crate::widgets::numeric_input::Step::Unsigned,
+            |field| field.desired_width(width),
         )
         .changed()
     } else {

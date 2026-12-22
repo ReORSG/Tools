@@ -37,7 +37,12 @@ impl PresetPanel {
                     });
                 ui.horizontal(|ui| {
                     ui.label("キャラクター補正ID");
-                    ui.text_edit_singleline(&mut self.character);
+                    crate::widgets::numeric_input::edit_text(
+                        ui,
+                        &mut self.character,
+                        crate::widgets::numeric_input::Step::Unsigned,
+                        |field| field,
+                    );
                 });
                 let request = json!({"key":self.key,"character_id":self.character});
                 let mut action = None;

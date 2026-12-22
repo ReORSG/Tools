@@ -329,9 +329,10 @@ impl Draft {
             let mut width = self.value["repeat_width"].as_u64().unwrap_or(240);
             ui.horizontal(|ui| {
                 ui.label("完成幅（px）");
-                if ui
-                    .add(egui::DragValue::new(&mut width).range(1..=8192))
-                    .changed()
+                if crate::widgets::numeric_input::drag(ui, &mut width, |field| {
+                    field.range(1..=8192)
+                })
+                .changed()
                 {
                     self.value["repeat_width"] = json!(width);
                 }
@@ -368,9 +369,10 @@ impl Draft {
             let mut percent = self.value["press_scale"].as_f64().unwrap_or(0.9) * 100.0;
             ui.horizontal(|ui| {
                 ui.label("押下倍率（%）");
-                if ui
-                    .add(egui::DragValue::new(&mut percent).range(2.0..=100.0))
-                    .changed()
+                if crate::widgets::numeric_input::drag(ui, &mut percent, |field| {
+                    field.range(2.0..=100.0)
+                })
+                .changed()
                 {
                     // Authored press multiplier = percentage / 100.
                     self.value["press_scale"] = json!(percent / 100.0);
@@ -443,13 +445,10 @@ impl Draft {
                 ui.horizontal(|ui| {
                     for (key, label) in [("left", "左幅"), ("right", "右幅")] {
                         let mut width = item["edge_layout"][key].as_u64().unwrap_or(1);
-                        if ui
-                            .add(
-                                egui::DragValue::new(&mut width)
-                                    .prefix(format!("{label} "))
-                                    .range(1..=8192),
-                            )
-                            .changed()
+                        if crate::widgets::numeric_input::drag(ui, &mut width, |field| {
+                            field.prefix(format!("{label} ")).range(1..=8192)
+                        })
+                        .changed()
                         {
                             item["edge_layout"][key] = json!(width);
                         }

@@ -112,12 +112,12 @@ impl MotionPreview {
             let was_playing = self.playing;
             ui.horizontal(|ui| {
                 ui.checkbox(&mut self.playing, "再生");
-                ui.add(
-                    egui::DragValue::new(&mut self.time)
-                        .range(0.0..=f64::MAX)
-                        .speed(1.0 / 60.0)
-                        .suffix(" sec"),
-                );
+                let field = crate::widgets::numeric_input::drag(ui, &mut self.time, |field| {
+                    field.range(0.0..=f64::MAX).speed(1.0 / 60.0).suffix(" sec")
+                });
+                if field.changed() || field.response.has_focus() {
+                    self.playing = false;
+                }
             });
             if !ui.ctx().wants_keyboard_input() {
                 if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Space)) {

@@ -102,23 +102,19 @@ impl SceneEditor {
         status: &mut String,
     ) -> bool {
         let mut changed = false;
-        if let Some(record) = self
-            .editing
-            .layers
-            .selected
-            .as_ref()
-            .and_then(|reference| scene::record(value, reference, &prepared.layout))
+        if let Some(reference) = self.editing.layers.selected.as_ref().cloned()
+            && let Some(record) = scene::record(value, &reference, &prepared.layout)
         {
-            changed |= inspector::inspector(
-                ui,
-                record,
-                self.editing
-                    .layers
-                    .selected
-                    .as_ref()
-                    .is_some_and(|reference| reference.parts().0 == scene_logic::edit::Kind::Image),
-                status,
-            );
+            changed |= ui
+                .push_id((&document.file, reference.as_str()), |ui| {
+                    inspector::inspector(
+                        ui,
+                        record,
+                        reference.parts().0 == scene_logic::edit::Kind::Image,
+                        status,
+                    )
+                })
+                .inner;
             if let Some(kind) = self
                 .editing
                 .layers
@@ -170,9 +166,11 @@ impl SceneEditor {
                     .is_some_and(|r| r.parts().0 == scene_logic::edit::Kind::Image),
                 status,
             );
-            ui.collapsing("詳細プロパティ（JSON）", |ui| {
-                changed |=
-                    crate::json_editor::show(ui, record, ui.id().with("asset-property-tree"));
+            ui.push_id((&document.file, reference.as_str(), "asset-json"), |ui| {
+                ui.collapsing("詳細プロパティ（JSON）", |ui| {
+                    changed |=
+                        crate::json_editor::show(ui, record, ui.id().with("asset-property-tree"));
+                });
             });
         }
 

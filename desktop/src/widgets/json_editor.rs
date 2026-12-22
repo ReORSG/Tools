@@ -58,7 +58,13 @@ pub fn show(ui: &mut egui::Ui, value: &mut Value, id: egui::Id) -> bool {
         Value::Bool(flag) => ui.checkbox(flag, "").changed(),
         Value::Number(_) | Value::Null => {
             let mut text = value.to_string();
-            if ui.text_edit_singleline(&mut text).changed()
+            if crate::widgets::numeric_input::deferred_text(
+                ui,
+                &mut text,
+                crate::widgets::numeric_input::Step::Unit,
+                |field| field,
+            )
+            .changed()
                 && let Ok(parsed) =
                     tools_core::json::parse(text.as_bytes(), tools_core::csv::MAX_BYTES)
             {
@@ -93,7 +99,12 @@ fn add_field(ui: &mut egui::Ui, id: egui::Id, object: bool) -> Option<(String, V
         if object {
             ui.add(egui::TextEdit::singleline(&mut key).hint_text("Key"));
         }
-        ui.add(egui::TextEdit::singleline(&mut text).hint_text("JSON value"));
+        crate::widgets::numeric_input::edit_text(
+            ui,
+            &mut text,
+            crate::widgets::numeric_input::Step::Unit,
+            |field| field.hint_text("JSON value"),
+        );
         if ui.button("Add").clicked() && (!object || !key.is_empty()) {
             match tools_core::json::parse(text.as_bytes(), tools_core::csv::MAX_BYTES) {
                 Ok(value) => {

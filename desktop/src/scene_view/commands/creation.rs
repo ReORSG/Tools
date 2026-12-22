@@ -144,17 +144,18 @@ impl SceneEditor {
             ui.text_edit_singleline(&mut self.editing.create_name);
             ui.end_row();
             ui.label("個数");
-            ui.add(egui::DragValue::new(&mut self.editing.create_count).range(2..=12));
+            crate::widgets::numeric_input::drag(ui, &mut self.editing.create_count, |field| {
+                field.range(2..=12)
+            });
             ui.end_row();
             self.editing.create_initial = self
                 .editing
                 .create_initial
                 .clamp(1, self.editing.create_count);
             ui.label("初期ON番号");
-            ui.add(
-                egui::DragValue::new(&mut self.editing.create_initial)
-                    .range(1..=self.editing.create_count),
-            );
+            crate::widgets::numeric_input::drag(ui, &mut self.editing.create_initial, |field| {
+                field.range(1..=self.editing.create_count)
+            });
             ui.end_row();
         });
     }

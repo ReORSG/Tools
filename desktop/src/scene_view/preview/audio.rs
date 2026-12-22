@@ -233,8 +233,18 @@ impl AudioPanel {
                 {
                     self.stop();
                 }
-                ui.add(egui::Slider::new(&mut self.bgm_volume, 0..=100).text("BGM volume"));
-                ui.add(egui::Slider::new(&mut self.se_volume, 0..=100).text("SE volume"));
+                for (label, volume) in [
+                    ("BGM volume", &mut self.bgm_volume),
+                    ("SE volume", &mut self.se_volume),
+                ] {
+                    ui.horizontal(|ui| {
+                        ui.add(egui::Slider::new(volume, 0..=100).show_value(false));
+                        crate::widgets::numeric_input::drag(ui, volume, |field| {
+                            field.range(0..=100)
+                        });
+                        ui.label(label);
+                    });
+                }
                 let (bindings, errors) = AudioBindings::inspect_layout(layout);
                 for error in errors {
                     ui.label(format!("{error:?}"));

@@ -401,7 +401,10 @@ impl Draft {
             .show(ui, |ui| {
                 for (index, label) in ["X", "Y", "幅", "高さ"].into_iter().enumerate() {
                     let name = ui.label(label);
-                    let field = ui.add(egui::DragValue::new(&mut self.pixels[index]).speed(1));
+                    let field =
+                        crate::widgets::numeric_input::drag(ui, &mut self.pixels[index], |field| {
+                            field.speed(1)
+                        });
                     changed |= field.changed();
                     if let Some(direction) = wheel_direction(ui, name.hovered() || field.hovered())
                     {
@@ -438,10 +441,10 @@ impl Draft {
                 for (index, label) in ["U開始", "V開始", "U終了", "V終了"].into_iter().enumerate()
                 {
                     let name = ui.label(label);
-                    let field = ui.add(
-                        egui::DragValue::new(&mut self.normalized[index])
-                            .speed(1.0 / size[index % 2])
-                            .max_decimals(10),
+                    let field = crate::widgets::numeric_input::drag(
+                        ui,
+                        &mut self.normalized[index],
+                        |field| field.speed(1.0 / size[index % 2]).max_decimals(10),
                     );
                     changed |= field.changed();
                     if let Some(direction) = wheel_direction(ui, name.hovered() || field.hovered())
