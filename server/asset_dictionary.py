@@ -1,8 +1,7 @@
 """Build local extension dictionaries from ./assets without modifying source assets.
 
-The grouping/hash rules are ported from the user-provided collect_by_extension.py:
-case-insensitive extension matching, plain path for unique names, and SHA-256
-buckets for duplicate names. Output subfolders are lowercase by convention.
+The Rust encoder produces the directory-index dictionary and hashes ambiguous
+filenames. Output subfolders are lowercase by convention.
 """
 from __future__ import annotations
 
@@ -26,7 +25,7 @@ CLIENT_BASENAME = re.compile(r'[A-Za-z0-9_(). -]+\Z')
 
 def validate_asset_path(relative: str) -> None:
     if (not isinstance(relative, str) or any(part in ('', '.', '..') for part in relative.split('/'))
-            or any(ord(c) < 32 or ord(c) == 127 or c in '\\:' for c in relative)
+            or any(ord(c) < 32 or ord(c) == 127 or c in '\\:?#%' for c in relative)
             or relative.split('/')[0].lower() in ('.versions', 'assets')
             or relative.lower() == 'dict/active.json'
             or relative.lower().startswith('dict/generations/')):
@@ -43,12 +42,13 @@ def hash_file(path: Path, *, stable: bool = False) -> str:
 
 
 def collect(root: Path) -> tuple[dict[str, dict[str, dict[str, Any]]], dict[str, Any]]:
-    """Return the original dictionary record structure and a compact summary."""
+    """Return the directory-index dictionary and a compact summary."""
     assets = safe_relative(root, 'assets/.scan_marker').parent
     output = safe_relative(root, f'{OUTPUT_ROOT}/.output_marker').parent
     grouped: dict[str, dict[str, list[Path]]] = {ext: defaultdict(list) for ext in EXTENSIONS}
     scanned = 0
-    original_names = {}
+    path_keys = set()
+    name_counts = defaultdict(int)
 
     def walk_error(error: OSError) -> None:
         raise StorageError(f'アセットを読み取れません: {error}')
@@ -73,16 +73,18 @@ def collect(root: Path) -> tuple[dict[str, dict[str, dict[str, Any]]], dict[str,
             if not CLIENT_BASENAME.fullmatch(path.stem):
                 raise ValueError(f'辞書の元ファイル名が不正です: {relative}')
             key = name.lower()  # ASCII names only after validation.
-            previous = original_names.setdefault(key, relative)
-            if previous.rsplit('/', 1)[-1] != name:
-                raise ValueError(f'辞書の元ファイル名が大小文字で衝突しています: {previous} / {relative}')
+            path_key = (relative.rpartition('/')[0], key)
+            if path_key in path_keys:
+                raise ValueError(f'辞書の保存先パスが衝突しています: {relative}')
+            path_keys.add(path_key)
+            name_counts[key] += 1
             scanned += 1
             if scanned > MAX_FILES:
                 raise StorageError(f'アセットが多すぎます（上限 {MAX_FILES:,} ファイル）。')
             grouped[ext][name].append(path)
 
     duplicate_paths = [path.relative_to(assets).as_posix()
-                       for group in grouped.values() for paths in group.values() if len(paths) > 1
+                       for group in grouped.values() for name, paths in group.items() if name_counts[name.lower()] > 1
                        for path in paths]
     hashes = hash_files_at(assets, duplicate_paths)
     # Keep each extension within the existing Rust bridge request size limit.

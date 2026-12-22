@@ -327,7 +327,8 @@ def test_public_export_and_metadata_preserve_editing_sources(tmp_path):
         assert {e['path'] for e in hashes} == {f'{ext}/assets_dict.json' for ext in ('css','exportjson','hca','html','jpg','js','json','plist','png','usm')}
         for entry in hashes:
             assert entry['sha256'] == storage.sha256(bundle['dict/'+entry['path']])
-        assert json.loads(bundle['dict/png/assets_dict.json'])['fixture.PNG']['path'] == 'image/fixture.PNG'
+        dictionary = json.loads(bundle['dict/png/assets_dict.json'])
+        assert [dictionary['directories'][i] + '/fixture.PNG' for i in dictionary['files']['fixture.PNG']] == ['./assets/image/fixture.PNG']
         assert not list((tmp_path/'out/dict').rglob('*.json'))
         for name, raw in bundle.items():
             if name.endswith('.json') and name != 'quest/8.json':

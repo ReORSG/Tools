@@ -30,15 +30,15 @@ def test_collect_grouping_and_hashes(workspace):
     root, _ = workspace
     records, summary = collect(root)
     assert summary['files'] == 4
-    assert records['.png']['singleton.PNG'] == {'path': 'a/singleton.PNG', 'paths': {}}
-    duplicates = records['.png']['sample.png']
-    assert duplicates['path'] == '' and len(duplicates['paths']) == 2
-    assert {path for group in duplicates['paths'].values() for path in group} == {
-        'a/sample.png', 'b/sample.png',
-    }
-    assert records['.exportjson']['character.ExportJson']['path'] == 'a/character.ExportJson'
+    png = records['.png']
+    assert png['directories'] == ['./assets/a', './assets/b']
+    assert png['files']['singleton.PNG'] == [0]
+    assert png['files']['sample.png'] == [0, 1]
+    duplicates = png['hash_groups']['sample.png']
+    assert len(duplicates) == 2 and {index for group in duplicates.values() for index in group} == {0, 1}
+    assert records['.exportjson']['files']['character.ExportJson'] == [0]
     assets=root/'assets'
-    for filename in ('日本語.png','日本語.json','日本語.css','日本語.html','日本語.js','Sample.PNG','.versions/hidden.png','.VERSIONS/hidden.png','assets/other.png'):
+    for filename in ('日本語.png','日本語.json','日本語.css','日本語.html','日本語.js','.versions/hidden.png','.VERSIONS/hidden.png','assets/other.png'):
         path=assets/filename;path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(b'x')
         with pytest.raises(ValueError):collect(root)
         path.unlink()
@@ -46,11 +46,13 @@ def test_collect_grouping_and_hashes(workspace):
     (assets/'a/Hero..v2.PNG').write_bytes(b'valid')
     (assets/'a/name.v2.json').write_bytes(b'{}')
     records,_=collect(root)
-    assert records['.png'][' ok  (1) .png']['path']=='a/ ok  (1) .png'
-    assert records['.png']['Hero..v2.PNG']['path']=='a/Hero..v2.PNG'
-    assert records['.json']['name.v2.json']['path']=='a/name.v2.json'
+    assert records['.png']['files'][' ok  (1) .png']==[0]
+    assert records['.png']['files']['Hero..v2.PNG']==[0]
+    assert records['.json']['files']['name.v2.json']==[0]
     (assets/'b/NAME.v2.JSON').write_bytes(b'{}')
-    with pytest.raises(ValueError, match='衝突'): collect(root)
+    records,_ = collect(root)
+    assert records['.json']['files'] == {'name.v2.json':[0], 'NAME.v2.JSON':[1]}
+    assert set(records['.json']['hash_groups']) == {'name.v2.json', 'NAME.v2.JSON'}
 
 
 @pytest.mark.unit
@@ -80,7 +82,7 @@ def test_dictionary_generate_backup_and_unchanged(workspace):
     assert not (root / 'out/png/assets_dict.json').exists()
     assert (root / 'assets/a/sample.png').read_bytes() == original
     png = root / 'out/dict/png/assets_dict.json'
-    assert set(json.loads(png.read_text())) == {'sample.png', 'singleton.PNG'}
+    assert set(json.loads(png.read_text())['files']) == {'sample.png', 'singleton.PNG'}
     assert (root / 'out/dict/exportjson/assets_dict.json').is_file()
     assert client.request('/api/dictionary/preview', {})['data']['changes'] == []
     (root / 'assets/a/sample.png').write_bytes(b'new')
@@ -123,4 +125,4 @@ def test_symlink_tree_not_followed(workspace, tmp_path):
     except (OSError, NotImplementedError):
         pytest.skip('Symlinks unsupported')
     docs, summary = collect(root)
-    assert 'hidden.png' not in docs['.png'] and summary['files'] == 4
+    assert 'hidden.png' not in docs['.png']['files'] and summary['files'] == 4
