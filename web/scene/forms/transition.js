@@ -5,14 +5,14 @@ function sceneTransitionFields(soundOptions){
  const MAX_SCENE_ROUTES=64;
  function transitionInspectorMarkup(transition){
   const mode=transition?.mode;
-  const summary=mode==='normal'?`通常遷移：${esc(transition.scene)}`:mode==='conditional'?`条件付き遷移：${esc(transition.routes?.length||0)}件`:'未設定';
+  const summary=mode==='back'?'戻る遷移':mode==='normal'?`通常遷移：${esc(transition.scene)}`:mode==='conditional'?`条件付き遷移：${esc(transition.routes?.length||0)}件`:'未設定';
   const routes=mode==='conditional'&&Array.isArray(transition.routes)?`<ol class="scene-transition-summary">${transition.routes.map(r=>`<li>${esc(r.condition)} → ${esc(r.scene)}</li>`).join('')}</ol>`:'';
   return `<section class="scene-transition-inspector"><h3>シーン遷移</h3><p id="scene-transition-summary">${summary}</p>${routes}${button(mode?'シーン遷移を編集':'シーン遷移を登録','scene-transition','secondary mini')}</section>`;
  }
  function transitionInputMarkup(transition){
   const value=transition||{},mode=value.mode||'none';
   return `<section class="scene-transition-editor">
-   <div class="field"><label for="scene-action-mode">シーン遷移</label><select id="scene-action-mode">${labeledOpt(['none','normal','conditional'],mode,{none:'なし（解除）',normal:'通常遷移',conditional:'条件付き遷移'})}</select></div>
+   <div class="field"><label for="scene-action-mode">シーン遷移</label><select id="scene-action-mode">${labeledOpt(['none','normal','conditional','back'],mode,{none:'なし（解除）',normal:'通常遷移',conditional:'条件付き遷移',back:'戻る'})}</select></div>
    <div id="scene-transition-normal" ${mode==='normal'?'':'hidden'}>${field('scene-action-target','遷移先シーン名',value.scene||'','text','list="scene-transition-candidates" maxlength="128" autocomplete="off"')}</div>
    <div id="scene-transition-conditional" ${mode==='conditional'?'':'hidden'}><p class="muted">上から順に評価します。最初に成立した条件のシーンへ遷移します。条件名は英字と _ のみ（1〜128文字）です。</p><div id="scene-transition-routes"></div><div class="field-row"><button type="button" class="btn mini secondary" id="scene-transition-add">条件を追加</button><span id="scene-transition-count" role="status" class="muted"></span></div></div>
    <div id="scene-transition-picker" ${mode==='none'?'hidden':''}><datalist id="scene-transition-candidates"></datalist><div class="field-row"><div class="field"><label for="scene-transition-saved">保存済みシーン（候補）</label><select id="scene-transition-saved"><option value="">候補を読み込み中</option></select></div><div class="field" id="scene-transition-pick-row" hidden><label for="scene-transition-pick-target">入力対象</label><select id="scene-transition-pick-target"></select></div><button type="button" class="btn mini secondary" id="scene-transition-pick" disabled>遷移先へ入力</button><button type="button" class="btn mini ghost" id="scene-transition-refresh">再取得</button></div><p id="scene-transition-status" class="muted" role="status"></p><p class="muted">シーン名を直接入力することもできます。未作成の遷移先は後から作成してください。条件の判定はゲーム側で行います。</p></div>
@@ -35,7 +35,7 @@ function sceneTransitionFields(soundOptions){
    add.disabled=rows.length>=MAX_SCENE_ROUTES;count.textContent=`${rows.length} / ${MAX_SCENE_ROUTES}件`;refreshPick();
   };
   add.onclick=()=>{rows=readRows();if(rows.length>=MAX_SCENE_ROUTES)return;rows.push({condition:'',scene:''});activeIndex=rows.length-1;drawRows();list.querySelectorAll('[data-condition]')[activeIndex]?.focus();};
-  const syncMode=()=>{const conditional=mode.value==='conditional';pickRow.hidden=!conditional;host.querySelector('#scene-transition-normal').hidden=mode.value!=='normal';host.querySelector('#scene-transition-conditional').hidden=!conditional;host.querySelector('#scene-transition-picker').hidden=mode.value==='none';if(conditional&&!rows.length){rows=[{condition:'',scene:''}];drawRows();}refreshPick();};
+  const syncMode=()=>{const conditional=mode.value==='conditional';pickRow.hidden=!conditional;host.querySelector('#scene-transition-normal').hidden=mode.value!=='normal';host.querySelector('#scene-transition-conditional').hidden=!conditional;host.querySelector('#scene-transition-picker').hidden=!conditional&&mode.value!=='normal';if(conditional&&!rows.length){rows=[{condition:'',scene:''}];drawRows();}refreshPick();};
   mode.onchange=syncMode;picker.onchange=refreshPick;pickTarget.onchange=()=>{activeIndex=Number(pickTarget.value);refreshPick();};
   pick.onclick=()=>{if(!picker.value)return;const input=mode.value==='normal'?normal:mode.value==='conditional'?list.querySelectorAll('[data-destination]')[activeIndex]:null;if(input){input.value=picker.value;input.focus();}};
   // Candidate listing is advisory, not a requirement for authoring forward references.
@@ -56,7 +56,9 @@ function sceneTransitionFields(soundOptions){
   const mode=host.querySelector('#scene-action-mode').value;
   if(mode==='none')return null;
   let transition;
-  if(mode==='normal'){
+  if(mode==='back'){
+   transition={mode};
+  }else if(mode==='normal'){
    transition={mode,scene:host.querySelector('#scene-action-target').value.trim()};
   }else if(mode==='conditional'){
    transition={mode,routes:[...host.querySelectorAll('.scene-transition-route')].map(row=>({

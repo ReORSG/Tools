@@ -46,6 +46,25 @@ pub extern "C" fn preview_route_begin() -> u64 {
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn preview_route_reset() {
+    NAVIGATION.with_borrow_mut(Controller::clear_history);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn preview_route_begin_back() -> u64 {
+    NAVIGATION.with_borrow_mut(|controller| {
+        if let Some(previous) = controller.pending().cloned() {
+            controller.fail(&previous);
+        }
+        controller
+            .begin_back(PREVIEW_IDENTITY)
+            .ok()
+            .flatten()
+            .map_or(0, |ticket| ticket.request())
+    })
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn preview_route_pending(request: u64) -> bool {
     NAVIGATION.with_borrow(|controller| {
         controller
@@ -97,6 +116,16 @@ pub extern "C" fn preview_transition_resolve() -> i32 {
             Ok(binding) => binding,
             Err(error) => return -validation_code(error),
         };
+        if binding.as_transition().is_back() {
+            return NAVIGATION.with_borrow(|controller| {
+                controller.history().back_destination().map_or(0, |scene| {
+                    DESTINATION.with_borrow_mut(|destination| {
+                        destination.push_str(scene.as_str());
+                        i32::try_from(destination.len()).unwrap_or(-1)
+                    })
+                })
+            });
+        }
         match binding
             .as_transition()
             .resolve(|name| Some(condition.as_deref() == Some(name)))

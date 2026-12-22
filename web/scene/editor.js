@@ -672,12 +672,13 @@ const SceneStudio=(()=>{
   playAttachedEffect(owner.item);
   if(owner.item.transition){
    const result=previewTransitionResult(owner.item.transition);
-   if(navigate&&result.destination){drawSoon();return navigatePreview(result.destination);}
+   if(navigate&&result.destination){drawSoon();return navigatePreview(result.destination,owner.item.transition.mode==='back');}
    notice(result.message);
   }
   drawSoon();
  }
  function previewTransitionResult(transition){
+  if(transition.mode==='back'&&!previewDocument)return {message:'戻る履歴がありません。'};
   const core=clock(),condition=document.getElementById?.(id('preview-condition'))?.value||null;
   writePreviewLayoutInput(core,JSON.stringify([transition,condition]));
   const length=core.preview_transition_resolve();
@@ -687,7 +688,7 @@ const SceneStudio=(()=>{
    return {destination,message:'シーン遷移要求：'+destination};
   }
   switch(length){
-   case 0:return {message:'選択した試験条件に一致する遷移先がありません。'};
+   case 0:return {message:transition.mode==='back'?'戻る履歴がありません。':'選択した試験条件に一致する遷移先がありません。'};
    case -2:return {message:'ゲーム用の遷移先シーン名が不正です。'};
    case -3:return {message:'ゲーム用の遷移条件名が不正または重複しています。'};
    case -4:return {message:'ゲーム用の遷移条件の件数が不正です。'};
@@ -710,11 +711,17 @@ const SceneStudio=(()=>{
   if(apply)apply.disabled=Boolean(previewDocument);
   updateAudioControls();drawSoon();
  }
- async function navigatePreview(name){
+ async function navigatePreview(name,back=false){
   const editor=state.doc,sourceDocument=previewData(),sourceRevision=editor?.editRevision;
   const fromSavedScene=Boolean(previewDocument),core=clock();
+  if(!fromSavedScene){
+   core.preview_route_reset();
+   writePreviewLayoutInput(core,sourceDocument.scene);
+   const origin=core.preview_route_begin();
+   if(origin===0n||!core.preview_route_commit(origin))return;
+  }
   writePreviewLayoutInput(core,name);
-  const request=core.preview_route_begin();
+  const request=back?core.preview_route_begin_back():core.preview_route_begin();
   if(request===0n)return;
   const current=()=>state.doc===editor&&state.route==='scene'&&previewData()===sourceDocument&&
    (fromSavedScene||editor?.editRevision===sourceRevision)&&core.preview_route_pending(request);
@@ -746,7 +753,7 @@ const SceneStudio=(()=>{
   }
  }
  function returnToEditedPreview(){
-  ScenePreviewRuntime.current?.preview_route_cancel();setPreviewDocument(null);
+  ScenePreviewRuntime.current?.preview_route_reset();setPreviewDocument(null);
  }
  function previewHit(event,followPress=false){
   const p=toCanvas(event,false),{entries,assignments}=previewSnapshot();

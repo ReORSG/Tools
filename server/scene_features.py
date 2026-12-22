@@ -93,6 +93,8 @@ def _validate_transition_bindings(bindings: list[tuple[str, Any]], issues: list[
         if issue is not None:
             _issue(issues, f'{label}: シーン遷移の設定が不正です。({issue})')
             continue
+        if value['mode'] == 'back':
+            continue
         destinations = [value] if value['mode'] == 'normal' else value['routes']
         for destination in destinations:
             if WINDOWS_RESERVED.match(destination['scene']):
