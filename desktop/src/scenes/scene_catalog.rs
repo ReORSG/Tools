@@ -1,5 +1,8 @@
 use scene_logic::transition::SceneName;
-use std::{collections::BTreeMap, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
 use tools_platform::path;
 
 pub fn name(file: &str) -> Option<&str> {
@@ -24,13 +27,20 @@ pub fn folder(file: &str) -> &str {
         .map_or("", |(folder, _)| folder)
 }
 
-pub fn files(root: &Path) -> Result<Vec<String>, String> {
+#[derive(Default)]
+pub struct Listing {
+    pub files: Vec<String>,
+    pub folders: BTreeSet<String>,
+}
+
+pub fn listing(root: &Path) -> Result<Listing, String> {
     let directory = path::resolve(root, "out/scene", false).map_err(|e| e.to_string())?;
+    let mut listing = Listing::default();
+    listing.folders.insert(String::new());
     if !directory.exists() {
-        return Ok(Vec::new());
+        return Ok(listing);
     }
     let mut pending = vec![directory.clone()];
-    let mut files = Vec::new();
     while let Some(folder) = pending.pop() {
         for entry in std::fs::read_dir(folder).map_err(|e| e.to_string())? {
             let entry = entry.map_err(|e| e.to_string())?;
@@ -39,6 +49,11 @@ pub fn files(root: &Path) -> Result<Vec<String>, String> {
                 return Err("Sceneフォルダーのリンクは許可されません。".into());
             }
             if metadata.is_dir() {
+                let relative =
+                    path::relative(&directory, &entry.path()).map_err(|e| e.to_string())?;
+                if destination(&relative, "a").is_ok() {
+                    listing.folders.insert(relative);
+                }
                 pending.push(entry.path());
                 continue;
             }
@@ -53,11 +68,15 @@ pub fn files(root: &Path) -> Result<Vec<String>, String> {
             if name(&file).is_none() {
                 return Err(format!("無効なSceneパス: {file}"));
             }
-            files.push(file);
+            listing.files.push(file);
         }
     }
-    files.sort();
-    Ok(files)
+    listing.files.sort();
+    Ok(listing)
+}
+
+pub fn files(root: &Path) -> Result<Vec<String>, String> {
+    Ok(listing(root)?.files)
 }
 
 pub fn catalogue(root: &Path, exclude: Option<&str>) -> Result<BTreeMap<String, String>, String> {
@@ -88,5 +107,35 @@ pub fn resolve(root: &Path, scene: &str) -> Result<String, String> {
         Ok(file)
     } else {
         Err(format!("Sceneが見つかりません: {scene}"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Document, Editor};
+    use std::fs;
+
+    #[test]
+    fn new_scene_can_be_saved_in_a_new_empty_folder_and_listed_immediately() {
+        let root =
+            std::env::temp_dir().join(format!("tools-desktop-new-scene-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let initial = listing(&root).unwrap();
+        assert!(initial.files.is_empty());
+        fs::create_dir_all(root.join("out/scene/quest/new_folder")).unwrap();
+        let empty = listing(&root).unwrap();
+        assert!(empty.folders.contains("quest"));
+        assert!(empty.folders.contains("quest/new_folder"));
+        assert!(empty.files.is_empty());
+        let mut document =
+            Document::new_document(&root, Editor::Scene, "quest/new_folder/sample").unwrap();
+        document.save("20261223_000000").unwrap();
+        assert!(!document.dirty());
+        let file = "out/scene/quest/new_folder/sample.json";
+        assert_eq!(listing(&root).unwrap().files, vec![file]);
+        assert!(Document::new_document(&root, Editor::Scene, "quest/new_folder/sample").is_err());
+        assert!(Document::open(&root, Editor::Scene, file).is_ok());
+        fs::remove_dir_all(root).unwrap();
     }
 }

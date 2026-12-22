@@ -65,11 +65,16 @@ impl App {
                     self.refresh();
                 }
                 if self.editor == Editor::Scene {
-                    self.scene_files.select_folder(ui, &self.files);
+                    if self.scene_files.refresh_due(ctx) {
+                        self.refresh();
+                    }
+                    self.scene_files.select_folder(ui);
                 }
                 if matches!(self.editor, Editor::Scene | Editor::Quest | Editor::Motion) {
                     if self.editor == Editor::Scene {
-                        ui.label("シーン名（フォルダー/名前も指定可能）");
+                        ui.label("シーン名（小文字英数字・_）").on_hover_text(
+                            "先頭は英字、拡張子は不要です。フォルダー/名前も指定できます。",
+                        );
                     }
                     ui.text_edit_singleline(&mut self.new_name);
                     if ui

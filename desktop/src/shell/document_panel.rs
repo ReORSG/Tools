@@ -24,9 +24,7 @@ impl App {
                     ui.heading(document.file.rsplit('/').next().unwrap_or(&document.file))
                         .on_hover_text(&document.file);
                     if document.editor == Editor::Scene
-                        && self
-                            .scene_files
-                            .rename(ui, document, &self.files, &mut self.status)
+                        && self.scene_files.rename(ui, document, &mut self.status)
                     {
                         refresh = true;
                         self.draft_due = None;

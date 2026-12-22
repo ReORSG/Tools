@@ -1,27 +1,45 @@
 use eframe::egui;
 use std::collections::BTreeSet;
+use std::time::{Duration, Instant};
 use tools_desktop::{Document, scene_catalog};
 
 #[derive(Default)]
 pub struct SceneFiles {
     pub folder: Option<String>,
+    folders: BTreeSet<String>,
+    next_refresh: Option<Instant>,
     rename: Option<(String, String, String)>,
 }
 
 impl SceneFiles {
-    fn folders(files: &[String]) -> BTreeSet<String> {
-        let mut folders = BTreeSet::from([String::new()]);
-        for file in files {
-            let mut folder = scene_catalog::folder(file);
-            while !folder.is_empty() {
-                folders.insert(folder.to_owned());
-                folder = folder.rsplit_once('/').map_or("", |(parent, _)| parent);
+    pub fn refresh(&mut self, root: &std::path::Path) -> Result<Vec<String>, String> {
+        self.next_refresh = Some(Instant::now() + Duration::from_secs(1));
+        let listing = scene_catalog::listing(root)?;
+        self.folders = listing.folders;
+        if let Some(folder) = &mut self.folder {
+            while !self.folders.contains(folder) {
+                *folder = folder
+                    .rsplit_once('/')
+                    .map_or("", |(parent, _)| parent)
+                    .to_owned();
             }
         }
-        folders
+        Ok(listing.files)
     }
 
-    pub fn select_folder(&mut self, ui: &mut egui::Ui, files: &[String]) {
+    pub fn refresh_due(&self, ctx: &egui::Context) -> bool {
+        let remaining = self.next_refresh.map_or(Duration::ZERO, |deadline| {
+            deadline.saturating_duration_since(Instant::now())
+        });
+        ctx.request_repaint_after(if remaining.is_zero() {
+            Duration::from_secs(1)
+        } else {
+            remaining
+        });
+        remaining.is_zero()
+    }
+
+    pub fn select_folder(&mut self, ui: &mut egui::Ui) {
         let current = self.folder.clone().unwrap_or_default();
         ui.horizontal(|ui| {
             if ui
@@ -50,15 +68,15 @@ impl SceneFiles {
             .id_salt("scene-folder-list")
             .max_height(160.0)
             .show(ui, |ui| {
-                for folder in Self::folders(files) {
+                for folder in &self.folders {
                     if !folder.is_empty()
                         && folder.rsplit_once('/').map_or("", |(parent, _)| parent) == current
                     {
                         let name = folder.rsplit('/').next().unwrap_or_default();
-                        if crate::list_ui::navigation_row(ui, &format!("📁 {name}"), false, &folder)
+                        if crate::list_ui::navigation_row(ui, &format!("📁 {name}"), false, folder)
                             .clicked()
                         {
-                            self.folder = Some(folder);
+                            self.folder = Some(folder.clone());
                         }
                     }
                 }
@@ -87,7 +105,6 @@ impl SceneFiles {
         &mut self,
         ui: &mut egui::Ui,
         document: &mut Document,
-        files: &[String],
         status: &mut String,
     ) -> bool {
         if ui.button("名前変更・移動").clicked() {
@@ -122,16 +139,21 @@ impl SceneFiles {
                     .truncate()
                     .selected_text("既存フォルダー")
                     .show_ui(ui, |ui| {
-                        for existing in Self::folders(files) {
+                        for existing in &self.folders {
                             let label = if existing.is_empty() {
                                 "ルート"
                             } else {
-                                &existing
+                                existing.as_str()
                             };
-                            if crate::list_ui::navigation_row(ui, label, *folder == existing, label)
-                                .clicked()
+                            if crate::list_ui::navigation_row(
+                                ui,
+                                label,
+                                *folder == *existing,
+                                label,
+                            )
+                            .clicked()
                             {
-                                *folder = existing;
+                                *folder = existing.clone();
                                 ui.close_menu();
                             }
                         }

@@ -4,6 +4,13 @@ impl App {
     pub(super) fn refresh(&mut self) {
         self.files.clear();
         if let Some(root) = &self.root {
+            if self.editor == Editor::Scene {
+                match self.scene_files.refresh(root) {
+                    Ok(files) => self.files = files,
+                    Err(error) => self.status = error,
+                }
+                return;
+            }
             if self.editor == Editor::Atlas {
                 if let Err(error) = self.atlas.refresh_browser(root) {
                     self.status = error;
