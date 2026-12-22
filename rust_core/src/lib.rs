@@ -33,7 +33,9 @@ pub mod public_data;
 mod editor;
 pub use editor::atlas::hit_frame;
 pub use editor::search::SearchQuery;
-pub use editor::{drafts, editor_camera, editor_snap, editor_transform, tool_catalog};
+pub use editor::{
+    drafts, editor_camera, editor_resize, editor_snap, editor_transform, tool_catalog,
+};
 
 mod master_data;
 pub use master_data::{character, description, effect_dictionary, masters, tactics};

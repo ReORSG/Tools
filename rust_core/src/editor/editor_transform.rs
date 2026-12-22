@@ -64,15 +64,10 @@ impl TransformDrag {
     }
 
     pub fn scale(self, pointer: [f64; 2], uniform: bool) -> Option<[f64; 2]> {
-        let local = rotation_local(self.origin, self.rotation, pointer)?;
+        let ratio = self.ratio(pointer)?;
         // Axis scale = initial scale × current rotation-local displacement / initial displacement.
         let mut scale = std::array::from_fn(|axis| {
-            let ratio = if self.start_local[axis].abs() > MIN_HANDLE_DISTANCE {
-                local[axis] / self.start_local[axis]
-            } else {
-                1.0
-            };
-            (self.scale[axis] * ratio).clamp(MIN_SCALE, MAX_SCALE)
+            (self.scale[axis] * ratio[axis]).clamp(MIN_SCALE, MAX_SCALE)
         });
         if uniform {
             // Preserve aspect ratio with the smaller of the two clamped ratios.
@@ -87,6 +82,19 @@ impl TransformDrag {
             .into_iter()
             .all(f64::is_finite)
             .then(|| scale.map(|value| (value * SCALE_PRECISION).round() / SCALE_PRECISION))
+    }
+
+    pub(crate) fn ratio(self, pointer: [f64; 2]) -> Option<[f64; 2]> {
+        let local = rotation_local(self.origin, self.rotation, pointer)?;
+        // Pointer ratio = current / initial displacement in the rotation-local axes.
+        let ratio = std::array::from_fn(|axis| {
+            if self.start_local[axis].abs() > MIN_HANDLE_DISTANCE {
+                local[axis] / self.start_local[axis]
+            } else {
+                1.0
+            }
+        });
+        ratio.into_iter().all(f64::is_finite).then_some(ratio)
     }
 }
 
