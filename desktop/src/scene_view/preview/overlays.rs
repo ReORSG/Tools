@@ -41,6 +41,7 @@ pub(in crate::scene_view) struct Rendered {
     pub batches: Vec<DrawBatch>,
     pub claimed: bool,
     pub transition: Option<PendingScene>,
+    pub back_requested: bool,
 }
 
 struct Layer {
@@ -343,6 +344,7 @@ impl OverlayPreview {
         let interactive = playback.interactive();
         let top = self.layers.iter().rposition(|layer| layer.opened);
         let mut transition = None;
+        let mut back_requested = false;
         let mut batches = Vec::new();
         let mut commands = Vec::new();
         let mut outside_close = None;
@@ -398,6 +400,7 @@ impl OverlayPreview {
             if let Some(next) = layer.editor.pending_scene.take() {
                 transition = Some(next);
             }
+            back_requested |= std::mem::take(&mut layer.editor.overlay_back_requested);
             if let Some(mut batch) = pass.batch {
                 batch.dim_below = layer.options.dim_below;
                 batches.push(batch);
@@ -413,6 +416,7 @@ impl OverlayPreview {
             batches: batches.into_iter().rev().collect(),
             claimed: top.is_some(),
             transition,
+            back_requested,
         }
     }
 

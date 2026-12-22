@@ -79,6 +79,9 @@ pub struct SceneEditor {
     preview: bool,
     destination: Option<Document>,
     pending_scene: Option<std::sync::mpsc::Receiver<Result<resources::LoadedScene, String>>>,
+    scene_history: scene_logic::transition::SceneHistory,
+    pending_back: bool,
+    overlay_back_requested: bool,
     preview_origin: Option<(std::path::PathBuf, String)>,
     preview_condition: String,
     entering_preview_scene: bool,
@@ -125,6 +128,8 @@ impl SceneEditor {
         self.preview_gpu_texture = Default::default();
         self.destination = None;
         self.pending_scene = None;
+        self.scene_history.clear();
+        self.pending_back = false;
         self.overlays = Default::default();
         self.preview_origin = None;
         self.editing.clipboard = None;
@@ -214,13 +219,19 @@ impl SceneEditor {
             self.editing.layers.drag_origins.clear();
             self.destination = None;
             self.pending_scene = None;
+            self.scene_history.clear();
+            self.pending_back = false;
             self.preview_origin = Some(origin);
         }
         if let Some(pending) = self.pending_scene.take() {
             match pending.try_recv() {
                 Ok(Ok(loaded)) => self.install_scene(loaded, ui.ctx()),
-                Ok(Err(error)) => *status = error,
+                Ok(Err(error)) => {
+                    self.pending_back = false;
+                    *status = error;
+                }
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.pending_back = false;
                     *status = "Scene loading stopped".into()
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => {
@@ -228,6 +239,8 @@ impl SceneEditor {
                     ui.label("シーンを読み込み中…");
                     if !ui.button("キャンセル").clicked() {
                         self.pending_scene = Some(pending);
+                    } else {
+                        self.pending_back = false;
                     }
                     self.audio.poll(ui);
                     ui.ctx()
@@ -249,6 +262,7 @@ impl SceneEditor {
                 return;
             }
             self.audio.stop();
+            self.scene_history.clear();
             self.entering_preview_scene = true;
         }
         self.show_scene(ui, document, status, false, false);
@@ -265,6 +279,12 @@ impl SceneEditor {
         let Some((mut value, scene)) = self.open_draft(ui, document, status) else {
             return;
         };
+        if !embedded
+            && self.scene_history.current().is_none()
+            && let Some(name) = scene_logic::transition::SceneName::new(&scene.scene)
+        {
+            self.scene_history.enter(name);
+        }
         self.audio.poll(ui);
         let update = if embedded {
             toolbar::ToolbarUpdate::default()
@@ -424,7 +444,11 @@ impl SceneEditor {
                 overlay_batches = rendered.batches;
                 input_allowed = !rendered.claimed;
                 if let Some(next) = rendered.transition {
+                    self.pending_back = false;
                     self.pending_scene = Some(next);
+                }
+                if rendered.back_requested {
+                    self.queue_back(ui, document);
                 }
             }
         }
@@ -570,8 +594,14 @@ impl SceneEditor {
                                     } else {
                                         self.overlays.apply(None, activation.overlays, ui.ctx());
                                     }
-                                    if let Some(name) = activation.next {
-                                        self.queue_transition(ui, document, name);
+                                    match activation.next {
+                                        Some(scene_logic::document::TransitionRequest::Scene(
+                                            name,
+                                        )) => self.queue_transition(ui, document, name),
+                                        Some(scene_logic::document::TransitionRequest::Back) => {
+                                            self.queue_back(ui, document)
+                                        }
+                                        None => {}
                                     }
                                 });
                                 if let Err(error) = result {

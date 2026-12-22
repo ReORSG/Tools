@@ -585,10 +585,7 @@ fn background_button_activates_preview_scene_transition() {
     .unwrap();
     let mut next = value;
     next["scene"] = json!("next");
-    next["assets"]["background"]["main"]
-        .as_object_mut()
-        .unwrap()
-        .shift_remove("button");
+    next["assets"]["background"]["main"]["button"]["transition"] = json!({"mode":"back"});
     fs::write(root.join("out/scene/next.json"), next.to_string()).unwrap();
     let mut doc =
         Document::open(&root, tools_desktop::Editor::Scene, "out/scene/sample.json").unwrap();
@@ -676,6 +673,34 @@ fn background_button_activates_preview_scene_transition() {
     }
     assert_eq!(editor.file, "out/scene/next.json");
     assert_eq!(doc.text, original);
+    let destination = editor.destination.take().unwrap();
+    let scene = SceneDocument::from_value(next, None).unwrap();
+    let (prepared, _) = scene.prepare_editor(scene::LIMITS).unwrap();
+    let _ = context.run(egui::RawInput::default(), |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| {
+            editor
+                .activate_background(ui, &destination, &prepared, &background)
+                .unwrap();
+        });
+    });
+    editor.destination = Some(destination);
+    assert!(editor.pending_back);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while editor.pending_scene.is_some() && std::time::Instant::now() < deadline {
+        let _ = context.run(
+            egui::RawInput {
+                screen_rect: screen,
+                ..Default::default()
+            },
+            |ctx| {
+                egui::CentralPanel::default()
+                    .show(ctx, |ui| editor.show(ui, &mut doc, &mut status));
+            },
+        );
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_eq!(editor.file, "out/scene/sample.json");
+    assert!(editor.scene_history.back_destination().is_none());
     fs::remove_dir_all(root).unwrap();
 }
 

@@ -1,6 +1,6 @@
 use crate::scene_view::{AssetRef, BTreeMap, Document, SceneDocument, SceneEditor, Viewport, egui};
 use scene_logic::{
-    document::{PreparedDocument, SceneFrame},
+    document::{PreparedDocument, SceneFrame, TransitionRequest},
     input::{Context, Hit, Target},
     visibility::Visibility,
 };
@@ -88,7 +88,7 @@ impl PreviewHit {
 }
 
 pub(in crate::scene_view) struct ButtonActivation<'a> {
-    pub next: Option<scene_logic::transition::SceneName<'a>>,
+    pub next: Option<TransitionRequest<'a>>,
     pub overlays: Vec<super::overlays::OverlayAction>,
 }
 
@@ -127,7 +127,7 @@ pub(in crate::scene_view) fn activate_button<'a>(
             .collect();
 
         let next = intent
-            .next_scene(scene_logic::document::ActionOutcome::NoAction, |key| {
+            .next_request(scene_logic::document::ActionOutcome::NoAction, |key| {
                 Some(key == condition)
             })
             .map_err(|e| format!("{e:?}"))?;
@@ -159,6 +159,10 @@ impl SceneEditor {
         if let Some(transition) = button.get("transition") {
             let binding = scene_logic::document::TransitionBinding::parse(transition)
                 .map_err(|error| format!("{error:?}"))?;
+            if binding.as_transition().is_back() {
+                self.queue_back(ui, document);
+                return Ok(());
+            }
             if let Some(name) = binding
                 .as_transition()
                 .resolve(|condition| Some(condition == self.preview_condition))
@@ -175,6 +179,7 @@ impl SceneEditor {
         document: &Document,
         next: scene_logic::transition::SceneName<'_>,
     ) {
+        self.pending_back = false;
         self.pending_scene = Some(Self::request_scene(
             ui.ctx(),
             document.root(),
@@ -182,6 +187,24 @@ impl SceneEditor {
             Self::texture_pool(&self.visuals.assets),
         ));
         ui.ctx().request_repaint();
+    }
+
+    pub(in crate::scene_view) fn queue_back(&mut self, ui: &egui::Ui, document: &Document) {
+        if self.overlay_pass.is_some() {
+            self.overlay_back_requested = true;
+            return;
+        }
+        let Some(name) = self
+            .scene_history
+            .back_destination()
+            .map(|name| name.as_str().to_owned())
+        else {
+            return;
+        };
+        if let Some(name) = scene_logic::transition::SceneName::new(&name) {
+            self.queue_transition(ui, document, name);
+            self.pending_back = true;
+        }
     }
 }
 

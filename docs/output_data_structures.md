@@ -352,9 +352,9 @@ Scene編集で画像／ボタン／トグルを相互変換できる。変換は
 
 #### 通常ボタンのシーン遷移（既存Scene v2契約）
 
-通常遷移は `"transition":{"mode":"normal","scene":"home"}`、条件付き遷移は `"transition":{"mode":"conditional","routes":[{"condition":"ready","scene":"home"}]}` とします。遷移なしは `transition` 自体を省略します。通常遷移のキーは `mode`/`scene`、条件付き遷移は `mode`/`routes` のみです。`scene` は有効なシーン名（小文字英字で始まる英小文字・数字・`_`、1〜128文字、予約名を除く）で、パスや拡張子は含めません。`routes` は1〜64件、条件名は英字と `_` のみ1〜128文字、重複不可、配列順を維持します。条件評価式は出力しません。
+通常遷移・条件付き遷移・戻る遷移を編集できます。戻る遷移を選択した場合は `"transition":{"mode":"back"}` を保存します。操作プレビューでは直前のSceneを読み込み直し、読み込み成功後に履歴を更新します。homeへの移動で履歴を初期化します。
 
-詳細設定の専用編集、右クリック、動作とイベント、既存背景ボタンの設定から編集できます。候補は既存ファイル一覧の `out/scene/<name>.json` の正規名から取得し、未作成Scene名も手入力できます。候補一覧は既存のファイル一覧上限に従い、参照先ファイルの実在は保存の必須条件ではありません。Client側の条件登録と遷移先の存在は別工程で確認します。専用編集は `transition` のみ更新し、他のボタン属性を維持します。既存のSchemaに変更はありません。契約の根拠は提供Client仕様 `design/client/scene_json_schema.md` §6 および `design/client/scene_transition.md` です。
+詳細設定の専用編集、右クリック、動作とイベント、既存背景ボタンの設定から編集できます。通常・条件付き遷移の候補は既存Sceneの正規名から取得し、未作成Scene名も手入力できます。専用編集は `transition` のみ更新し、他のボタン属性を維持します。入力契約は [Scene JSON Schema](../../Specifications/design/client/scene_json_schema.json) と [Scene遷移](../../Specifications/design/client/scene_transition.md) を参照してください。
 
 #### 通常ボタンの追加外観契約（Scene v2）
 

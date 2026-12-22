@@ -36,6 +36,9 @@ impl TransitionEditor {
         ui.strong("シーン遷移");
         let current = &record["transition"];
         match current["mode"].as_str() {
+            Some("back") => {
+                ui.label("戻る遷移");
+            }
             Some("normal") => {
                 ui.label(format!(
                     "通常遷移: {}",
@@ -57,6 +60,7 @@ impl TransitionEditor {
             let mode = match current["mode"].as_str() {
                 Some("normal") => 1,
                 Some("conditional") => 2,
+                Some("back") => 3,
                 _ => 0,
             };
             let routes = current["routes"]
@@ -92,7 +96,7 @@ impl TransitionEditor {
                 ui.set_width((ui.ctx().screen_rect().width() - 48.0).clamp(1.0, 900.0));
                 ui.heading("シーン遷移を編集");
                 ui.horizontal(|ui| {
-                    for (mode, label) in ["なし（解除）", "通常遷移", "条件付き遷移"]
+                    for (mode, label) in ["なし（解除）", "通常遷移", "条件付き遷移", "戻る"]
                         .into_iter()
                         .enumerate()
                     {
@@ -102,7 +106,7 @@ impl TransitionEditor {
                         draft.load(root);
                     }
                 });
-                if draft.mode != 0 {
+                if matches!(draft.mode, 1 | 2) {
                     let fields = |draft: &mut Draft, ui: &mut egui::Ui| {
                         if draft.mode == 1 {
                             ui.label("遷移先");
@@ -140,6 +144,7 @@ impl TransitionEditor {
             let value = match draft.mode {
                 0 => None,
                 1 => Some(serde_json::json!({"mode":"normal","scene":draft.scene})),
+                3 => Some(serde_json::json!({"mode":"back"})),
                 _ => Some(
                     serde_json::json!({"mode":"conditional","routes":draft.routes.iter().map(|(condition,scene)|serde_json::json!({"condition":condition,"scene":scene})).collect::<Vec<_>>() }),
                 ),

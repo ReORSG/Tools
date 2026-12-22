@@ -273,6 +273,7 @@ fn shared_texture(
 }
 
 pub(in crate::scene_view) struct LoadedScene {
+    name: String,
     document: Document,
     visuals: visuals::Visuals,
     error: String,
@@ -322,6 +323,7 @@ impl SceneEditor {
                     }
                 }
                 Ok(LoadedScene {
+                    name: name.as_str().to_owned(),
                     document,
                     visuals: loader.visuals,
                     error: loader.error,
@@ -338,6 +340,13 @@ impl SceneEditor {
         loaded: LoadedScene,
         ctx: &egui::Context,
     ) {
+        if let Some(name) = scene_logic::transition::SceneName::new(&loaded.name) {
+            if std::mem::take(&mut self.pending_back) {
+                self.scene_history.commit_back(name);
+            } else {
+                self.scene_history.enter(name);
+            }
+        }
         self.editing.layers.selected = None;
         self.editing.layers.selected_roots.clear();
         self.editing.group_panel = Default::default();

@@ -131,6 +131,12 @@ impl SceneEditor {
             self.reload_labels(ui.ctx(), document, &prepared);
         }
         let entering_scene = std::mem::take(&mut self.entering_preview_scene);
+        if preview_changed && self.overlay_pass.is_none() {
+            self.scene_history.clear();
+            if let Some(name) = scene_logic::transition::SceneName::new(&scene.scene) {
+                self.scene_history.enter(name);
+            }
+        }
         if preview_changed || entering_scene {
             if self.preview {
                 self.audio.automatic_bgm(document.root(), &prepared.layout);
