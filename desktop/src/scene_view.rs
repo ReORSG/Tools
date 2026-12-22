@@ -407,6 +407,7 @@ impl SceneEditor {
         };
         let mut overlay_batches = Vec::new();
         let mut input_allowed = true;
+        let mut overlay_back_requested = false;
         if self.preview {
             if let Some(pass) = &mut self.overlay_pass {
                 let canvas = gestures::Canvas {
@@ -447,9 +448,7 @@ impl SceneEditor {
                     self.pending_back = false;
                     self.pending_scene = Some(next);
                 }
-                if rendered.back_requested {
-                    self.queue_back(ui, document);
-                }
+                overlay_back_requested = rendered.back_requested;
             }
         }
         if input_allowed
@@ -626,6 +625,9 @@ impl SceneEditor {
                 } else if self.pointer.active_press().is_some() {
                     self.pointer.move_over(0, context, top);
                 }
+            }
+            if overlay_back_requested {
+                self.queue_back(ui, document);
             }
             return;
         }
