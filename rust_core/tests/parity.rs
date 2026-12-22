@@ -221,19 +221,51 @@ fn boss_waves_cannot_produce_multiple_boss_instances() {
 #[test]
 fn dictionary_grouping() {
     let hash = resource::sha256(b"a");
+    let other = resource::sha256(b"b");
     let files = vec![
+        resource::AssetMetadata {
+            path: "b/x.png".into(),
+            sha256: hash.clone(),
+        },
         resource::AssetMetadata {
             path: "a/x.png".into(),
             sha256: hash.clone(),
         },
         resource::AssetMetadata {
-            path: "b/x.png".into(),
-            sha256: hash.clone(),
+            path: "c/X.PNG".into(),
+            sha256: other.clone(),
+        },
+        resource::AssetMetadata {
+            path: "root.png".into(),
+            sha256: other.clone(),
         },
     ];
     let d = resource::compile_dictionary(&files).unwrap();
+    let png = &d["outputs"]["out/dict/png/assets_dict.json"];
     assert_eq!(
-        d["outputs"]["out/dict/png/assets_dict.json"]["x.png"]["paths"][hash],
-        json!(["a/x.png", "b/x.png"])
+        png["directories"],
+        json!(["./assets", "./assets/a", "./assets/b", "./assets/c"])
     );
+    assert_eq!(
+        png["files"],
+        json!({"root.png":[0], "x.png":[1,2], "X.PNG":[3]})
+    );
+    assert_eq!(
+        png["hash_groups"],
+        json!({"x.png":{(hash):[1,2]}, "X.PNG":{(other.clone()):[3]}})
+    );
+    assert_eq!(d["outputs"]["out/dict/jpg/assets_dict.json"], json!({}));
+    let mut reversed = files.clone();
+    reversed.reverse();
+    assert_eq!(d, resource::compile_dictionary(&reversed).unwrap());
+    reversed.push(resource::AssetMetadata {
+        path: "a/X.PNG".into(),
+        sha256: other,
+    });
+    assert!(resource::compile_dictionary(&reversed).is_err());
+    assert!(resource::compile_compact_dictionary(vec![
+        ("a/x.png".into(), None),
+        ("b/X.PNG".into(), None)
+    ])
+    .is_err());
 }
