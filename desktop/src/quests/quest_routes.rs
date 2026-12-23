@@ -10,6 +10,7 @@ pub struct RouteEditor {
     names: Vec<String>,
     quests: Vec<u32>,
     query: String,
+    registered_query: String,
     candidate_error: String,
 }
 impl RouteEditor {
@@ -51,57 +52,99 @@ impl RouteEditor {
             return;
         };
         let mut remove = None;
-        egui::ScrollArea::vertical()
-            .max_height(180.0)
-            .show(ui, |ui| {
-                for (key, id) in rows.iter() {
+        crate::list_ui::search(
+            ui,
+            "registered-routes",
+            &mut self.registered_query,
+            "登録済みのボタン名・QuestIDを検索",
+            false,
+            false,
+        );
+        let query = crate::list_ui::SearchQuery::new(&self.registered_query);
+        let registered: Vec<_> = rows
+            .iter()
+            .filter(|(key, id)| query.matches(&format!("{key} {id}")))
+            .collect();
+        ui.label(format!("登録済み {} / {}件", registered.len(), rows.len()));
+        egui::ScrollArea::vertical().max_height(180.0).show_rows(
+            ui,
+            26.0,
+            registered.len(),
+            |ui, range| {
+                for (key, id) in &registered[range] {
                     ui.horizontal(|ui| {
-                        ui.label(key);
-                        ui.label(id.to_string());
-                        if ui.button("Remove").clicked() {
-                            remove = Some(key.clone());
-                        }
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.button("削除").clicked() {
+                                remove = Some((*key).clone());
+                            }
+                            ui.label(id.to_string());
+                            crate::list_ui::path_label(ui, key);
+                        });
                     });
                 }
-            });
+            },
+        );
         let mut changed = false;
         if let Some(key) = remove {
             rows.shift_remove(&key);
             changed = true;
         }
-        ui.label("Sceneボタン名を検索");
-        ui.text_edit_singleline(&mut self.query);
-        let query = self.query.to_lowercase();
+        crate::list_ui::search(
+            ui,
+            "route-candidates",
+            &mut self.query,
+            "Sceneボタン名を検索",
+            false,
+            false,
+        );
+        let query = crate::list_ui::SearchQuery::new(&self.query);
         let names = self
             .names
             .iter()
-            .filter(|name| name.to_lowercase().contains(&query) && !rows.contains_key(*name))
+            .filter(|name| query.matches(name) && !rows.contains_key(*name))
             .collect::<Vec<_>>();
         egui::ScrollArea::vertical()
             .id_salt("route-name-candidates")
             .max_height(160.0)
             .show_rows(ui, 22.0, names.len(), |ui, range| {
                 for name in &names[range] {
-                    ui.selectable_value(&mut self.key, (*name).clone(), *name);
+                    if crate::list_ui::navigation_row(ui, name, self.key == **name, name).clicked()
+                    {
+                        self.key = (*name).clone();
+                    }
                 }
             });
         ui.horizontal(|ui| {
-            ui.label(&self.key);
-            egui::ComboBox::from_id_salt("route-quest-id")
-                .selected_text(if self.id == 0 {
-                    "Questを選択".into()
-                } else {
-                    self.id.to_string()
+            let keys: Vec<_> = self.quests.iter().map(u32::to_string).collect();
+            let items: Vec<_> = keys
+                .iter()
+                .map(|key| crate::list_ui::Item {
+                    key,
+                    label: key,
+                    tooltip: key,
                 })
-                .show_ui(ui, |ui| {
-                    for id in &self.quests {
-                        ui.selectable_value(&mut self.id, *id, id.to_string());
-                    }
-                });
+                .collect();
+            let selected = self.id.to_string();
+            let width = ui.available_width().min(180.0);
+            if let Some(id) = crate::widgets::choice_picker::choose(
+                ui,
+                "route-quest-id",
+                if self.id == 0 {
+                    "Questを選択"
+                } else {
+                    &selected
+                },
+                Some(&selected),
+                &items,
+                width,
+            ) && let Ok(id) = id.parse()
+            {
+                self.id = id;
+            }
             if ui
                 .add_enabled(
                     self.names.contains(&self.key) && self.quests.contains(&self.id),
-                    egui::Button::new("Add route"),
+                    egui::Button::new("ルートを追加"),
                 )
                 .clicked()
             {
@@ -112,6 +155,7 @@ impl RouteEditor {
                     changed = true;
                 }
             }
+            crate::list_ui::path_label(ui, &self.key);
         });
         if changed {
             set_text(doc, &routes, status);
