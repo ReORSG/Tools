@@ -21,10 +21,9 @@ U16 = 0xFFFF
 ASCII_INTEGER = re.compile(r'[0-9]+\Z')
 COLLECTION_FOLDER = 'assets/memorial/json/collection'
 DEFAULT_PATH = default_master_path('character')
-SKILL_MASTER_PATHS = (default_master_path('skill'),)
 
 
-def _path(root: Path, path: object, *, exists: bool, writing: bool = False) -> str:
+def _path(root: Path, path: object, *, exists: bool) -> str:
     if not isinstance(path, str) or len(path) > 400 or not path.lower().endswith('.csv'):
         raise ValueError('CSVの相対パスを指定してください。')
     if not writable_master_path('character', path):
@@ -75,9 +74,8 @@ def validate_rows(rows: object, *, skill_ids: set[int] | None = None,
     return tools_core.call('character.validate', data)
 
 def _read_skill_ids(root: Path) -> set[int] | None:
-    relative = next((candidate for candidate in SKILL_MASTER_PATHS
-                     if safe_relative(root, candidate).is_file()), None)
-    if relative is None:
+    relative = default_master_path('skill')
+    if not safe_relative(root, relative).is_file():
         return None
     text = _decode(read_bytes(root, relative, MAX_CHARACTER_MASTER_BYTES))
     return set(tools_core.call('masters.reference_ids', {'kind': 'skill', 'csv': text}))
@@ -132,7 +130,7 @@ def inspect(root: Path, rows: object, *, check_references: bool = True) -> dict:
 def save_master(root: Path, request: object) -> dict:
     if not isinstance(request, dict) or set(request) != {'path', 'rows', 'expected_sha256'}:
         raise ValueError('保存リクエストの形式が不正です。')
-    relative = _path(root, request['path'], exists=False, writing=True)
+    relative = _path(root, request['path'], exists=False)
     old_hash = request['expected_sha256']
     if old_hash is not None and (not isinstance(old_hash, str) or
                                  re.fullmatch(r'[0-9a-f]{64}', old_hash) is None):

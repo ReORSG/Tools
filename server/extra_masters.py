@@ -36,11 +36,11 @@ def _kind(kind: object) -> str:
     return kind
 
 
-def _path(root: Path, path: object, *, exists: bool = False, writing_kind: str) -> str:
+def _path(root: Path, path: object, *, exists: bool = False, kind: str) -> str:
     if not isinstance(path, str) or len(path) > 400 or not path.lower().endswith('.csv'):
         raise ValueError('CSV相対パスが不正です。')
-    if not writable_master_path(writing_kind, path):
-        raise ValueError(f'正式な{writing_kind} MasterのCSVパスを指定してください。')
+    if not writable_master_path(kind, path):
+        raise ValueError(f'正式な{kind} MasterのCSVパスを指定してください。')
     safe_relative(root, path, must_exist=exists)
     return path
 
@@ -102,7 +102,7 @@ def open_master(root: Path, kind: object, path: object) -> dict:
     kind = _kind(kind)
     if kind == OFFLINE_ITEM_KIND and path != OFFLINE_ITEM_PATH:
         raise ValueError(f'読み込み先は{OFFLINE_ITEM_PATH}に固定されています。')
-    relative = _path(root, path, exists=True, writing_kind=kind)
+    relative = _path(root, path, exists=True, kind=kind)
     content = read_bytes(root, relative, MAX_BYTES)
     rows = parse_csv(kind, content)
     issues = []
@@ -136,7 +136,7 @@ def save_master(root: Path, kind: object, request: object) -> dict:
         raise ValueError('保存要求のフィールドが不正です。')
     if kind == OFFLINE_ITEM_KIND and request['path'] != OFFLINE_ITEM_PATH:
         raise ValueError(f'保存先は{OFFLINE_ITEM_PATH}に固定されています。')
-    relative = _path(root, request['path'], writing_kind=kind)
+    relative = _path(root, request['path'], kind=kind)
     expected = request['expected_sha256']
     if expected is not None and (not isinstance(expected, str) or not HASH.fullmatch(expected)):
         raise ValueError('保存競合チェックの情報が不正です。')
