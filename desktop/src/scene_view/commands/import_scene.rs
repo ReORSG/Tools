@@ -3,10 +3,12 @@ use crate::scene_view::{AssetRef, Document, SceneDocument, commands::clipboard::
 #[derive(Default)]
 pub(in crate::scene_view) struct ImportScene {
     open: bool,
-    files: Vec<String>,
+    files: std::collections::BTreeMap<String, String>,
+    browser: crate::widgets::scene_browser::SceneBrowser,
     file: String,
     source: Option<SceneDocument>,
     selected: std::collections::BTreeSet<AssetRef>,
+    asset_filter: String,
 }
 
 impl ImportScene {
@@ -14,14 +16,12 @@ impl ImportScene {
         self.open
     }
     pub(in crate::scene_view) fn open(&mut self, document: &Document) -> Result<(), String> {
-        self.files = tools_desktop::Editor::Scene
-            .files(document.root())?
-            .into_iter()
-            .filter(|file| file != &document.file)
-            .collect();
+        self.files =
+            tools_desktop::scene_catalog::catalogue(document.root(), Some(&document.file))?;
         self.file.clear();
         self.source = None;
         self.selected.clear();
+        self.asset_filter.clear();
         self.open = true;
         Ok(())
     }
@@ -46,23 +46,27 @@ impl ImportScene {
                 egui::ComboBox::from_id_salt("copy-source-scene")
                     .width(ui.available_width().max(1.0))
                     .truncate()
+                    .height(480.0)
+                    .close_behavior(egui::popup::PopupCloseBehavior::CloseOnClickOutside)
                     .selected_text(if self.file.is_empty() {
                         "シーンを選択"
                     } else {
                         &self.file
                     })
                     .show_ui(ui, |ui| {
-                        for file in &self.files {
-                            if crate::list_ui::navigation_row(ui, file, self.file == *file, file)
-                                .clicked()
-                            {
-                                self.file = file.clone();
-                                ui.close_menu();
-                            }
+                        if let Some(name) = self.browser.show(
+                            ui,
+                            self.files.keys().map(String::as_str),
+                            tools_desktop::scene_catalog::name(&self.file).unwrap_or_default(),
+                        ) && let Some(file) = self.files.get(&name)
+                        {
+                            self.file = file.clone();
+                            ui.memory_mut(|memory| memory.close_popup());
                         }
                     });
                 if previous != self.file {
                     self.selected.clear();
+                    self.asset_filter.clear();
                     self.source = None;
                     match Document::open(document.root(), tools_desktop::Editor::Scene, &self.file)
                         .and_then(|source| {
@@ -75,12 +79,34 @@ impl ImportScene {
                 if let Some(source) = &self.source {
                     match source.layout() {
                         Ok(layout) => {
-                            egui::ScrollArea::vertical()
-                                .max_height(400.0)
-                                .show(ui, |ui| {
-                                    for reference in layout.layers.iter().filter(|reference| {
-                                        layout.nodes[*reference].owner.is_none()
-                                    }) {
+                            crate::list_ui::search(
+                                ui,
+                                "copy-asset-search",
+                                &mut self.asset_filter,
+                                "アセット名を検索",
+                                false,
+                                false,
+                            );
+                            let query = crate::list_ui::SearchQuery::new(&self.asset_filter);
+                            let assets: Vec<_> = layout
+                                .layers
+                                .iter()
+                                .filter(|reference| {
+                                    layout.nodes[*reference].owner.is_none()
+                                        && query.matches(reference.as_str())
+                                })
+                                .collect();
+                            ui.label(format!(
+                                "{}件 / {}件選択",
+                                assets.len(),
+                                self.selected.len()
+                            ));
+                            egui::ScrollArea::vertical().max_height(400.0).show_rows(
+                                ui,
+                                ui.spacing().interact_size.y,
+                                assets.len(),
+                                |ui, range| {
+                                    for &reference in &assets[range] {
                                         let mut checked = self.selected.contains(reference);
                                         if ui.checkbox(&mut checked, reference.as_str()).changed() {
                                             if checked {
@@ -90,7 +116,8 @@ impl ImportScene {
                                             }
                                         }
                                     }
-                                });
+                                },
+                            );
                             if ui
                                 .add_enabled(
                                     !self.selected.is_empty(),

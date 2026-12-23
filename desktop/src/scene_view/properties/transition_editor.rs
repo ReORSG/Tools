@@ -1,6 +1,7 @@
 use crate::scene_view::{Value, egui};
+use crate::widgets::scene_browser::SceneBrowser;
 use scene_logic::document::TransitionBinding;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub(in crate::scene_view) struct TransitionEditor {
@@ -12,10 +13,8 @@ struct Draft {
     scene: String,
     routes: Vec<(String, String)>,
     candidates: BTreeMap<String, String>,
-    folder: String,
-    filter: String,
+    browser: SceneBrowser,
     active_route: usize,
-    search_all: bool,
     error: String,
 }
 impl TransitionEditor {
@@ -79,10 +78,8 @@ impl TransitionEditor {
                 scene: current["scene"].as_str().unwrap_or_default().into(),
                 routes,
                 candidates: BTreeMap::new(),
-                folder: String::new(),
-                filter: String::new(),
+                browser: Default::default(),
                 active_route: 0,
-                search_all: false,
                 error: String::new(),
             };
             draft.load(root);
@@ -181,8 +178,8 @@ impl Draft {
                         .map(|(_, scene)| scene)
                         .unwrap_or(&self.scene)
                 };
-                if let Some(file) = self.candidates.get(current) {
-                    self.folder = tools_desktop::scene_catalog::folder(file).into();
+                if self.candidates.contains_key(current) {
+                    self.browser.reveal(current);
                 }
                 self.error.clear();
             }
@@ -237,8 +234,8 @@ impl Draft {
                                 .clicked()
                             {
                                 self.active_route = index;
-                                if let Some(file) = self.candidates.get(scene) {
-                                    self.folder = tools_desktop::scene_catalog::folder(file).into();
+                                if self.candidates.contains_key(scene) {
+                                    self.browser.reveal(scene);
                                 }
                             }
                         });
@@ -263,7 +260,6 @@ impl Draft {
     }
 
     fn destination_browser(&mut self, ui: &mut egui::Ui) {
-        use tools_desktop::scene_catalog;
         let Some(selected) = (if self.mode == 1 {
             Some(&mut self.scene)
         } else {
@@ -279,99 +275,11 @@ impl Draft {
         } else {
             format!("条件 {} の遷移先", self.active_route + 1)
         });
-        ui.horizontal_wrapped(|ui| {
-            if ui
-                .add_enabled(!self.folder.is_empty(), egui::Button::new("上へ"))
-                .clicked()
-            {
-                self.folder = self
-                    .folder
-                    .rsplit_once('/')
-                    .map_or("", |(parent, _)| parent)
-                    .to_owned();
-            }
-        });
-        if let Some(folder) =
-            crate::list_ui::folder_path(ui, &format!("scene/{}", self.folder), "scene")
+        if let Some(name) =
+            self.browser
+                .show(ui, self.candidates.keys().map(String::as_str), selected)
         {
-            self.folder = folder
-                .strip_prefix("scene")
-                .unwrap_or_default()
-                .trim_start_matches('/')
-                .into();
-            self.search_all = false;
+            *selected = name;
         }
-        let mut folders = BTreeSet::new();
-        for file in self.candidates.values() {
-            let mut folder = scene_catalog::folder(file);
-            while !folder.is_empty() {
-                let parent = folder.rsplit_once('/').map_or("", |(parent, _)| parent);
-                if parent == self.folder {
-                    folders.insert(folder.to_owned());
-                    break;
-                }
-                folder = parent;
-            }
-        }
-        egui::ScrollArea::vertical()
-            .id_salt("transition-folders")
-            .max_height(160.0)
-            .auto_shrink([false, true])
-            .show(ui, |ui| {
-                for folder in folders {
-                    if crate::list_ui::navigation_row(
-                        ui,
-                        &format!("📁 {}", folder.rsplit('/').next().unwrap_or_default()),
-                        false,
-                        &folder,
-                    )
-                    .clicked()
-                    {
-                        self.folder = folder;
-                        self.search_all = false;
-                    }
-                }
-            });
-        ui.add(
-            egui::TextEdit::singleline(&mut self.filter)
-                .hint_text("シーン名を検索")
-                .desired_width(f32::INFINITY),
-        );
-        ui.checkbox(&mut self.search_all, "全フォルダーから検索");
-        let query = self.filter.to_lowercase();
-        let files = self
-            .candidates
-            .iter()
-            .filter(|(name, file)| {
-                (self.search_all || scene_catalog::folder(file) == self.folder)
-                    && (name.to_lowercase().contains(&query)
-                        || file.to_lowercase().contains(&query))
-            })
-            .collect::<Vec<_>>();
-        ui.label(format!("{}件", files.len()));
-        egui::ScrollArea::vertical()
-            .id_salt("transition-scenes")
-            .max_height(280.0)
-            .show_rows(ui, 28.0, files.len(), |ui, range| {
-                for (name, file) in &files[range] {
-                    let label = if self.search_all {
-                        file.strip_prefix("out/scene/").unwrap_or(file)
-                    } else {
-                        name.as_str()
-                    };
-                    if ui
-                        .add_sized(
-                            [ui.available_width(), 28.0],
-                            egui::Button::new(label)
-                                .selected(selected.as_str() == name.as_str())
-                                .wrap_mode(egui::TextWrapMode::Truncate),
-                        )
-                        .on_hover_text(file.as_str())
-                        .clicked()
-                    {
-                        *selected = name.to_string();
-                    }
-                }
-            });
     }
 }

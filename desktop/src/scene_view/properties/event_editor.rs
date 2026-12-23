@@ -16,6 +16,8 @@ struct Draft {
     effect: String,
     event_type: String,
     target: String,
+    scene_browser: crate::widgets::scene_browser::SceneBrowser,
+    target_filter: String,
     source: Option<material_picker::Choice>,
     error: String,
 }
@@ -77,6 +79,8 @@ impl EventEditor {
                     "show_existing".into()
                 },
                 target: String::new(),
+                scene_browser: Default::default(),
+                target_filter: String::new(),
                 source: None,
                 error: String::new(),
             });
@@ -222,6 +226,7 @@ impl Draft {
                         .changed()
                     {
                         self.target.clear();
+                        self.target_filter.clear();
                         self.source = None;
                     }
                 }
@@ -283,28 +288,60 @@ impl Draft {
             egui::ComboBox::from_id_salt("event-target")
                 .width(ui.available_width().max(1.0))
                 .truncate()
+                .height(480.0)
+                .close_behavior(egui::popup::PopupCloseBehavior::CloseOnClickOutside)
                 .selected_text(if self.target.is_empty() {
                     "対象を選択"
                 } else {
                     &self.target
                 })
                 .show_ui(ui, |ui| {
-                    for target in candidates
-                        .iter()
-                        .filter(|target| target.as_str() != self.owner.as_str())
-                    {
-                        if crate::list_ui::navigation_row(
+                    if overlay_event {
+                        if let Some(name) = self.scene_browser.show(
                             ui,
-                            target,
-                            self.target == *target,
-                            target,
-                        )
-                        .clicked()
-                        {
-                            self.target = target.clone();
-                            ui.close_menu();
+                            candidates.iter().map(String::as_str),
+                            &self.target,
+                        ) {
+                            self.target = name;
+                            ui.memory_mut(|memory| memory.close_popup());
                         }
+                        return;
                     }
+                    crate::list_ui::search(
+                        ui,
+                        "event-target-search",
+                        &mut self.target_filter,
+                        "対象を検索",
+                        false,
+                        false,
+                    );
+                    let query = crate::list_ui::SearchQuery::new(&self.target_filter);
+                    let filtered: Vec<_> = candidates
+                        .iter()
+                        .filter(|target| {
+                            target.as_str() != self.owner.as_str() && query.matches(target)
+                        })
+                        .collect();
+                    egui::ScrollArea::vertical().max_height(240.0).show_rows(
+                        ui,
+                        ui.spacing().interact_size.y,
+                        filtered.len(),
+                        |ui, range| {
+                            for target in &filtered[range] {
+                                if crate::list_ui::navigation_row(
+                                    ui,
+                                    target,
+                                    self.target == **target,
+                                    target,
+                                )
+                                .clicked()
+                                {
+                                    self.target = (*target).clone();
+                                    ui.memory_mut(|memory| memory.close_popup());
+                                }
+                            }
+                        },
+                    );
                 });
             if ui
                 .add_enabled(
@@ -415,6 +452,8 @@ mod tests {
             effect: String::new(),
             event_type: String::new(),
             target: String::new(),
+            scene_browser: Default::default(),
+            target_filter: String::new(),
             source: None,
             error: String::new(),
         };

@@ -60,6 +60,8 @@ pub(in crate::scene_view) struct OverlayPreview {
     key: Option<(PathBuf, String, Vec<String>)>,
     layers: Vec<Layer>,
     choice: String,
+    scene_browser: crate::widgets::scene_browser::SceneBrowser,
+    scene_candidates: Option<BTreeMap<String, String>>,
     error: Option<String>,
 }
 
@@ -216,28 +218,37 @@ impl OverlayPreview {
                 }
             }
             ui.horizontal(|ui| {
-                egui::ComboBox::from_id_salt("overlay-scene-choice")
+                let picker = egui::ComboBox::from_id_salt("overlay-scene-choice")
+                    .width((ui.available_width() - 64.0).clamp(120.0, 400.0))
+                    .truncate()
+                    .height(480.0)
+                    .close_behavior(egui::popup::PopupCloseBehavior::CloseOnClickOutside)
                     .selected_text(if self.choice.is_empty() {
                         "Sceneを選択"
                     } else {
                         &self.choice
                     })
                     .show_ui(ui, |ui| {
-                        match tools_desktop::scene_catalog::catalogue(root, None) {
-                            Ok(files) => {
-                                for name in files.keys() {
-                                    if name != &scene.scene && !names.contains(name) {
-                                        ui.selectable_value(
-                                            &mut self.choice,
-                                            name.to_owned(),
-                                            name,
-                                        );
-                                    }
-                                }
+                        if self.scene_candidates.is_none() {
+                            match tools_desktop::scene_catalog::catalogue(root, None) {
+                                Ok(files) => self.scene_candidates = Some(files),
+                                Err(error) => *status = error,
                             }
-                            Err(error) => *status = error,
+                        }
+                        if let Some(files) = &self.scene_candidates
+                            && let Some(name) = self.scene_browser.show(
+                                ui,
+                                files.keys().filter(|name| *name != &scene.scene && !names.contains(name)).map(String::as_str),
+                                &self.choice,
+                            )
+                        {
+                            self.choice = name;
+                            ui.memory_mut(|memory| memory.close_popup());
                         }
                     });
+                if picker.inner.is_none() {
+                    self.scene_candidates = None;
+                }
                 if ui
                     .add_enabled(!self.choice.is_empty(), egui::Button::new("追加"))
                     .clicked()
