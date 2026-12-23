@@ -57,11 +57,15 @@ impl FormationEditor {
                 .layout(egui::Layout::top_down(egui::Align::Min)),
         );
         right.set_clip_rect(right_rect.intersect(ui.clip_rect()));
-        let mut changed = self.list(&mut left, &mut rows, status);
-        changed |= egui::ScrollArea::vertical()
-            .id_salt("formation-detail-scroll")
-            .show(&mut right, |ui| self.detail(ui, &mut rows, status))
-            .inner;
+        let (mut changed, selected_visible) = self.list(&mut left, &mut rows, status);
+        if selected_visible {
+            changed |= egui::ScrollArea::vertical()
+                .id_salt("formation-detail-scroll")
+                .show(&mut right, |ui| self.detail(ui, &mut rows, status))
+                .inner;
+        } else {
+            right.label("検索条件に一致する編成がありません。");
+        }
         if changed && !apply_rows(document, rows.clone(), status) {
             return;
         }
@@ -78,16 +82,44 @@ impl FormationEditor {
         ui: &mut egui::Ui,
         rows: &mut serde_json::Value,
         status: &mut String,
-    ) -> bool {
+    ) -> (bool, bool) {
         let formations = rows.as_array_mut().unwrap();
         let mut changed = false;
         ui.strong(format!("編成一覧 {}件", formations.len()));
+        let search = crate::list_ui::search(
+            ui,
+            "formation-search",
+            &mut self.search,
+            "編成名・IDを検索",
+            std::mem::take(&mut self.focus_search),
+            true,
+        );
+        let query = crate::list_ui::SearchQuery::new(&self.search);
+        let matches = |index: usize, row: &serde_json::Value| {
+            query.matches(&format!(
+                "{} {}",
+                index + 1,
+                row["name"].as_str().unwrap_or_default()
+            ))
+        };
+        let mut selected_visible = matches(self.selected, &formations[self.selected]);
+        if (search.enter || !selected_visible)
+            && let Some((index, _)) = formations
+                .iter()
+                .enumerate()
+                .find(|(index, row)| matches(*index, row))
+        {
+            self.selected = index;
+            self.source = None;
+            selected_visible = true;
+        }
+        let unfiltered = self.search.trim().is_empty();
         let new_shortcut = !ui.ctx().wants_keyboard_input()
             && ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::N));
         ui.horizontal_wrapped(|ui| {
             if ui.button("新規").clicked() || new_shortcut {let id=formations.len()+1;formations.push(serde_json::json!({"id":id,"name":format!("フォーメーション {id}"),"description":"","positions":[]}));self.selected=id-1;self.source=None;self.search.clear();changed=true;}
-            if ui.button("複製").clicked(){let mut copy=formations[self.selected].clone();let name=copy["name"].as_str().unwrap_or_default();let suffix=" のコピー";let mut prefix=String::new();for ch in name.chars(){if prefix.encode_utf16().count()+ch.len_utf16()+suffix.encode_utf16().count()>20{break;}prefix.push(ch);}copy["name"]=serde_json::json!(format!("{prefix}{suffix}"));copy["id"]=serde_json::json!(formations.len()+1);formations.push(copy);self.selected=formations.len()-1;self.source=None;self.search.clear();changed=true;}
-            if ui.add_enabled(formations.len()>1,egui::Button::new("削除")).clicked()&&rfd::MessageDialog::new().set_title("編成削除").set_description("選択中の編成を削除しますか？").set_buttons(rfd::MessageButtons::YesNo).show()==rfd::MessageDialogResult::Yes{formations.remove(self.selected);self.selected=self.selected.min(formations.len()-1);self.source=None;changed=true;}
+            if ui.add_enabled(selected_visible, egui::Button::new("複製")).clicked(){let mut copy=formations[self.selected].clone();let name=copy["name"].as_str().unwrap_or_default();let suffix=" のコピー";let mut prefix=String::new();for ch in name.chars(){if prefix.encode_utf16().count()+ch.len_utf16()+suffix.encode_utf16().count()>20{break;}prefix.push(ch);}copy["name"]=serde_json::json!(format!("{prefix}{suffix}"));copy["id"]=serde_json::json!(formations.len()+1);formations.push(copy);self.selected=formations.len()-1;self.source=None;self.search.clear();changed=true;}
+            if ui.add_enabled(selected_visible && formations.len()>1,egui::Button::new("削除")).clicked()&&rfd::MessageDialog::new().set_title("編成削除").set_description("選択中の編成を削除しますか？").set_buttons(rfd::MessageButtons::YesNo).show()==rfd::MessageDialogResult::Yes{formations.remove(self.selected);self.selected=self.selected.min(formations.len()-1);self.source=None;changed=true;}
         });
         ui.horizontal(|ui| {
             for (label, target) in [
@@ -98,7 +130,7 @@ impl FormationEditor {
                 ),
             ] {
                 if ui
-                    .add_enabled(target.is_some(), egui::Button::new(label))
+                    .add_enabled(unfiltered && target.is_some(), egui::Button::new(label))
                     .clicked()
                     && let Some(target) = target
                 {
@@ -149,14 +181,6 @@ impl FormationEditor {
                 }
             }
         });
-        let search = crate::list_ui::search(
-            ui,
-            "formation-search",
-            &mut self.search,
-            "編成名・IDを検索",
-            std::mem::take(&mut self.focus_search),
-            true,
-        );
         let query = crate::list_ui::SearchQuery::new(&self.search);
         let filtered = formations
             .iter()
@@ -169,12 +193,14 @@ impl FormationEditor {
                 ))
             })
             .collect::<Vec<_>>();
-        if search.enter
+        if !filtered.iter().any(|(index, _)| *index == self.selected)
             && let Some((index, _)) = filtered.first()
         {
             self.selected = *index;
             self.source = None;
         }
+        selected_visible = !filtered.is_empty();
+        ui.label(format!("表示 {} / {}件", filtered.len(), formations.len()));
         let mut reorder = None;
         let mut scroll = egui::ScrollArea::vertical().id_salt("formation-rows");
         if search.changed {
@@ -191,15 +217,22 @@ impl FormationEditor {
                                 [ui.available_width(), 48.0],
                                 egui::Button::new(&label)
                                     .selected(self.selected == index)
-                                    .sense(egui::Sense::click_and_drag())
+                                    .sense(if unfiltered {
+                                        egui::Sense::click_and_drag()
+                                    } else {
+                                        egui::Sense::click()
+                                    })
                                     .wrap_mode(egui::TextWrapMode::Truncate),
                             )
                             .on_hover_text(&label);
                         board.union(label)
                     })
                     .inner;
-                response.dnd_set_drag_payload(index);
-                if let Some(source) = response.dnd_release_payload::<usize>()
+                if unfiltered {
+                    response.dnd_set_drag_payload(index);
+                }
+                if unfiltered
+                    && let Some(source) = response.dnd_release_payload::<usize>()
                     && *source != index
                 {
                     reorder = Some((*source, index));
@@ -220,7 +253,7 @@ impl FormationEditor {
             self.selected = target;
             changed = true;
         }
-        changed
+        (changed, selected_visible)
     }
 
     fn detail(
