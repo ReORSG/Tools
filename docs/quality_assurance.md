@@ -108,7 +108,7 @@ python -B package_release.py --native
 
 - ガチャ: CSVからの複数選択、名前検索、登録済み候補の追加防止、選択順の維持、既存JSONの出力互換性（`test_gacha_tables.py`）。
 - 素材ビューアー: 描画が再生に追いつかない場合でも保存対象を表示済みフレームと一致させ、手動シーク時に再生を停止する（`test_user_requested_fixes.py`）。
-- 編成: 現行CSV読込のキャンセルで競合判定のハッシュを更新しない。確定時のみ更新し、旧配置からの取り込みでも現行CSVの基準を維持する（`test_formation_contract.py`）。
+- 編成: CSV読込のキャンセルで競合判定のハッシュを更新せず、確定時のみ更新する（`test_formation_contract.py`）。
 - モーション: 未反映状態の表示保持、速度0の拒否、スライダーの矢印1/10フレーム移動、手動操作と自動再生の競合防止（`test_extended_migration.py`）。
 - マスター: 5種・通常幅と狭幅の一覧でページ境界をまたぐキーボード操作、独立スクロール（`test_master_list_ui.py`）。
 - シーン: 30件の診断結果を省略せずに表示し、通知専用の閉じる操作を維持する（`test_cross_editor_ux.py`）。

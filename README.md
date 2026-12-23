@@ -41,7 +41,7 @@
 
 素材ビューアーのPNG保存は画面に描画済みのフレーム・描画設定を使用します。フレームを手動指定すると再生を停止し、未描画のフレームは保存できません。素材を開き直す際は画像を再取得します。保存は素材から再描画するため、外部で素材が更新された場合のピクセル一致までは保証しません。
 
-編成編集では起動時の自動保存復元が完了してから編集可能となります。CSV読込をキャンセルした場合は保存時の競合判定基準を変更せず、旧配置からの取り込みでも現行CSVの既知のハッシュを保持します。モーション編集は未反映表示と編集欄のスクロール位置を維持し、待機時間・移動速度・座標・段数の不正値を入力時に拒否します。
+編成編集では起動時の自動保存復元が完了してから編集可能となります。CSV読込をキャンセルした場合は保存時の競合判定基準を変更しません。モーション編集は未反映表示と編集欄のスクロール位置を維持し、待機時間・移動速度・座標・段数の不正値を入力時に拒否します。
 
 各マスター一覧はフォーカス中に上下矢印・PageUp/PageDown・Home/Endでレコード間を移動できます。50件のページ境界をまたいで移動し、一覧内だけをスクロールします。先頭・末尾での同方向入力では詳細欄を再描画しません。モーション調整のタイムライン・再生スライダー・再生操作ボタンにフォーカスしているときは左右矢印で1フレーム、Shift併用で10フレーム移動し、手動シーク時は自動再生を停止します。シーンの「診断の詳細」では最後の検証結果と現在の画像キャッシュのエラーを、クエストでは検証結果の全件を確認できます。アセット辞書の「状態を確認」は書き込みを行わず、拡張子ごとの新規・更新あり・変更なしを表示します。生成時は保存対象を確認し、実行時の再走査結果を表示します。
 
@@ -60,7 +60,7 @@ Scene プレビュー用 WASM のビルドには Rust の `wasm32-unknown-unknow
 | シーン編集 | 素材配置・UV・アニメーション・ボタン/トグル・スクロール・音声 | `out/scene/<シーン名>.json` |
 | クエスト編集 | Wave、敵ステータス、配置、ドロップ、一括ランダム生成、確定ID指定 | `out/quest/<ID>.json` |
 | ストーリー・Quest遷移辞書 | 実SceneボタンとQuestID/sidの対応、JSON/CSV/TSV一括取込、参照検証 | `out/data/quest/quest_routes.json` |
-| 編成編集 | 1～5マスの編成・並べ替え・属性効果 | `out/data/formation/formation.csv` |
+| 編成編集 | 1～5マスの編成・並べ替え・属性効果 | `out/assets/data/formation/formation.csv` |
 | モーション編集 | プリセット、キャラクター別補正、モーションタイミング | `out/` 内のプロジェクト・採用済みJSON |
 | 素材ビューアー | plist、画像、ExportJson、アニメーション再生 | `out/viewer/`（明示的なPNG出力のみ） |
 | アセット辞書 | 拡張子ごとの素材一覧・ハッシュ検証 | `out/dict/` |
@@ -129,14 +129,14 @@ Scene プレビュー用 WASM のビルドには Rust の `wasm32-unknown-unknow
 
 「クエスト編集」の「ID指定で新規」で、実データから確定したsidと同じQuestIDを指定してQuestを作成・保存できます。既定の新規作成は従来の最大ID+1です。既存IDとの衝突は拒否します。sid確定済みのQuestを再採番しないでください。非空のQuest遷移辞書が保存済みの場合（または辞書の検証不能時）は全Questの一括再採番をUIとPythonの両方で禁止します。
 
-ホームの「ゲーム設計」または左メニューの「ストーリー・Quest遷移辞書」を開きます。保存済み `out/scene/quest_select.json` の通常ボタンとトグルのshowイベントで追加されるボタンから候補を列挙し、`out/quest/<ID>.json` の既存Questと照合します。正式なRuntimeキーが実Sceneの一意なボタン名と完全一致する対応のみ登録できます。候補表示は正式キーの自動確定ではありません。ボタン名が重複する場合は候補から除外します。
+ホームまたは左メニューの「ストーリー・Quest遷移辞書」を開きます。固定ボタンは保存済み `out/scene/quest/quest_select.json` の一意な登録名を候補とします。「ストーリーの章・話」では部・章を選び、話のSIDと同じIDの既存Questを手動で割り当てます。「Questを編集」「ストーリー側で開く」で両画面を移動できます。対応を確認して辞書を保存してください。
 
 - 「対応を追加」からボタン名とQuestIDを選択し、対応を反映します。検索・分類候補・参照状態・50件単位のページ送りで確認し、各行を編集／削除できます。削除は対応だけを対象とし、Quest/Scene原本は削除しません。
 - 「一括取込」では確定済みのJSON Objectまたはヘッダー `button_key,quest_id` の2列CSV（TSVはタブ区切り）を貼り付けるかUTF-8ファイルを選択できます。重複キー・既存と異なる対応・未解決参照は一括拒否し、同一の既存対応は維持します。辞書は50,000件・5MiBまで（ブリッジの12MiB要求上限も適用）です。
 - 「参照検証」で実Scene名・存在する正規QuestID・Quest構造を確認します。「辞書を保存」またはCtrl/Cmd+Sで、実キーと実在Quest/話の対応を確認したことを明示し保存します。保存済みファイルのSHA-256とScene原本の変更を検査し、原子的に保存します。編集中の画面移動と再読込は未保存確認を行います。
-- 「公開データ出力」でQuestを含める場合、保存済みの辞書も再検証のうえ `data/quest/quest_routes.json` としてZIPに収録し、目録に `quest_routes_json` を追加します。未保存の辞書・ストーリー原本・分類候補・Scene原本をこの処理で収録しません。辞書が未作成の場合は既存のQuest公開動作を維持します。
+- 「公開データ出力」でQuestを含める場合、保存済みの辞書を再検証し、`data/quest/quest_routes.json` としてZIPに収録します。ストーリー一覧HTML・再生HTML・タイトルはZIPに収録しません。
 
-採番の根拠と未確定事項は添付ゲーム仕様書 `specification/game/quest.md`、`design/game/quest_route_dictionary.md`、`design/game/development_tool_output_contract.md`、`design/client/client.md` のストーリー閲覧です。正式キー抽出方式・実在話・章対応・分類間衝突の判断・到達性はUI-08/QUEST-01で未確定です。採番範囲の分類候補は計算表示だけで、実在する話や欠番を自動生成しません。騎士伝と未確定イベントの採番規則は追加しません。現行ツールの出力リポジトリ契約を優先し、旧 `out/assets/` には保存しません。詳細は [出力データ構造](docs/output_data_structures.md) を参照してください。
+ストーリー一覧はローカルの `assets/memorial/page/episode/` の指定8ページから取得します。採番規則と実在する再生ファイル名を照合し、割当結果は利用者の保存操作で確定します。詳細は [出力データ構造](docs/output_data_structures.md) を参照してください。
 
 ### クエストのランダム生成
 
@@ -192,11 +192,11 @@ Scene プレビュー用 WASM のビルドには Rust の `wasm32-unknown-unknow
 
 ### キャラクターマスター編集
 
-「キャラクターマスター編集」では `assets/data/character/` または `out/data/character/` 配下のCSVを選択して読み込みます。既定の新規保存先は `out/data/character/character_master.csv` です。
+「キャラクターマスター編集」では `out/assets/data/character/` 配下のCSVを選択して読み込みます。既定の新規保存先は `out/assets/data/character/character_master.csv` です。
 ID・名前の検索、行の追加・削除、14個の数値フィールドの編集、属性（斬/突/打/遠）・速度（SS9～F-）の選択、指定された右向きExportJsonによるモーションプレビューに対応します。
-「新規CSV」では既定パスを利用するか、同フォルダー内の別CSV名を指定してから保存してください。ファイル名は固定しません。旧版の `assets/data/` 直下にあるCSVも、明示的なパス指定で読み込めます。
+「新規CSV」では既定パスを利用するか、同フォルダー内の別CSV名を指定してから保存してください。
 保存形式は `ID,Attribute,BP,HP,Attack,Defence,Speed,Skill,UF,Tactics1,Tactics2,Characteristic,KnightSkill,SupportSkill` の14列・整数のみです。CSVには名前・肩書・レアリティを追加しません。IDは `BP違い識別 × 100000 + 種別フラグ × 10000 + 基礎ID`、各範囲は0～99、0～2、1000～9999です。非ゼロのBP違い識別はCSVのBPと一致させます。ID入力欄に構成を表示し、構成要素からの明示的な合成も可能です。重複判定は合成ID全体で行います。既存IDを自動変換しません。
-Skill/UFの参照照合では `out/data/skill/skill_master.csv`（仕様通りの8列）を優先します。旧版の直下CSVは新配置がない場合だけ参照します。数値範囲・ID重複・Skill参照を保存時に確認し、元ファイルが更新されていた場合は保存を拒否します。Tactics1/2は0または1～65535とし、非ゼロの参照は `out/data/tactics/tactics_master.csv` のIDへ照合します。
+Skill/UFの参照照合には `out/assets/data/skill/skill_master.csv` を使用します。数値範囲・ID重複・Skill参照を保存時に確認し、元ファイルが更新されていた場合は保存を拒否します。Tactics1/2は0または1～65535とし、非ゼロの参照は `out/assets/data/tactics/tactics_master.csv` のIDへ照合します。
 キャラクター名は合成IDの下位4桁に従って `assets/memorial/json/collection/CUT.json` / `STICK.json` / `HIT.json` / `SHOOT.json` の `unitList` から補助表示します。表示用素材が存在しなくてもCSV編集は可能です。キャラクターマスターのプレビューは `./assets/memorial/json/collection/<ID>.json` の `charaNo` を取得し、`./assets/image/character/sprite/mini_<charaNo>_r.ExportJson` のモーションの静止フレームを表示します。対応情報・素材が欠落または不正な場合はプレビュー欄に理由を表示し、CharacterIDの直接参照、plist単体、`_l.ExportJson` への自動フォールバックは行いません。
 
 「BP別統計を表示」では、現在編集中の全レコードをBP（0～99）ごとにまとめ、件数とHP・攻撃（Attack）・防御（Defence）・速度（Speed）の平均・中央値・最大・最小を表で確認できます。検索による一覧の絞り込みは統計母集団に影響しません。平均・中央値は小数第2位まで表示し、速度はCSV内の速度レベル0～32（0=SS9、32=F-）で算出します。最小値が最速で、最大値が最も遅いことに注意してください。対象の5列のいずれかが空欄・無効値である行は集計から除外して件数を表示します。統計表は読み取り専用で、表示・集計ではCSVを書き換えません。
@@ -211,9 +211,9 @@ CSVパスを入力するか一覧から選択して読み込み、ID・名前・
 
 | 種別 | 既定パス | CSVヘッダー | 検証範囲 |
 |---|---|---|---|
-| Skill | `out/data/skill/skill_master.csv` | `ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel` | 92主効果、12追加効果（複数は`+`連結）、段階0～8（0=未検出、1～8=有効段階）・確率段階0～5、蘇生段階0～4、ID重複 |
-| Ability | `out/data/ability/ability_master.csv` | `ID,Name,Description,Effect,Condition,EffectLevel,Attribute` | 39効果、15条件、段階0～7（0=未検出）、属性空欄（全属性）または0～3、ID重複 |
-| Tactics | `out/data/tactics/tactics_master.csv`（編集用） | `ID,Name,Description,TP,Target,LimitType,Limit,Effect,EffectLevel,Talent` | 確定した編集用コード：Target・Effectの定義、`|`区切り、Level 0～7（確率0～5、0=未検出）、Time/Count、Talent 0/1、ID 1～65535 |
+| Skill | `out/assets/data/skill/skill_master.csv` | `ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel` | 92主効果、12追加効果（複数は`+`連結）、段階0～8（0=未検出、1～8=有効段階）・確率段階0～5、蘇生段階0～4、ID重複 |
+| Ability | `out/assets/data/ability/ability_master.csv` | `ID,Name,Description,Effect,Condition,EffectLevel,Attribute` | 39効果、15条件、段階0～7（0=未検出）、属性空欄（全属性）または0～3、ID重複 |
+| Tactics | `out/assets/data/tactics/tactics_master.csv`（編集用） | `ID,Name,Description,TP,Target,LimitType,Limit,Effect,EffectLevel,Talent` | 確定した編集用コード：Target・Effectの定義、`|`区切り、Level 0～7（確率0～5、0=未検出）、Time/Count、Talent 0/1、ID 1～65535 |
 
 **注意：** Tacticsの編集用10列とコード表記は確定済みですが、戦闘用MasterDataへの変換は未確定であり、正式な戦闘マスターの妥当性を保証しません。複合効果は`Target`・`Effect`・`EffectLevel`を`|`で同じ順番に対応させ、未検出の段階も`0`として保持します。`SELF`は対象の推定値である可能性があるため手動照合が必要です。`UNKNOWN`は保存を拒否します。`Time`は分単位です。説明文からのコード生成はSkill・Ability・Tacticsに対応し、解析ボタンを明示的に操作した場合に限り実行します。Skill・Abilityもここで検証するのは原本CSVの構造と確定した分類コード・数値域だけです。必須段階、確率専用段階、戦闘不能時反撃の禁止を検証します。Abilityの `SELF_EVADE` / `SELF_COUNTER` / `SELF_EVADE_COUNTER` は `ON_ENEMY_ATTACK`・段階1～5のみ許容します。その他の効果・条件の全組合せやProto変換の戦闘実行可否を保証しません。`Name`・`Description` は編集用原本と公開用CSVの両方で保持します。公開前の検証・ZIP生成にはホームの「公開データ出力」を使用します。
 
@@ -247,7 +247,7 @@ Abilityマスター編集では「説明文から解析」「全行の説明文�
 
 **重要:** 辞書に新コードを登録すると「編集用CSVの入力・検証」に使えるようになりますが、ゲームの戦闘処理への効果の実装やProto変換を自動で追加するものではありません。標準GASの解析規則は変更していません。
 
-各マスターの一覧は `out/data/<種別>/` を優先し、旧 `assets/data/<種別>/` のCSVも移行用に表示します。保存は `out/data/<種別>/` に限定します。旧版の直下CSVは互換候補として明示選択でき、勝手に移動・上書きしません。
+各マスターの編集対象は `out/assets/data/<種別>/` 配下のCSVです。
 
 ## 配布ファイルと文書の更新規則
 
@@ -267,11 +267,11 @@ CSVヘッダーは `ID,Name,IconFileName` の3列のみです。IDは1～4294967
 
 ### マスターCSVの保存先（アセット用リポジトリ）
 
-Character・Skill・Ability・Tacticsの各CSVは `./out/data/<種別>/` に保存します。`./assets/data/` は旧形式の読込互換専用です。旧CSV（旧 `assets/data/` 配下または `out/data/` 直下の旧フラット配置）を開いた場合は「旧CSVをoutへ複製」を実行し、保存先と同名ファイルの有無を確認した上で保存します。クエストのItem Masterは `out/data/item/offline_item_master.csv` に固定します。旧CSVパス・ItemID 0を含むプリセットでは生成できません。ID空間が異なるため旧IDを自動変換しません。既存ファイルの自動移動や上書きは行いません。
+Character・Skill・Ability・Tacticsの各CSVは `./out/assets/data/<種別>/` に保存します。クエストのItem Masterは `out/data/item/offline_item_master.csv` に固定します。ItemID 0を含むプリセットでは生成できません。
 
 ### 編成CSVの保存先
 
-編成CSVは `./out/data/formation/formation.csv` に出力します。以前の `./out/assets/data/formation/formation.csv` と `./out/assets/formation/formation.csv` は「旧配置から読込」で明示的に取り込めますが、保存は新しい配置に限定します。旧ファイルを自動移動・削除しません。新しい配置に同名CSVがある場合は、競合検出を行って保存します。
+編成CSVは `./out/assets/data/formation/formation.csv` で読み込み・保存します。同名CSVがある場合は競合検出を行います。
 
 ## マスター一覧の表示
 
@@ -292,7 +292,7 @@ CSVのヘッダー違いは期待列順・実際の列順・異なる列番号�
 - 「入力素材からClient用10種辞書・SHA-256一覧を生成して同梱」を選ぶと、既存のアセット辞書生成と同じ方式で `dict/{css,exportjson,hca,html,jpg,js,json,plist,png,usm}/assets_dict.json` と `asset_dictionary_sha256.json`（辞書Root相対path・Raw SHA-256）をZIPに生成します。`out/dict/` や入力素材は変更しません。辞書生成では全10拡張子の元ファイル名（拡張子を除く）のASCII許容文字、大小文字非区別の表記衝突、予約Pathを検証します。元名・Pathを自動変更しません。
 - この目録は当該ZIPの収録範囲に限ります。Scene・代替画像・表示辞書等を含む最終Client配布集合全体の目録生成、固定Releaseの実ID/tag・Git公開・CORS・Runtime検証は別工程です。収録範囲の目録を完全なReleaseの目録として扱わないでください。
 
-根拠: 利用者提供 `specifications (1)(1).zip`（前版 `specifications (5).zip` との差分を含む） の `design/project_policy.md`、`design/game/{character_master_csv,skill_master_csv,ability_master_csv,tactics_editor_csv_codes,offline_item_master_csv,formation_master_csv,quest_json_ai_spec,master_data_pipeline}.md`、`design/programming/client/game_assets_loader.md`。旧 `out/assets/` とCharacterID直接プレビューの記述は過去の明示指示に合わせて採用していません。
+根拠: `design/project_policy.md`、`design/game/{character_master_csv,skill_master_csv,ability_master_csv,tactics_editor_csv_codes,offline_item_master_csv,formation_master_csv,quest_json_ai_spec,master_data_pipeline}.md`、`design/programming/client/game_assets_loader.md`。
 
 ### 最新Quest・Master入力検証
 

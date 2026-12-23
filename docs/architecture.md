@@ -52,7 +52,7 @@ cargo run --locked --manifest-path desktop/Cargo.toml
 
 - `launch.py`：起動時に`server.native_html.build_html()`でHTML・CSS・JavaScriptをメモリ内に結合し、`pywebview.create_window(html=..., js_api=NativeBridge(...))`へ渡します。HTTPサーバーは起動しません。
 - `server/native_bridge.py`：固定操作だけを公開するJS–Python直接ブリッジ。ファイルパス、入力サイズ、保存先を検証します。
-- `server/storage.py`、`server/paths.py`：アセット参照を`./assets/`、書き出しを`./out/`に制限。出力リポジトリは `./out/` 自体で、旧 `./out/assets/` は作成しません。Quest／Sceneは `out/quest/`・`out/scene/` に固定。原子的保存・SHA-256・バックアップ。
+- `server/storage.py`、`server/paths.py`：アセット参照を`./assets/`、書き出しを`./out/`に制限。Master・Formationは `out/assets/data/`、Quest／Sceneは `out/quest/`・`out/scene/` を使用。原子的保存・SHA-256・バックアップ。
 - `platform/src/storage/quest_store.rs`：Questの一覧・表示名・再採番・一括生成の保存をRustで処理。複数ファイルの更新は共通排他、先行バックアップ、競合確認、失敗時の巻き戻しを伴います。
 - `server/bridge.py`／`engines/motion/`：ゲーム素材の読み込み、Preset評価、Cocos 1.x Motion姿勢計算、plist画像抽出。
 - `server/scene_validation/` は素材・スクロール・イベントの診断を分担します。呼び出し元は従来の `server.bridge.validate_scene` と `server.scene_features.validate_interactions` を利用できます。

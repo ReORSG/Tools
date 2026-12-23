@@ -11,7 +11,7 @@
 
 | ツール | 主な正式成果物 | 形式 | 用途 |
 |---|---|---|---|
-| 編成編集 | `./out/data/formation/formation.csv` | UTF-8 BOM付きCSV | 編成ID・名称・配置マス・効果 |
+| 編成編集 | `./out/assets/data/formation/formation.csv` | UTF-8 BOM付きCSV | 編成ID・名称・配置マス・効果 |
 | クエスト編集 | `./out/quest/<ID>.json` | JSON | Wave別の敵配置・ドロップ。IDは数値ファイル名で管理 |
 | ストーリー・Quest遷移辞書 | `./out/data/quest/quest_routes.json` | JSON Object | 正式Sceneボタンキー → QuestID（u32） |
 | シーン編集 | `./out/scene/<ファイル名>.json` | JSON | Scene v2のUI・背景・イベント・素材 |
@@ -19,10 +19,10 @@
 | モーション調整（Client向け） | `./out/battle_motion_timing.json`（既定） | JSON | 採用済みの共通Preset・個別Override |
 | アセット辞書 | `./out/dict/<extension>/assets_dict.json` | JSON ×10種類 | 同名素材のパス・SHA-256分類 |
 | plist / ExportJson素材ビューアー | `./out/viewer/<名前>.png`（明示的な書き出し） | PNG | Sprite・モーション静止画。ゲームデータの正式成果物ではない |
-| Characterマスター編集 | `out/data/character/character_master.csv`（既定） | 14列CSV | キャラクターステータス |
-| Skillマスター編集 | `out/data/skill/skill_master.csv`（既定） | 8列CSV | スキル編集用マスター |
-| Abilityマスター編集 | `out/data/ability/ability_master.csv`（既定） | 7列CSV | Ability編集用マスター |
-| Tacticsマスター編集 | `out/data/tactics/tactics_master.csv`（既定） | 10列CSV | Tactics編集用マスター |
+| Characterマスター編集 | `out/assets/data/character/character_master.csv`（既定） | 14列CSV | キャラクターステータス |
+| Skillマスター編集 | `out/assets/data/skill/skill_master.csv`（既定） | 8列CSV | スキル編集用マスター |
+| Abilityマスター編集 | `out/assets/data/ability/ability_master.csv`（既定） | 7列CSV | Ability編集用マスター |
+| Tacticsマスター編集 | `out/assets/data/tactics/tactics_master.csv`（既定） | 10列CSV | Tactics編集用マスター |
 | オフラインアイテムマスター編集 | `out/data/item/offline_item_master.csv`（固定） | 3列CSV | ID・Name・IconFileName |
 | ガチャ排出編集 | `assets/gacha/gacha_rare_0.json` / `assets/gacha/gacha_normal_0.json` | JSON | レアリティ別候補ID |
 | 効果コード辞書 | `out/config/master_effect_dictionary.json` | JSON | 説明文と編集用コードの対応 |
@@ -830,7 +830,7 @@ Sceneの素材参照に `scene_generated` / `.scene_generated` を含めない�
 | 文字コード | UTF-8、BOMなし、コンパクト、末尾改行なし（新規保存） |
 | 検証上限（ツール） | 50,000対応、5MiB、Scene読み込み32MiB、既存ブリッジ要求12MiB |
 
-合成例（実データに登録しません）：`{"example_quest_button":11101}`。キーは正式ボタンキーの完全一致（空・空白のみ・重複不可）、値は0～4294967295の整数です。bool、null、文字列、浮動小数、存在しないQuest、正規10進ファイル名でないQuestは対象外です。複数ボタンから同一Questへの対応は許容します。JSON構造に部・章・話・URL・ストーリー本文・解放条件を追加しません。
+固定ボタンは一意な登録名、手動割当した話は `story/<sid>` をキーとして使用します。値は存在するQuestのu32 IDです。ストーリーのSIDとQuestIDは一致する必要があります。章名・話名・表示順はローカルの一覧HTMLから取得し、辞書には含めません。
 
 ### sid採番候補の表示
 
@@ -849,6 +849,6 @@ episode_no はsidの末尾2桁から表示します。章の正式番号や0話�
 
 ### 照合・保存・公開
 
-- 現時点では正式Runtimeキーの抽出方式が未確定（UI-08）。対応可能な入力を、保存済み`out/scene/quest_select.json` の `assets.ui.button`、およびトグルshowイベントで追加される `button` の一意な名前と正式キーが一致するものに限定します。ネストは既存Sceneの8段制限。同名ボタンは除外、部分一致や自動紐付けはしません。これは編集ツールの暫定的な入力制限であり、ゲーム側の正式キー仕様を定義するものではありません。確認済み対応を選択または一括取込して明示確認後に保存します。
+- 固定ボタンの候補は `out/scene/quest/quest_select.json` の一意な登録名です。ストーリー候補は指定の一覧HTMLの部・章・話を元の順序で表示し、再生HTMLの存在を検証します。利用者が割当を編集し、辞書を保存します。
 - 参照検証では固定フォルダー直下の正規10進 `out/quest/<ID>.json` の存在とQuest構造（既存Questバリデーター）を検証します。辞書保存のSHA-256競合検査・Sceneの変更検査・原子的保存は既存ストレージに準拠します。既存ファイルは開くだけでは書き換えません。
-- 公開時はQuestの既存マスター参照・構造検証に加え、辞書とSceneボタン、同じZIP内QuestIDを再照合。実収録バイト列のSHA-256・size_bytesを目録に追加します。素材辞書10種のハッシュ目録とは独立です。旧仕様書の `out/assets/` 表記は本ツールの現行`out/`リポジトリルートに読み替えます。最終quest ZIPグループの組み立て、同一Active BuildのSceneとQuestの照合・全到達性・正式なキー抽出・実在話確認・Runtime動作は別工程です。ストーリー原本や派生物は出力・実行しません。
+- 公開時はQuestの参照・構造、固定ボタン、ストーリーSID、同じZIP内のQuestIDを再検証します。目録には実収録データのハッシュとサイズを記録します。ストーリー一覧・再生HTMLはローカル表示と検証に使用します。
