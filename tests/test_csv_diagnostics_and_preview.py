@@ -35,7 +35,7 @@ def _error(response):
 def test_master_header_error_explains_actual_column(kind, tmp_path):
     bridge = NativeBridge(tmp_path)
     try:
-        path = f'out/data/{kind}/{kind}_master.csv'
+        path = f'out/assets/data/{kind}/{kind}_master.csv'
         file = tmp_path / path
         file.parent.mkdir(parents=True, exist_ok=True)
         expected = list(MASTER_COLUMNS[kind])
@@ -54,7 +54,7 @@ def test_master_header_error_explains_actual_column(kind, tmp_path):
 def test_character_header_and_row_errors_are_actionable(tmp_path):
     bridge = NativeBridge(tmp_path)
     try:
-        path = 'out/data/character/character_master.csv'
+        path = 'out/assets/data/character/character_master.csv'
         file = tmp_path / path
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text(','.join(CHAR_COLUMNS[:-1]) + '\n', encoding='utf-8')
@@ -126,7 +126,7 @@ def test_browser_csv_error_is_persistent_and_readable(tmp_path):
         pytest.skip('Chromium is unavailable')
     playwright = pytest.importorskip('playwright.sync_api')
     from playwright.sync_api import expect
-    path = 'out/data/character/character_master.csv'
+    path = 'out/assets/data/character/character_master.csv'
     file = tmp_path / path
     file.parent.mkdir(parents=True)
     file.write_text(','.join(CHAR_COLUMNS[:-1]) + '\n', encoding='utf-8')
@@ -172,7 +172,7 @@ def test_browser_character_exportjson_preview_renders_image(tmp_path):
     collection = tmp_path / 'assets/memorial/json/collection/1017.json'
     collection.parent.mkdir(parents=True)
     collection.write_text(json.dumps({'charaNo': 891}), encoding='utf-8')
-    file = tmp_path / 'out/data/character/character_master.csv'
+    file = tmp_path / 'out/assets/data/character/character_master.csv'
     file.parent.mkdir(parents=True)
     file.write_text(','.join(CHAR_COLUMNS) + '\n11017,0,1,100,20,10,13,1,0,0,0,0,0,0\n', encoding='utf-8')
     bridge = NativeBridge(tmp_path)
@@ -185,7 +185,7 @@ def test_browser_character_exportjson_preview_renders_image(tmp_path):
                 page.evaluate('window.pywebview={api:{request:(p,d)=>window.native_request(p,d)}}')
                 page.set_content(build_html(), wait_until='domcontentloaded')
                 page.locator('[data-route=character]').click()
-                page.locator('#character-master-path').fill('out/data/character/character_master.csv')
+                page.locator('#character-master-path').fill('out/assets/data/character/character_master.csv')
                 page.locator('[data-action=character-open]').click()
                 expect(page.locator('#character-master-preview')).to_contain_text('mini_891_r.ExportJson')
                 expect(page.locator('#character-master-preview')).to_contain_text('CharacterID: 11017 / charaNo: 891')

@@ -17,7 +17,7 @@ from server.native_bridge import NativeBridge
 from server.native_html import build_html
 
 
-def make_master(root: Path, *, filename='assets/data/character/character_master.csv', ids=None) -> str:
+def make_master(root: Path, *, filename='out/assets/data/character/character_master.csv', ids=None) -> str:
     ids = ids or [1001, 1002, 2001, 2002, 3001, 4001, 4002]
     target = root / filename
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -169,7 +169,7 @@ def test_csv_change_after_loading_refuses_save(tmp_path):
     (','.join(CSV_COLUMNS) + '\n1001,0,0,100,10,10,x,0,0,0,0,0,0,0\n', '整数'),
 ])
 def test_invalid_character_master_is_rejected(tmp_path, text, detail):
-    path = 'assets/data/character.csv'
+    path = 'out/assets/data/character/character.csv'
     target = tmp_path / path
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(text, encoding='utf-8')
@@ -183,11 +183,11 @@ def test_reject_csv_path_escape_and_symlink(tmp_path):
         load_master(tmp_path, '../../external.csv')
     external = tmp_path / 'master.csv'
     external.write_text(','.join(CSV_COLUMNS)+'\n',encoding='utf-8')
-    folder = tmp_path / 'assets'
-    folder.mkdir()
+    folder = tmp_path / 'out/assets/data/character'
+    folder.mkdir(parents=True)
     (folder / 'evil.csv').symlink_to(external)
     with pytest.raises(ValueError):
-        load_master(tmp_path, 'assets/evil.csv')
+        load_master(tmp_path, 'out/assets/data/character/evil.csv')
 
 
 @pytest.mark.integration

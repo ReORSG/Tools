@@ -174,14 +174,14 @@ def test_public_export_and_metadata_preserve_editing_sources(tmp_path):
         writer.writerow(formation_csv.HEADERS)
         writer.writerows(data)
         return buffer.getvalue().encode('utf-8-sig')
-    formation = put('out/data/formation/formation.csv', formation_bytes(formation_rows))
+    formation = put('out/assets/data/formation/formation.csv', formation_bytes(formation_rows))
     # Studio still prefixes formula-like cells; publishing must not add/remove it.
     studio_rows = list(csv.reader(io.StringIO(formation_csv.normalize_formation_csv(formation_bytes(formation_rows).decode('utf-8-sig')).decode('utf-8-sig'), newline='')))
     assert studio_rows[1][1] == formation_rows[0][1]
     assert studio_rows[3][1] == "'" + formation_rows[2][1]
     # No calculation sidecar is required by the current Skill CSV contract.
     assert 'data/skill/skill_quest_logic.json' not in public_data.collect(tmp_path)
-    logic = put('out/data/skill/skill_quest_logic.json', b'obsolete original')
+    logic = put('out/assets/data/skill/skill_quest_logic.json', b'obsolete original')
     assert 'data/skill/skill_quest_logic.json' not in public_data.collect(tmp_path)
     original = {p:p.read_bytes() for p in tmp_path.rglob('*.csv')}
     original[logic] = logic.read_bytes()

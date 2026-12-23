@@ -3,6 +3,8 @@ use crate::{masters, resource, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 pub const OFFLINE_ITEM_PATH: &str = "out/data/item/offline_item_master.csv";
+pub const MASTER_ROOT: &str = "out/assets/data";
+pub const FORMATION_PATH: &str = "out/assets/data/formation/formation.csv";
 const KINDS: &[&str] = &["character", "skill", "ability", "tactics", "offline_item"];
 pub fn relative_path(p: &str) -> bool {
     !p.split('/').any(|s| s.is_empty() || s == "." || s == "..")
@@ -16,7 +18,7 @@ pub fn default_master_path(kind: &str) -> Result<String> {
     Ok(if kind == "offline_item" {
         OFFLINE_ITEM_PATH.into()
     } else {
-        format!("out/data/{kind}/{kind}_master.csv")
+        format!("{MASTER_ROOT}/{kind}/{kind}_master.csv")
     })
 }
 pub fn browse_folders(kind: &str) -> Result<Vec<String>> {
@@ -24,7 +26,7 @@ pub fn browse_folders(kind: &str) -> Result<Vec<String>> {
     Ok(if kind == "offline_item" {
         vec!["out/data/item".into()]
     } else {
-        vec![format!("out/data/{kind}"), format!("assets/data/{kind}")]
+        vec![format!("{MASTER_ROOT}/{kind}")]
     })
 }
 pub fn writable_master_path(kind: &str, p: &str) -> bool {
@@ -35,7 +37,7 @@ pub fn writable_master_path(kind: &str, p: &str) -> bool {
         return p == OFFLINE_ITEM_PATH;
     }
     p.rsplit_once('/').is_some_and(|(parent, name)| {
-        parent == format!("out/data/{kind}")
+        parent == format!("{MASTER_ROOT}/{kind}")
             && name
                 .rsplit_once('.')
                 .is_some_and(|(stem, ext)| !stem.is_empty() && ext.eq_ignore_ascii_case("csv"))

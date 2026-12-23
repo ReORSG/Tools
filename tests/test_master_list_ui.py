@@ -32,7 +32,7 @@ def test_master_list_and_diagnostic_buttons(tmp_path, kind, viewport):
     route = kind if character else kind + 'master'
     row_selector = '[data-character-index]' if character else '[data-master-index]'
     list_id = 'character-master-records' if character else 'master-csv-list'
-    relative = f'out/data/{kind}/{kind}_master.csv' if character else DEFAULTS[kind]
+    relative = f'out/assets/data/{kind}/{kind}_master.csv' if character else DEFAULTS[kind]
     source = tmp_path / relative
     source.parent.mkdir(parents=True, exist_ok=True)
     columns = CHARACTER_COLUMNS if character else EXTRA_COLUMNS[kind]

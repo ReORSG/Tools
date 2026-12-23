@@ -99,7 +99,7 @@ with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
     for kind,rows in masters.items(): put(default_master_path(kind), extra_masters.csv_bytes(kind,rows))
     put(default_master_path("character"),character_master.csv_bytes([[1001,0,1,100,10,10,1,1,0,1,0,0,0,0]]))
     prev=json.loads((out.parent/"python_baseline.json").read_text(encoding="utf-8"))
-    put("out/data/formation/formation.csv",prev["formation"]["input"].encode())
+    put("out/assets/data/formation/formation.csv",prev["formation"]["input"].encode())
     for i in [1000,2000,3000]: put(f"assets/image/character/sprite/mini_{i}_l.ExportJson",b"{}")
     put("assets/image/fixture.PNG",b"fixture dictionary data")
     cfg=prev["quest_random"]["config"]

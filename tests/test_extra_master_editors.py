@@ -222,7 +222,7 @@ def test_symlink_paths_blocked(service):
 @pytest.mark.integration
 def test_open_malformed_values_allows_repair(service):
  bridge, root=service
- rel='out/data/ability/ability_master.csv'
+ rel='out/assets/data/ability/ability_master.csv'
  data=csv_bytes('ability',[VALID['ability']]).decode().replace('SELF_BUFF_ATK','BAD_VALUE')
  (root/rel).parent.mkdir(parents=True, exist_ok=True)
  (root/rel).write_text(data,encoding='utf-8')

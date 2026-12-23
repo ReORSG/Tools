@@ -155,7 +155,7 @@ fn public_bytes_oracle() {
 fn public_gacha_rejects_initial_distribution_characters() {
     let f = fixture();
     let mut input = f["public"]["input_bytes"].clone();
-    let master = "out/data/character/character_master.csv";
+    let master = "out/assets/data/character/character_master.csv";
     let raw: Vec<u8> = serde_json::from_value(input[master].clone()).unwrap();
     let mut csv = String::from_utf8(raw).unwrap();
     for (id, bp) in [(1002, 1), (1003, 1), (1004, 1), (1005, 0)] {

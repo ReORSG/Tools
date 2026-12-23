@@ -4,7 +4,7 @@ const CharacterMasterStudio = (() => {
  const COLS=Object.freeze(['ID','Attribute','BP','HP','Attack','Defence','Speed','Skill','UF','Tactics1','Tactics2','Characteristic','KnightSkill','SupportSkill']);
  const ATTR=Object.freeze(['斬','突','打','遠']);
  const SPEED=Object.freeze([...Array.from({length:9},(_,i)=>`SS${9-i}`),...['SS','S','A','B','C','D','E','F'].flatMap(v=>[`${v}+`,v,`${v}-`])]);
- const DEFAULT_PATH='out/data/character/character_master.csv';
+ const DEFAULT_PATH='out/assets/data/character/character_master.csv';
  const STATS_FIELDS=Object.freeze([{key:'HP',index:3,max:0xffffffff},{key:'攻撃',index:4,max:65535},{key:'防御',index:5,max:65535},{key:'速度',index:6,max:32}]);
  let rows=[],path='',hash=null,selected=-1,query='',page=0,files=[],names={},revision=0,session=0,previewRevision=0,loading=false,statsVisible=false,statsMetric=0;
 
@@ -159,10 +159,10 @@ const CharacterMasterStudio = (() => {
  }
  function render(){
   view.innerHTML=`<section class="editor-screen character-master-screen">${titleBar('キャラクターマスター編集','')}
-   <div class="panel"><div class="toolbar"><label for="character-master-path">CSVパス</label><input id="character-master-path" list="character-master-paths" placeholder="out/data/character/配下のCSVを指定" style="flex:1;min-width:220px"><datalist id="character-master-paths"></datalist>${button('CSVを読み込む','character-open','secondary')}${button('新規CSV','character-new','ghost')}${hash!==null&&!path.startsWith('out/data/character/')?button('旧CSVをoutへ複製','character-copy-out','secondary'):''}</div>
+   <div class="panel"><div class="toolbar"><label for="character-master-path">CSVパス</label><input id="character-master-path" list="character-master-paths" placeholder="out/assets/data/character/配下のCSVを指定" style="flex:1;min-width:220px"><datalist id="character-master-paths"></datalist>${button('CSVを読み込む','character-open','secondary')}${button('新規CSV','character-new','ghost')}</div>
    <div class="actions">${button('行を追加','character-add','secondary')}${button('検証','character-validate','secondary')}${button('CSVを保存','character-save','primary')}${button('BP別統計を表示','character-statistics','secondary','aria-expanded="false" aria-controls="character-master-statistics"')}<span id="character-master-status" role="status"></span></div>
    <section id="character-master-statistics" class="character-statistics" aria-label="BP別統計" hidden><h2>BP別ステータス統計</h2><p id="character-master-statistics-status" role="status"></p><div class="character-statistics-metrics" role="group" aria-label="表示するステータス">${STATS_FIELDS.map((field,index)=>`<button type="button" data-action="character-stat-metric" data-metric="${index}" aria-pressed="${index===statsMetric}">${field.key}</button>`).join('')}</div><p id="character-master-statistics-hint" class="muted"></p><div id="character-master-statistics-table" class="character-statistics-scroll" tabindex="0" aria-label="BP別統計表。必要に応じて横方向へスクロールできます"></div><p class="character-statistics-footnote muted">検索結果に関係なく編集中の全行を集計します。BP・ステータス値が未入力または範囲外の行は除外します。</p></section>
-   <p class="muted">正式な14列のみ保存します。保存時はSkill Master（out/data/skill/skill_master.csv）でSkill/UFを、Tactics Masterで非ゼロのTactics1/2を照合します（0～65535）。既存ファイルの外部変更を検出します。旧配置CSVは読み込み専用です。</p>
+   <p class="muted">正式な14列のみ保存します。保存時はSkill Master（out/assets/data/skill/skill_master.csv）でSkill/UFを、Tactics Masterで非ゼロのTactics1/2を照合します（0～65535）。既存ファイルの外部変更を検出します。</p>
    <div class="character-layout"><div class="character-sidebar"><div class="master-list-controls"><input id="character-master-search" type="search" placeholder="CharacterID / 名前で検索" aria-label="キャラクター検索"><div class="toolbar master-list-pagination"><button id="character-master-prev" class="btn ghost mini" type="button">前へ</button><span id="character-master-page" role="status"></span><button id="character-master-next" class="btn ghost mini" type="button">次へ</button></div></div><div id="character-master-records" class="character-records"></div></div><div id="character-master-detail" class="character-detail"></div></div></div></section>`;
   $('#character-master-path').value=path;
   $('#character-master-paths').innerHTML=files.map(f=>`<option value="${esc(f.path)}"></option>`).join('');
@@ -182,12 +182,6 @@ const CharacterMasterStudio = (() => {
     path=result.path;hash=result.sha256;rows=result.rows;names=result.names||{};selected=rows.length?0:-1;query='';page=0;state.dirty=false;revision++;render();if(result.issues?.length)showCsvDiagnostics(result.issues.join('\n'));
    }finally{if(taskSession===session)loading=false;}
   });
-  const copyOld=$('[data-action=character-copy-out]');
-  if(copyOld)copyOld.onclick=()=>{
-   if(loading)return;
-   path='out/data/character/'+path.split('/').pop();hash=null;state.dirty=true;render();
-   notice('旧CSVの編集内容を保持しました。新しい保存先を確認してCSVを保存してください。');
-  };
   $('[data-action=character-new]').onclick=()=>{
    if(loading)return;
    if(state.dirty&&!confirm('未保存の変更を破棄して新規作成しますか？'))return;

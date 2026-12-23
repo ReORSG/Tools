@@ -83,7 +83,9 @@ pub fn validate_rows(rows: &Value, refs: References<'_>) -> Result<Vec<Vec<u32>>
             return Err("SkillとUFの非ゼロIDが重複しています".into());
         }
         if refs.require_skill && refs.skill_ids.is_none() {
-            return Err("保存前にout/data/skill/skill_master.csvを配置してください。".into());
+            return Err(
+                "保存前にout/assets/data/skill/skill_master.csvを配置してください。".into(),
+            );
         }
         for (column, v) in COLUMNS[7..9].iter().zip(&values[7..9]) {
             if *v != 0 && refs.skill_ids.is_some_and(|s| !s.contains(v)) {
@@ -96,7 +98,7 @@ pub fn validate_rows(rows: &Value, refs: References<'_>) -> Result<Vec<Vec<u32>>
         for (column, v) in COLUMNS[9..11].iter().zip(&values[9..11]) {
             if *v != 0 && refs.require_tactics && refs.tactics_ids.is_none() {
                 return Err(
-                    "保存前にout/data/tactics/tactics_master.csvを配置してください。".into(),
+                    "保存前にout/assets/data/tactics/tactics_master.csvを配置してください。".into(),
                 );
             }
             if *v != 0 && refs.tactics_ids.is_some_and(|s| !s.contains(v)) {

@@ -12,7 +12,7 @@ from pathlib import Path
 from .storage import read_bytes, sha256, safe_relative, atomic_write
 from . import master_effect_dictionary as effect_dictionary
 from . import tools_core
-from .master_paths import MASTER_ROOT, LEGACY_ROOT, default_master_path, writable_master_path, OFFLINE_ITEM_KIND, OFFLINE_ITEM_PATH
+from .master_paths import MASTER_ROOT, default_master_path, writable_master_path, OFFLINE_ITEM_KIND, OFFLINE_ITEM_PATH
 
 SKILL_COLUMNS = ('ID', 'Name', 'Description', 'MainEffect', 'SubEffect',
                  'MainEffectLevel', 'SubEffectLevel', 'ProbabilityLevel', 'IconID')
@@ -36,14 +36,11 @@ def _kind(kind: object) -> str:
     return kind
 
 
-def _path(root: Path, path: object, *, exists: bool = False, writing_kind: str | None = None) -> str:
+def _path(root: Path, path: object, *, exists: bool = False, writing_kind: str) -> str:
     if not isinstance(path, str) or len(path) > 400 or not path.lower().endswith('.csv'):
         raise ValueError('CSV相対パスが不正です。')
-    if writing_kind is not None:
-        if not writable_master_path(writing_kind, path):
-            raise ValueError(f'保存先は{MASTER_ROOT}/{writing_kind}/配下のCSVにしてください。旧配置のCSVは読み込み専用です。')
-    elif not (path.startswith(MASTER_ROOT + '/') or path.startswith(LEGACY_ROOT + '/')):
-        raise ValueError(f'CSVは{MASTER_ROOT}/または{LEGACY_ROOT}/配下から読み込んでください。')
+    if not writable_master_path(writing_kind, path):
+        raise ValueError(f'正式な{writing_kind} MasterのCSVパスを指定してください。')
     safe_relative(root, path, must_exist=exists)
     return path
 
@@ -84,20 +81,13 @@ def files(root: Path, kind: object) -> dict:
         path = safe_relative(root, OFFLINE_ITEM_PATH)
         return {'files': [{'path': OFFLINE_ITEM_PATH}] if path.is_file() and path.stat().st_size <= MAX_BYTES else []}
     found = []
-    for parent in (MASTER_ROOT, LEGACY_ROOT):
-        # Each master type has its own directory. Inspect direct CSV children,
-        # without scanning unrelated types or following directory symlinks.
-        folder = safe_relative(root, f'{parent}/{kind}/.anchor').parent
-        if folder.is_dir():
-            for child in sorted(folder.iterdir(), key=lambda p: p.name.casefold()):
-                if child.is_file() and not child.is_symlink() and child.suffix.lower() == '.csv' and child.stat().st_size <= MAX_BYTES:
-                    found.append({'path': child.relative_to(root).as_posix()})
-                    if len(found) >= 500:
-                        return {'files': found}
-        # Older flat files remain discoverable as an explicit migration choice.
-        legacy = safe_relative(root, f'{parent}/{kind}_master.csv')
-        if legacy.is_file() and legacy.stat().st_size <= MAX_BYTES:
-            found.append({'path': legacy.relative_to(root).as_posix()})
+    folder = safe_relative(root, f'{MASTER_ROOT}/{kind}/.anchor').parent
+    if folder.is_dir():
+        for child in sorted(folder.iterdir(), key=lambda p: p.name.casefold()):
+            if child.is_file() and not child.is_symlink() and child.suffix.lower() == '.csv' and child.stat().st_size <= MAX_BYTES:
+                found.append({'path': child.relative_to(root).as_posix()})
+                if len(found) >= 500:
+                    return {'files': found}
     return {'files': found}
 
 
@@ -112,7 +102,7 @@ def open_master(root: Path, kind: object, path: object) -> dict:
     kind = _kind(kind)
     if kind == OFFLINE_ITEM_KIND and path != OFFLINE_ITEM_PATH:
         raise ValueError(f'読み込み先は{OFFLINE_ITEM_PATH}に固定されています。')
-    relative = _path(root, path, exists=True)
+    relative = _path(root, path, exists=True, writing_kind=kind)
     content = read_bytes(root, relative, MAX_BYTES)
     rows = parse_csv(kind, content)
     issues = []

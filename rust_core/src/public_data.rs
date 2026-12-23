@@ -166,7 +166,7 @@ pub fn collect(
         add(
             &mut out,
             &mut kinds,
-            &path[4..],
+            path.strip_prefix("out/assets/").unwrap_or(&path[4..]),
             csv.into_bytes(),
             Some(&format!("{name}_csv")),
         )?;
@@ -208,11 +208,11 @@ pub fn collect(
     add(
         &mut out,
         &mut kinds,
-        &path[4..],
+        path.strip_prefix("out/assets/").unwrap_or(&path[4..]),
         csv.into_bytes(),
         Some("character_csv"),
     )?;
-    let path = "out/data/formation/formation.csv";
+    let path = tool_catalog::FORMATION_PATH;
     let raw = read(path, 32 * 1024 * 1024)?;
     let text = std::str::from_utf8(raw).map_err(|e| e.to_string())?;
     let csv = formation::normalize(text.strip_prefix('\u{feff}').unwrap_or(text), false, false)?;
@@ -220,7 +220,8 @@ pub fn collect(
     add(
         &mut out,
         &mut kinds,
-        &path[4..],
+        path.strip_prefix("out/assets/")
+            .ok_or("Invalid Formation path")?,
         csv.into_bytes(),
         Some("formation_csv"),
     )?;

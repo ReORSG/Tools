@@ -138,7 +138,7 @@ def test_browser_description_preview_apply_validate_save_reload(tmp_path,kind,de
                 page.on('dialog',lambda d:d.accept())
                 page.set_content(build_html(),wait_until='domcontentloaded')
                 page.locator(f'[data-route={kind}master]').click()
-                expect(page.locator('#master-csv-path')).to_have_value(f'out/data/{kind}/{kind}_master.csv')
+                expect(page.locator('#master-csv-path')).to_have_value(f'out/assets/data/{kind}/{kind}_master.csv')
                 page.locator('[data-action=master-csv-add]').click()
                 page.locator('[data-master-col="1"]').fill('テスト')
                 page.locator('[data-master-col="2"]').fill(description)
@@ -156,7 +156,7 @@ def test_browser_description_preview_apply_validate_save_reload(tmp_path,kind,de
                 expect(page.locator('#notification')).to_contain_text('検証成功')
                 page.locator('[data-action=master-csv-save]').click()
                 expect(page.locator('#master-csv-status')).to_contain_text('保存済み')
-                loaded=bridge.request('/api/master-csv/open', {'kind':kind,'path':f'out/data/{kind}/{kind}_master.csv'})
+                loaded=bridge.request('/api/master-csv/open', {'kind':kind,'path':f'out/assets/data/{kind}/{kind}_master.csv'})
                 assert loaded['ok'], loaded
                 assert loaded['data']['rows'][0][2]==description
                 for key,value in expected.items():assert loaded['data']['rows'][0][int(key)]==value
@@ -203,7 +203,7 @@ def test_bulk_preview_skips_unknown_and_stale_preview_is_discarded(tmp_path):
                 page.locator('[data-master-index="1"]').click()
                 expect(page.locator('[data-master-col="3"]')).to_have_value('')
                 expect(page.locator('[data-master-col="2"]')).to_have_value('別の未対応文言')
-                assert not (tmp_path/'out/data/skill/skill_master.csv').exists()
+                assert not (tmp_path/'out/assets/data/skill/skill_master.csv').exists()
                 assert not errors,errors
             finally:browser.close()
     finally:bridge._close()

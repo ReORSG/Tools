@@ -36,27 +36,6 @@ impl App {
                         ui.label("読み取り専用");
                     }
                 });
-                if !document.writable()
-                    && ui.button("編集用CSVにコピー").clicked()
-                    && let Some(kind) = tools_desktop::master::name(document.editor)
-                {
-                    let result =
-                        tools_core::tool_catalog::default_master_path(kind).and_then(|file| {
-                            Document::create(
-                                document.root(),
-                                document.editor,
-                                &file,
-                                document.text.clone(),
-                            )
-                        });
-                    match result {
-                        Ok(next) => {
-                            *document = next;
-                            self.status.clear();
-                        }
-                        Err(error) => self.status = error,
-                    }
-                }
                 let modal_open = self.tool_search
                     || self.shortcut_help
                     || self.notices.open

@@ -79,7 +79,7 @@ def test_register_new_effect_parses_and_roundtrips_csv(tmp_path,kind):
         assert parsed['proposed'][schema['columns'].index(field)] == token
         assert parsed['proposed'][schema['columns'].index('EffectLevel' if kind != 'skill' else 'MainEffectLevel')] == '3'
         assert invoke(b,'/api/master-csv/validate',{'kind':kind,'rows':[parsed['proposed']]})['valid']
-        dest = f'out/data/{kind}/{kind}_master.csv'
+        dest = f'out/assets/data/{kind}/{kind}_master.csv'
         invoke(b,'/api/master-csv/save',{'kind':kind,'path':dest,'rows':[parsed['proposed']],'expected_sha256':None})
         result = invoke(b,'/api/master-csv/open',{'kind':kind,'path':dest})
         assert result['rows'] == [parsed['proposed']]

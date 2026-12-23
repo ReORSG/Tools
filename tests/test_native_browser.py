@@ -148,7 +148,7 @@ def test_formation_frame_workspace_shortcuts(tmp_path):
                 frame.locator('#exportBtn').press('Control+s')
                 expect(page.get_by_role('dialog',name='編成CSVを保存')).to_be_visible()
                 page.keyboard.press('Escape')
-                assert not (tmp_path/'out/data/formation/formation.csv').exists()
+                assert not (tmp_path/'out/assets/data/formation/formation.csv').exists()
             finally:
                 browser.close()
     finally:

@@ -90,7 +90,7 @@ def test_character_master_export_with_blank_columns():
 @pytest.mark.compatibility
 def test_skill_references_can_read_padded_export(tmp_path):
     row = ['41', '', '', 'ENEMY_ONE_ATTACK', '', '1', '0', '0']
-    path = tmp_path / 'out/data/skill/skill_master.csv'
+    path = tmp_path / 'out/assets/data/skill/skill_master.csv'
     path.parent.mkdir(parents=True)
     path.write_bytes(encode(EXTRA_COLUMNS['skill'], [row], padding=12))
     assert _read_skill_ids(tmp_path) == {41}
@@ -100,7 +100,7 @@ def test_skill_references_can_read_padded_export(tmp_path):
 @pytest.mark.compatibility
 def test_gacha_reference_can_read_padded_character_master(tmp_path):
     row = ['1017', '0', '2', '100', '20', '10', '3', '0', '0', '0', '0', '0', '0', '0']
-    path = tmp_path / 'out/data/character/character_master.csv'
+    path = tmp_path / 'out/assets/data/character/character_master.csv'
     path.parent.mkdir(parents=True)
     path.write_bytes(encode(CHARACTER_COLUMNS, [row], padding=12))
     assert load_gacha_master(tmp_path, path.relative_to(tmp_path).as_posix())['ids'] == [1017]
@@ -128,7 +128,7 @@ def test_header_mismatch_in_canonical_column_remains_error():
 def test_skill_editor_api_opens_export_and_saves_eight_columns_with_backup(tmp_path):
     from server.native_bridge import NativeBridge
 
-    path = 'out/data/skill/skill_master.csv'
+    path = 'out/assets/data/skill/skill_master.csv'
     target = tmp_path / path
     target.parent.mkdir(parents=True)
     original_row = ['41', 'Skill', '説明', 'ENEMY_ONE_ATTACK', '', '1', '0', '0']

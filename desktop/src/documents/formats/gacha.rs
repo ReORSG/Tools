@@ -2,6 +2,9 @@ use std::{collections::BTreeSet, path::Path};
 use tools_core::gacha;
 use tools_platform::read;
 pub fn master_ids(root: &Path, reference: &(String, String)) -> Result<BTreeSet<u32>, String> {
+    if !tools_core::tool_catalog::writable_master_path("character", &reference.0) {
+        return Err("Invalid Character Master path".into());
+    }
     let raw =
         read::read_at(root, &reference.0, tools_core::csv::MAX_BYTES).map_err(|e| e.to_string())?;
     if read::digest(&raw) != reference.1 {

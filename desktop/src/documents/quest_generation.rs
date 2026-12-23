@@ -44,24 +44,17 @@ fn catalogs(root: &Path, config: &Value) -> Result<Catalogs, String> {
         config["ranges"]["skill1"] != json!([0, 0]) || config["ranges"]["skill2"] != json!([0, 0]);
     let mut skills = None;
     if needs_skills {
-        for file in [
-            "out/data/skill/skill_master.csv",
-            "out/data/skill_master.csv",
-            "assets/data/skill/skill_master.csv",
-            "assets/data/skill_master.csv",
-        ] {
-            if path::resolve(root, file, false)
-                .map_err(|e| e.to_string())?
-                .is_file()
-            {
-                let raw = read::read_at(root, file, tools_core::csv::MAX_BYTES)
-                    .map_err(|e| e.to_string())?;
-                skills = Some(masters::reference_ids(
-                    masters::Kind::Skill,
-                    &tools_core::csv::decode(&raw, true, tools_core::csv::MAX_BYTES)?,
-                )?);
-                break;
-            }
+        let file = tool_catalog::default_master_path("skill")?;
+        if path::resolve(root, &file, false)
+            .map_err(|e| e.to_string())?
+            .is_file()
+        {
+            let raw = read::read_at(root, &file, tools_core::csv::MAX_BYTES)
+                .map_err(|e| e.to_string())?;
+            skills = Some(masters::reference_ids(
+                masters::Kind::Skill,
+                &tools_core::csv::decode(&raw, true, tools_core::csv::MAX_BYTES)?,
+            )?);
         }
         if skills.is_none() {
             return Err("Skill Master is required".into());

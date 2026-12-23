@@ -101,16 +101,14 @@ pub fn load_character_records(root: &Path, ids: &[u32], collections: &mut serde_
 fn reference_ids(
     root: &Path,
     kind: masters::Kind,
-    paths: &[&str],
+    file: &str,
 ) -> Result<Option<std::collections::BTreeSet<u32>>, String> {
-    for file in paths {
-        if let Some(bytes) = optional_read(root, file, csv::MAX_BYTES)? {
-            return masters::reference_ids(
-                kind,
-                &csv::decode(&bytes, kind == masters::Kind::Skill, csv::MAX_BYTES)?,
-            )
-            .map(Some);
-        }
+    if let Some(bytes) = optional_read(root, file, csv::MAX_BYTES)? {
+        return masters::reference_ids(
+            kind,
+            &csv::decode(&bytes, kind == masters::Kind::Skill, csv::MAX_BYTES)?,
+        )
+        .map(Some);
     }
     Ok(None)
 }
@@ -121,17 +119,12 @@ pub fn encode(root: &Path, editor: Editor, text: &str) -> Result<String, String>
         let skills = reference_ids(
             root,
             masters::Kind::Skill,
-            &[
-                "out/data/skill/skill_master.csv",
-                "out/data/skill_master.csv",
-                "assets/data/skill/skill_master.csv",
-                "assets/data/skill_master.csv",
-            ],
+            &tool_catalog::default_master_path("skill")?,
         )?;
         let tactics = reference_ids(
             root,
             masters::Kind::Tactics,
-            &["out/data/tactics/tactics_master.csv"],
+            &tool_catalog::default_master_path("tactics")?,
         )?;
         return character::encode_rows(
             &serde_json::json!(rows),

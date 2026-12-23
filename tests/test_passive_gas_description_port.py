@@ -161,7 +161,7 @@ def test_browser_ability_description_parse_preview_apply_save_reload(tmp_path):
                 page.on('dialog',lambda dialog:dialog.accept())
                 page.set_content(build_html(),wait_until='domcontentloaded')
                 page.locator('[data-route=abilitymaster]').click()
-                expect(page.locator('#master-csv-path')).to_have_value('out/data/ability/ability_master.csv')
+                expect(page.locator('#master-csv-path')).to_have_value('out/assets/data/ability/ability_master.csv')
                 page.locator('[data-action=master-csv-add]').click()
                 page.locator('[data-master-col="1"]').fill('パッシブ')
                 page.locator('[data-master-col="2"]').fill('敵からの攻撃を回避する[超超高確率]')
@@ -170,7 +170,7 @@ def test_browser_ability_description_parse_preview_apply_save_reload(tmp_path):
                 expect(page.locator('#master-desc-preview')).to_contain_text('適用候補1件')
                 expect(page.locator('#master-desc-preview')).to_contain_text('SELF_EVADE')
                 expect(page.locator('#master-desc-preview')).to_contain_text('ON_ENEMY_ATTACK')
-                assert not (tmp_path/'out/data/ability/ability_master.csv').exists(), 'No implicit save'
+                assert not (tmp_path/'out/assets/data/ability/ability_master.csv').exists(), 'No implicit save'
                 page.locator('[data-action=master-desc-apply]').click()
                 expect(page.locator('[data-master-col="3"]')).to_have_value('SELF_EVADE')
                 expect(page.locator('[data-master-col="4"]')).to_have_value('ON_ENEMY_ATTACK')
@@ -180,7 +180,7 @@ def test_browser_ability_description_parse_preview_apply_save_reload(tmp_path):
                 expect(page.locator('#notification')).to_contain_text('検証成功')
                 page.locator('[data-action=master-csv-save]').click()
                 expect(page.locator('#master-csv-status')).to_contain_text('保存済み')
-                output = parse_csv('ability',(tmp_path/'out/data/ability/ability_master.csv').read_bytes())
+                output = parse_csv('ability',(tmp_path/'out/assets/data/ability/ability_master.csv').read_bytes())
                 assert output == [['1','パッシブ','敵からの攻撃を回避する[超超高確率]', 'SELF_EVADE','ON_ENEMY_ATTACK','5','3']]
                 assert not errors, errors
             finally:
@@ -233,7 +233,7 @@ def test_browser_ability_bulk_only_updates_recognized_rows(tmp_path):
                 expect(page.locator('[data-master-col="3"]')).to_have_value('SELF_EVADE')
                 expect(page.locator('[data-master-col="4"]')).to_have_value('ON_ENEMY_ATTACK')
                 expect(page.locator('[data-master-col="5"]')).to_have_value('2')
-                assert not (tmp_path/'out/data/ability/ability_master.csv').exists()
+                assert not (tmp_path/'out/assets/data/ability/ability_master.csv').exists()
             finally:
                 browser.close()
     finally:

@@ -75,7 +75,7 @@ def test_formation_move_swap_grid_summary_and_csv_roundtrip(tmp_path):
 
                 frame.locator('#exportBtn').click()
                 page.locator('#modal-host [data-action=submit]').click()
-                saved = tmp_path / 'out/data/formation/formation.csv'
+                saved = tmp_path / 'out/assets/data/formation/formation.csv'
                 import time
                 deadline = time.time() + 8
                 while not saved.is_file() and time.time() < deadline:
@@ -134,7 +134,7 @@ def test_formation_grid_summary_independent_for_each_row(tmp_path):
                 original = rows.first.bounding_box()['width']
                 assert original >= 230
                 from server.formation_csv import HEADERS
-                source = tmp_path / 'out/data/formation/formation.csv'
+                source = tmp_path / 'out/assets/data/formation/formation.csv'
                 with source.open('w', encoding='utf-8', newline='') as handle:
                     writer = csv.writer(handle)
                     writer.writerow(HEADERS)

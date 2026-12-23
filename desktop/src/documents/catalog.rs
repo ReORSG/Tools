@@ -23,7 +23,7 @@ impl Editor {
                 master::files(root, self)
             }
             Self::Quest => self.list_folder(root, "out/quest", ".json"),
-            Self::Formation => self.list_folder(root, "out/data/formation", ".csv"),
+            Self::Formation => self.list_folder(root, "out/assets/data/formation", ".csv"),
             Self::QuestRoutes => self.list_folder(root, "out/data/quest", ".json"),
             Self::Motion => self.list_folder(root, "out", ".json"),
         }
@@ -66,7 +66,7 @@ impl Editor {
                     !stem.is_empty() && stem.bytes().all(|c| c.is_ascii_digit())
                 })
             }),
-            Self::Formation => file == "out/data/formation/formation.csv",
+            Self::Formation => file == tools_core::tool_catalog::FORMATION_PATH,
             Self::Gacha => matches!(
                 file,
                 "assets/gacha/gacha_normal_0.json"
@@ -78,13 +78,8 @@ impl Editor {
             Self::Motion => file
                 .strip_prefix("out/")
                 .is_some_and(|name| name.ends_with(".bmtproj.json") && !name.contains('/')),
-            _ => master::name(self).is_some_and(|kind| {
-                tools_core::tool_catalog::writable_master_path(kind, file)
-                    || (kind != "offline_item"
-                        && file
-                            .strip_prefix(&format!("assets/data/{kind}/"))
-                            .is_some_and(|name| !name.contains('/') && name.ends_with(".csv")))
-            }),
+            _ => master::name(self)
+                .is_some_and(|kind| tools_core::tool_catalog::writable_master_path(kind, file)),
         }
     }
 }

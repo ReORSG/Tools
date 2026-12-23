@@ -18,15 +18,15 @@ from server.native_html import build_html
 
 @pytest.fixture
 def app(tmp_path: Path):
-    (tmp_path/'out/data/character').mkdir(parents=True)
-    (tmp_path/'out/data/skill').mkdir(parents=True)
-    (tmp_path/'out/data/skill/skill_master.csv').write_text(
+    (tmp_path/'out/assets/data/character').mkdir(parents=True)
+    (tmp_path/'out/assets/data/skill').mkdir(parents=True)
+    (tmp_path/'out/assets/data/skill/skill_master.csv').write_text(
         'ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n'
         '11,,,ENEMY_ONE_ATTACK,,1,,\n12,,,H_LINE,,0,,\n', encoding='utf-8')
-    (tmp_path/'out/data/tactics').mkdir(parents=True)
-    (tmp_path/'out/data/tactics/tactics_master.csv').write_text('ID,Name,Description,TP,Target,LimitType,Limit,Effect,EffectLevel,Talent\n99,,,5,SELF,,0,BLOCK_SURPRISE,0,0\n22,,,5,SELF,,0,BLOCK_SURPRISE,0,0\n', encoding='utf-8')
+    (tmp_path/'out/assets/data/tactics').mkdir(parents=True)
+    (tmp_path/'out/assets/data/tactics/tactics_master.csv').write_text('ID,Name,Description,TP,Target,LimitType,Limit,Effect,EffectLevel,Talent\n99,,,5,SELF,,0,BLOCK_SURPRISE,0,0\n22,,,5,SELF,,0,BLOCK_SURPRISE,0,0\n', encoding='utf-8')
     original = [1001, 0, 9, 120, 200, 30, 0, 11, 12, 0, 0, 7, 8, 9]
-    (tmp_path/'out/data/character/char.csv').write_bytes(csv_bytes([original]))
+    (tmp_path/'out/assets/data/character/char.csv').write_bytes(csv_bytes([original]))
     instance = NativeBridge(tmp_path)
     yield instance, tmp_path, original
     instance._close()
@@ -40,7 +40,7 @@ def _unwrap(response):
 @pytest.mark.unit
 def test_csv_format_round_trip_with_exact_14_integer_columns(app):
     bridge, root, original = app
-    doc = _unwrap(bridge.request('/api/character-master/open', {'path':'out/data/character/char.csv'}))
+    doc = _unwrap(bridge.request('/api/character-master/open', {'path':'out/assets/data/character/char.csv'}))
     assert doc['rows'] == [original]
     assert tuple(doc['columns']) == COLUMNS
     modified = [list(original)]
@@ -50,10 +50,10 @@ def test_csv_format_round_trip_with_exact_14_integer_columns(app):
     modified[0][10] = 22
     modified[0][11:] = [17, 18, 19]
     result = _unwrap(bridge.request('/api/character-master/save', {
-        'path':'out/data/character/char.csv','rows':modified,'expected_sha256':doc['sha256']}))
+        'path':'out/assets/data/character/char.csv','rows':modified,'expected_sha256':doc['sha256']}))
     assert result['backup'] is None
-    assert _unwrap(bridge.request('/api/character-master/open',{'path':'out/data/character/char.csv'}))['rows']==modified
-    saved = (root/'out/data/character/char.csv').read_text(encoding='utf-8').splitlines()
+    assert _unwrap(bridge.request('/api/character-master/open',{'path':'out/assets/data/character/char.csv'}))['rows']==modified
+    saved = (root/'out/assets/data/character/char.csv').read_text(encoding='utf-8').splitlines()
     assert saved[0] == ','.join(COLUMNS)
     assert len(next(csv.reader([saved[1]]))) == 14
 
@@ -65,40 +65,40 @@ def test_csv_format_round_trip_with_exact_14_integer_columns(app):
 ])
 def test_invalid_numbers_rejected_without_touching_csv(app, column, wrong):
     bridge, root, original = app
-    old = (root/'out/data/character/char.csv').read_bytes()
-    document = _unwrap(bridge.request('/api/character-master/open', {'path':'out/data/character/char.csv'}))
+    old = (root/'out/assets/data/character/char.csv').read_bytes()
+    document = _unwrap(bridge.request('/api/character-master/open', {'path':'out/assets/data/character/char.csv'}))
     row = list(original)
     row[column] = wrong
-    response = bridge.request('/api/character-master/save', {'path':'out/data/character/char.csv',
+    response = bridge.request('/api/character-master/save', {'path':'out/assets/data/character/char.csv',
         'rows':[row], 'expected_sha256':document['sha256']})
     assert not response['ok']
-    assert (root/'out/data/character/char.csv').read_bytes() == old
+    assert (root/'out/assets/data/character/char.csv').read_bytes() == old
 
 
 @pytest.mark.unit
 def test_duplicate_or_missing_skill_ref_rejected(app):
     bridge, root, original = app
-    doc = _unwrap(bridge.request('/api/character-master/open', {'path':'out/data/character/char.csv'}))
+    doc = _unwrap(bridge.request('/api/character-master/open', {'path':'out/assets/data/character/char.csv'}))
     for rows in ([original, original], [[*original[:7], 13, 0, *original[9:]]],
                  [[*original[:7], original[7], original[7], *original[9:]]]):
         outcome = bridge.request('/api/character-master/save', {
-            'path':'out/data/character/char.csv','rows':rows,'expected_sha256':doc['sha256']})
+            'path':'out/assets/data/character/char.csv','rows':rows,'expected_sha256':doc['sha256']})
         assert not outcome['ok']
     assert validate_rows([[*original[:7], 0, 0, *original[9:]]])[0][7:9] == [0, 0]
-    (root/'out/data/skill/skill_master.csv').unlink()
+    (root/'out/assets/data/skill/skill_master.csv').unlink()
     assert not bridge.request('/api/character-master/save', {
-        'path':'out/data/character/char.csv','rows':[original],'expected_sha256':doc['sha256']})['ok']
+        'path':'out/assets/data/character/char.csv','rows':[original],'expected_sha256':doc['sha256']})['ok']
 
 
 @pytest.mark.unit
 def test_stale_save_conflict_preserves_external_edit(app):
     bridge, root, original = app
-    doc = _unwrap(bridge.request('/api/character-master/open', {'path':'out/data/character/char.csv'}))
-    target = root/'out/data/character/char.csv'
+    doc = _unwrap(bridge.request('/api/character-master/open', {'path':'out/assets/data/character/char.csv'}))
+    target = root/'out/assets/data/character/char.csv'
     target.write_bytes(csv_bytes([[*original[:3], 500, *original[4:]]]))
     after = target.read_bytes()
     attempt = bridge.request('/api/character-master/save', {
-        'path':'out/data/character/char.csv','rows':[original],'expected_sha256':doc['sha256']})
+        'path':'out/assets/data/character/char.csv','rows':[original],'expected_sha256':doc['sha256']})
     assert not attempt['ok']
     assert target.read_bytes()==after
 
@@ -107,10 +107,10 @@ def test_stale_save_conflict_preserves_external_edit(app):
 def test_new_csv_and_bad_paths(app):
     bridge, root, original = app
     created = _unwrap(bridge.request('/api/character-master/save', {
-        'path':'out/data/character/new_characters.csv','rows':[original], 'expected_sha256':None}))
-    assert created['path']=='out/data/character/new_characters.csv'
+        'path':'out/assets/data/character/new_characters.csv','rows':[original], 'expected_sha256':None}))
+    assert created['path']=='out/assets/data/character/new_characters.csv'
     assert not bridge.request('/api/character-master/save', {
-        'path':'out/data/character/new_characters.csv','rows':[original],'expected_sha256':None})['ok']
+        'path':'out/assets/data/character/new_characters.csv','rows':[original],'expected_sha256':None})['ok']
     for value in ('../escape.csv','out/../other.csv','assets/malformed.json','/tmp/a.csv'):
         assert not bridge.request('/api/character-master/save', {
             'path':value,'rows':[original],'expected_sha256':None})['ok']
@@ -122,7 +122,7 @@ def test_character_name_is_display_only(app):
     path=root/'assets/memorial/json/collection/1001.json'
     path.parent.mkdir(parents=True)
     path.write_text('{"name":"テスト騎士"}',encoding='utf-8')
-    doc = _unwrap(bridge.request('/api/character-master/open',{'path':'out/data/character/char.csv'}))
+    doc = _unwrap(bridge.request('/api/character-master/open',{'path':'out/assets/data/character/char.csv'}))
     assert doc['names']['1001']=='テスト騎士'
     assert doc['rows']==[original]
     for ident,bp in ((1,9),(30001,9),(1311234,9),(10000000,1)):
@@ -186,7 +186,7 @@ def test_browser_character_edit_and_save(app):
             page.on('dialog',lambda dialog:dialog.accept())
             page.set_content(build_html(),wait_until='domcontentloaded')
             page.locator('[data-route=character]').click()
-            page.locator('#character-master-path').fill('out/data/character/char.csv')
+            page.locator('#character-master-path').fill('out/assets/data/character/char.csv')
             page.locator('[data-action=character-open]').click()
             expect(page.locator('#character-master-records .character-row')).to_have_count(1)
             expect(page.locator('[data-character-field="6"]')).to_have_value('0')
@@ -198,7 +198,7 @@ def test_browser_character_edit_and_save(app):
             page.locator('[data-character-field="3"]').fill('550')
             page.locator('[data-action=character-save]').click()
             expect(page.locator('#character-master-status')).to_contain_text('保存済み')
-            assert parse_csv((root/'out/data/character/char.csv').read_bytes())[0][1:7]==[3,9,550,200,30,32]
+            assert parse_csv((root/'out/assets/data/character/char.csv').read_bytes())[0][1:7]==[3,9,550,200,30,32]
             page.locator('.character-id-builder summary').click()
             page.locator('#character-id-variant').fill('13')
             page.locator('#character-id-flag').select_option('1')
@@ -208,7 +208,7 @@ def test_browser_character_edit_and_save(app):
             expect(page.locator('[data-character-field="2"]')).to_have_value('13')
             page.locator('[data-action=character-save]').click()
             expect(page.locator('#character-master-status')).to_contain_text('保存済み')
-            assert parse_csv((root/'out/data/character/char.csv').read_bytes())[0][:3]==[1311234,3,13]
+            assert parse_csv((root/'out/assets/data/character/char.csv').read_bytes())[0][:3]==[1311234,3,13]
             assert not errors, errors
         finally:
             browser.close()
@@ -217,16 +217,16 @@ def test_browser_character_edit_and_save(app):
 @pytest.mark.unit
 def test_malformed_rows_can_be_loaded_and_corrected(app):
     bridge, root, original = app
-    source=root/'out/data/character/char.csv'
+    source=root/'out/assets/data/character/char.csv'
     source.write_text(','.join(COLUMNS)+'\n'+','.join(map(str, [1001, '不正', *original[2:]]))+'\n', encoding='utf-8')
-    doc=_unwrap(bridge.request('/api/character-master/open', {'path':'out/data/character/char.csv'}))
+    doc=_unwrap(bridge.request('/api/character-master/open', {'path':'out/assets/data/character/char.csv'}))
     assert doc['rows'][0][1]=='不正'
     assert doc['issues']
     assert not bridge.request('/api/character-master/save', {
-        'path':'out/data/character/char.csv','rows':doc['rows'],'expected_sha256':doc['sha256']})['ok']
+        'path':'out/assets/data/character/char.csv','rows':doc['rows'],'expected_sha256':doc['sha256']})['ok']
     doc['rows'][0][1]=2
     assert _unwrap(bridge.request('/api/character-master/save', {
-        'path':'out/data/character/char.csv','rows':doc['rows'],'expected_sha256':doc['sha256']}))['sha256']
+        'path':'out/assets/data/character/char.csv','rows':doc['rows'],'expected_sha256':doc['sha256']}))['sha256']
     assert parse_csv(source.read_bytes())[0][1] == 2
 
 
@@ -242,6 +242,6 @@ def test_utf8_bom_and_cp932_input_are_supported(app):
 def test_missing_asset_does_not_affect_csv_save(app):
     bridge, root, original=app
     assert _unwrap(bridge.request('/api/character-master/preview', {'id':1001}))['kind']=='missing'
-    doc=_unwrap(bridge.request('/api/character-master/open', {'path':'out/data/character/char.csv'}))
+    doc=_unwrap(bridge.request('/api/character-master/open', {'path':'out/assets/data/character/char.csv'}))
     assert _unwrap(bridge.request('/api/character-master/save', {
-        'path':'out/data/character/char.csv','rows':doc['rows'],'expected_sha256':doc['sha256']}))['sha256']
+        'path':'out/assets/data/character/char.csv','rows':doc['rows'],'expected_sha256':doc['sha256']}))['sha256']

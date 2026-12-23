@@ -27,7 +27,7 @@
           "ProbabilityLevel",
           "IconID"
         ],
-        "default_path": "out/data/skill/skill_master.csv",
+        "default_path": "out/assets/data/skill/skill_master.csv",
         "choices": {
           "MainEffect": [
             "ALL_ENEMY_ATTACK",
@@ -211,7 +211,7 @@
           "ProbabilityLevel",
           "IconID"
         ],
-        "default_path": "out/data/skill/skill_master.csv",
+        "default_path": "out/assets/data/skill/skill_master.csv",
         "choices": {
           "MainEffect": [
             "ALL_ENEMY_ATTACK",
@@ -395,7 +395,7 @@
           "ProbabilityLevel",
           "IconID"
         ],
-        "default_path": "out/data/skill/skill_master.csv",
+        "default_path": "out/assets/data/skill/skill_master.csv",
         "choices": {
           "MainEffect": [
             "ALL_ENEMY_ATTACK",
@@ -577,7 +577,7 @@
           "ProbabilityLevel",
           "IconID"
         ],
-        "default_path": "out/data/skill/skill_master.csv",
+        "default_path": "out/assets/data/skill/skill_master.csv",
         "choices": {
           "MainEffect": [
             "ALL_ENEMY_ATTACK",
@@ -759,7 +759,7 @@
           "ProbabilityLevel",
           "IconID"
         ],
-        "default_path": "out/data/skill/skill_master.csv",
+        "default_path": "out/assets/data/skill/skill_master.csv",
         "choices": {
           "MainEffect": [
             "ALL_ENEMY_ATTACK",
@@ -941,7 +941,7 @@
           "ProbabilityLevel",
           "IconID"
         ],
-        "default_path": "out/data/skill/skill_master.csv",
+        "default_path": "out/assets/data/skill/skill_master.csv",
         "choices": {
           "MainEffect": [
             "ALL_ENEMY_ATTACK",
@@ -1123,7 +1123,7 @@
           "ProbabilityLevel",
           "IconID"
         ],
-        "default_path": "out/data/skill/skill_master.csv",
+        "default_path": "out/assets/data/skill/skill_master.csv",
         "choices": {
           "MainEffect": [
             "ALL_ENEMY_ATTACK",
@@ -1305,7 +1305,7 @@
           "ProbabilityLevel",
           "IconID"
         ],
-        "default_path": "out/data/skill/skill_master.csv",
+        "default_path": "out/assets/data/skill/skill_master.csv",
         "choices": {
           "MainEffect": [
             "ALL_ENEMY_ATTACK",
@@ -1487,7 +1487,7 @@
           "ProbabilityLevel",
           "IconID"
         ],
-        "default_path": "out/data/skill/skill_master.csv",
+        "default_path": "out/assets/data/skill/skill_master.csv",
         "choices": {
           "MainEffect": [
             "ALL_ENEMY_ATTACK",
@@ -1670,7 +1670,7 @@
           "ProbabilityLevel",
           "IconID"
         ],
-        "default_path": "out/data/skill/skill_master.csv",
+        "default_path": "out/assets/data/skill/skill_master.csv",
         "choices": {
           "MainEffect": [
             "ALL_ENEMY_ATTACK",
@@ -1852,7 +1852,7 @@
           "ProbabilityLevel",
           "IconID"
         ],
-        "default_path": "out/data/skill/skill_master.csv",
+        "default_path": "out/assets/data/skill/skill_master.csv",
         "choices": {
           "MainEffect": [
             "ALL_ENEMY_ATTACK",
@@ -2034,7 +2034,7 @@
           "ProbabilityLevel",
           "IconID"
         ],
-        "default_path": "out/data/skill/skill_master.csv",
+        "default_path": "out/assets/data/skill/skill_master.csv",
         "choices": {
           "MainEffect": [
             "ALL_ENEMY_ATTACK",
@@ -2218,7 +2218,7 @@
           "ProbabilityLevel",
           "IconID"
         ],
-        "default_path": "out/data/skill/skill_master.csv",
+        "default_path": "out/assets/data/skill/skill_master.csv",
         "choices": {
           "MainEffect": [
             "ALL_ENEMY_ATTACK",
@@ -2400,7 +2400,7 @@
           "ProbabilityLevel",
           "IconID"
         ],
-        "default_path": "out/data/skill/skill_master.csv",
+        "default_path": "out/assets/data/skill/skill_master.csv",
         "choices": {
           "MainEffect": [
             "ALL_ENEMY_ATTACK",
@@ -2582,7 +2582,7 @@
           "ProbabilityLevel",
           "IconID"
         ],
-        "default_path": "out/data/skill/skill_master.csv",
+        "default_path": "out/assets/data/skill/skill_master.csv",
         "choices": {
           "MainEffect": [
             "ALL_ENEMY_ATTACK",
@@ -2764,7 +2764,7 @@
           "ProbabilityLevel",
           "IconID"
         ],
-        "default_path": "out/data/skill/skill_master.csv",
+        "default_path": "out/assets/data/skill/skill_master.csv",
         "choices": {
           "MainEffect": [
             "ALL_ENEMY_ATTACK",
@@ -2953,7 +2953,7 @@
           "Talent",
           "IconID"
         ],
-        "default_path": "out/data/tactics/tactics_master.csv",
+        "default_path": "out/assets/data/tactics/tactics_master.csv",
         "choices": {
           "Target": [
             "SELF",
@@ -3133,7 +3133,7 @@
           "Talent",
           "IconID"
         ],
-        "default_path": "out/data/tactics/tactics_master.csv",
+        "default_path": "out/assets/data/tactics/tactics_master.csv",
         "choices": {
           "Target": [
             "SELF",
@@ -3313,7 +3313,7 @@
           "Talent",
           "IconID"
         ],
-        "default_path": "out/data/tactics/tactics_master.csv",
+        "default_path": "out/assets/data/tactics/tactics_master.csv",
         "choices": {
           "Target": [
             "SELF",
@@ -3491,7 +3491,7 @@
           "Talent",
           "IconID"
         ],
-        "default_path": "out/data/tactics/tactics_master.csv",
+        "default_path": "out/assets/data/tactics/tactics_master.csv",
         "choices": {
           "Target": [
             "SELF",
@@ -3669,7 +3669,7 @@
           "Talent",
           "IconID"
         ],
-        "default_path": "out/data/tactics/tactics_master.csv",
+        "default_path": "out/assets/data/tactics/tactics_master.csv",
         "choices": {
           "Target": [
             "SELF",
@@ -3849,7 +3849,7 @@
           "Talent",
           "IconID"
         ],
-        "default_path": "out/data/tactics/tactics_master.csv",
+        "default_path": "out/assets/data/tactics/tactics_master.csv",
         "choices": {
           "Target": [
             "SELF",
@@ -4026,7 +4026,7 @@
           "Talent",
           "IconID"
         ],
-        "default_path": "out/data/tactics/tactics_master.csv",
+        "default_path": "out/assets/data/tactics/tactics_master.csv",
         "choices": {
           "Target": [
             "SELF",
@@ -4204,7 +4204,7 @@
           "Talent",
           "IconID"
         ],
-        "default_path": "out/data/tactics/tactics_master.csv",
+        "default_path": "out/assets/data/tactics/tactics_master.csv",
         "choices": {
           "Target": [
             "SELF",
@@ -4381,7 +4381,7 @@
           "Talent",
           "IconID"
         ],
-        "default_path": "out/data/tactics/tactics_master.csv",
+        "default_path": "out/assets/data/tactics/tactics_master.csv",
         "choices": {
           "Target": [
             "SELF",
@@ -4559,7 +4559,7 @@
           "Talent",
           "IconID"
         ],
-        "default_path": "out/data/tactics/tactics_master.csv",
+        "default_path": "out/assets/data/tactics/tactics_master.csv",
         "choices": {
           "Target": [
             "SELF",
@@ -4739,7 +4739,7 @@
           "Talent",
           "IconID"
         ],
-        "default_path": "out/data/tactics/tactics_master.csv",
+        "default_path": "out/assets/data/tactics/tactics_master.csv",
         "choices": {
           "Target": [
             "SELF",
@@ -4918,7 +4918,7 @@
           "Talent",
           "IconID"
         ],
-        "default_path": "out/data/tactics/tactics_master.csv",
+        "default_path": "out/assets/data/tactics/tactics_master.csv",
         "choices": {
           "Target": [
             "SELF",
@@ -5097,7 +5097,7 @@
           "Talent",
           "IconID"
         ],
-        "default_path": "out/data/tactics/tactics_master.csv",
+        "default_path": "out/assets/data/tactics/tactics_master.csv",
         "choices": {
           "Target": [
             "SELF",
@@ -5270,7 +5270,7 @@
           "EffectLevel",
           "Attribute"
         ],
-        "default_path": "out/data/ability/ability_master.csv",
+        "default_path": "out/assets/data/ability/ability_master.csv",
         "choices": {
           "Effect": [
             "SELF_BUFF_ATK",
@@ -5400,7 +5400,7 @@
           "EffectLevel",
           "Attribute"
         ],
-        "default_path": "out/data/ability/ability_master.csv",
+        "default_path": "out/assets/data/ability/ability_master.csv",
         "choices": {
           "Effect": [
             "SELF_BUFF_ATK",
@@ -5530,7 +5530,7 @@
           "EffectLevel",
           "Attribute"
         ],
-        "default_path": "out/data/ability/ability_master.csv",
+        "default_path": "out/assets/data/ability/ability_master.csv",
         "choices": {
           "Effect": [
             "SELF_BUFF_ATK",
@@ -5658,7 +5658,7 @@
           "EffectLevel",
           "Attribute"
         ],
-        "default_path": "out/data/ability/ability_master.csv",
+        "default_path": "out/assets/data/ability/ability_master.csv",
         "choices": {
           "Effect": [
             "SELF_BUFF_ATK",
@@ -5786,7 +5786,7 @@
           "EffectLevel",
           "Attribute"
         ],
-        "default_path": "out/data/ability/ability_master.csv",
+        "default_path": "out/assets/data/ability/ability_master.csv",
         "choices": {
           "Effect": [
             "SELF_BUFF_ATK",
@@ -5914,7 +5914,7 @@
           "EffectLevel",
           "Attribute"
         ],
-        "default_path": "out/data/ability/ability_master.csv",
+        "default_path": "out/assets/data/ability/ability_master.csv",
         "choices": {
           "Effect": [
             "SELF_BUFF_ATK",
@@ -6042,7 +6042,7 @@
           "EffectLevel",
           "Attribute"
         ],
-        "default_path": "out/data/ability/ability_master.csv",
+        "default_path": "out/assets/data/ability/ability_master.csv",
         "choices": {
           "Effect": [
             "SELF_BUFF_ATK",
@@ -6170,7 +6170,7 @@
           "EffectLevel",
           "Attribute"
         ],
-        "default_path": "out/data/ability/ability_master.csv",
+        "default_path": "out/assets/data/ability/ability_master.csv",
         "choices": {
           "Effect": [
             "SELF_BUFF_ATK",
@@ -6298,7 +6298,7 @@
           "EffectLevel",
           "Attribute"
         ],
-        "default_path": "out/data/ability/ability_master.csv",
+        "default_path": "out/assets/data/ability/ability_master.csv",
         "choices": {
           "Effect": [
             "SELF_BUFF_ATK",
@@ -6426,7 +6426,7 @@
           "EffectLevel",
           "Attribute"
         ],
-        "default_path": "out/data/ability/ability_master.csv",
+        "default_path": "out/assets/data/ability/ability_master.csv",
         "choices": {
           "Effect": [
             "SELF_BUFF_ATK",
@@ -6554,7 +6554,7 @@
           "EffectLevel",
           "Attribute"
         ],
-        "default_path": "out/data/ability/ability_master.csv",
+        "default_path": "out/assets/data/ability/ability_master.csv",
         "choices": {
           "Effect": [
             "SELF_BUFF_ATK",
@@ -6682,7 +6682,7 @@
           "EffectLevel",
           "Attribute"
         ],
-        "default_path": "out/data/ability/ability_master.csv",
+        "default_path": "out/assets/data/ability/ability_master.csv",
         "choices": {
           "Effect": [
             "SELF_BUFF_ATK",
@@ -6810,7 +6810,7 @@
           "EffectLevel",
           "Attribute"
         ],
-        "default_path": "out/data/ability/ability_master.csv",
+        "default_path": "out/assets/data/ability/ability_master.csv",
         "choices": {
           "Effect": [
             "SELF_BUFF_ATK",
@@ -6938,7 +6938,7 @@
           "EffectLevel",
           "Attribute"
         ],
-        "default_path": "out/data/ability/ability_master.csv",
+        "default_path": "out/assets/data/ability/ability_master.csv",
         "choices": {
           "Effect": [
             "SELF_BUFF_ATK",
@@ -7066,7 +7066,7 @@
           "EffectLevel",
           "Attribute"
         ],
-        "default_path": "out/data/ability/ability_master.csv",
+        "default_path": "out/assets/data/ability/ability_master.csv",
         "choices": {
           "Effect": [
             "SELF_BUFF_ATK",
@@ -7194,7 +7194,7 @@
           "EffectLevel",
           "Attribute"
         ],
-        "default_path": "out/data/ability/ability_master.csv",
+        "default_path": "out/assets/data/ability/ability_master.csv",
         "choices": {
           "Effect": [
             "SELF_BUFF_ATK",
@@ -7322,7 +7322,7 @@
           "EffectLevel",
           "Attribute"
         ],
-        "default_path": "out/data/ability/ability_master.csv",
+        "default_path": "out/assets/data/ability/ability_master.csv",
         "choices": {
           "Effect": [
             "SELF_BUFF_ATK",
@@ -7450,7 +7450,7 @@
           "EffectLevel",
           "Attribute"
         ],
-        "default_path": "out/data/ability/ability_master.csv",
+        "default_path": "out/assets/data/ability/ability_master.csv",
         "choices": {
           "Effect": [
             "SELF_BUFF_ATK",
@@ -7578,7 +7578,7 @@
           "EffectLevel",
           "Attribute"
         ],
-        "default_path": "out/data/ability/ability_master.csv",
+        "default_path": "out/assets/data/ability/ability_master.csv",
         "choices": {
           "Effect": [
             "SELF_BUFF_ATK",
@@ -7706,7 +7706,7 @@
           "EffectLevel",
           "Attribute"
         ],
-        "default_path": "out/data/ability/ability_master.csv",
+        "default_path": "out/assets/data/ability/ability_master.csv",
         "choices": {
           "Effect": [
             "SELF_BUFF_ATK",
@@ -7834,7 +7834,7 @@
           "EffectLevel",
           "Attribute"
         ],
-        "default_path": "out/data/ability/ability_master.csv",
+        "default_path": "out/assets/data/ability/ability_master.csv",
         "choices": {
           "Effect": [
             "SELF_BUFF_ATK",
@@ -7962,7 +7962,7 @@
           "EffectLevel",
           "Attribute"
         ],
-        "default_path": "out/data/ability/ability_master.csv",
+        "default_path": "out/assets/data/ability/ability_master.csv",
         "choices": {
           "Effect": [
             "SELF_BUFF_ATK",
@@ -8090,7 +8090,7 @@
           "EffectLevel",
           "Attribute"
         ],
-        "default_path": "out/data/ability/ability_master.csv",
+        "default_path": "out/assets/data/ability/ability_master.csv",
         "choices": {
           "Effect": [
             "SELF_BUFF_ATK",
@@ -8218,7 +8218,7 @@
           "EffectLevel",
           "Attribute"
         ],
-        "default_path": "out/data/ability/ability_master.csv",
+        "default_path": "out/assets/data/ability/ability_master.csv",
         "choices": {
           "Effect": [
             "SELF_BUFF_ATK",
@@ -8346,7 +8346,7 @@
           "EffectLevel",
           "Attribute"
         ],
-        "default_path": "out/data/ability/ability_master.csv",
+        "default_path": "out/assets/data/ability/ability_master.csv",
         "choices": {
           "Effect": [
             "SELF_BUFF_ATK",
@@ -8474,7 +8474,7 @@
           "EffectLevel",
           "Attribute"
         ],
-        "default_path": "out/data/ability/ability_master.csv",
+        "default_path": "out/assets/data/ability/ability_master.csv",
         "choices": {
           "Effect": [
             "SELF_BUFF_ATK",
@@ -8602,7 +8602,7 @@
           "EffectLevel",
           "Attribute"
         ],
-        "default_path": "out/data/ability/ability_master.csv",
+        "default_path": "out/assets/data/ability/ability_master.csv",
         "choices": {
           "Effect": [
             "SELF_BUFF_ATK",
@@ -8730,7 +8730,7 @@
           "EffectLevel",
           "Attribute"
         ],
-        "default_path": "out/data/ability/ability_master.csv",
+        "default_path": "out/assets/data/ability/ability_master.csv",
         "choices": {
           "Effect": [
             "SELF_BUFF_ATK",
@@ -8858,7 +8858,7 @@
           "EffectLevel",
           "Attribute"
         ],
-        "default_path": "out/data/ability/ability_master.csv",
+        "default_path": "out/assets/data/ability/ability_master.csv",
         "choices": {
           "Effect": [
             "SELF_BUFF_ATK",
@@ -8986,7 +8986,7 @@
           "EffectLevel",
           "Attribute"
         ],
-        "default_path": "out/data/ability/ability_master.csv",
+        "default_path": "out/assets/data/ability/ability_master.csv",
         "choices": {
           "Effect": [
             "SELF_BUFF_ATK",
@@ -9114,7 +9114,7 @@
           "EffectLevel",
           "Attribute"
         ],
-        "default_path": "out/data/ability/ability_master.csv",
+        "default_path": "out/assets/data/ability/ability_master.csv",
         "choices": {
           "Effect": [
             "SELF_BUFF_ATK",
@@ -9242,7 +9242,7 @@
           "EffectLevel",
           "Attribute"
         ],
-        "default_path": "out/data/ability/ability_master.csv",
+        "default_path": "out/assets/data/ability/ability_master.csv",
         "choices": {
           "Effect": [
             "SELF_BUFF_ATK",
@@ -9370,7 +9370,7 @@
           "EffectLevel",
           "Attribute"
         ],
-        "default_path": "out/data/ability/ability_master.csv",
+        "default_path": "out/assets/data/ability/ability_master.csv",
         "choices": {
           "Effect": [
             "SELF_BUFF_ATK",
@@ -9498,7 +9498,7 @@
           "EffectLevel",
           "Attribute"
         ],
-        "default_path": "out/data/ability/ability_master.csv",
+        "default_path": "out/assets/data/ability/ability_master.csv",
         "choices": {
           "Effect": [
             "SELF_BUFF_ATK",
@@ -9626,7 +9626,7 @@
           "EffectLevel",
           "Attribute"
         ],
-        "default_path": "out/data/ability/ability_master.csv",
+        "default_path": "out/assets/data/ability/ability_master.csv",
         "choices": {
           "Effect": [
             "SELF_BUFF_ATK",
@@ -9754,7 +9754,7 @@
           "EffectLevel",
           "Attribute"
         ],
-        "default_path": "out/data/ability/ability_master.csv",
+        "default_path": "out/assets/data/ability/ability_master.csv",
         "choices": {
           "Effect": [
             "SELF_BUFF_ATK",
@@ -9882,7 +9882,7 @@
           "EffectLevel",
           "Attribute"
         ],
-        "default_path": "out/data/ability/ability_master.csv",
+        "default_path": "out/assets/data/ability/ability_master.csv",
         "choices": {
           "Effect": [
             "SELF_BUFF_ATK",
@@ -10010,7 +10010,7 @@
           "EffectLevel",
           "Attribute"
         ],
-        "default_path": "out/data/ability/ability_master.csv",
+        "default_path": "out/assets/data/ability/ability_master.csv",
         "choices": {
           "Effect": [
             "SELF_BUFF_ATK",
@@ -10138,7 +10138,7 @@
           "EffectLevel",
           "Attribute"
         ],
-        "default_path": "out/data/ability/ability_master.csv",
+        "default_path": "out/assets/data/ability/ability_master.csv",
         "choices": {
           "Effect": [
             "SELF_BUFF_ATK",
@@ -10270,7 +10270,7 @@
           "EffectLevel",
           "Attribute"
         ],
-        "default_path": "out/data/ability/ability_master.csv",
+        "default_path": "out/assets/data/ability/ability_master.csv",
         "choices": {
           "Effect": [
             "SELF_BUFF_ATK",
@@ -10402,7 +10402,7 @@
           "EffectLevel",
           "Attribute"
         ],
-        "default_path": "out/data/ability/ability_master.csv",
+        "default_path": "out/assets/data/ability/ability_master.csv",
         "choices": {
           "Effect": [
             "SELF_BUFF_ATK",
@@ -10534,7 +10534,7 @@
           "EffectLevel",
           "Attribute"
         ],
-        "default_path": "out/data/ability/ability_master.csv",
+        "default_path": "out/assets/data/ability/ability_master.csv",
         "choices": {
           "Effect": [
             "SELF_BUFF_ATK",
@@ -12668,7 +12668,7 @@
         103,
         10
       ],
-      "out/data/character/character_master.csv": [
+      "out/assets/data/character/character_master.csv": [
         73,
         68,
         44,
@@ -12812,7 +12812,7 @@
         48,
         10
       ],
-      "out/data/tactics/tactics_master.csv": [
+      "out/assets/data/tactics/tactics_master.csv": [
         73,
         68,
         44,
@@ -12942,7 +12942,7 @@
         50,
         10
       ],
-      "out/data/ability/ability_master.csv": [
+      "out/assets/data/ability/ability_master.csv": [
         73,
         68,
         44,
@@ -13043,7 +13043,7 @@
         44,
         10
       ],
-      "out/data/formation/formation.csv": [
+      "out/assets/data/formation/formation.csv": [
         73,
         68,
         44,
@@ -13200,7 +13200,7 @@
         44,
         10
       ],
-      "out/data/skill/skill_master.csv": [
+      "out/assets/data/skill/skill_master.csv": [
         73,
         68,
         44,

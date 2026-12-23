@@ -132,12 +132,12 @@ def test_formation_csv_and_validation(native):
     csv_text = ('ID,Name,Description,GridID1,Effect,GridID2,Effect,GridID3,Effect,GridID4,Effect,GridID5,Effect\n'
                 '1,Example,,1,NONE,3,BATTLE_ALL_ATKUP5,4,NONE,5,NONE,6,NONE\n')
     result = call(native, '/api/document/save', {
-        'tool': 'formation', 'path': 'out/data/formation/formation.csv', 'csv': csv_text,
+        'tool': 'formation', 'path': 'out/assets/data/formation/formation.csv', 'csv': csv_text,
     })
     assert result['ok'], result
-    assert (root / 'out/data/formation/formation.csv').read_bytes().startswith(b'\xef\xbb\xbf')
+    assert (root / 'out/assets/data/formation/formation.csv').read_bytes().startswith(b'\xef\xbb\xbf')
     opened = call(native, '/api/document/open', {
-        'tool': 'formation', 'path': 'out/data/formation/formation.csv',
+        'tool': 'formation', 'path': 'out/assets/data/formation/formation.csv',
     })
     assert opened['ok'] and 'ATKUP5' in opened['data']['csv']
     assert not call(native, '/api/document/save', {

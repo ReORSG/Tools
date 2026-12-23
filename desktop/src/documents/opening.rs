@@ -19,7 +19,7 @@ impl Document {
                 }
             }
             Editor::QuestRoutes => quest_routes::ROUTES.to_owned(),
-            Editor::Formation => "out/data/formation/formation.csv".to_owned(),
+            Editor::Formation => tools_core::tool_catalog::FORMATION_PATH.to_owned(),
             _ => return Err("Invalid fixed editor path".into()),
         };
         if path::resolve(root, &file, false)

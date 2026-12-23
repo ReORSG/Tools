@@ -11,8 +11,8 @@ from pathlib import Path
 
 from . import tools_core
 from .storage import read_bytes, atomic_write, sha256, safe_relative
-from .gacha_tables import CSV_COLUMNS, CSV_ROOTS, MAX_CHARACTER_MASTER_BYTES, display_names
-from .master_paths import MASTER_ROOT, LEGACY_ROOT, default_master_path, writable_master_path
+from .gacha_tables import CSV_COLUMNS, MAX_CHARACTER_MASTER_BYTES, display_names
+from .master_paths import MASTER_ROOT, default_master_path, writable_master_path
 
 COLUMNS = CSV_COLUMNS
 MAX_ROWS = 20_000
@@ -21,21 +21,14 @@ U16 = 0xFFFF
 ASCII_INTEGER = re.compile(r'[0-9]+\Z')
 COLLECTION_FOLDER = 'assets/memorial/json/collection'
 DEFAULT_PATH = default_master_path('character')
-SKILL_MASTER_PATHS = (default_master_path('skill'),
-                      f'{MASTER_ROOT}/skill_master.csv',
-                      f'{LEGACY_ROOT}/skill/skill_master.csv',
-                      f'{LEGACY_ROOT}/skill_master.csv')
+SKILL_MASTER_PATHS = (default_master_path('skill'),)
 
 
 def _path(root: Path, path: object, *, exists: bool, writing: bool = False) -> str:
     if not isinstance(path, str) or len(path) > 400 or not path.lower().endswith('.csv'):
         raise ValueError('CSVの相対パスを指定してください。')
-    if writing and not writable_master_path('character', path):
-        raise ValueError(f'Character Masterの保存先は{MASTER_ROOT}/character/配下です。旧配置は読み込み専用です。')
-    parts = path.split('/')
-    if not any(parts[:len(parent.split('/'))] == parent.split('/') and
-               len(parts) > len(parent.split('/')) for parent in CSV_ROOTS):
-        raise ValueError('CSVの保存先はassets/またはout/配下に限定されています。')
+    if not writable_master_path('character', path):
+        raise ValueError(f'Character Masterは{MASTER_ROOT}/character/配下です。')
     safe_relative(root, path, must_exist=exists)
     return path
 
@@ -43,18 +36,13 @@ def _path(root: Path, path: object, *, exists: bool, writing: bool = False) -> s
 def master_files(root: Path) -> dict:
     """List Character CSV candidates under each data/character directory."""
     found = []
-    for prefix in (MASTER_ROOT, LEGACY_ROOT):
-        folder = safe_relative(root, prefix + '/character/.anchor').parent
-        if folder.is_dir():
-            for child in sorted(folder.iterdir(), key=lambda p: p.name.casefold()):
-                if child.is_file() and not child.is_symlink() and child.suffix.lower() == '.csv' and child.stat().st_size <= MAX_CHARACTER_MASTER_BYTES:
-                    found.append({'path': child.relative_to(root).as_posix(), 'size': child.stat().st_size})
-                    if len(found) >= 3000:
-                        return {'files': found}
-        # Preserve discoverability of the original flat Character CSV.
-        legacy = safe_relative(root, prefix + '/character_master.csv')
-        if legacy.is_file() and legacy.stat().st_size <= MAX_CHARACTER_MASTER_BYTES:
-            found.append({'path': legacy.relative_to(root).as_posix(), 'size': legacy.stat().st_size})
+    folder = safe_relative(root, MASTER_ROOT + '/character/.anchor').parent
+    if folder.is_dir():
+        for child in sorted(folder.iterdir(), key=lambda p: p.name.casefold()):
+            if child.is_file() and not child.is_symlink() and child.suffix.lower() == '.csv' and child.stat().st_size <= MAX_CHARACTER_MASTER_BYTES:
+                found.append({'path': child.relative_to(root).as_posix(), 'size': child.stat().st_size})
+                if len(found) >= 3000:
+                    return {'files': found}
     return {'files': found}
 
 

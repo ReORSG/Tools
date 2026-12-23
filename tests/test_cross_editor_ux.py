@@ -137,10 +137,10 @@ def test_late_motion_and_character_load_cannot_replace_home(page):
     page.evaluate("pending['/api/motion?key=normal_attack&character_id=']({ok:true,data:{}})")
     page.locator('[data-open=quest]').wait_for()
     page.locator('[data-route=character]').click()
-    page.locator('#character-master-path').fill('out/data/character/test.csv')
+    page.locator('#character-master-path').fill('out/assets/data/character/test.csv')
     page.locator('[data-action=character-open]').click()
     page.locator('[data-route=home]').click()
-    page.evaluate("pending['/api/character-master/openout/data/character/test.csv']({ok:true,data:{path:'test.csv',sha256:'x',rows:[[1]],issues:['警告']}})")
+    page.evaluate("pending['/api/character-master/openout/assets/data/character/test.csv']({ok:true,data:{path:'test.csv',sha256:'x',rows:[[1]],issues:['警告']}})")
     page.locator('[data-open=quest]').wait_for()
     assert page.get_by_role('dialog').count()==0
     assert page.evaluate('state.route')=='home'

@@ -71,12 +71,9 @@ def scene_preview_material_path(root: Path, path: str) -> str:
         raise ValueError(result['error'])
     return path
 
-FORMATION_CSV_PATH = 'out/data/formation/formation.csv'
-PREVIOUS_FORMATION_CSV_PATH = 'out/assets/data/formation/formation.csv'
-LEGACY_FORMATION_CSV_PATH = 'out/assets/formation/formation.csv'
-FORMATION_READ_PATHS = (FORMATION_CSV_PATH, PREVIOUS_FORMATION_CSV_PATH, LEGACY_FORMATION_CSV_PATH)
+FORMATION_CSV_PATH = 'out/assets/data/formation/formation.csv'
 
-FIXED_FOLDERS = ('assets', 'out', 'out/data', 'out/data/formation', 'out/dict', 'out/scene', 'out/quest')
+FIXED_FOLDERS = ('assets', 'out', 'out/data', 'out/assets/data/formation', 'out/dict', 'out/scene', 'out/quest')
 READ_FOLDERS = {
     'motion': ('assets',),
     'atlas': ('assets',),
@@ -84,14 +81,14 @@ READ_FOLDERS = {
     'image': ('assets',),
     'audio': ('assets',),
     'font': ('assets',),
-    'formation': ('out/data/formation', 'out/assets/data/formation', 'out/assets/formation'),
+    'formation': ('out/assets/data/formation',),
     'project': ('out',),
     'quest': ('out/quest',),
     'scene': ('out/scene',),
 }
 WRITE_FOLDERS = {
     'motion': ('out',),
-    'formation': ('out/data/formation',),
+    'formation': ('out/assets/data/formation',),
     'quest': ('out/quest',),
     'scene': ('out/scene',),
 }
@@ -138,12 +135,11 @@ def checked_path(root: Path, category: str, relative: str, *, writing: bool = Fa
         if is_generated_path(relative):
             raise StorageError('生成素材は使用できません。Scene素材参照変換を実行してください。')
     if category == 'formation':
-        allowed_paths = (FORMATION_CSV_PATH,) if writing else FORMATION_READ_PATHS
-        if relative not in allowed_paths:
-            raise StorageError(f'編成CSVの保存先は ./{FORMATION_CSV_PATH} に固定されています。旧配置は読み込みのみ可能です。')
+        if relative != FORMATION_CSV_PATH:
+            raise StorageError(f'編成CSVは ./{FORMATION_CSV_PATH} に固定されています。')
     # A segment-boundary match; "out_fake" must not count as "out".
     parts = PurePosixPath(relative).parts
-    if writing and tuple(part.casefold() for part in parts[:2]) == ('out', 'assets'):
+    if writing and category != 'formation' and tuple(part.casefold() for part in parts[:2]) == ('out', 'assets'):
         raise StorageError('出力先は ./out/ 直下の新配置を指定してください。旧 ./out/assets/ には保存できません。')
     if not any(parts[:len(PurePosixPath(folder).parts)] == PurePosixPath(folder).parts
                and len(parts) > len(PurePosixPath(folder).parts) for folder in allowed):
@@ -200,12 +196,12 @@ def files_for(root: Path, category: str) -> list[dict]:
             full_path = folder + '/' + record['path']
             if category in ('image', 'atlas', 'motion', 'viewer', 'font') and is_generated_path(full_path):
                 continue
-            if category == 'formation' and full_path not in FORMATION_READ_PATHS:
+            if category == 'formation' and full_path != FORMATION_CSV_PATH:
                 continue
             if category == 'project' and not full_path.lower().endswith('.bmtproj.json'):
                 continue
             files.append({'path': full_path, 'size': record['size']})
-    return sorted(files, key=lambda x: ((FORMATION_READ_PATHS.index(x['path']) if x['path'] in FORMATION_READ_PATHS else len(FORMATION_READ_PATHS)) if category == 'formation' else 0, x['path'].casefold()))
+    return sorted(files, key=lambda x: x['path'].casefold())
 
 
 # The scene material navigator reads directory entries on demand. It must not

@@ -11,6 +11,7 @@ from pathlib import Path
 
 from . import tools_core
 from .storage import StorageError, atomic_write, list_files, read_bytes, safe_relative, sha256
+from .master_paths import MASTER_ROOT, writable_master_path
 
 RARITIES = ('R', 'SR', 'SSR', 'UR')
 KIND_FILE = {'rare': 'gacha_rare_0.json', 'normal': 'gacha_normal_0.json'}
@@ -19,7 +20,7 @@ RARE_TENTH_WEIGHTS = {'R': 0, 'SR': 88, 'SSR': 8, 'UR': 4}
 CSV_COLUMNS = ('ID', 'Attribute', 'BP', 'HP', 'Attack', 'Defence', 'Speed',
                'Skill', 'UF', 'Tactics1', 'Tactics2', 'Characteristic',
                'KnightSkill', 'SupportSkill')
-CSV_ROOTS = ('out', 'assets')
+CSV_ROOTS = (f'{MASTER_ROOT}/character',)
 MAX_CHARACTER_MASTER_BYTES = 16 * 1024 * 1024
 MAX_CHARACTER_ROWS = 150_000
 MAX_CSV_CHOICES = 3000
@@ -43,10 +44,8 @@ def _gacha_path(kind: object, gacha_id: object) -> str:
 def _csv_path(root: Path, relative: object) -> str:
     if not isinstance(relative, str) or len(relative) > 400 or not relative.lower().endswith('.csv'):
         raise ValueError('Character Master CSVのパスを指定してください。')
-    parts = relative.split('/')
-    if not any(parts[:len(base.split('/'))] == base.split('/') and
-               len(parts) > len(base.split('/')) for base in CSV_ROOTS):
-        raise ValueError('CSVはassetsまたはoutの配下から選択してください。')
+    if not writable_master_path('character', relative):
+        raise ValueError('正式なCharacter Master CSVを指定してください。')
     safe_relative(root, relative, must_exist=True)
     return relative
 
@@ -57,11 +56,11 @@ def master_files(root: Path) -> dict:
         folder = safe_relative(root, prefix + '/.list_anchor').parent
         if not folder.is_dir():
             continue
-        for row in list_files(folder, frozenset({'.csv'}), limit=MAX_CSV_CHOICES, depth=9):
-            if row['size'] <= MAX_CHARACTER_MASTER_BYTES:
+        for row in list_files(folder, frozenset({'.csv'}), limit=MAX_CSV_CHOICES, depth=0):
+            if row['size'] <= MAX_CHARACTER_MASTER_BYTES and writable_master_path('character', prefix + '/' + row['path']):
                 candidates.setdefault(prefix + '/' + row['path'], row['size'])
     entries = sorted(({'path': path, 'size': size} for path, size in candidates.items()),
-                     key=lambda x: (0 if x['path'].startswith('out/data/character/') else 1 if x['path'].startswith('assets/data/character/') else 2, x['path'].casefold()))
+                     key=lambda x: x['path'].casefold())
     return {'files': entries[:MAX_CSV_CHOICES]}
 
 

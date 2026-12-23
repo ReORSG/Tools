@@ -1,11 +1,13 @@
-"""Formation writes to out/data/formation; prior location remains import-only."""
+"""Formation accepts only the current source location."""
 from __future__ import annotations
 
 import pytest
 from browser_support import chromium_path
 
 from server.native_bridge import NativeBridge
-from server.paths import FORMATION_CSV_PATH, LEGACY_FORMATION_CSV_PATH
+from server.paths import FORMATION_CSV_PATH
+
+LEGACY_FORMATION_CSV_PATH = 'out/assets/formation/formation.csv'
 
 CSV = ("ID,Name,Description,GridID1,Effect,GridID2,Effect,GridID3,Effect,GridID4,Effect,GridID5,Effect\n"
        "1,先頭,,1,NONE,2,NONE,3,NONE,4,NONE,5,NONE\n")
@@ -16,7 +18,7 @@ CSV = ("ID,Name,Description,GridID1,Effect,GridID2,Effect,GridID3,Effect,GridID4
 def test_formation_has_exact_read_write_path_and_no_old_file_migration(tmp_path):
     bridge = NativeBridge(tmp_path)
     try:
-        assert (tmp_path / 'out/data/formation').is_dir()
+        assert (tmp_path / 'out/assets/data/formation').is_dir()
         old = tmp_path / 'out/formations.csv'
         old.write_text('untouched', encoding='utf-8')
         former = tmp_path / 'assets/formation/formation.csv'
@@ -26,9 +28,9 @@ def test_formation_has_exact_read_write_path_and_no_old_file_migration(tmp_path)
         legacy = tmp_path / LEGACY_FORMATION_CSV_PATH
         legacy.parent.mkdir(parents=True, exist_ok=True)
         legacy.write_text(CSV, encoding='utf-8')
-        assert [f['path'] for f in bridge.request('/api/files?kind=formation')['data']['files']] == [LEGACY_FORMATION_CSV_PATH]
+        assert bridge.request('/api/files?kind=formation')['data']['files'] == []
         opened = bridge.request('/api/document/open', {'tool':'formation','path':LEGACY_FORMATION_CSV_PATH})
-        assert opened['ok'] and '先頭' in opened['data']['csv']
+        assert not opened['ok']
         assert not bridge.request('/api/document/save', {'tool':'formation','path':LEGACY_FORMATION_CSV_PATH,'csv':CSV})['ok']
         for path in ('out/formations.csv', 'assets/formation/formation.csv',
                      'assets/other.csv', 'out/assets/formation/other.csv',
@@ -48,10 +50,10 @@ def test_formation_has_exact_read_write_path_and_no_old_file_migration(tmp_path)
         assert old.read_text(encoding='utf-8') == 'untouched'
         assert former.read_text(encoding='utf-8') == 'old path is not imported'
         files = bridge.request('/api/files?kind=formation')['data']['files']
-        assert [item['path'] for item in files] == [FORMATION_CSV_PATH, LEGACY_FORMATION_CSV_PATH]
+        assert [item['path'] for item in files] == [FORMATION_CSV_PATH]
         # Additional CSV files are never offered as formation projects.
         (tmp_path / 'out/assets/formation/other.csv').write_text('other', encoding='utf-8')
-        assert [item['path'] for item in bridge.request('/api/files?kind=formation')['data']['files']] == [FORMATION_CSV_PATH, LEGACY_FORMATION_CSV_PATH]
+        assert [item['path'] for item in bridge.request('/api/files?kind=formation')['data']['files']] == [FORMATION_CSV_PATH]
     finally:
         bridge._close()
 
@@ -209,10 +211,10 @@ def test_browser_order_arrows_drag_and_csv(tmp_path):
                 frame.locator('#searchInput').fill('')
 
                 frame.locator('#exportBtn').click()
-                assert page.locator('#modal-host').get_by_text('./out/data/formation/formation.csv').is_visible()
+                assert page.locator('#modal-host').get_by_text('./out/assets/data/formation/formation.csv').is_visible()
                 page.locator('[data-action=submit]').click()
                 page.wait_for_timeout(300)
-                output = tmp_path / 'out/data/formation/formation.csv'
+                output = tmp_path / 'out/assets/data/formation/formation.csv'
                 assert output.is_file()
                 with output.open(encoding='utf-8-sig',newline='') as file:
                     saved = list(csv.reader(file))[1:]
@@ -287,8 +289,8 @@ def test_server_requires_ordered_auto_ids():
 @pytest.mark.browser
 @pytest.mark.compatibility
 @pytest.mark.skipif(not CHROMIUM, reason='Chromium unavailable')
-def test_legacy_formation_import_writes_only_to_new_location(tmp_path):
-    """Importing a previous formation is explicit; saving cannot overwrite its source."""
+def test_formation_import_cancel_preserves_revision(tmp_path):
+    """Only a confirmed import updates the current revision."""
     playwright = pytest.importorskip('playwright.sync_api')
     from playwright.sync_api import expect
     legacy = tmp_path / LEGACY_FORMATION_CSV_PATH
@@ -322,15 +324,13 @@ def test_legacy_formation_import_writes_only_to_new_location(tmp_path):
                 expect(frame.locator('#importDialog')).to_be_visible()
                 frame.locator('#importCancelBtn').click()
                 assert page.evaluate('state.formationHash') == digest
-                # Explicitly accept the updated source before importing the legacy data.
+                # Explicitly accept the updated source.
                 page.locator('[data-action=formation-load]').click()
                 expect(frame.locator('#importDialog')).to_be_visible()
                 frame.locator('#importReplaceBtn').click()
                 page.wait_for_function('(old)=>state.formationHash!==old',arg=digest)
-                page.locator('[data-action=formation-load-legacy]').click()
-                expect(frame.locator('#importDialog')).to_be_visible()
-                frame.locator('#importReplaceBtn').click()
-                expect(frame.locator('#formationName')).to_have_value('先頭')
+                assert page.locator('[data-action=formation-load-legacy]').count() == 0
+                expect(frame.locator('#formationName')).to_have_value('外部更新')
                 frame.locator('#exportBtn').click()
                 expect(page.locator('#modal-host')).to_contain_text('./' + FORMATION_CSV_PATH)
                 page.locator('[data-action=submit]').click()

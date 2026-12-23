@@ -129,7 +129,7 @@ def test_tactics_composite_gui_add_save_reopen(tmp_path):
                 page.on('dialog',lambda dialog:dialog.accept())
                 page.set_content(build_html(),wait_until='domcontentloaded')
                 page.locator('[data-route=tacticsmaster]').click()
-                expect(page.locator('#master-csv-path')).to_have_value('out/data/tactics/tactics_master.csv')
+                expect(page.locator('#master-csv-path')).to_have_value('out/assets/data/tactics/tactics_master.csv')
                 page.locator('[data-action=master-csv-add]').click()
                 # Retain all 10 CSV columns, choose known values, then add a composite.
                 for index,value in enumerate(row(Target='',Effect='',EffectLevel='0')):
@@ -149,7 +149,7 @@ def test_tactics_composite_gui_add_save_reopen(tmp_path):
                 expect(page.locator('[data-master-col="8"]')).to_have_value('5|0')
                 page.locator('[data-action=master-csv-save]').click()
                 expect(page.locator('#master-csv-status')).to_contain_text('保存済み')
-                data=(tmp_path/'out/data/tactics/tactics_master.csv').read_bytes()
+                data=(tmp_path/'out/assets/data/tactics/tactics_master.csv').read_bytes()
                 saved=parse_csv('tactics',data)
                 assert saved[0][4:10] == ['PARTY_ALL|SELF','Time','5','BUFF_ATK|EVADE_CHANCE','5|0','0']
                 assert not errors,errors

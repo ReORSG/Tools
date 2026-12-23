@@ -126,7 +126,7 @@ class GachaIntegration(unittest.TestCase):
     def test_master_validation_and_canonical_table_save(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            relative = 'out/data/character/character_master.csv'
+            relative = 'out/assets/data/character/character_master.csv'
             master_path = root / relative
             master_path.parent.mkdir(parents=True)
             with master_path.open('w', encoding='utf-8', newline='') as stream:
@@ -273,7 +273,7 @@ class Phase3HostIntegration(unittest.TestCase):
             item.parent.mkdir(parents=True)
             item.write_bytes(extra_masters.csv_bytes('offline_item', [[str(i), extra_masters.OFFLINE_ITEM_NAMES.get(i, f'Item {i}'), ''] for i in baseline['item_ids']]))
             if any(baseline['config']['ranges'][key] != [0, 0] for key in ('skill1', 'skill2')):
-                skill = root / 'out/data/skill/skill_master.csv'
+                skill = root / 'out/assets/data/skill/skill_master.csv'
                 skill.parent.mkdir(parents=True)
                 skill.write_bytes(extra_masters.csv_bytes('skill', [[str(i), '', '', 'ENEMY_ONE_ATTACK', '', '1', '0', '0'] for i in baseline['skill_ids'] if i]))
             config = baseline['config']

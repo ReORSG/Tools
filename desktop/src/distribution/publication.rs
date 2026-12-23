@@ -47,7 +47,7 @@ fn inputs(root: &Path, options: &Options) -> Result<BTreeMap<String, Vec<u8>>, S
     load(
         root,
         &mut input,
-        "out/data/formation/formation.csv",
+        tool_catalog::FORMATION_PATH,
         read::MAX_READ,
         false,
     )?;

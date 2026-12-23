@@ -248,9 +248,9 @@ const MasterCsvStudio = (() => {
   const warning=isOfflineItem()?'IDは1始まりの正の整数です（0は無効）。IconFileNameには拡張子付きの元ファイル名または空欄を指定します。':kind==='tactics'?'編集用10列とコード表記は確定済みです。複合効果はTarget／Effect／EffectLevelを|で対応させます。戦闘用Proto変換・Stage値・使用条件は未確定です。':'原本CSVの編集機能です。ゲーム実行用のデータ変換・効果組合せの完全検証とは別です。';
   view.innerHTML=`<section class="editor-screen master-csv-screen">${titleBar(TITLES[kind]+'編集','')}
    <div class="panel"><div class="toolbar"><label for="master-csv-path">CSVパス</label><input id="master-csv-path" list="master-csv-paths" style="flex:1;min-width:210px" aria-label="CSVパス" ${isOfflineItem()?'readonly':''}><datalist id="master-csv-paths"></datalist>
-   ${button('CSVを開く','master-csv-open','secondary')}${button('新規CSV','master-csv-new','ghost')}${!isOfflineItem()&&expectedHash!==null&&!path.startsWith(`out/data/${kind}/`)?button('旧CSVをoutへ複製','master-csv-copy-out','secondary'):''}</div>
+   ${button('CSVを開く','master-csv-open','secondary')}${button('新規CSV','master-csv-new','ghost')}</div>
    <div class="actions">${button('行を追加','master-csv-add','secondary')}${['skill','ability','tactics'].includes(kind)?button('全行の説明文から解析','master-desc-all','secondary'):''}${button('検証','master-csv-validate','secondary')}${button('CSVを保存','master-csv-save','primary')}${isOfflineItem()?'':button('効果辞書を編集','effect-toggle','secondary')}<span id="master-csv-status" role="status"></span></div>
-   <p class="muted">${esc(warning)} ${isOfflineItem()?'読み書き先は上記の固定パスです。':'保存先はout/data/配下です。旧配置は読み込み専用です。'}既存CSVの外部変更があれば上書きを拒否します。</p>
+   <p class="muted">${esc(warning)} ${isOfflineItem()?'読み書き先は上記の固定パスです。':'読み書き先はout/assets/data/配下です。'}既存CSVの外部変更があれば上書きを拒否します。</p>
    <div id="master-effects-host"></div><div id="master-desc-preview" aria-live="polite"></div>
    <div class="character-layout"><div class="character-sidebar"><div class="master-list-controls"><input type="search" id="master-csv-search" placeholder="${isOfflineItem()?'ID・名称・説明文で検索':'ID・名称・コード等で検索'}" aria-label="マスター行を検索">
    <div class="toolbar master-list-pagination"><button id="master-csv-prev" type="button" class="btn ghost mini">前へ</button><span id="master-csv-page" role="status"></span><button id="master-csv-next" type="button" class="btn ghost mini">次へ</button></div></div><div id="master-csv-list" class="character-records"></div></div>
@@ -278,12 +278,6 @@ const MasterCsvStudio = (() => {
     else if(doc.warnings?.length)notice(doc.warnings.slice(0,2).join(' / '));
    }finally{if(taskSession===session&&active()){loading=false;updateStatus();}}
   });
-  const copyOld=$('[data-action=master-csv-copy-out]');
-  if(copyOld)copyOld.onclick=()=>{
-   if(loading)return;
-   path=`out/data/${kind}/`+path.split('/').pop();expectedHash=null;markDirty();render();
-   notice('旧CSVの編集内容を保持しました。新しい保存先を確認してCSVを保存してください。');
-  };
   $('[data-action=master-csv-new]').onclick=()=>{
    if(loading)return;
    if(csvDirty&&!confirm('未保存のCSV変更を破棄して新規作成しますか？'))return;
