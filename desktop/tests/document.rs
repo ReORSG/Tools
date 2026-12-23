@@ -93,7 +93,8 @@ fn scene_material_validation_and_save_use_the_same_resource_geometry() {
     document.save("20261218_130001").unwrap();
     assert_eq!(
         fs::read(root.join(file)).unwrap(),
-        serde_json::to_vec(&draft).unwrap()
+        serde_json::to_vec(&tools_desktop::encode_wire_scene(&root, draft.clone()).unwrap())
+            .unwrap()
     );
     document.text = draft.to_string();
     let mut invalid_text = draft.clone();
@@ -111,9 +112,7 @@ fn scene_material_validation_and_save_use_the_same_resource_geometry() {
     next["assets"]["ui"]["image"]["test"]["uv"] = json!({"u0":0.01,"v0":0,"u1":0.02,"v1":1});
     document.text = serde_json::to_string(&next).unwrap();
     assert!(document.validate().is_err());
-    let mut renamed =
-        serde_json::from_str::<serde_json::Value>(&fs::read_to_string(root.join(file)).unwrap())
-            .unwrap();
+    let mut renamed = draft.clone();
     renamed["scene"] = json!("renamed");
     document.text = serde_json::to_string(&renamed).unwrap();
     fs::write(root.join("out/scene/renamed.json"), "occupied").unwrap();
