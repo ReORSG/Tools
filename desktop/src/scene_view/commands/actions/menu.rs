@@ -54,6 +54,17 @@ impl Actions<'_, '_> {
             self.editor.background_editor.request_open();
             ui.close_menu();
         }
+        if ui
+            .add_enabled(
+                self.scene.assets.background.contains_key("main"),
+                egui::Button::new("背景を削除"),
+            )
+            .clicked()
+            && let Some(background) = AssetRef::new(Kind::Background, "main")
+        {
+            self.delete(Some(&BTreeSet::from([background])));
+            ui.close_menu();
+        }
     }
     pub(in crate::scene_view) fn context_menu(
         &mut self,
