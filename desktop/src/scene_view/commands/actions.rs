@@ -125,6 +125,10 @@ impl Actions<'_, '_> {
     }
     pub(in crate::scene_view) fn rename(&mut self, ui: &egui::Ui, shortcuts: bool) {
         if let Some(reference) = self.editor.layers.selected.clone() {
+            if self.editor.layers.locked.contains(&reference) {
+                self.editor.layers.rename_open = false;
+                return;
+            }
             if shortcuts
                 && self.editor.layers.selected_roots.len() <= 1
                 && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F2))
@@ -170,6 +174,7 @@ impl Actions<'_, '_> {
             .chain(self.editor.layers.selected.iter())
             .any(|reference| {
                 self.visible.contains(reference.as_str())
+                    && !self.editor.layers.locked.contains(reference)
                     && self
                         .prepared
                         .layout
@@ -197,7 +202,10 @@ impl Actions<'_, '_> {
                 };
                 let references: Vec<_> = references
                     .into_iter()
-                    .filter(|reference| self.visible.contains(reference.as_str()))
+                    .filter(|reference| {
+                        self.visible.contains(reference.as_str())
+                            && !self.editor.layers.locked.contains(*reference)
+                    })
                     .collect();
                 match shortcuts::move_assets(
                     &self.draft.value,
@@ -371,6 +379,7 @@ impl Actions<'_, '_> {
                 &self.editor.layers.selected_roots,
                 self.editor.layers.selected.as_ref(),
                 self.visible,
+                &self.editor.layers.locked,
             )
         {
             let continuing =

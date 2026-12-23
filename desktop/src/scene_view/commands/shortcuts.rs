@@ -45,6 +45,7 @@ pub(in crate::scene_view) fn nudge(
     roots: &std::collections::BTreeSet<AssetRef>,
     selected: Option<&AssetRef>,
     visible: &std::collections::BTreeSet<String>,
+    locked: &std::collections::BTreeSet<AssetRef>,
 ) -> Option<(egui::Key, bool, Result<Value, String>)> {
     let modifiers = ui.input(|i| i.modifiers);
     if modifiers.command || modifiers.alt {
@@ -70,7 +71,7 @@ pub(in crate::scene_view) fn nudge(
     };
     let references: Vec<_> = references
         .into_iter()
-        .filter(|reference| visible.contains(reference.as_str()))
+        .filter(|reference| visible.contains(reference.as_str()) && !locked.contains(*reference))
         .collect();
     if references.is_empty() {
         return None;

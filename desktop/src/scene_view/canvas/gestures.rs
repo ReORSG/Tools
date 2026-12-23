@@ -64,6 +64,10 @@ impl Gestures {
             .selected
             .as_ref()
             .and_then(|reference| {
+                if layers.locked.contains(reference) {
+                    self.handles = Default::default();
+                    return None;
+                }
                 if scroll_frame_active || reference.parts().0 == scene_logic::edit::Kind::Background
                 {
                     return None;
@@ -163,14 +167,21 @@ impl Gestures {
                 }
                 layers.drag_origins.clear();
                 self.drag_start = starting_drag.then_some(start);
+                if layers
+                    .selected
+                    .as_ref()
+                    .is_some_and(|reference| layers.locked.contains(reference))
+                {
+                    self.drag_start = None;
+                    return;
+                }
                 let mut targets = layers.selected_roots.clone();
                 if let Some(reference) = &layers.selected {
                     targets.insert(reference.clone());
                 }
-                for reference in targets
-                    .into_iter()
-                    .filter(|reference| visible.contains(reference.as_str()))
-                {
+                for reference in targets.into_iter().filter(|reference| {
+                    visible.contains(reference.as_str()) && !layers.locked.contains(reference)
+                }) {
                     if let Some(position) = scene::record(value, &reference, &prepared.layout)
                         .and_then(|record| Some([record["px"].as_f64()?, record["py"].as_f64()?]))
                     {
@@ -279,6 +290,9 @@ impl Gestures {
         status: &mut String,
         captured: bool,
     ) {
+        layers
+            .drag_origins
+            .retain(|reference, _| !layers.locked.contains(reference));
         let Canvas {
             prepared,
             assets,

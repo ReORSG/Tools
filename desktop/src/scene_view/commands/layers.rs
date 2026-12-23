@@ -18,6 +18,7 @@ pub(in crate::scene_view) struct Layers {
     pub(in crate::scene_view) layer_search: String,
     pub(in crate::scene_view) focus_layer_search: bool,
     pub(in crate::scene_view) editor_visibility: BTreeMap<String, bool>,
+    pub(in crate::scene_view) locked: BTreeSet<AssetRef>,
     pub(in crate::scene_view) layer_drag: Option<AssetRef>,
     reveal_layer: Option<AssetRef>,
     visible_range: std::ops::Range<usize>,
@@ -50,6 +51,8 @@ impl Layers {
     ) -> Interaction<'a> {
         self.selected_roots
             .retain(|reference| prepared.layout.nodes.contains_key(reference));
+        self.locked
+            .retain(|reference| prepared.layout.nodes.contains_key(reference));
         ui.horizontal(|ui| {
             ui.strong("レイヤー");
             ui.label(format!("{}件選択", self.selected_roots.len()));
@@ -67,7 +70,9 @@ impl Layers {
             self.layer_drag = None;
         }
         let selected = self.selected_roots.first().filter(|reference| {
-            self.selected_roots.len() == 1 && search.matches(reference.as_str())
+            self.selected_roots.len() == 1
+                && search.matches(reference.as_str())
+                && !self.locked.contains(*reference)
         });
         let layer_edit = groups::layer_list_controls(ui, scene, value, selected);
         let reveal_after_edit = if layer_edit.as_ref().is_some_and(Result::is_ok) {
@@ -122,6 +127,7 @@ impl Layers {
                 }
                 if root
                     && search.is_empty()
+                    && !self.locked.contains(reference)
                     && (layer.drag_started_by(egui::PointerButton::Primary)
                         || grip.drag_started_by(egui::PointerButton::Primary))
                 {
@@ -233,11 +239,32 @@ impl Layers {
                 self.editor_visibility
                     .insert(reference.as_str().to_owned(), !shown);
             }
-            let grip = ui
-                .add_enabled(
-                    root && unfiltered,
-                    egui::Button::new("≡").sense(egui::Sense::drag()),
+            let locked = self.locked.contains(reference);
+            if ui
+                .add_sized(
+                    [52.0, ROW_HEIGHT],
+                    egui::Button::new(if locked { "固定" } else { "未固定" }).selected(locked),
                 )
+                .on_hover_text(if locked {
+                    "ロック解除"
+                } else {
+                    "位置・変形をロック"
+                })
+                .clicked()
+            {
+                if locked {
+                    self.locked.remove(reference);
+                } else {
+                    self.locked.insert(reference.clone());
+                    self.drag_origins.remove(reference);
+                    if self.layer_drag.as_ref() == Some(reference) {
+                        self.layer_drag = None;
+                    }
+                }
+            }
+            let draggable = root && unfiltered && !self.locked.contains(reference);
+            let grip = ui
+                .add_enabled(draggable, egui::Button::new("≡").sense(egui::Sense::drag()))
                 .on_hover_text("ドラッグでレイヤーを移動");
             let layer = ui
                 .add_sized(
@@ -248,7 +275,7 @@ impl Layers {
                         kind_label(kind)
                     ))
                     .selected(selected)
-                    .sense(if root && unfiltered {
+                    .sense(if draggable {
                         egui::Sense::click_and_drag()
                     } else {
                         egui::Sense::click()
@@ -310,7 +337,11 @@ impl Layers {
             self.selected = Some(reference.clone());
             self.layer_anchor = Some(reference.clone());
         }
-        if root && layer.double_clicked() && self.selected_roots.len() == 1 {
+        if root
+            && layer.double_clicked()
+            && self.selected_roots.len() == 1
+            && !self.locked.contains(reference)
+        {
             self.rename = reference.parts().1.to_owned();
             self.rename_open = true;
         }

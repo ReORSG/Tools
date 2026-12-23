@@ -180,6 +180,7 @@ impl Actions<'_, '_> {
         }
         if selection.len() == 1
             && let Some(reference) = &self.editor.layers.selected
+            && !self.editor.layers.locked.contains(reference)
             && ui.button("名前を変更").clicked()
         {
             self.editor.layers.rename = reference.parts().1.to_owned();
@@ -194,6 +195,10 @@ impl Actions<'_, '_> {
             let kind = reference.parts().0;
 
             Self::material_info(ui, node.data);
+            if self.editor.layers.locked.contains(reference) {
+                ui.label("ロック中（レイヤー一覧で解除）");
+                return false;
+            }
             if matches!(
                 kind,
                 Kind::Image | Kind::Button | Kind::Toggle | Kind::Window

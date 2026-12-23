@@ -29,6 +29,10 @@ impl SceneEditor {
             .show(right, |ui| {
                 if let Some(reference) = self.editing.layers.selected.clone() {
                     ui.label(egui::RichText::new(reference.as_str()).strong());
+                    if self.editing.layers.locked.contains(&reference) {
+                        ui.label("ロック中（レイヤー一覧で解除）");
+                        return;
+                    }
                     if !changed
                         && let Some(result) = groups::layer_controls(ui, scene, &value, &reference)
                     {

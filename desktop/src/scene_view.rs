@@ -197,6 +197,7 @@ impl SceneEditor {
             self.workspace_id = None;
             self.editing.layers.clear_focus();
             self.editing.layers.editor_visibility.clear();
+            self.editing.layers.locked.clear();
             self.sync_preview_visibility = false;
             self.gestures.move_scroll_frames = false;
             self.gestures.frame_drag = Default::default();
