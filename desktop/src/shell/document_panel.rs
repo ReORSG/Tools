@@ -2,6 +2,8 @@ use super::*;
 impl App {
     pub(super) fn document_panel(&mut self, ctx: &egui::Context) {
         let mut refresh = false;
+        let mut open_story = None;
+        let mut open_quest = None;
         egui::CentralPanel::default().show(ctx, |ui| {
             if self.home {
                 self.home_panel(ui);
@@ -156,6 +158,7 @@ impl App {
                         self.effects_open = open;
                     }
                 } else if document.editor == Editor::Quest {
+                    open_story = self.quest_story.show(ui, document, &mut self.status);
                     self.waves.show(ui, document, &mut self.status);
                 } else if document.editor == Editor::Formation {
                     self.formations.show(ui, document, &mut self.status);
@@ -167,6 +170,7 @@ impl App {
                         .show(ui, |ui| {
                             if document.editor == Editor::QuestRoutes {
                                 self.routes.show(ui, document, &mut self.status);
+                                open_quest = self.routes.take_open_quest();
                             }
                             if document.editor == Editor::Motion {
                                 self.motion.show(ui, document, &mut self.status);
@@ -260,6 +264,25 @@ impl App {
         });
         if refresh {
             self.refresh();
+        }
+        if let Some(sid) = open_story {
+            self.change_editor(Editor::QuestRoutes);
+            if self.editor == Editor::QuestRoutes {
+                self.routes.focus_story(sid);
+            }
+        } else if let Some(id) = open_quest {
+            self.change_editor(Editor::Quest);
+            if self.editor == Editor::Quest
+                && let Some(root) = &self.root
+            {
+                match Document::open(root, Editor::Quest, &format!("out/quest/{id}.json")) {
+                    Ok(document) => {
+                        self.adopt_document(document);
+                        self.reveal_file = true;
+                    }
+                    Err(error) => self.status = error,
+                }
+            }
         }
     }
 }

@@ -12,6 +12,8 @@ pub struct RouteEditor {
     query: String,
     registered_query: String,
     candidate_error: String,
+    stories: super::story_routes::StoryEditor,
+    open_quest: Option<u32>,
 }
 impl RouteEditor {
     pub fn show(&mut self, ui: &mut egui::Ui, doc: &mut Document, status: &mut String) {
@@ -23,6 +25,7 @@ impl RouteEditor {
             self.names.clear();
             self.quests.clear();
             self.candidate_error.clear();
+            self.stories.refresh(doc.root());
             match tools_desktop::other_documents::route_candidates(doc.root()) {
                 Ok(names) => self.names = names,
                 Err(error) => self.candidate_error = error,
@@ -32,10 +35,9 @@ impl RouteEditor {
                     self.quests = files
                         .iter()
                         .filter_map(|file| {
-                            file.strip_prefix("out/quest/")?
-                                .strip_suffix(".json")?
-                                .parse()
-                                .ok()
+                            tools_core::quest_index::parse_file_name(
+                                file.strip_prefix("out/quest/")?,
+                            )
                         })
                         .collect()
                 }
@@ -51,6 +53,16 @@ impl RouteEditor {
         let Some(rows) = routes.as_object_mut() else {
             return;
         };
+        let mut story_change = false;
+        egui::CollapsingHeader::new("ストーリーの章・話")
+            .default_open(true)
+            .open(self.stories.focus_pending().then_some(true))
+            .show(ui, |ui| {
+                let (changed, open) = self.stories.show(ui, doc.root(), &self.quests, rows);
+                story_change = changed;
+                self.open_quest = open;
+            });
+        ui.separator();
         let mut remove = None;
         crate::list_ui::search(
             ui,
@@ -63,7 +75,9 @@ impl RouteEditor {
         let query = crate::list_ui::SearchQuery::new(&self.registered_query);
         let registered: Vec<_> = rows
             .iter()
-            .filter(|(key, id)| query.matches(&format!("{key} {id}")))
+            .filter(|(key, id)| {
+                !self.stories.contains_route(key) && query.matches(&format!("{key} {id}"))
+            })
             .collect();
         ui.label(format!("登録済み {} / {}件", registered.len(), rows.len()));
         egui::ScrollArea::vertical().max_height(180.0).show_rows(
@@ -84,7 +98,7 @@ impl RouteEditor {
                 }
             },
         );
-        let mut changed = false;
+        let mut changed = story_change;
         if let Some(key) = remove {
             rows.shift_remove(&key);
             changed = true;
@@ -143,7 +157,9 @@ impl RouteEditor {
             }
             if ui
                 .add_enabled(
-                    self.names.contains(&self.key) && self.quests.contains(&self.id),
+                    self.names.contains(&self.key)
+                        && !self.key.starts_with("story/")
+                        && self.quests.contains(&self.id),
                     egui::Button::new("ルートを追加"),
                 )
                 .clicked()
@@ -160,5 +176,13 @@ impl RouteEditor {
         if changed {
             set_text(doc, &routes, status);
         }
+    }
+
+    pub(crate) fn take_open_quest(&mut self) -> Option<u32> {
+        self.open_quest.take()
+    }
+
+    pub(crate) fn focus_story(&mut self, sid: u32) {
+        self.stories.focus(sid);
     }
 }
