@@ -1,9 +1,4 @@
-"""Author explicit Quest route mappings, never infer actual story/Scene bindings.
-
-The distribution contract is a flat string -> u32 JSON object. The current
-editor supports verified runtime keys that equal unique saved Scene button
-names; UI-08 has not yet defined any other extraction convention.
-"""
+"""Validate explicit fixed-button and story SID Quest route mappings."""
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -76,6 +71,36 @@ def _quest_ids(root: Path) -> list[int]:
     return sorted(ids)
 
 
+def _story_ids(root: Path) -> set[int]:
+    directory = 'assets/memorial/page/episode'
+    folder = safe_relative(root, directory + '/.anchor').parent
+    if not folder.is_dir():
+        raise StorageError('ストーリー一覧がありません。')
+    playback = set()
+    for entry in folder.iterdir():
+        match = re.fullmatch(r'AdvPlayPage([0-9]+)-[0-9]+\.html', entry.name)
+        if match is None:
+            continue
+        if entry.is_symlink():
+            raise StorageError('ストーリー一覧にリンクが含まれています。')
+        if entry.is_file():
+            playback.add(int(match[1]))
+    pages = ('EpisodeMainPage1.html', 'EpisodeMainPage2.html', 'EpisodeMainPage3.html',
+             'EpisodeSubPage1.html', 'EpisodeSubPage2.html', 'EpisodeSubPage3.html',
+             'EpisodeZeroPage.html', 'EpisodeReloadedPage.html')
+    ids = set()
+    for page in pages:
+        content = read_bytes(root, f'{directory}/{page}', 1024 * 1024).decode('utf-8')
+        chapters = tools_core.call('quest.route_story_page', {'file': page, 'content': content})
+        for chapter in chapters:
+            for episode in chapter['episodes']:
+                sid = episode['sid']
+                if sid in ids or sid not in playback:
+                    raise StorageError(f'SID {sid}: 一覧の重複または再生HTMLの不足。')
+                ids.add(sid)
+    return ids
+
+
 def open_editor(root: Path) -> dict:
     buttons, ambiguous, scene_hash = _scene(root)
     target = safe_relative(root, ROUTE_PATH)
@@ -89,10 +114,20 @@ def open_editor(root: Path) -> dict:
 
 
 def check_references(routes: dict[str, int], buttons: list[str], quest_ids: set[int],
-                     ambiguous: Sequence[str] = ()) -> None:
+                     ambiguous: Sequence[str] = (), story_ids: set[int] | None = None) -> None:
     if not routes:
         return
-    rows = list(routes.items())
+    rows = []
+    for key, ident in routes.items():
+        if key.startswith('story/'):
+            if key in buttons or key in ambiguous:
+                raise StorageError(f'{key}: 固定ボタンとストーリーキーが衝突しています。')
+            if key != f'story/{ident}' or story_ids is None or ident not in story_ids or ident not in quest_ids:
+                raise StorageError(f'{key}: 実在する話とQuestIDを確認できません。')
+        else:
+            rows.append((key, ident))
+    if not rows:
+        return
     candidates = [key for key in buttons if key in routes]
     for key in ambiguous:
         if key in routes:
@@ -121,7 +156,8 @@ def validate(root: Path, rows: object, scene_sha256: object) -> dict:
         raise StorageError('Scene原本が変更されました。再読込して対応を確認してください。')
     if routes and current_hash is None:
         raise StorageError(f'{SCENE_PATH} がありません。')
-    check_references(routes, buttons, set(_quest_ids(root)), ambiguous)
+    stories = _story_ids(root) if any(key.startswith('story/') for key in routes) else None
+    check_references(routes, buttons, set(_quest_ids(root)), ambiguous, stories)
     for ident in sorted(set(routes.values())):
         path = f'out/quest/{ident}.json'
         try:

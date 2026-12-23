@@ -3,6 +3,8 @@
 use crate::{quest, Result};
 use serde_json::{json, Map, Value};
 use std::collections::BTreeSet;
+mod story;
+pub use story::{parse_story_page, StoryChapter, StoryEpisode, StoryPage, STORY_PAGES};
 const MAX_ROWS: usize = 50_000;
 const STORY_RANGES: &[(&str, u64, i64, i64, i64)] = &[
     ("オルタンシア伝", 1, 111, 122, 0),
@@ -15,18 +17,39 @@ const STORY_RANGES: &[(&str, u64, i64, i64, i64)] = &[
     ("ゼロ", 1, 0, 15, 110000),
     ("リローデッド", 1, 16, 26, 110000),
 ];
-pub fn classify(id: u32) -> Option<Value> {
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StoryCoordinate {
+    pub kind: &'static str,
+    pub part: u64,
+    pub incremental: String,
+    pub episode: u32,
+}
+
+pub fn story_coordinate(id: u32) -> Option<StoryCoordinate> {
     for (kind, part, low, high, offset) in STORY_RANGES {
         let n = id as i64 - offset;
         let inc = n.div_euclid(100);
         let ep = n.rem_euclid(100);
         if (*low..=*high).contains(&inc) {
-            return Some(
-                json!({"kind":kind,"part":part,"incremental":if *offset==0{inc.to_string()}else{format!("{inc:02}")},"episode":ep}),
-            );
+            return Some(StoryCoordinate {
+                kind,
+                part: *part,
+                incremental: if *offset == 0 {
+                    inc.to_string()
+                } else {
+                    format!("{inc:02}")
+                },
+                episode: ep as u32,
+            });
         }
     }
     None
+}
+pub fn classify(id: u32) -> Option<Value> {
+    let story = story_coordinate(id)?;
+    Some(
+        json!({"kind":story.kind,"part":story.part,"incremental":story.incremental,"episode":story.episode}),
+    )
 }
 pub fn classify_batch(ids: &[u32]) -> Result<Value> {
     if ids.len() > MAX_ROWS {
@@ -40,6 +63,17 @@ pub fn classify_batch(ids: &[u32]) -> Result<Value> {
 
 pub fn encode(rows: &Value) -> Result<String> {
     serde_json::to_string(&mapping(rows)?).map_err(|error| error.to_string())
+}
+
+/// Reserved dynamic route keys use the exact canonical SID of an existing story episode.
+pub fn story_sid(key: &str) -> Result<Option<u32>> {
+    key.strip_prefix("story/")
+        .map(|sid| {
+            let id = crate::canonical(sid, 0, u32::MAX as u64)? as u32;
+            story_coordinate(id).ok_or_else(|| format!("{key}: 対象外のストーリーSIDです。"))?;
+            Ok(id)
+        })
+        .transpose()
 }
 pub fn mapping(rows: &Value) -> Result<Value> {
     let rows = rows
@@ -60,6 +94,9 @@ pub fn mapping(rows: &Value) -> Result<Value> {
             .as_u64()
             .and_then(|i| u32::try_from(i).ok())
             .ok_or("QuestID不正")?;
+        if story_sid(key)?.is_some_and(|sid| sid != id) {
+            return Err(format!("{key}: SIDとQuestID {id} が一致しません。"));
+        }
         if o.insert(key.into(), json!(id)).is_some() {
             return Err("ボタンキー重複".into());
         }

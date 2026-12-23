@@ -188,6 +188,17 @@ pub(super) fn handle(op: &str, v: &Value) -> Result<Value> {
             v["selected_path"].as_str(),
         ),
         "quest.route_classify" => as_json(crate::quest_routes::classify(typed(&v["id"])?)),
+        "quest.route_story_page" => {
+            let file = text(v, "file")?;
+            let page = crate::quest_routes::STORY_PAGES
+                .into_iter()
+                .find(|page| page.file == file)
+                .ok_or("対象外のストーリー一覧です。")?;
+            as_json(crate::quest_routes::parse_story_page(
+                page,
+                text(v, "content")?,
+            )?)
+        }
         "quest.route_classify_batch" => {
             crate::quest_routes::classify_batch(&typed::<Vec<u32>>(&v["ids"])?)
         }

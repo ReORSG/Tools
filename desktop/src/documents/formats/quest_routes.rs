@@ -1,5 +1,6 @@
+use super::story_catalog;
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use tools_core::{quest, quest_routes};
 use tools_platform::read;
@@ -45,15 +46,67 @@ pub fn route_candidates(root: &Path) -> Result<Vec<String>, String> {
     })
 }
 
-pub(crate) fn validate_route_scene(raw: &[u8], routes: &Value) -> Result<(), String> {
+pub(crate) fn validate_route_scene(
+    raw: &[u8],
+    routes: &Value,
+    stories: &BTreeSet<u32>,
+) -> Result<(), String> {
     with_route_controls(raw, |controls| {
+        let names = controls.button_names();
+        let fixed: BTreeSet<_> = names.unique.into_iter().chain(names.ambiguous).collect();
         for key in routes.as_object().ok_or("Invalid route table")?.keys() {
+            if let Some(sid) = quest_routes::story_sid(key)? {
+                if fixed.contains(key.as_str()) {
+                    return Err(format!(
+                        "{key}: 固定ボタンとストーリーキーが衝突しています。"
+                    ));
+                }
+                if !stories.contains(&sid) {
+                    return Err(format!("{key}: 実在する話がありません。"));
+                }
+                continue;
+            }
             if controls.external_button(key).is_err() {
                 return Err(format!("{key}: 実Sceneに一意な同名ボタンがありません。"));
             }
         }
         Ok(())
     })
+}
+
+pub(crate) fn story_references(
+    root: &Path,
+    routes: &Value,
+    published_quests: Option<&BTreeSet<u32>>,
+) -> Result<BTreeSet<u32>, String> {
+    let entries = routes.as_object().ok_or("Invalid route table")?;
+    let has_story_routes = entries.keys().any(|key| key.starts_with("story/"));
+    let has_story_quests = published_quests.is_some_and(|ids| {
+        ids.iter()
+            .any(|id| quest_routes::story_coordinate(*id).is_some())
+    });
+    let stories = match story_catalog::story_ids(root) {
+        Ok(ids) => ids,
+        Err(error) if has_story_routes || has_story_quests => return Err(error),
+        Err(_) => return Ok(BTreeSet::new()),
+    };
+    if let Some(published) = published_quests {
+        for sid in published
+            .iter()
+            .filter(|id| quest_routes::story_coordinate(**id).is_some())
+        {
+            if !stories.contains(sid) {
+                return Err(format!(
+                    "story/{sid}: 公開対象Questに対応する話が存在しません。"
+                ));
+            }
+            if entries.get(&format!("story/{sid}")).and_then(Value::as_u64) != Some(u64::from(*sid))
+            {
+                return Err(format!("story/{sid}: 公開対象の話が未割当です。"));
+            }
+        }
+    }
+    Ok(stories)
 }
 
 pub fn route_encode(
@@ -73,7 +126,8 @@ pub fn route_encode(
         if read::digest(&raw) != *hash {
             return Err("Quest Select Scene changed; reopen the document".into());
         }
-        validate_route_scene(&raw, &routes)?;
+        let stories = story_references(root, &routes, None)?;
+        validate_route_scene(&raw, &routes, &stories)?;
         for id in entries.values() {
             let file = format!("out/quest/{}.json", id.as_u64().ok_or("Invalid Quest ID")?);
             let bytes =

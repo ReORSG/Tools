@@ -100,16 +100,25 @@ fn inputs(root: &Path, options: &Options) -> Result<BTreeMap<String, Vec<u8>>, S
             quest::MAX_BYTES,
             true,
         )?;
-        if let Some(raw) = input.get(quest_routes::ROUTES) {
-            let routes = tools_core::quest_routes::parse(raw)?;
-            if routes
-                .as_object()
-                .is_some_and(|entries| !entries.is_empty())
-            {
-                let file = crate::scene_catalog::resolve(root, quest_routes::ROUTE_SCENE_ID)?;
-                load(root, &mut input, &file, read::MAX_READ, false)?;
-                quest_routes::validate_route_scene(&input[&file], &routes)?;
-            }
+        let published: std::collections::BTreeSet<_> = input
+            .keys()
+            .filter_map(|file| {
+                tools_core::quest_index::parse_file_name(file.strip_prefix("out/quest/")?)
+            })
+            .collect();
+        let routes = input
+            .get(quest_routes::ROUTES)
+            .map(|raw| tools_core::quest_routes::parse(raw))
+            .transpose()?
+            .unwrap_or_else(|| serde_json::json!({}));
+        let stories = quest_routes::story_references(root, &routes, Some(&published))?;
+        if routes
+            .as_object()
+            .is_some_and(|entries| !entries.is_empty())
+        {
+            let file = crate::scene_catalog::resolve(root, quest_routes::ROUTE_SCENE_ID)?;
+            load(root, &mut input, &file, read::MAX_READ, false)?;
+            quest_routes::validate_route_scene(&input[&file], &routes, &stories)?;
         }
     }
     Ok(input)

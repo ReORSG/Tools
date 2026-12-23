@@ -18,6 +18,7 @@ pub mod other_documents {
     pub use super::formats::gacha::{gacha_encode, master_ids};
     pub use super::formats::motion::{import_asset, motion_encode, motion_relative};
     pub use super::formats::quest_routes::{ROUTE_SCENE, ROUTES, route_candidates, route_encode};
+    pub use super::formats::story_catalog::{StoryPart, catalogue as story_catalogue, story_ids};
 }
 
 pub use timestamp::backup_stamp;

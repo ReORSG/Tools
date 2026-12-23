@@ -470,6 +470,35 @@ fn native_publication_preserves_sources_and_verifies_zip() {
         planned.outputs["data/quest/quest_routes.json"],
         br#"{"start":1}"#
     );
+    let story_directory = root.join("assets/memorial/page/episode");
+    fs::create_dir_all(&story_directory).unwrap();
+    for page in tools_core::quest_routes::STORY_PAGES {
+        let row = if page.file == "EpisodeMainPage1.html" {
+            r#"<div class="intervalSubArea"><div class="storyTitle">Example episode</div><a href="AdvRedirectPage.html?sid=11101&storyIndex=0"></a></div>"#
+        } else {
+            ""
+        };
+        fs::write(story_directory.join(page.file), format!(r#"<div class="intervalMainArea"><div class="toggleTitle"><p>Example chapter</p></div>{row}</div><!--intervalMainArea-->"#)).unwrap();
+    }
+    fs::write(story_directory.join("AdvPlayPage11101-1.html"), b"").unwrap();
+    fs::copy(
+        root.join("out/quest/1.json"),
+        root.join("out/quest/11101.json"),
+    )
+    .unwrap();
+    assert!(tools_desktop::publication::plan(&root, &options).is_err());
+    fs::write(&routes, br#"{"start":1,"story/11101":11101}"#).unwrap();
+    let planned = tools_desktop::publication::plan(&root, &options).unwrap();
+    assert_eq!(
+        planned.outputs["data/quest/quest_routes.json"],
+        br#"{"start":1,"story/11101":11101}"#
+    );
+    assert!(
+        !planned
+            .outputs
+            .keys()
+            .any(|path| path.contains("memorial/page/episode"))
+    );
     fs::write(&routes, br#"{"missing":1}"#).unwrap();
     let invalid = root.join("invalid.zip");
     assert!(tools_desktop::publication::export(&root, &invalid, &options).is_err());

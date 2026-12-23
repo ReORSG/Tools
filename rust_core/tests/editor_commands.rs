@@ -59,6 +59,14 @@ fn quest_routes_and_skills_keep_distinct_id_limits() {
     for text in ["01", " 1", "4294967296", ""] {
         assert!(route(text).is_err())
     }
+    let mapping = |key, id| tools_core::quest_routes::mapping(&json!([[key, id]]));
+    assert_eq!(
+        mapping("story/11101", 11101).unwrap(),
+        json!({"story/11101":11101})
+    );
+    assert!(mapping("story/11101", 11102).is_err());
+    assert!(mapping("story/011101", 11101).is_err());
+    assert!(mapping("story/15101", 15101).is_err());
     for (id, duplicate) in [
         ("0", false),
         ("1", true),
