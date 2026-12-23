@@ -12,9 +12,11 @@ pub(in crate::scene_view) struct MaterialPicker {
     folder: String,
     entries: Vec<(String, bool)>,
     search: String,
+    file_list: crate::list_ui::ListState,
     selected: String,
     variants: Vec<String>,
     variant_search: String,
+    variant_list: crate::list_ui::ListState,
     variant: String,
     error: String,
     preview_identity: Option<(String, String)>,
@@ -113,11 +115,13 @@ impl MaterialPicker {
         self.allowed = allowed;
         self.open = true;
         self.search.clear();
+        self.file_list = Default::default();
         self.error.clear();
         self.selected.clear();
         self.entries.clear();
         self.variants.clear();
         self.variant_search.clear();
+        self.variant_list = Default::default();
         self.variant.clear();
         self.preview_identity = None;
         self.preview_texture = None;
@@ -148,6 +152,7 @@ impl MaterialPicker {
                 self.entries = entries;
                 self.error.clear();
                 self.search.clear();
+                self.file_list = Default::default();
             }
             Err(error) => self.error = error,
         }
@@ -185,6 +190,7 @@ impl MaterialPicker {
             self.variant.clear();
             self.variants.clear();
             self.variant_search.clear();
+            self.variant_list = Default::default();
             match variants(root, &self.selected) {
                 Ok(names) => {
                     self.variants = names;
@@ -256,43 +262,64 @@ impl MaterialPicker {
     }
 
     fn browser_list(&mut self, ui: &mut egui::Ui, height: f32) -> Option<(String, bool)> {
-        ui.add(
-            egui::TextEdit::singleline(&mut self.search)
-                .hint_text("ファイル名を検索")
-                .desired_width(ui.available_width()),
+        let search = crate::list_ui::search(
+            ui,
+            "material-file-search",
+            &mut self.search,
+            "ファイル名を検索",
+            false,
+            true,
         );
-        let query = self.search.to_lowercase();
-        let entries = self
+        let query = crate::list_ui::SearchQuery::new(&self.search);
+        let mut entries = self
             .entries
             .iter()
-            .filter(|(name, directory)| *directory || name.to_lowercase().contains(&query))
+            .filter(|(name, directory)| *directory || query.matches(name))
             .collect::<Vec<_>>();
-        let mut clicked = None;
-        egui::ScrollArea::vertical()
-            .id_salt("material-directory-entries")
-            .max_height(height)
-            .auto_shrink([false, true])
-            .show_rows(
-                ui,
-                ui.spacing().interact_size.y,
-                entries.len(),
-                |ui, range| {
-                    for &(name, directory) in &entries[range] {
-                        let path = format!("./{}/{}", self.folder, name);
-                        let label = if *directory {
-                            format!("📁 {name}/")
-                        } else {
-                            name.clone()
-                        };
-                        if crate::list_ui::navigation_row(ui, &label, self.selected == path, &path)
-                            .clicked()
-                        {
-                            clicked = Some((name.clone(), *directory));
-                        }
-                    }
-                },
-            );
-        clicked
+        if !query.is_empty() {
+            entries.sort_by_key(|(_, directory)| *directory);
+        }
+        let folders = entries.iter().filter(|(_, directory)| *directory).count();
+        ui.label(format!(
+            "{folders}フォルダー / {}素材",
+            entries.len() - folders
+        ));
+        let labels: Vec<_> = entries
+            .iter()
+            .map(|(name, directory)| {
+                if *directory {
+                    format!("📁 {name}/")
+                } else {
+                    name.clone()
+                }
+            })
+            .collect();
+        let selected = self.selected.strip_prefix(&format!("./{}/", self.folder));
+        let result = self.file_list.show_indexed(
+            ui,
+            entries.len(),
+            |index| {
+                let (name, _) = entries[index];
+                crate::list_ui::Item {
+                    key: name,
+                    label: &labels[index],
+                    tooltip: name,
+                }
+            },
+            selected,
+            &search,
+            crate::list_ui::Options {
+                id: "material-directory-entries",
+                row_height: 26.0,
+                max_height: Some(height),
+                select_on_move: false,
+                reveal: false,
+            },
+        )?;
+        entries
+            .into_iter()
+            .find(|(name, _)| *name == result)
+            .cloned()
     }
 
     fn source_browser_sprites(&mut self, ui: &mut egui::Ui) -> bool {
@@ -307,37 +334,42 @@ impl MaterialPicker {
     }
 
     fn variant_list(&mut self, ui: &mut egui::Ui, height: f32) -> Option<String> {
-        ui.add(
-            egui::TextEdit::singleline(&mut self.variant_search)
-                .hint_text("スプライト・モーション名を検索")
-                .desired_width(ui.available_width()),
+        let search = crate::list_ui::search(
+            ui,
+            "material-variant-search",
+            &mut self.variant_search,
+            "スプライト・モーション名を検索",
+            false,
+            true,
         );
-        let query = self.variant_search.to_lowercase();
+        let query = crate::list_ui::SearchQuery::new(&self.variant_search);
         let variants = self
             .variants
             .iter()
-            .filter(|name| name.to_lowercase().contains(&query))
+            .filter(|name| query.matches(name))
             .collect::<Vec<_>>();
-        let mut selected = None;
-        egui::ScrollArea::vertical()
-            .id_salt("material-variants")
-            .max_height(height)
-            .auto_shrink([false, true])
-            .show_rows(
-                ui,
-                ui.spacing().interact_size.y,
-                variants.len(),
-                |ui, range| {
-                    for name in &variants[range] {
-                        if crate::list_ui::navigation_row(ui, name, self.variant == **name, name)
-                            .clicked()
-                        {
-                            selected = Some((*name).clone());
-                        }
-                    }
-                },
-            );
-        selected
+        ui.label(format!("{}件", variants.len()));
+        self.variant_list.show_indexed(
+            ui,
+            variants.len(),
+            |index| {
+                let name = variants[index];
+                crate::list_ui::Item {
+                    key: name,
+                    label: name,
+                    tooltip: name,
+                }
+            },
+            Some(&self.variant),
+            &search,
+            crate::list_ui::Options {
+                id: "material-variants",
+                row_height: 26.0,
+                max_height: Some(height),
+                select_on_move: true,
+                reveal: false,
+            },
+        )
     }
 
     pub(in crate::scene_view) fn show(&mut self, ui: &egui::Ui, root: &Path) -> Option<Choice> {
@@ -404,6 +436,7 @@ impl MaterialPicker {
                 self.variant.clear();
                 self.variants.clear();
                 self.variant_search.clear();
+                self.variant_list = Default::default();
                 match variants(root, &self.selected) {
                     Ok(names) => {
                         self.variant = names.first().cloned().unwrap_or_default();
