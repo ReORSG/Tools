@@ -636,9 +636,27 @@ fn choose(ui: &mut egui::Ui, id: &str, cell: &mut String, values: &[(String, Str
         } else {
             cell
         });
+    if values.len() > 12 {
+        let items: Vec<_> = values
+            .iter()
+            .map(|(value, label)| crate::list_ui::Item {
+                key: value,
+                label,
+                tooltip: label,
+            })
+            .collect();
+        let width = ui.available_width().min(280.0);
+        if let Some(value) =
+            crate::widgets::choice_picker::choose(ui, id, label, Some(cell), &items, width)
+        {
+            *cell = value;
+        }
+        return previous != *cell;
+    }
     egui::ComboBox::from_id_salt(id)
         .selected_text(label)
         .width(ui.available_width().min(220.0))
+        .truncate()
         .show_ui(ui, |ui| {
             for (value, label) in values {
                 ui.selectable_value(cell, value.clone(), label);

@@ -53,14 +53,28 @@ impl BackgroundEditor {
                 ui.checkbox(&mut draft.enabled, "背景全体をクリック可能にする");
                 if draft.enabled {
                     let mut se = draft.button["se"].as_str().unwrap_or_default().to_owned();
-                    egui::ComboBox::from_id_salt("background-se")
-                        .selected_text(if se.is_empty() { "SEなし" } else { &se })
-                        .show_ui(ui, |ui| {
-                            ui.selectable_value(&mut se, String::new(), "SEなし");
-                            for name in scene.assets.se.keys() {
-                                ui.selectable_value(&mut se, name.clone(), name);
-                            }
-                        });
+                    let items = std::iter::once(crate::list_ui::Item {
+                        key: "",
+                        label: "SEなし",
+                        tooltip: "SEなし",
+                    })
+                    .chain(scene.assets.se.keys().map(|name| crate::list_ui::Item {
+                        key: name,
+                        label: name,
+                        tooltip: name,
+                    }))
+                    .collect::<Vec<_>>();
+                    let width = 260.0_f32.min(ui.available_width());
+                    if let Some(name) = crate::widgets::choice_picker::choose(
+                        ui,
+                        "background-se",
+                        if se.is_empty() { "SEなし" } else { &se },
+                        Some(&se),
+                        &items,
+                        width,
+                    ) {
+                        se = name;
+                    }
                     if se.is_empty() {
                         if let Some(fields) = draft.button.as_object_mut() {
                             fields.shift_remove("se");

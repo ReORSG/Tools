@@ -141,7 +141,7 @@ pub struct Options<'a> {
     pub reveal: bool,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct ListState {
     focused: Option<String>,
     focused_index: Option<usize>,

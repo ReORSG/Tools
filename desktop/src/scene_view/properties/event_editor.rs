@@ -103,21 +103,34 @@ impl EventEditor {
             })
             .map(|(reference, _)| reference.as_str().to_owned())
             .collect::<Vec<_>>();
-        let effects = scene.assets.se.keys().cloned().collect::<Vec<_>>();
         let response = egui::Modal::new(egui::Id::new("scene-event-editor")).show(ui.ctx(), |ui| {
             ui.heading(format!("動作・イベント: {}", reference.parts().1));
-            egui::ComboBox::from_id_salt("event-se")
-                .selected_text(if draft.effect.is_empty() {
+            let effects = std::iter::once(crate::list_ui::Item {
+                key: "",
+                label: "SEなし",
+                tooltip: "SEなし",
+            })
+            .chain(scene.assets.se.keys().map(|name| crate::list_ui::Item {
+                key: name,
+                label: name,
+                tooltip: name,
+            }))
+            .collect::<Vec<_>>();
+            let width = 260.0_f32.min(ui.available_width());
+            if let Some(effect) = crate::widgets::choice_picker::choose(
+                ui,
+                "event-se",
+                if draft.effect.is_empty() {
                     "SEなし"
                 } else {
                     &draft.effect
-                })
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut draft.effect, String::new(), "SEなし");
-                    for effect in &effects {
-                        ui.selectable_value(&mut draft.effect, effect.clone(), effect);
-                    }
-                });
+                },
+                Some(&draft.effect),
+                &effects,
+                width,
+            ) {
+                draft.effect = effect;
+            }
             draft.list(ui);
             draft.add(ui, root, &roots, scene, &layout.layers, &mut self.picker);
             if !draft.error.is_empty() {

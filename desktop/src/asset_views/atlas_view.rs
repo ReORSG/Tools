@@ -273,13 +273,41 @@ impl AtlasView {
             ui.label("再生できるモーションがありません。");
             return;
         }
-        egui::ComboBox::from_id_salt("viewer-motion")
-            .selected_text(&self.motions[self.selected_motion].1)
-            .show_ui(ui, |ui| {
-                for (index, (owner, key)) in self.motions.iter().enumerate() {
-                    ui.selectable_value(&mut self.selected_motion, index, format!("{owner} {key}"));
+        let labels: Vec<_> = self
+            .motions
+            .iter()
+            .map(|(owner, key)| {
+                if owner.is_empty() {
+                    key.clone()
+                } else {
+                    format!("{owner} / {key}")
                 }
-            });
+            })
+            .collect();
+        let keys: Vec<_> = (0..labels.len()).map(|index| index.to_string()).collect();
+        let items: Vec<_> = keys
+            .iter()
+            .zip(&labels)
+            .map(|(key, label)| crate::list_ui::Item {
+                key,
+                label,
+                tooltip: label,
+            })
+            .collect();
+        let selected = self.selected_motion.to_string();
+        let width = ui.available_width().min(400.0);
+        if let Some(index) = crate::widgets::choice_picker::choose(
+            ui,
+            "viewer-motion",
+            &labels[self.selected_motion],
+            Some(&selected),
+            &items,
+            width,
+        ) && let Ok(index) = index.parse::<usize>()
+            && index < self.motions.len()
+        {
+            self.selected_motion = index;
+        }
         let (owner, key) = &self.motions[self.selected_motion];
         let source = serde_json::json!({"file":format!("./{}",self.file),"key":key,"armature_name":if owner.is_empty(){None}else{Some(owner)}});
         if let Err(error) = self.animation.show_asset(ui, root, source) {
