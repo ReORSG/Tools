@@ -655,10 +655,25 @@ impl SceneEditor {
         self.gestures
             .marquee(ui, &canvas, &mut self.editing.layers, &positions);
         let layers::Interaction {
+            layer_edit,
             layer_target,
             layer_menu,
             references,
-        } = self.editing.layers.show(ui, &prepared, &visible);
+        } = self
+            .editing
+            .layers
+            .show(ui, &prepared, &visible, &scene, &value);
+        if let Some(result) = layer_edit {
+            match result {
+                Ok(next) => {
+                    value = next;
+                    changed = true;
+                    ui.ctx().request_repaint();
+                }
+                Err(error) => *status = error,
+            }
+            self.editing.layers.layer_drag = None;
+        }
         if !ui.input(|input| input.pointer.primary_down())
             && let Some(from) = self.editing.layers.layer_drag.take()
             && let Some(to) = layer_target

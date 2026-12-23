@@ -1,4 +1,8 @@
-use crate::scene_view::{AssetRef, BTreeMap, commands::shortcuts, egui, kind_label};
+use crate::scene_view::{
+    AssetRef, BTreeMap, SceneDocument, Value,
+    commands::{groups, shortcuts},
+    egui, kind_label,
+};
 use scene_logic::document::PreparedDocument;
 use std::collections::BTreeSet;
 
@@ -15,16 +19,25 @@ pub(in crate::scene_view) struct Layers {
     pub(in crate::scene_view) focus_layer_search: bool,
     pub(in crate::scene_view) editor_visibility: BTreeMap<String, bool>,
     pub(in crate::scene_view) layer_drag: Option<AssetRef>,
+    reveal_layer: Option<AssetRef>,
+    visible_range: std::ops::Range<usize>,
 }
 pub(in crate::scene_view) struct Interaction<'a> {
+    pub layer_edit: Option<Result<Value, String>>,
     pub layer_target: Option<AssetRef>,
     pub layer_menu: Option<egui::Response>,
     pub references: Vec<&'a AssetRef>,
 }
+
+const ROW_HEIGHT: f32 = 26.0;
+const DRAG_SCROLL_ROWS_PER_SECOND: f32 = 8.0;
+
 impl Layers {
     pub(in crate::scene_view) fn clear_focus(&mut self) {
         self.layer_focus = None;
         self.layer_anchor = None;
+        self.reveal_layer = None;
+        self.visible_range = 0..0;
     }
 
     pub(in crate::scene_view) fn show<'a>(
@@ -32,6 +45,8 @@ impl Layers {
         ui: &mut egui::Ui,
         prepared: &'a PreparedDocument<'_>,
         visible: &BTreeSet<String>,
+        scene: &SceneDocument,
+        value: &Value,
     ) -> Interaction<'a> {
         self.selected_roots
             .retain(|reference| prepared.layout.nodes.contains_key(reference));
@@ -48,6 +63,18 @@ impl Layers {
             false,
         );
         let search = crate::list_ui::SearchQuery::new(&self.layer_search);
+        if !search.is_empty() {
+            self.layer_drag = None;
+        }
+        let selected = self.selected_roots.first().filter(|reference| {
+            self.selected_roots.len() == 1 && search.matches(reference.as_str())
+        });
+        let layer_edit = groups::layer_list_controls(ui, scene, value, selected);
+        let reveal_after_edit = if layer_edit.as_ref().is_some_and(Result::is_ok) {
+            selected.cloned()
+        } else {
+            None
+        };
         let layers = prepared.layout.layers.iter().collect::<BTreeSet<_>>();
         let references = prepared
             .layout
@@ -65,57 +92,124 @@ impl Layers {
             .collect::<Vec<_>>();
         let mut layer_menu = None;
         let mut layer_target = None;
-        egui::ScrollArea::vertical()
+        let mut scroll = egui::ScrollArea::vertical()
             .id_salt("scene-layers")
-            .max_height((ui.available_height() - 66.0).max(32.0))
-            .show_rows(ui, 26.0, references.len(), |ui, range| {
-                for &reference in &references[range] {
-                    let root = layers.contains(reference)
-                        && prepared.layout.nodes[reference].owner.is_none();
-                    let layer = self.row(
-                        ui,
-                        reference,
-                        visible.contains(reference.as_str()),
-                        root,
-                        search.is_empty(),
-                    );
-                    if layer.has_focus() {
-                        shortcuts::lock_arrow_focus(ui.ctx(), layer.id);
-                    }
-                    if root
-                        && search.is_empty()
-                        && layer.drag_started_by(egui::PointerButton::Primary)
-                    {
-                        self.layer_drag = Some(reference.clone());
-                    }
-                    if root
-                        && self.layer_drag.is_some()
-                        && ui
-                            .input(|input| input.pointer.interact_pos())
-                            .is_some_and(|point| layer.rect.contains(point))
-                    {
-                        layer_target = Some(reference.clone());
-                        ui.painter().rect_stroke(
-                            layer.rect,
-                            0.0,
-                            egui::Stroke::new(1.0, egui::Color32::LIGHT_BLUE),
-                            egui::StrokeKind::Inside,
-                        );
-                    }
-                    if layer.secondary_clicked() || layer.context_menu_opened() {
-                        layer_menu = Some(layer.clone());
-                    }
-                    if layer.clicked() || layer.secondary_clicked() {
-                        self.select(ui, &layer, reference, root, &references, prepared);
-                    }
+            .drag_to_scroll(false)
+            .max_height((ui.available_height() - 66.0).max(32.0));
+        if let Some(reference) = self.reveal_layer.take()
+            && let Some(index) = references.iter().position(|entry| **entry == reference)
+            && !self.visible_range.contains(&index)
+        {
+            // Virtual rows are spaced by their height plus the vertical item spacing.
+            let offset = index as f32 * (ROW_HEIGHT + ui.spacing().item_spacing.y);
+            scroll = scroll.vertical_scroll_offset(offset);
+        }
+        scroll.show_rows(ui, ROW_HEIGHT, references.len(), |ui, range| {
+            self.visible_range = range.clone();
+            self.scroll_drag(ui);
+            for &reference in &references[range] {
+                let root =
+                    layers.contains(reference) && prepared.layout.nodes[reference].owner.is_none();
+                let (layer, grip, row_rect) = self.row(
+                    ui,
+                    reference,
+                    visible.contains(reference.as_str()),
+                    root,
+                    search.is_empty(),
+                );
+                if layer.has_focus() {
+                    shortcuts::lock_arrow_focus(ui.ctx(), layer.id);
                 }
-            });
+                if root
+                    && search.is_empty()
+                    && (layer.drag_started_by(egui::PointerButton::Primary)
+                        || grip.drag_started_by(egui::PointerButton::Primary))
+                {
+                    self.layer_drag = Some(reference.clone());
+                }
+                if root && self.draw_drop_target(ui, reference, row_rect, &prepared.layout.layers) {
+                    layer_target = Some(reference.clone());
+                }
+                if layer.secondary_clicked() || layer.context_menu_opened() {
+                    layer_menu = Some(layer.clone());
+                }
+                if layer.clicked() || layer.secondary_clicked() {
+                    self.select(ui, &layer, reference, root, &references, prepared);
+                }
+            }
+        });
+        self.reveal_layer = reveal_after_edit;
 
         Interaction {
+            layer_edit,
             layer_target,
             layer_menu,
             references,
         }
+    }
+
+    fn scroll_drag(&self, ui: &egui::Ui) {
+        if self.layer_drag.is_none() || !ui.input(|input| input.pointer.primary_down()) {
+            return;
+        }
+        let bounds = ui.clip_rect();
+        let Some(point) = ui
+            .input(|input| input.pointer.interact_pos())
+            .filter(|point| bounds.contains(*point))
+        else {
+            return;
+        };
+        let direction = if point.y < bounds.top() + ROW_HEIGHT {
+            1.0
+        } else if point.y > bounds.bottom() - ROW_HEIGHT {
+            -1.0
+        } else {
+            return;
+        };
+        // Scroll distance = direction × row height × rows per second × frame time.
+        let delta = direction
+            * ROW_HEIGHT
+            * DRAG_SCROLL_ROWS_PER_SECOND
+            * ui.input(|input| input.stable_dt);
+        ui.scroll_with_delta(egui::vec2(0.0, delta));
+        ui.ctx().request_repaint();
+    }
+
+    fn draw_drop_target(
+        &self,
+        ui: &egui::Ui,
+        reference: &AssetRef,
+        row: egui::Rect,
+        order: &[AssetRef],
+    ) -> bool {
+        let Some(from) = self.layer_drag.as_ref().filter(|from| *from != reference) else {
+            return false;
+        };
+        let hit = row
+            .expand2(egui::vec2(0.0, ui.spacing().item_spacing.y / 2.0))
+            .intersect(ui.clip_rect());
+        if !ui
+            .input(|input| input.pointer.interact_pos())
+            .is_some_and(|point| hit.contains(point))
+        {
+            return false;
+        }
+        let (Some(from_index), Some(to_index)) = (
+            order.iter().position(|entry| entry == from),
+            order.iter().position(|entry| entry == reference),
+        ) else {
+            return false;
+        };
+        let y = if to_index > from_index {
+            row.top()
+        } else {
+            row.bottom()
+        };
+        ui.painter().line_segment(
+            [egui::pos2(row.left(), y), egui::pos2(row.right(), y)],
+            egui::Stroke::new(2.0, egui::Color32::LIGHT_BLUE),
+        );
+        true
     }
     fn row(
         &mut self,
@@ -124,14 +218,14 @@ impl Layers {
         shown: bool,
         root: bool,
         unfiltered: bool,
-    ) -> egui::Response {
+    ) -> (egui::Response, egui::Response, egui::Rect) {
         let (kind, name) = reference.parts();
         let selected =
             self.selected.as_ref() == Some(reference) || self.selected_roots.contains(reference);
-        ui.horizontal(|ui| {
+        let row = ui.horizontal(|ui| {
             if ui
                 .add_sized(
-                    [36.0, 26.0],
+                    [36.0, ROW_HEIGHT],
                     egui::Button::new(if shown { "表示" } else { "非表示" }),
                 )
                 .clicked()
@@ -139,24 +233,32 @@ impl Layers {
                 self.editor_visibility
                     .insert(reference.as_str().to_owned(), !shown);
             }
-            ui.add_sized(
-                [ui.available_width(), 26.0],
-                egui::Button::new(format!(
-                    "{}{}  {name}",
-                    if root { "" } else { "  " },
-                    kind_label(kind)
-                ))
-                .selected(selected)
-                .sense(if root && unfiltered {
-                    egui::Sense::click_and_drag()
-                } else {
-                    egui::Sense::click()
-                })
-                .wrap_mode(egui::TextWrapMode::Truncate),
-            )
-            .on_hover_text(reference.as_str())
-        })
-        .inner
+            let grip = ui
+                .add_enabled(
+                    root && unfiltered,
+                    egui::Button::new("≡").sense(egui::Sense::drag()),
+                )
+                .on_hover_text("ドラッグでレイヤーを移動");
+            let layer = ui
+                .add_sized(
+                    [ui.available_width(), ROW_HEIGHT],
+                    egui::Button::new(format!(
+                        "{}{}  {name}",
+                        if root { "" } else { "  " },
+                        kind_label(kind)
+                    ))
+                    .selected(selected)
+                    .sense(if root && unfiltered {
+                        egui::Sense::click_and_drag()
+                    } else {
+                        egui::Sense::click()
+                    })
+                    .wrap_mode(egui::TextWrapMode::Truncate),
+                )
+                .on_hover_text(reference.as_str());
+            (layer, grip)
+        });
+        (row.inner.0, row.inner.1, row.response.rect)
     }
     fn select(
         &mut self,

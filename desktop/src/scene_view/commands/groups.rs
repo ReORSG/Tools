@@ -171,39 +171,59 @@ pub(in crate::scene_view) fn layer_controls(
     value: &Value,
     reference: &AssetRef,
 ) -> Option<Result<Value, String>> {
-    if matches!(reference.parts().0, Kind::Bgm | Kind::Se | Kind::Background) {
+    if matches!(reference.parts().0, Kind::Bgm | Kind::Se | Kind::Background)
+        || !scene
+            .asset_order
+            .iter()
+            .any(|name| name == reference.as_str())
+    {
         return None;
     }
+    layer_list_controls(ui, scene, value, Some(reference))
+}
+
+pub(in crate::scene_view) fn layer_list_controls(
+    ui: &mut egui::Ui,
+    scene: &SceneDocument,
+    value: &Value,
+    reference: Option<&AssetRef>,
+) -> Option<Result<Value, String>> {
     let index = scene
         .asset_order
         .iter()
-        .position(|name| name == reference.as_str())?;
+        .position(|name| reference.is_some_and(|reference| name == reference.as_str()));
     let mut target = None;
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         if ui
-            .add_enabled(index > 0, egui::Button::new("背面へ"))
+            .add_enabled(
+                index.is_some_and(|index| index > 0),
+                egui::Button::new("背面へ"),
+            )
             .clicked()
         {
-            target = Some(index - 1);
+            target = index.and_then(|index| index.checked_sub(1));
         }
         if ui
             .add_enabled(
-                index + 1 < scene.asset_order.len(),
+                index.is_some_and(|index| index + 1 < scene.asset_order.len()),
                 egui::Button::new("前面へ"),
             )
             .clicked()
         {
-            target = Some(index + 1);
+            target = index.map(|index| index + 1);
         }
         if ui
-            .add_enabled(index > 0, egui::Button::new("最背面"))
+            .add_enabled(
+                index.is_some_and(|index| index > 0),
+                egui::Button::new("最背面"),
+            )
             .clicked()
         {
             target = Some(0);
         }
         if ui
             .add_enabled(
-                index + 1 < scene.asset_order.len(),
+                index.is_some_and(|index| index + 1 < scene.asset_order.len()),
                 egui::Button::new("最前面"),
             )
             .clicked()
@@ -211,13 +231,8 @@ pub(in crate::scene_view) fn layer_controls(
             target = Some(scene.asset_order.len() - 1);
         }
     });
-    target.map(|target| {
-        let mut next = scene.clone();
-        let moved = next.asset_order.remove(index);
-        next.asset_order.insert(target, moved);
-        next.layout().map_err(|e| format!("{e:?}"))?;
-        scene::edited_value(value, next)
-    })
+    let target = AssetRef::parse(scene.asset_order.get(target?)?)?;
+    Some(reorder_layer(scene, value, reference?, &target))
 }
 
 pub(in crate::scene_view) fn reorder_layer(
