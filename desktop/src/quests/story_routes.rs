@@ -1,17 +1,16 @@
 use eframe::egui;
 use serde_json::{Map, Value, json};
 use std::{
-    collections::BTreeSet,
+    collections::BTreeMap,
     path::{Path, PathBuf},
 };
-use tools_core::quest_routes::{StoryPage, story_coordinate};
-use tools_desktop::{Document, Editor, other_documents};
+use tools_core::quest_routes::StoryPage;
+use tools_desktop::other_documents;
 
 #[derive(Default)]
 pub(super) struct StoryEditor {
     root: PathBuf,
-    parts: Vec<other_documents::StoryPart>,
-    ids: BTreeSet<u32>,
+    catalogue: StoryCatalogue,
     error: String,
     part: usize,
     chapter: usize,
@@ -22,20 +21,13 @@ pub(super) struct StoryEditor {
 impl StoryEditor {
     pub(super) fn refresh(&mut self, root: &Path) {
         self.root = root.to_owned();
-        match other_documents::story_catalogue(root) {
-            Ok(parts) => {
-                self.ids = parts
-                    .iter()
-                    .flat_map(|part| &part.chapters)
-                    .flat_map(|chapter| &chapter.episodes)
-                    .map(|episode| episode.sid)
-                    .collect();
-                self.parts = parts;
+        match StoryCatalogue::load(root) {
+            Ok(catalogue) => {
+                self.catalogue = catalogue;
                 self.error.clear();
             }
             Err(error) => {
-                self.parts.clear();
-                self.ids.clear();
+                self.catalogue = Default::default();
                 self.error = error;
             }
         }
@@ -54,7 +46,7 @@ impl StoryEditor {
         let Ok(Some(sid)) = tools_core::quest_routes::story_sid(key) else {
             return false;
         };
-        self.ids.contains(&sid)
+        self.catalogue.locations.contains_key(&sid)
     }
 
     pub(super) fn show(
@@ -71,42 +63,31 @@ impl StoryEditor {
             ui.colored_label(egui::Color32::YELLOW, &self.error);
             return (false, None);
         }
-        if self.parts.is_empty() {
+        if self.catalogue.parts.is_empty() {
             ui.label("対象のストーリーがありません。");
             return (false, None);
         }
-        let all = self
-            .parts
-            .iter()
-            .flat_map(|part| &part.chapters)
-            .flat_map(|chapter| &chapter.episodes);
-        let (assigned, count) = all.fold((0usize, 0usize), |(assigned, count), episode| {
-            (
-                assigned + usize::from(rows.contains_key(&format!("story/{}", episode.sid))),
-                count + 1,
-            )
-        });
+        let assigned = self
+            .catalogue
+            .locations
+            .keys()
+            .filter(|sid| rows.contains_key(&format!("story/{sid}")))
+            .count();
+        let count = self.catalogue.locations.len();
         ui.horizontal_wrapped(|ui| {
             ui.label(format!("割当済み {assigned} / {count}話"));
             ui.checkbox(&mut self.unassigned_only, "未割当のみ表示");
         });
         let focused_sid = self.focus.take();
-        if let Some(sid) = focused_sid {
-            for (part, chapters) in self.parts.iter().enumerate() {
-                if let Some(chapter) = chapters
-                    .chapters
-                    .iter()
-                    .position(|chapter| chapter.episodes.iter().any(|episode| episode.sid == sid))
-                {
-                    self.part = part;
-                    self.chapter = chapter;
-                    break;
-                }
-            }
+        if let Some((part, chapter, _)) =
+            focused_sid.and_then(|sid| self.catalogue.locations.get(&sid).copied())
+        {
+            self.part = part;
+            self.chapter = chapter;
         }
-        self.part = self.part.min(self.parts.len() - 1);
+        self.part = self.part.min(self.catalogue.parts.len() - 1);
         ui.horizontal_wrapped(|ui| {
-            for (index, part) in self.parts.iter().enumerate() {
+            for (index, part) in self.catalogue.parts.iter().enumerate() {
                 if ui
                     .selectable_value(&mut self.part, index, part_name(part.page))
                     .changed()
@@ -115,7 +96,17 @@ impl StoryEditor {
                 }
             }
         });
-        let chapters = &self.parts[self.part].chapters;
+        self.show_chapters(ui, quests, rows, focused_sid)
+    }
+
+    fn show_chapters(
+        &mut self,
+        ui: &mut egui::Ui,
+        quests: &[u32],
+        rows: &mut Map<String, Value>,
+        focused_sid: Option<u32>,
+    ) -> (bool, Option<u32>) {
+        let chapters = &self.catalogue.parts[self.part].chapters;
         self.chapter = self.chapter.min(chapters.len().saturating_sub(1));
         let mut changed = false;
         let mut open = None;
@@ -205,135 +196,36 @@ fn part_name(page: StoryPage) -> String {
 }
 
 #[derive(Default)]
-pub(crate) struct QuestStoryLink {
-    identity: Option<(PathBuf, u32)>,
-    catalogue_root: PathBuf,
+pub(super) struct StoryCatalogue {
     parts: Vec<other_documents::StoryPart>,
-    route: Option<Document>,
-    episode_label: Option<String>,
-    error: String,
+    locations: BTreeMap<u32, (usize, usize, usize)>,
 }
 
-impl QuestStoryLink {
-    pub(crate) fn reset(&mut self) {
-        *self = Self::default();
+impl StoryCatalogue {
+    pub(super) fn load(root: &Path) -> Result<Self, String> {
+        let parts = other_documents::story_catalogue(root)?;
+        let mut locations = BTreeMap::new();
+        for (part_index, part) in parts.iter().enumerate() {
+            for (chapter_index, chapter) in part.chapters.iter().enumerate() {
+                for (episode_index, episode) in chapter.episodes.iter().enumerate() {
+                    locations.insert(episode.sid, (part_index, chapter_index, episode_index));
+                }
+            }
+        }
+        Ok(Self { parts, locations })
     }
 
-    pub(crate) fn show(
-        &mut self,
-        ui: &mut egui::Ui,
-        quest: &Document,
-        status: &mut String,
-    ) -> Option<u32> {
-        let sid = tools_core::quest_index::parse_file_name(quest.file.strip_prefix("out/quest/")?)?;
-        story_coordinate(sid)?;
-        let identity = (quest.root().to_owned(), sid);
-        let refresh = ui.button("ストーリー割当を再取得").clicked();
-        if self.identity.as_ref() != Some(&identity) || refresh {
-            self.identity = Some(identity);
-            self.error.clear();
-            self.route = None;
-            self.episode_label = None;
-            if self.catalogue_root != quest.root() || refresh || self.parts.is_empty() {
-                match other_documents::story_catalogue(quest.root()) {
-                    Ok(parts) => {
-                        self.catalogue_root = quest.root().to_owned();
-                        self.parts = parts;
-                    }
-                    Err(error) => {
-                        self.parts.clear();
-                        self.error = error;
-                    }
-                }
-            }
-            if self.error.is_empty() {
-                for part in &self.parts {
-                    for chapter in &part.chapters {
-                        if let Some(episode) =
-                            chapter.episodes.iter().find(|episode| episode.sid == sid)
-                        {
-                            self.episode_label = Some(format!(
-                                "{} › {} › 第{}話 {}",
-                                part_name(part.page),
-                                chapter.title,
-                                episode.number,
-                                episode.title
-                            ));
-                        }
-                    }
-                }
-                match Document::open_or_new_fixed(quest.root(), Editor::QuestRoutes, "") {
-                    Ok(route) => self.route = Some(route),
-                    Err(error) => self.error = error,
-                }
-            }
-        }
-        if !self.error.is_empty() {
-            ui.colored_label(egui::Color32::YELLOW, &self.error);
-            return None;
-        }
-        let Some(episode_label) = &self.episode_label else {
-            ui.label("対応するストーリーの話がありません。");
-            return None;
-        };
-        let route = self.route.as_mut()?;
-        let mut value = match tools_core::quest_routes::parse(route.text.as_bytes()) {
-            Ok(value) => value,
-            Err(error) => {
-                *status = error;
-                return None;
-            }
-        };
-        let key = format!("story/{sid}");
-        let assigned = value.get(&key).is_some();
-        let mut open = None;
-        ui.horizontal_wrapped(|ui| {
-            ui.label(format!(
-                "{} ({})",
-                episode_label,
-                if assigned {
-                    "割当済み"
-                } else {
-                    "未割当"
-                }
-            ));
-            let saved_quest = quest.root().join(&quest.file).is_file();
-            if ui
-                .add_enabled(
-                    saved_quest,
-                    egui::Button::new(if assigned {
-                        "割当解除"
-                    } else {
-                        "この話を割当"
-                    }),
-                )
-                .clicked()
-            {
-                if let Some(rows) = value.as_object_mut() {
-                    if assigned {
-                        rows.shift_remove(&key);
-                    } else {
-                        rows.insert(key, json!(sid));
-                    }
-                }
-                let previous = route.text.clone();
-                match serde_json::to_string(&value)
-                    .map_err(|error| error.to_string())
-                    .and_then(|text| {
-                        route.text = text;
-                        route.save(&tools_desktop::backup_stamp()?)
-                    }) {
-                    Ok(()) => *status = "ストーリーの割当を保存しました。".into(),
-                    Err(error) => {
-                        route.text = previous;
-                        *status = error;
-                    }
-                }
-            }
-            if ui.button("ストーリー側で開く").clicked() {
-                open = Some(sid);
-            }
-        });
-        open
+    pub(super) fn episode_label(&self, sid: u32) -> Option<String> {
+        let &(part, chapter, episode) = self.locations.get(&sid)?;
+        let part = &self.parts[part];
+        let chapter = &part.chapters[chapter];
+        let episode = &chapter.episodes[episode];
+        Some(format!(
+            "{} › {} › 第{}話 {}",
+            part_name(part.page),
+            chapter.title,
+            episode.number,
+            episode.title
+        ))
     }
 }

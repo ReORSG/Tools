@@ -50,7 +50,7 @@ struct App {
     scene_files: scene_files::SceneFiles,
     gacha: editors::gacha::GachaEditor,
     routes: quests::quest_routes::RouteEditor,
-    quest_story: quests::story_routes::QuestStoryLink,
+    quest_story: quests::quest_story_link::QuestStoryLink,
     motion: motion::MotionEditor,
     dictionary: dictionary_view::DictionaryView,
     atlas: atlas_view::AtlasView,
