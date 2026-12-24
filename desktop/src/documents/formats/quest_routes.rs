@@ -1,5 +1,5 @@
 use super::story_catalog;
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use tools_core::{quest, quest_routes};
@@ -85,11 +85,10 @@ pub(crate) fn story_references(
         ids.iter()
             .any(|id| quest_routes::story_coordinate(*id).is_some())
     });
-    let stories = match story_catalog::story_ids(root) {
-        Ok(ids) => ids,
-        Err(error) if has_story_routes || has_story_quests => return Err(error),
-        Err(_) => return Ok(BTreeSet::new()),
-    };
+    if !has_story_routes && !has_story_quests {
+        return Ok(BTreeSet::new());
+    }
+    let stories = story_catalog::story_ids(root)?;
     if let Some(published) = published_quests {
         for sid in published
             .iter()
@@ -135,11 +134,5 @@ pub fn route_encode(
             quest::serialize(&quest::parse(&bytes)?)?;
         }
     }
-    let rows = json!(
-        entries
-            .iter()
-            .map(|(key, value)| json!([key, value]))
-            .collect::<Vec<_>>()
-    );
-    quest_routes::encode(&rows)
+    serde_json::to_string(&routes).map_err(|error| error.to_string())
 }
