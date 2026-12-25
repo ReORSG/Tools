@@ -132,7 +132,7 @@ python -B package_release.py --native
 - 最新Quest入力契約: 同一非ゼロSkill禁止、DAMAGE_X2の攻撃限定・重複禁止、非負有限f32、報酬の安全整数境界と静的上界、必須clear_rewardsと明細の完全性・ボスの正重み、Skill候補の実Master照合を既存テストで検証します。
 - JSON原文の安全整数検証: JavaScript Numberへ変換前にDrop countの原文を検証します。不正な数値は読込時に編集用文字列として保持し、修正前の保存を拒否します。原本は読込時に変更しません。
 
-- 最新版の公開境界（`specifications (1)(1).zip` OF-AUDIT-23/26）のツール側を `test_data_integrity_contracts.py` と `test_quest_status.py` で検証します。全敵定義の正規文字列変換、未使用定義の不正値・未知ID・予約値・変換後重複の拒否、0/0・UF単独、原本保持、初回報酬の重複明細・順序・欠落・型・合算上界・旧独立報酬JSONの除外、変換後の目録サイズ・SHA-256、10辞書のRaw SHA-256、収録辞書のkind・サイズ・Raw SHA-256の目録照合、公開画面の入力切替、敵ステータス編集時の未変更文字列保持を対象にします。
+- 最新版の公開境界（`specifications (1)(1).zip` OF-AUDIT-23/26）のツール側を `test_data_integrity_contracts.py` と `test_quest_status.py` で検証します。全敵定義の正規文字列変換、未使用定義の不正値・未知ID・予約値・変換後重複の拒否、0/0・UF単独、原本保持、初回報酬の重複明細・順序・欠落・型・合算上界・旧独立報酬JSONの除外、変換後の目録サイズ・SHA-256、13辞書のRaw SHA-256、収録辞書のkind・サイズ・Raw SHA-256の目録照合、公開画面の入力切替、敵ステータス編集時の未変更文字列保持を対象にします。
 
 ### 現行の出力整合性
 
@@ -154,10 +154,10 @@ Skill計算用補助JSONの有無に依存せず、旧ファイルは公開収�
 
 `test_quest_status.py` と `test_data_integrity_contracts.py` で、必須10項目、固定4項目・auto候補3項目、整数型・nullの拒否・未解決値0、i32境界、同一EnemyIDの候補別bosstype、宝箱制約、公開目録を確認する。ランダム生成とプリセットは明示分類を保持し、既存乱数呼出順を変更しない。元ゲームデータの実値・uniqueid対応は提供された原本に基づく別工程。
 
-- 利用者の最新指示に基づき復元した速度の33段階（SS9=0〜F-=32）、CharacterとQuestの選択表示、BP別統計、ランダム生成・数値の無変換往復、全10種辞書の元名・大小文字衝突・半角ピリオド保持を既存テストで検証する。
+- 利用者の最新指示に基づき復元した速度の33段階（SS9=0〜F-=32）、CharacterとQuestの選択表示、BP別統計、ランダム生成・数値の無変換往復、全13種辞書の元名・大小文字衝突・半角ピリオド保持を既存テストで検証する。
 
 - 9スライス再構成（`test_scene_studio.py`、`test_scene_uv_contract.py`）：基本サイズと倍率の変更後も四隅のRGBA・枠の厚さ・repeatの原寸パターンを保持する。非対称な枠、stretch、倍率適用後の中央領域の検証、Canvasの実画素、分割線ドラッグと寸法入力、保存往復を確認する。 通常画像からの変換（`test_legacy_interaction_parity.py`）では右クリック・詳細設定、UV切り出し後の初期寸法、分割幅の検証、取消・Undo/Redo、参照更新、等角設定解除、同名衝突・plist・小さすぎるUVの拒否、保存と元画像の保持を確認する。
 
 ### Quest遷移辞書
 
-`test_quest_routes.py` では採番範囲・欠番・0話候補・6桁sid、JSONの重複/型/値域、CSV/TSV、Sceneの同名・ネストボタン、完全一致参照、Quest構造、確認必須、原本競合・バックアップ、一括再採番禁止、10,001件のScene候補・Questファイル・辞書対応、Chromiumでの編集・一括取込・50件ページ・保存・ID指定新規を検証します。`test_data_integrity_contracts.py` は公開ZIPの辞書kind・パス・Raw Hash・既存10辞書の独立性・未解決参照の拒否を検証します。合成Fixtureであり、実SceneのRuntimeキー、実在話、同一Active Buildでの到達性、Windows WebView2は別途検証が必要です。
+`test_quest_routes.py` では採番範囲・欠番・0話候補・6桁sid、JSONの重複/型/値域、CSV/TSV、Sceneの同名・ネストボタン、完全一致参照、Quest構造、確認必須、原本競合・バックアップ、一括再採番禁止、10,001件のScene候補・Questファイル・辞書対応、Chromiumでの編集・一括取込・50件ページ・保存・ID指定新規を検証します。`test_data_integrity_contracts.py` は公開ZIPの辞書kind・パス・Raw Hash・既存13辞書の独立性・未解決参照の拒否を検証します。合成Fixtureであり、実SceneのRuntimeキー、実在話、同一Active Buildでの到達性、Windows WebView2は別途検証が必要です。

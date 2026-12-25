@@ -17,7 +17,7 @@
 | シーン編集 | `./out/scene/<ファイル名>.json` | JSON | Scene v2のUI・背景・イベント・素材 |
 | モーション調整（編集用） | `./out/battle_motion_project.bmtproj.json`（既定） | JSON | 共通Preset、個別差分、編集・プレビュー情報 |
 | モーション調整（Client向け） | `./out/battle_motion_timing.json`（既定） | JSON | 採用済みの共通Preset・個別Override |
-| アセット辞書 | `./out/dict/<extension>/assets_dict.json` | JSON ×10種類 | 同名素材のパス・SHA-256分類 |
+| アセット辞書 | `./out/dict/<extension>/assets_dict.json` | JSON ×13種類 | 同名素材のパス・SHA-256分類 |
 | plist / ExportJson素材ビューアー | `./out/viewer/<名前>.png`（明示的な書き出し） | PNG | Sprite・モーション静止画。ゲームデータの正式成果物ではない |
 | Characterマスター編集 | `out/assets/data/character/character_master.csv`（既定） | 14列CSV | キャラクターステータス |
 | Skillマスター編集 | `out/assets/data/skill/skill_master.csv`（既定） | 8列CSV | スキル編集用マスター |
@@ -27,7 +27,7 @@
 | ガチャ排出編集 | `assets/gacha/gacha_rare_0.json` / `assets/gacha/gacha_normal_0.json` | JSON | レアリティ別候補ID |
 | 効果コード辞書 | `out/config/master_effect_dictionary.json` | JSON | 説明文と編集用コードの対応 |
 
-**固定パスと可変パス：** マスターCSVは種類別ディレクトリ内の既定名を表示しますが、同フォルダーの別CSVも選択できます（Offline Itemはファイル名まで固定）。編成CSVは名前まで固定されています。Questの新規IDは自動採番または明示指定で、辞書未登録時の並べ替えでは数値ファイル名も更新されます。非空辞書の保存後は再採番不可です。Sceneは専用フォルダー内でファイル名を選択します。モーションの2ファイルは上記が既定名で、`out/`内の許可された名前へ保存できます。辞書は生成時に10種類すべてのファイルを用意します（対象素材が0件でも空オブジェクトを生成）。
+**固定パスと可変パス：** マスターCSVは種類別ディレクトリ内の既定名を表示しますが、同フォルダーの別CSVも選択できます（Offline Itemはファイル名まで固定）。編成CSVは名前まで固定されています。Questの新規IDは自動採番または明示指定で、辞書未登録時の並べ替えでは数値ファイル名も更新されます。非空辞書の保存後は再採番不可です。Sceneは専用フォルダー内でファイル名を選択します。モーションの2ファイルは上記が既定名で、`out/`内の許可された名前へ保存できます。辞書は生成時に13種類すべてのファイルを用意します（対象素材が0件でも空オブジェクトを生成）。
 
 ### JSON共通の物理出力形式
 
@@ -678,13 +678,13 @@ Scene編集で画像／ボタン／トグルを相互変換できる。変換は
 
 `./out/dict/<extension>/assets_dict.json`
 
-対象の`<extension>`は次の10種類（ディレクトリ名は小文字）です。
+対象の`<extension>`は次の13種類（ディレクトリ名は小文字）です。
 
-`css`、`exportjson`、`hca`、`html`、`jpg`、`js`、`json`、`plist`、`png`、`usm`
+`css`、`exportjson`、`hca`、`html`、`jpg`、`js`、`json`、`otf`、`plist`、`png`、`ttc`、`ttf`、`usm`
 
 `.ExportJson`などのファイル拡張子は大文字・小文字を区別せず集計します。各辞書は**その拡張子だけ**を含み、キーは**ファイル名（ディレクトリなし）**です。参照パスは`./assets/`からの相対パスで、`assets/`自体は含みません。
 
-全10種類の配布辞書では、拡張子を除く元名をASCII英数字・`_().-`・半角空白に限定し、ASCII大小文字を無視したキーの表記衝突を拒否します。原表記が完全一致する同名ファイルのHash別グループ化は維持します。正規相対Pathのみを許容し、`.versions/` 等の予約領域を拒否します。
+全13種類の配布辞書では、拡張子を除く元名をASCII英数字・`_().-`・半角空白に限定し、ASCII大小文字を無視したキーの表記衝突を拒否します。原表記が完全一致する同名ファイルのHash別グループ化は維持します。正規相対Pathのみを許容し、`.versions/` 等の予約領域を拒否します。
 
 ### 7.2 同名ファイルが1つの場合
 
@@ -792,9 +792,9 @@ Quest公開時は各Questの `clear_rewards` の型・Item参照・安全整数�
 
 公開用Questの全enemy_status（未使用を含む）のskill1/skill2はJSON整数です。編集用の正規ASCII十進文字列のみ0または1～4294967294へ変換し、非ゼロIDの正式Skill Master参照・変換後重複を検証します。原本の文字列や枠順を変更しません。未解決文字列は公開不可です。
 
-公開ZIPの `game_assets_manifest.json` は `{"schema_version":1,"files":[{"path":"./assets/...","kind":"...","size_bytes":...,"sha256":"..."}]}`。収録した管理対象データの変換後Raw Bytesから算出し、pathのUnicodeコードポイント昇順で列挙します。目録自身と辞書Hash一覧は含めません。ZIPへ収録した10種辞書はkind `asset_dictionary` で列挙します。Questは `quest_json`、Offline Itemは `offline_item_csv` です。
+公開ZIPの `game_assets_manifest.json` は `{"schema_version":1,"files":[{"path":"./assets/...","kind":"...","size_bytes":...,"sha256":"..."}]}`。収録した管理対象データの変換後Raw Bytesから算出し、pathのUnicodeコードポイント昇順で列挙します。目録自身と辞書Hash一覧は含めません。ZIPへ収録した13種辞書はkind `asset_dictionary` で列挙します。Questは `quest_json`、Offline Itemは `offline_item_csv` です。
 
-選択時に同梱する `asset_dictionary_sha256.json` はルートfiles配列に `{"path":"png/assets_dict.json","sha256":"..."}` 等10件を持ちます。pathは辞書Root相対で、実際に同梱した辞書ファイルのRaw BytesをHashします。いずれもGameAssets Root相対のファイル名です。これは当該ZIPの範囲に限定された目録であり、最終Release・Scene・代替画像等を含む完全な配布集合の検証は別工程です。
+選択時に同梱する `asset_dictionary_sha256.json` はルートfiles配列に `{"path":"png/assets_dict.json","sha256":"..."}` 等13件を持ちます。pathは辞書Root相対で、実際に同梱した辞書ファイルのRaw BytesをHashします。いずれもGameAssets Root相対のファイル名です。これは当該ZIPの範囲に限定された目録であり、最終Release・Scene・代替画像等を含む完全な配布集合の検証は別工程です。
 
 根拠：`specifications (1)(1).zip` の `design/game/quest_json_ai_spec.md`「敵Skill参照の公開境界」、`design/programming/client/game_assets_loader.md`「固定Releaseの目録解決」「配布目録からのOfflineItem・Questの解決」、`design/programming/client/web_delivery.md`「辞書ファイルSHA-256一覧のJSON型」。
 
@@ -818,7 +818,7 @@ Sceneの素材参照に `scene_generated` / `.scene_generated` を含めない�
 
 ### 正式な出力契約
 
-添付アプリケーション仕様書 `design/game/quest_route_dictionary.md`、`specification/game/quest.md`（ストーリーQuestIDとsidの採番正本）、`design/game/development_tool_output_contract.md` に従います。従来の素材AssetDictionary10種とは別のClient Buildデータです。
+添付アプリケーション仕様書 `design/game/quest_route_dictionary.md`、`specification/game/quest.md`（ストーリーQuestIDとsidの採番正本）、`design/game/development_tool_output_contract.md` に従います。従来の素材AssetDictionary13種とは別のClient Buildデータです。
 
 | 項目 | 値 |
 |---|---|

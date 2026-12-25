@@ -312,9 +312,9 @@ CSVのヘッダー違いは期待列順・実際の列順・異なる列番号�
 - Questとガチャの出力はチェックボックスで追加指定します。Questを含める場合は全Quest本体の統合フィールド、SkillとOffline Itemの参照を検証します。Questルートの必須 `clear_rewards` を検証し、旧独立報酬JSONは読み込み・収録しません。ガチャは従来の `assets/gacha/` 原本を検証してZIPの `gacha/` へ出力します。任意のCharacter/Skill表示補助JSONが正式パスにあれば検証して含めます。`animationeffect` はi32整数、`voice`・`skillcost` は0以上のi32整数とし、nullを拒否します。
 - Questの分類・表示は独立JSONではなくQuest本体 `out/quest/<QuestID>.json` に統合します。敵定義の `objecttype`（0/1/2）と `animationeffect`（i32整数）、固定配置・自動候補ごとの `bosstype`（0～3整数）は必須キーです。敵詳細または「分類・表示設定」から編集し、本体の保存で確定します。未分類を0で埋めず、明示選択を要求します。表示値の未解決・入力欄の空欄は整数0です。Quest JSONのnullは拒否します。宝箱は固定の主配置で1体以下、自動では候補に宝箱があればmax_count=1を要求します。元の独立JSONは読み書き・公開収録しません。旧ファイルの削除や自動移行は行いません。以前承認されたout直下の保存先を維持します。旧Tk版は廃止しています。
 - 公開用ZIP内はGameAssetsのルート相対 `data/`, `quest/`, `gacha/` および選択時の `dict/` です。Clientの配布・OPFS側 `./assets/` プレフィックスは別工程で付与します。公開対象は検証済みデータです。`out/` には編集用設定等も存在するため、公開用ZIPを利用して対象ファイルを区別してください。ZIPには利用者素材や編集用設定を含めません。
-- CLIでも同じ処理を実行できます。例：`python export_game_data.py --destination public_data.zip --include-quests --include-gacha`。初回報酬はQuest本体に統合されます。Client用10種辞書も同梱する場合は `--include-dictionaries` を追加します。出力ZIPは新規ファイルに限定します。
-- 本機能はマスター・Quest・ガチャの公開用データ加工と確定した入力検証です。収録データの目録 `game_assets_manifest.json` を実際のZIP内のRaw Bytesから生成します（schema_version=1、pathは `./assets/` 起点、kind、size_bytes、sha256、Path昇順）。Offline Itemの配布パスは `offline_item_csv` kind から解決できます。初回報酬を含むQuest全体のRaw SHA-256を記録します。目録自身および辞書Hash一覧は自己参照させません。収録した10種辞書はkind `asset_dictionary` で登録します。
-- 「入力素材からClient用10種辞書・SHA-256一覧を生成して同梱」を選ぶと、既存のアセット辞書生成と同じ方式で `dict/{css,exportjson,hca,html,jpg,js,json,plist,png,usm}/assets_dict.json` と `asset_dictionary_sha256.json`（辞書Root相対path・Raw SHA-256）をZIPに生成します。`out/dict/` や入力素材は変更しません。辞書生成では全10拡張子の元ファイル名（拡張子を除く）のASCII許容文字、大小文字非区別の表記衝突、予約Pathを検証します。元名・Pathを自動変更しません。
+- CLIでも同じ処理を実行できます。例：`python export_game_data.py --destination public_data.zip --include-quests --include-gacha`。初回報酬はQuest本体に統合されます。Client用13種辞書も同梱する場合は `--include-dictionaries` を追加します。出力ZIPは新規ファイルに限定します。
+- 本機能はマスター・Quest・ガチャの公開用データ加工と確定した入力検証です。収録データの目録 `game_assets_manifest.json` を実際のZIP内のRaw Bytesから生成します（schema_version=1、pathは `./assets/` 起点、kind、size_bytes、sha256、Path昇順）。Offline Itemの配布パスは `offline_item_csv` kind から解決できます。初回報酬を含むQuest全体のRaw SHA-256を記録します。目録自身および辞書Hash一覧は自己参照させません。収録した13種辞書はkind `asset_dictionary` で登録します。
+- 「入力素材からClient用13種辞書・SHA-256一覧を生成して同梱」を選ぶと、既存のアセット辞書生成と同じ方式で `dict/{css,exportjson,hca,html,jpg,js,json,otf,plist,png,ttc,ttf,usm}/assets_dict.json` と `asset_dictionary_sha256.json`（辞書Root相対path・Raw SHA-256）をZIPに生成します。`out/dict/` や入力素材は変更しません。辞書生成では全13拡張子の元ファイル名（拡張子を除く）のASCII許容文字、大小文字非区別の表記衝突、予約Pathを検証します。元名・Pathを自動変更しません。
 - この目録は当該ZIPの収録範囲に限ります。Scene・代替画像・表示辞書等を含む最終Client配布集合全体の目録生成、固定Releaseの実ID/tag・Git公開・CORS・Runtime検証は別工程です。収録範囲の目録を完全なReleaseの目録として扱わないでください。
 
 根拠: `design/project_policy.md`、`design/game/{character_master_csv,skill_master_csv,ability_master_csv,tactics_editor_csv_codes,offline_item_master_csv,formation_master_csv,quest_json_ai_spec,master_data_pipeline}.md`、`design/programming/client/game_assets_loader.md`。
@@ -348,7 +348,7 @@ Scene v2の現行形式を保存・読込対象とします。旧Scene形式や�
 
 ### 速度仕様・配布境界（現行）
 
-利用者の最新指示に従い、SpeedRankはSS9=0〜F-=32です。値は小さいほど高速で、取込・保存・公開時に自動反転しません。PartyRankの計算はゲーム側の責務です。公開ZIPの辞書10種とHash一覧、収録範囲目録は制作工程の成果物であり、Client Buildの `static_manifest.json` Schema 4・独立辞書の `asset_dictionary_manifest.json` Schema 2・分割配布ZIPは配布ビルド側で生成します。Quest遷移辞書は実Sceneのボタンキーと正式な生成元が確定してから接続し、未確認の対応を推測生成しません。
+利用者の最新指示に従い、SpeedRankはSS9=0〜F-=32です。値は小さいほど高速で、取込・保存・公開時に自動反転しません。PartyRankの計算はゲーム側の責務です。公開ZIPの辞書13種とHash一覧、収録範囲目録は制作工程の成果物であり、Client Buildの `static_manifest.json` Schema 4・独立辞書の `asset_dictionary_manifest.json` Schema 2・分割配布ZIPは配布ビルド側で生成します。Quest遷移辞書は実Sceneのボタンキーと正式な生成元が確定してから接続し、未確認の対応を推測生成しません。
 
 シーンの9スライスは「分割線・完成プレビュー」から元画像上の左右上下の分割線をドラッグして設定できます。基本幅・高さと倍率から実際の描画寸法を計算し、四隅と枠の厚さは原寸のまま再構成します。辺・中央の繰り返し（新規配置の初期値）と伸長を選択できます。既存JSONの描画方式は保持し、保存形式は変更しません。
 
