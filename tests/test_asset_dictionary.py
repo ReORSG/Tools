@@ -50,9 +50,8 @@ def test_collect_grouping_and_hashes(workspace):
     assert records['.png']['files']['Hero..v2.PNG']==[0]
     assert records['.json']['files']['name.v2.json']==[0]
     (assets/'b/NAME.v2.JSON').write_bytes(b'{}')
-    records,_ = collect(root)
-    assert records['.json']['files'] == {'name.v2.json':[0], 'NAME.v2.JSON':[1]}
-    assert set(records['.json']['hash_groups']) == {'name.v2.json', 'NAME.v2.JSON'}
+    with pytest.raises(ValueError, match='NAME.v2.JSON'):
+        collect(root)
 
 
 @pytest.mark.unit

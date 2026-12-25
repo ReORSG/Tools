@@ -232,7 +232,7 @@ fn dictionary_grouping() {
             sha256: hash.clone(),
         },
         resource::AssetMetadata {
-            path: "c/X.PNG".into(),
+            path: "c/x.png".into(),
             sha256: other.clone(),
         },
         resource::AssetMetadata {
@@ -246,13 +246,10 @@ fn dictionary_grouping() {
         png["directories"],
         json!(["./assets", "./assets/a", "./assets/b", "./assets/c"])
     );
-    assert_eq!(
-        png["files"],
-        json!({"root.png":[0], "x.png":[1,2], "X.PNG":[3]})
-    );
+    assert_eq!(png["files"], json!({"root.png":[0], "x.png":[1,2,3]}));
     assert_eq!(
         png["hash_groups"],
-        json!({"x.png":{(hash):[1,2]}, "X.PNG":{(other.clone()):[3]}})
+        json!({"x.png":{(hash):[1,2],(other.clone()):[3]}})
     );
     assert_eq!(
         d["outputs"]["out/dict/jpg/assets_dict.json"],
@@ -262,7 +259,7 @@ fn dictionary_grouping() {
     reversed.reverse();
     assert_eq!(d, resource::compile_dictionary(&reversed).unwrap());
     reversed.push(resource::AssetMetadata {
-        path: "a/X.PNG".into(),
+        path: "d/X.PNG".into(),
         sha256: other,
     });
     assert!(resource::compile_dictionary(&reversed).is_err());

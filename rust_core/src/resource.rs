@@ -67,7 +67,7 @@ pub fn compile_dictionary(files: &[AssetMetadata]) -> Result<Value> {
         .into_iter()
         .map(|e| (e, BTreeMap::new()))
         .collect();
-    let mut counts = BTreeMap::<String, usize>::new();
+    let mut spellings = BTreeMap::new();
     for entry in files {
         let lower_path = entry.path.to_ascii_lowercase();
         if !valid_digest(&entry.sha256)
@@ -104,7 +104,12 @@ pub fn compile_dictionary(files: &[AssetMetadata]) -> Result<Value> {
         {
             return Err(format!("素材名不正: {name}"));
         }
-        *counts.entry(key).or_default() += 1;
+        let spelling = spellings.entry(key).or_insert(name);
+        if *spelling != name {
+            return Err(format!(
+                "素材辞書の元ファイル名が衝突しています: {spelling}, {name}"
+            ));
+        }
         group.entry(name.to_owned()).or_default().push(entry);
     }
     let mut outputs = serde_json::Map::new();
@@ -113,7 +118,7 @@ pub fn compile_dictionary(files: &[AssetMetadata]) -> Result<Value> {
     for (ext, group) in groups {
         let n = group.values().map(Vec::len).sum::<usize>();
         let names = group.len();
-        let (output, duplicates) = indexed_dictionary(group, &counts);
+        let (output, duplicates) = indexed_dictionary(group);
         let relative = format!("out/dict/{ext}/assets_dict.json");
         total += n;
         stats.push(json!({"extension":format!(".{ext}"),"files":n,"names":names,"duplicates":duplicates,"relative_path":relative}));
@@ -122,10 +127,7 @@ pub fn compile_dictionary(files: &[AssetMetadata]) -> Result<Value> {
     Ok(json!({"outputs":outputs,"summary":{"files":total,"extensions":stats}}))
 }
 
-fn indexed_dictionary(
-    group: BTreeMap<String, Vec<&AssetMetadata>>,
-    counts: &BTreeMap<String, usize>,
-) -> (Value, usize) {
+fn indexed_dictionary(group: BTreeMap<String, Vec<&AssetMetadata>>) -> (Value, usize) {
     let parents = group
         .values()
         .flatten()
@@ -148,21 +150,19 @@ fn indexed_dictionary(
         .collect::<Vec<String>>();
     let mut records = BTreeMap::new();
     let mut hash_groups = BTreeMap::new();
-    let mut duplicates = BTreeSet::new();
     for (name, entries) in group {
-        let key = name.to_ascii_lowercase();
+        let duplicate = entries.len() > 1;
         let mut paths = Vec::with_capacity(entries.len());
         let mut hashes = BTreeMap::<String, Vec<usize>>::new();
         for entry in entries {
             let index = indices[parent(&entry.path)];
             paths.push(index);
-            if counts[&key] > 1 {
+            if duplicate {
                 hashes.entry(entry.sha256.clone()).or_default().push(index);
             }
         }
         paths.sort_unstable();
         if !hashes.is_empty() {
-            duplicates.insert(key);
             for group in hashes.values_mut() {
                 group.sort_unstable();
             }
@@ -172,7 +172,7 @@ fn indexed_dictionary(
     }
     (
         json!({"directories":directories,"files":records,"hash_groups":hash_groups}),
-        duplicates.len(),
+        hash_groups.len(),
     )
 }
 

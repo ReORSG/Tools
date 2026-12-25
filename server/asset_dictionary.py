@@ -49,6 +49,7 @@ def collect(root: Path) -> tuple[dict[str, dict[str, dict[str, Any]]], dict[str,
     scanned = 0
     path_keys = set()
     name_counts = defaultdict(int)
+    spellings: dict[str, str] = {}
 
     def walk_error(error: OSError) -> None:
         raise StorageError(f'アセットを読み取れません: {error}')
@@ -76,6 +77,9 @@ def collect(root: Path) -> tuple[dict[str, dict[str, dict[str, Any]]], dict[str,
             path_key = (relative.rpartition('/')[0], key)
             if path_key in path_keys:
                 raise ValueError(f'辞書の保存先パスが衝突しています: {relative}')
+            spelling = spellings.setdefault(key, name)
+            if spelling != name:
+                raise ValueError(f'素材辞書の元ファイル名が衝突しています: {spelling}, {name}')
             path_keys.add(path_key)
             name_counts[key] += 1
             scanned += 1

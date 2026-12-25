@@ -212,7 +212,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn generate_preserves_spelling_and_hashes_case_insensitive_candidates() {
+    fn generate_preserves_spelling_and_hashes_duplicate_candidates() {
         let root =
             std::env::temp_dir().join(format!("tools-dictionary-index-{}", std::process::id()));
         fs::create_dir(&root).unwrap();
@@ -220,6 +220,9 @@ mod tests {
         fs::create_dir_all(root.join("assets/b")).unwrap();
         fs::write(root.join("assets/a/same.png"), b"first").unwrap();
         fs::write(root.join("assets/b/SAME.PNG"), b"second").unwrap();
+        assert!(preview(&root).is_err());
+        fs::remove_file(root.join("assets/b/SAME.PNG")).unwrap();
+        fs::write(root.join("assets/b/same.png"), b"second").unwrap();
         fs::write(root.join("assets/a/Example.TTF"), b"synthetic font").unwrap();
         fs::write(root.join("assets/b/Example.otf"), b"synthetic font").unwrap();
         let before = preview(&root).unwrap();
@@ -235,16 +238,13 @@ mod tests {
             png["directories"],
             serde_json::json!(["./assets/a", "./assets/b"])
         );
-        assert_eq!(
-            png["files"],
-            serde_json::json!({"same.png":[0],"SAME.PNG":[1]})
-        );
+        assert_eq!(png["files"], serde_json::json!({"same.png":[0,1]}));
         assert_eq!(
             png["hash_groups"]["same.png"][resource::sha256(b"first")],
             serde_json::json!([0])
         );
         assert_eq!(
-            png["hash_groups"]["SAME.PNG"][resource::sha256(b"second")],
+            png["hash_groups"]["same.png"][resource::sha256(b"second")],
             serde_json::json!([1])
         );
         assert_eq!(preview(&root).unwrap().outputs, before.outputs);
