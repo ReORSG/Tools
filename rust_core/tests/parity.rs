@@ -254,7 +254,10 @@ fn dictionary_grouping() {
         png["hash_groups"],
         json!({"x.png":{(hash):[1,2]}, "X.PNG":{(other.clone()):[3]}})
     );
-    assert_eq!(d["outputs"]["out/dict/jpg/assets_dict.json"], json!({}));
+    assert_eq!(
+        d["outputs"]["out/dict/jpg/assets_dict.json"],
+        json!({"directories":[],"files":{},"hash_groups":{}})
+    );
     let mut reversed = files.clone();
     reversed.reverse();
     assert_eq!(d, resource::compile_dictionary(&reversed).unwrap());

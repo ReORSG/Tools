@@ -241,7 +241,7 @@ mod tests {
         assert_eq!(otf["files"], serde_json::json!({"Example.otf":[0]}));
         assert_eq!(
             fs::read(root.join("out/dict/ttc/assets_dict.json")).unwrap(),
-            b"{}"
+            br#"{"directories":[],"files":{},"hash_groups":{}}"#
         );
         fs::remove_dir_all(root).unwrap();
     }

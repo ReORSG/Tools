@@ -126,9 +126,6 @@ fn indexed_dictionary(
     group: BTreeMap<String, Vec<&AssetMetadata>>,
     counts: &BTreeMap<String, usize>,
 ) -> (Value, usize) {
-    if group.is_empty() {
-        return (json!({}), 0);
-    }
     let parents = group
         .values()
         .flatten()
