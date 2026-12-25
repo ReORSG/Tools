@@ -6,12 +6,10 @@ if errorlevel 1 exit /b 1
 set "BUNDLED=%~dp0native\win32-%PROCESSOR_ARCHITECTURE%\tools-desktop.exe"
 if exist "%BUNDLED%" goto :bundled
 
-cargo run --release --offline --locked --manifest-path desktop/Cargo.toml -- %*
-if errorlevel 1 (
-    echo Native Tools could not start. Verify the Rust toolchain and cached dependencies.
-    exit /b 1
-)
-exit /b 0
+set "BUNDLED=%~dp0target\native-tools\bin\tools-desktop.exe"
+if exist "%BUNDLED%" goto :bundled
+echo Native Tools is not installed. Run setup-native.bat first.
+exit /b 1
 
 :bundled
 "%BUNDLED%" %*

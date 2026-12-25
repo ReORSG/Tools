@@ -55,7 +55,8 @@ def test_windows_script_starts_native_version_and_preserves_legacy_setup():
     launcher = (ROOT / 'launch.bat').read_text(encoding='utf-8')
     setup = (ROOT / 'setup.bat').read_text(encoding='utf-8')
     assert 'tools-desktop.exe' in launcher
-    assert 'cargo run --release --offline --locked --manifest-path desktop/Cargo.toml' in launcher
+    assert 'target\\native-tools\\bin\\tools-desktop.exe' in launcher
+    assert 'cargo run' not in launcher
     assert 'python.exe' not in launcher
     assert 'sys.version_info >= (3, 11)' in setup
     assert 'choice /C YN' in setup

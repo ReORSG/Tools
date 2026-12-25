@@ -6,4 +6,9 @@ bundled="native/$platform-$architecture/tools-desktop"
 if [ -x "$bundled" ]; then
     exec "$bundled" "$@"
 fi
-exec cargo run --release --offline --locked --manifest-path desktop/Cargo.toml -- "$@"
+installed="target/native-tools/bin/tools-desktop"
+if [ -x "$installed" ]; then
+    exec "$installed" "$@"
+fi
+printf '%s\n' 'Native Tools is not installed. Run sh setup.sh first.' >&2
+exit 1

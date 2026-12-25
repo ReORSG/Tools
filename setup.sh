@@ -10,5 +10,12 @@ for tool in git cargo; do
 done
 
 git submodule update --init -- SceneLogic GameLogic
-cargo build --release --locked --manifest-path desktop/Cargo.toml
+mkdir -p target
+build_dir=$(mktemp -d "$PWD/target/tools-build-XXXXXXXX")
+trap 'cargo clean --manifest-path desktop/Cargo.toml --target-dir "$build_dir"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+cargo install --path desktop --locked --force --root target/native-tools --target-dir "$build_dir"
+cargo clean --manifest-path desktop/Cargo.toml --target-dir "$build_dir"
+trap - EXIT INT TERM
 printf 'Setup complete. Run sh launch.sh to start Tools.\n'
