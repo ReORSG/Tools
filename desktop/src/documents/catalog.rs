@@ -6,7 +6,7 @@ impl Editor {
     pub fn files(self, root: &Path) -> Result<Vec<String>, String> {
         match self {
             Self::Scene => scene_catalog::files(root),
-            Self::Dictionary => Ok(Vec::new()),
+            Self::Dictionary | Self::ForbiddenWords => Ok(Vec::new()),
             Self::Atlas => atlas_files(root),
             Self::Gacha => {
                 let mut files = Vec::new();

@@ -30,7 +30,9 @@ impl App {
     }
 
     pub(super) fn dirty(&self) -> bool {
-        self.document.as_ref().is_some_and(Document::dirty) || self.effects.dirty()
+        self.document.as_ref().is_some_and(Document::dirty)
+            || self.effects.dirty()
+            || self.forbidden_words.dirty()
     }
 
     pub(super) fn allow_leave(&mut self) -> bool {
@@ -71,6 +73,11 @@ impl App {
 
     fn save_before_leaving(&mut self) -> bool {
         let result = (|| -> Result<(), String> {
+            if self.editor == Editor::ForbiddenWords {
+                let root = self.root.as_deref().ok_or("作業フォルダーがありません。")?;
+                self.forbidden_words.save(root)?;
+                return Ok(());
+            }
             let document = self.document.as_mut().ok_or("保存対象の文書がありません")?;
             self.effects.save_pending(document)?;
             if document.dirty() {

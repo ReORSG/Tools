@@ -12,11 +12,12 @@ pub enum Editor {
     QuestRoutes,
     Motion,
     Dictionary,
+    ForbiddenWords,
     Atlas,
 }
 
 impl Editor {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::Scene,
         Self::Quest,
         Self::Formation,
@@ -29,6 +30,7 @@ impl Editor {
         Self::QuestRoutes,
         Self::Motion,
         Self::Dictionary,
+        Self::ForbiddenWords,
         Self::Atlas,
     ];
 
@@ -46,6 +48,7 @@ impl Editor {
             Self::QuestRoutes => "Quest Routes",
             Self::Motion => "Motion",
             Self::Dictionary => "Dictionary",
+            Self::ForbiddenWords => "Forbidden Words",
             Self::Atlas => "Atlas",
         }
     }

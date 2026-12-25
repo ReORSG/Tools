@@ -19,6 +19,7 @@ impl App {
         self.effects = Default::default();
         self.draft_due = None;
         self.document = None;
+        self.forbidden_words = Default::default();
         self.quest_story.reset();
         self.scene.stop_audio();
         self.file_search.clear();

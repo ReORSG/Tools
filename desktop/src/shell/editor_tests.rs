@@ -100,7 +100,7 @@ fn native_editor_panels_render_without_mutating_open_documents() {
                     .unwrap(),
                 )
             }
-            Editor::Atlas | Editor::Dictionary => None,
+            Editor::Atlas | Editor::Dictionary | Editor::ForbiddenWords => None,
             _ => {
                 let kind = tools_desktop::master::name(editor).unwrap();
                 let file = tools_core::tool_catalog::default_master_path(kind).unwrap();

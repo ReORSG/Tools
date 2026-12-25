@@ -13,6 +13,7 @@ pub(super) fn editor_title(editor: Editor) -> &'static str {
         Editor::QuestRoutes => "Quest遷移辞書",
         Editor::Motion => "モーション編集",
         Editor::Dictionary => "アセット辞書",
+        Editor::ForbiddenWords => "禁止語辞書",
         Editor::Atlas => "素材ビューアー",
     }
 }
@@ -31,6 +32,7 @@ pub(super) fn editor_description(editor: Editor) -> &'static str {
         Editor::QuestRoutes => "SceneボタンとQuestID・sidの対応を編集",
         Editor::Motion => "モーションの時間・イベント・移動を調整",
         Editor::Dictionary => "素材を走査しアセット辞書を生成",
+        Editor::ForbiddenWords => "禁止語ルールの編集と判定の確認",
         Editor::Atlas => "plist・ExportJson・スプライトを確認",
     }
 }

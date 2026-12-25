@@ -3,7 +3,7 @@ impl App {
     pub(super) fn files_panel(&mut self, ctx: &egui::Context) {
         if self.home
             || !self.files_visible
-            || self.editor == Editor::Dictionary
+            || matches!(self.editor, Editor::Dictionary | Editor::ForbiddenWords)
             || self.editor == Editor::Formation && self.document.is_some()
         {
             return;

@@ -33,7 +33,10 @@ impl App {
                         Editor::OfflineItem,
                     ][..],
                 ),
-                ("素材管理", &[Editor::Dictionary][..]),
+                (
+                    "素材管理",
+                    &[Editor::Dictionary, Editor::ForbiddenWords][..],
+                ),
             ] {
                 let visible = editors
                     .iter()

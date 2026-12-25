@@ -20,6 +20,16 @@ impl App {
             self.tool_query.clear();
             self.focus_tool_search = true;
         }
+        if !self.home
+            && !self.shortcut_help
+            && !self.tool_search
+            && self.editor == Editor::ForbiddenWords
+            && let Some(root) = &self.root
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::S))
+        {
+            self.status =
+                editors::forbidden_words_view::save_message(self.forbidden_words.save(root));
+        }
         if !self.shortcut_help
             && !self.tool_search
             && ctx.input_mut(|i| {
@@ -40,7 +50,10 @@ impl App {
             } else if self.editor == Editor::Atlas {
                 self.files_visible = true;
                 self.atlas.focus_browser_search();
-            } else if self.editor != Editor::Dictionary && self.editor != Editor::Formation {
+            } else if !matches!(
+                self.editor,
+                Editor::Dictionary | Editor::Formation | Editor::ForbiddenWords
+            ) {
                 self.files_visible = true;
                 self.focus_file_search = true;
             }
@@ -48,7 +61,10 @@ impl App {
         if !self.home
             && !self.shortcut_help
             && !self.tool_search
-            && !matches!(self.editor, Editor::Dictionary | Editor::Formation)
+            && !matches!(
+                self.editor,
+                Editor::Dictionary | Editor::Formation | Editor::ForbiddenWords
+            )
             && ctx.input_mut(|i| {
                 i.consume_key(
                     egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,

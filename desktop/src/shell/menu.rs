@@ -11,7 +11,9 @@ impl App {
                         self.go_home();
                     }
                     ui.toggle_value(&mut self.navigation_visible, "ツール");
-                    if !self.home && self.editor != Editor::Dictionary {
+                    if !self.home
+                        && !matches!(self.editor, Editor::Dictionary | Editor::ForbiddenWords)
+                    {
                         ui.add_enabled_ui(!self.generator_open && !self.quest_catalog_open, |ui| {
                             ui.toggle_value(&mut self.files_visible, "ファイル");
                         });
@@ -66,7 +68,10 @@ impl App {
                                     Editor::OfflineItem,
                                 ][..],
                             ),
-                            ("素材管理", &[Editor::Dictionary][..]),
+                            (
+                                "素材管理",
+                                &[Editor::Dictionary, Editor::ForbiddenWords][..],
+                            ),
                         ] {
                             ui.add_space(10.0);
                             ui.label(egui::RichText::new(label).weak().small());

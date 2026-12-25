@@ -21,6 +21,12 @@ impl App {
                 self.dictionary.show(ui, root, &mut self.status);
                 return;
             }
+            if self.editor == Editor::ForbiddenWords
+                && let Some(root) = &self.root
+            {
+                self.forbidden_words.show(ui, root, &mut self.status);
+                return;
+            }
             if let Some(document) = &mut self.document {
                 ui.horizontal(|ui| {
                     ui.heading(document.file.rsplit('/').next().unwrap_or(&document.file))
