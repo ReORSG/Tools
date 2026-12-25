@@ -197,6 +197,8 @@ mod tests {
         fs::create_dir_all(root.join("assets/b")).unwrap();
         fs::write(root.join("assets/a/same.png"), b"first").unwrap();
         fs::write(root.join("assets/b/SAME.PNG"), b"second").unwrap();
+        fs::write(root.join("assets/a/Example.TTF"), b"synthetic font").unwrap();
+        fs::write(root.join("assets/b/Example.otf"), b"synthetic font").unwrap();
         let before = preview(&root).unwrap();
         generate(&root, &before, "20261223_000000").unwrap();
         let png: serde_json::Value =
@@ -229,6 +231,18 @@ mod tests {
             before.outputs["out/dict/png/assets_dict.json"]
         );
         assert_eq!(fs::read(&json_path).unwrap(), b"{}\n");
+        let ttf: serde_json::Value =
+            serde_json::from_slice(&fs::read(root.join("out/dict/ttf/assets_dict.json")).unwrap())
+                .unwrap();
+        assert_eq!(ttf["files"], serde_json::json!({"Example.TTF":[0]}));
+        let otf: serde_json::Value =
+            serde_json::from_slice(&fs::read(root.join("out/dict/otf/assets_dict.json")).unwrap())
+                .unwrap();
+        assert_eq!(otf["files"], serde_json::json!({"Example.otf":[0]}));
+        assert_eq!(
+            fs::read(root.join("out/dict/ttc/assets_dict.json")).unwrap(),
+            b"{}"
+        );
         fs::remove_dir_all(root).unwrap();
     }
 }

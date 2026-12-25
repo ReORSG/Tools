@@ -62,7 +62,7 @@ def test_dictionary_generate_backup_and_unchanged(workspace):
     before = client.request('/api/dictionary/preview', {})
     assert before['ok'], before
     initial = before['data']
-    assert len(initial['extensions']) == 10 and initial['files'] == 4
+    assert len(initial['extensions']) == 13 and initial['files'] == 4
     assert not client.request('/api/dictionary/generate', {
         'expected_sha256': initial['expected_sha256'],
     })['ok']
@@ -70,7 +70,7 @@ def test_dictionary_generate_backup_and_unchanged(workspace):
         'confirmation': 'replace_generated_dictionaries',
         'expected_sha256': initial['expected_sha256'],
     })
-    assert generated['ok'] and len(generated['data']['written']) == 10
+    assert generated['ok'] and len(generated['data']['written']) == 13
     expected_paths = {f'{OUTPUT_ROOT}/{ext[1:]}/{OUTPUT_NAME}' for ext in EXTENSIONS}
     assert set(initial['expected_sha256']) == expected_paths
     assert {record['path'] for record in generated['data']['written']} == expected_paths

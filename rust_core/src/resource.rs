@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
-pub const EXTENSIONS: [&str; 10] = [
+pub const EXTENSIONS: [&str; 13] = [
     "css",
     "exportjson",
     "hca",
@@ -13,8 +13,11 @@ pub const EXTENSIONS: [&str; 10] = [
     "jpg",
     "js",
     "json",
+    "otf",
     "plist",
     "png",
+    "ttc",
+    "ttf",
     "usm",
 ];
 pub const MAX_FILES: usize = 250_000;

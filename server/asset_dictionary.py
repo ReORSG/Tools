@@ -18,7 +18,7 @@ from .storage import MAX_WRITE, StorageError, safe_relative, sha256, atomic_writ
 
 EXTENSIONS: tuple[str, ...] = (
     '.css', '.exportjson', '.hca', '.html', '.jpg', '.js', '.json',
-    '.plist', '.png', '.usm',
+    '.otf', '.plist', '.png', '.ttc', '.ttf', '.usm',
 )
 CLIENT_BASENAME = re.compile(r'[A-Za-z0-9_(). -]+\Z')
 

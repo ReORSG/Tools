@@ -300,7 +300,7 @@ def test_public_export_and_metadata_preserve_editing_sources(tmp_path):
         for name in ('quest/7.json','quest/8.json'):
             assert entries['./assets/'+name]['sha256'] == storage.sha256(bundle[name])
         assert entries['./assets/quest/7.json']['sha256'] != storage.sha256(editing_raw)
-        assert {path for path,e in entries.items() if e['kind']=='asset_dictionary'} == {'./assets/dict/'+f'{ext}/assets_dict.json' for ext in ('css','exportjson','hca','html','jpg','js','json','plist','png','usm')}
+        assert {path for path,e in entries.items() if e['kind']=='asset_dictionary'} == {'./assets/dict/'+f'{ext}/assets_dict.json' for ext in ('css','exportjson','hca','html','jpg','js','json','otf','plist','png','ttc','ttf','usm')}
         for path,e in entries.items():
             raw=bundle[path.removeprefix('./assets/')]
             assert e['size_bytes']==len(raw) and e['sha256']==storage.sha256(raw)
@@ -324,7 +324,7 @@ def test_public_export_and_metadata_preserve_editing_sources(tmp_path):
             public_data.collect(tmp_path, include_quests=True)
         route_file.unlink(); scene_file.unlink()
         hashes = json.loads(bundle['asset_dictionary_sha256.json'])['files']
-        assert {e['path'] for e in hashes} == {f'{ext}/assets_dict.json' for ext in ('css','exportjson','hca','html','jpg','js','json','plist','png','usm')}
+        assert {e['path'] for e in hashes} == {f'{ext}/assets_dict.json' for ext in ('css','exportjson','hca','html','jpg','js','json','otf','plist','png','ttc','ttf','usm')}
         for entry in hashes:
             assert entry['sha256'] == storage.sha256(bundle['dict/'+entry['path']])
         dictionary = json.loads(bundle['dict/png/assets_dict.json'])

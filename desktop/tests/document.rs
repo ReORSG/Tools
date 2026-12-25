@@ -427,7 +427,19 @@ fn native_publication_preserves_sources_and_verifies_zip() {
         .read_to_end(&mut manifest)
         .unwrap();
     let manifest: serde_json::Value = serde_json::from_slice(&manifest).unwrap();
-    for entry in manifest["files"].as_array().unwrap() {
+    let entries = manifest["files"].as_array().unwrap();
+    assert_eq!(
+        entries
+            .iter()
+            .filter(|entry| entry["kind"] == "asset_dictionary")
+            .count(),
+        13
+    );
+    for extension in ["otf", "ttc", "ttf"] {
+        let path = format!("./assets/dict/{extension}/assets_dict.json");
+        assert!(entries.iter().any(|entry| entry["path"] == path));
+    }
+    for entry in entries {
         let name = entry["path"]
             .as_str()
             .unwrap()

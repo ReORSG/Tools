@@ -10,7 +10,7 @@ def main():
     parser.add_argument('--destination', required=True, type=Path, help='新規ZIPの出力先')
     parser.add_argument('--include-quests', action='store_true', help='Quest・固定報酬・保存済みQuest遷移辞書を検証して含める')
     parser.add_argument('--include-gacha', action='store_true', help='常設ガチャ2種を検証して含める')
-    parser.add_argument('--include-dictionaries', action='store_true', help='入力素材からClient用10種辞書とRaw SHA-256一覧を生成して同梱')
+    parser.add_argument('--include-dictionaries', action='store_true', help='入力素材からClient用13種辞書とRaw SHA-256一覧を生成して同梱')
     args = parser.parse_args()
     try:
         count = export(Path(__file__).resolve().parent, args.destination, include_quests=args.include_quests,
