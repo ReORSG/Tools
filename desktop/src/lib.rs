@@ -2,7 +2,7 @@ mod distribution;
 mod documents;
 mod scenes;
 
-pub use distribution::{dictionary, publication};
+pub use distribution::{dictionary, forbidden_words, publication};
 pub use documents::{Document, Editor, backup_stamp, master, other_documents, quest_generation};
 pub use scenes::{
     clear_asset_reference_cache, encode_wire_scene, parse_export, parse_resolved_scene,

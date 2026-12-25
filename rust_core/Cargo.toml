@@ -7,7 +7,7 @@ description = "Offline authoring logic independent of SceneLogic"
 publish = false
 
 [dependencies]
-game_logic = { package = "GameLogic", path = "../GameLogic", features = ["master-source"] }
+game_logic = { package = "GameLogic", path = "../GameLogic", features = ["master-source", "forbidden-word-source"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order"] }
 encoding_rs = "0.8"

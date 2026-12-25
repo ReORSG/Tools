@@ -48,3 +48,4 @@ pub use animation::{motion, motion_edit};
 
 mod formats;
 pub use formats::{csv, decimal, json};
+pub use game_logic::forbidden_words;
