@@ -4,6 +4,7 @@ use tools_platform::{path, read, write};
 
 pub struct Preview {
     pub summary: serde_json::Value,
+    assets: Vec<resource::AssetMetadata>,
     outputs: BTreeMap<String, Vec<u8>>,
     expected: BTreeMap<String, Option<String>>,
 }
@@ -15,21 +16,30 @@ fn scan(root: &Path) -> Result<Vec<String>, String> {
     while let Some(folder) = folders.pop() {
         for entry in fs::read_dir(folder).map_err(|e| e.to_string())? {
             let entry = entry.map_err(|e| e.to_string())?;
-            let metadata = entry.metadata().map_err(|e| e.to_string())?;
-            if path::is_link(&metadata) {
+            #[cfg(windows)]
+            let (is_link, kind) = {
+                let metadata = entry.metadata().map_err(|e| e.to_string())?;
+                (path::is_link(&metadata), metadata.file_type())
+            };
+            #[cfg(not(windows))]
+            let (is_link, kind) = {
+                let kind = entry.file_type().map_err(|e| e.to_string())?;
+                (kind.is_symlink(), kind)
+            };
+            if is_link {
                 continue;
             }
             let name = entry.file_name();
             let name = name
                 .to_str()
                 .ok_or("UTF-8として扱えない素材ファイル名があります。")?;
-            if metadata.is_dir() {
+            if kind.is_dir() {
                 if !scene_logic::migration::generated_path(name) {
                     folders.push(entry.path());
                 }
                 continue;
             }
-            if !metadata.is_file() {
+            if !kind.is_file() {
                 continue;
             }
             let Some((_, extension)) = name.rsplit_once('.') else {
@@ -133,7 +143,8 @@ pub fn initialize(root: &Path) -> Result<(), String> {
 }
 
 pub fn preview(root: &Path) -> Result<Preview, String> {
-    let result = resource::compile_dictionary(&metadata(root)?)?;
+    let assets = metadata(root)?;
+    let result = resource::compile_dictionary(&assets)?;
     let mut outputs = BTreeMap::new();
     let mut expected = BTreeMap::new();
     for (file, value) in result["outputs"]
@@ -144,36 +155,48 @@ pub fn preview(root: &Path) -> Result<Preview, String> {
         if bytes.len() > write::MAX_WRITE {
             return Err(format!("{file}: 辞書の出力サイズが上限を超えています。"));
         }
-        let target = path::resolve(root, file, false).map_err(|e| e.to_string())?;
-        let hash = if target.exists() {
-            Some(read::hash_at(root, file).map_err(|e| e.to_string())?)
-        } else {
-            None
-        };
         outputs.insert(file.clone(), bytes);
-        expected.insert(file.clone(), hash);
+        expected.insert(file.clone(), dictionary_hash(root, file)?);
     }
     Ok(Preview {
         summary: result["summary"].clone(),
+        assets,
         outputs,
         expected,
     })
 }
 
-pub fn generate(root: &Path, previous: &Preview, _stamp: &str) -> Result<(), String> {
-    let current = preview(root)?;
-    if current.outputs != previous.outputs || current.expected != previous.expected {
-        return Err("素材または辞書が変更されています。もう一度走査してください。".into());
+fn dictionary_hash(root: &Path, file: &str) -> Result<Option<String>, String> {
+    let target = path::resolve(root, file, false).map_err(|e| e.to_string())?;
+    if target.exists() {
+        read::hash_at(root, file)
+            .map(Some)
+            .map_err(|error| format!("{file}: {error}"))
+    } else {
+        Ok(None)
     }
-    for (file, bytes) in current.outputs {
-        let expected = current.expected[&file].as_deref();
-        if expected == Some(read::digest(&bytes).as_str()) {
+}
+
+pub fn generate(root: &Path, previous: &Preview, _stamp: &str) -> Result<(), String> {
+    let changed = "素材または辞書が変更されています。もう一度走査してください。";
+    // The sorted paths and duplicate hashes fully determine the serialized dictionaries.
+    if metadata(root)? != previous.assets {
+        return Err(changed.into());
+    }
+    for (file, expected) in &previous.expected {
+        if dictionary_hash(root, file)? != *expected {
+            return Err(changed.into());
+        }
+    }
+    for (file, bytes) in &previous.outputs {
+        let expected = previous.expected[file].as_deref();
+        if expected.is_some_and(|hash| hash == read::digest(bytes)) {
             continue;
         }
         write::atomic_write(
             root,
-            &file,
-            &bytes,
+            file,
+            bytes,
             write::WritePolicy::Authored {
                 expected,
                 overwrite: expected.is_some(),
@@ -200,6 +223,10 @@ mod tests {
         fs::write(root.join("assets/a/Example.TTF"), b"synthetic font").unwrap();
         fs::write(root.join("assets/b/Example.otf"), b"synthetic font").unwrap();
         let before = preview(&root).unwrap();
+        fs::write(root.join("assets/a/same.png"), b"changed").unwrap();
+        assert!(generate(&root, &before, "20261223_000000").is_err());
+        assert!(!root.join("out").exists());
+        fs::write(root.join("assets/a/same.png"), b"first").unwrap();
         generate(&root, &before, "20261223_000000").unwrap();
         let png: serde_json::Value =
             serde_json::from_slice(&fs::read(root.join("out/dict/png/assets_dict.json")).unwrap())
@@ -223,7 +250,9 @@ mod tests {
         assert_eq!(preview(&root).unwrap().outputs, before.outputs);
         let png_path = root.join("out/dict/png/assets_dict.json");
         let json_path = root.join("out/dict/json/assets_dict.json");
+        let saved = preview(&root).unwrap();
         fs::write(&json_path, b"{}\n").unwrap();
+        assert!(generate(&root, &saved, "20261223_000000").is_err());
         fs::remove_file(&png_path).unwrap();
         initialize(&root).unwrap();
         assert_eq!(
