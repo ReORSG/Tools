@@ -6,4 +6,4 @@ bundled="native/$platform-$architecture/tools-desktop"
 if [ -x "$bundled" ]; then
     exec "$bundled" "$@"
 fi
-exec cargo run --offline --locked --manifest-path desktop/Cargo.toml -- "$@"
+exec cargo run --release --offline --locked --manifest-path desktop/Cargo.toml -- "$@"

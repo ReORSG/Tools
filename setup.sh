@@ -10,5 +10,5 @@ for tool in git cargo; do
 done
 
 git submodule update --init -- SceneLogic GameLogic
-cargo build --locked --manifest-path desktop/Cargo.toml
+cargo build --release --locked --manifest-path desktop/Cargo.toml
 printf 'Setup complete. Run sh launch.sh to start Tools.\n'

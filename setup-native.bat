@@ -12,5 +12,5 @@ where cargo >nul 2>&1 || (
 )
 
 git submodule update --init -- SceneLogic GameLogic || exit /b 1
-cargo build --locked --manifest-path desktop/Cargo.toml || exit /b 1
+cargo build --release --locked --manifest-path desktop/Cargo.toml || exit /b 1
 echo Setup complete. Run launch.bat to start Tools.
