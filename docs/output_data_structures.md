@@ -682,50 +682,31 @@ Scene編集で画像／ボタン／トグルを相互変換できる。変換は
 
 `css`、`exportjson`、`hca`、`html`、`jpg`、`js`、`json`、`otf`、`plist`、`png`、`ttc`、`ttf`、`usm`
 
-`.ExportJson`などのファイル拡張子は大文字・小文字を区別せず集計します。各辞書は**その拡張子だけ**を含み、キーは**ファイル名（ディレクトリなし）**です。参照パスは`./assets/`からの相対パスで、`assets/`自体は含みません。
+`.ExportJson`などのファイル拡張子は大文字・小文字を区別せず集計します。各辞書はその拡張子だけを含み、`files`のキーは元ファイル名です。`directories`の各項目は`./assets`を起点とします。
 
 全13種類の配布辞書では、拡張子を除く元名をASCII英数字・`_().-`・半角空白に限定し、ASCII大小文字を無視したキーの表記衝突を拒否します。原表記が完全一致する同名ファイルのHash別グループ化は維持します。正規相対Pathのみを許容し、`.versions/` 等の予約領域を拒否します。
 
 ### 7.2 同名ファイルが1つの場合
 
 ```json
-{
-  "hero.png": {
-    "path": "characters/hero.png",
-    "paths": {}
-  }
-}
+{"directories":["./assets/characters"],"files":{"hero.png":[0]},"hash_groups":{}}
 ```
 
-`path`は文字列、`paths`は空オブジェクトです。**単一ファイルの場合SHA-256は格納されません。**
+`files`のインデックスは`directories`の要素を指します。単一候補の内容ハッシュは記録しません。
 
 ### 7.3 同じファイル名が複数ある場合
 
 ```json
 {
-  "hero.png": {
-    "path": "",
-    "paths": {
-      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": [
-        "characters/left/hero.png"
-      ],
-      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": [
-        "characters/right/hero.png"
-      ]
-    }
+  "directories": ["./assets/characters/left", "./assets/characters/right"],
+  "files": {"hero.png": [0, 1]},
+  "hash_groups": {
+    "hero.png": {"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": [0, 1]}
   }
 }
 ```
 
-`aaaaaaaa…`や`bbbbbbbb…`は**形式説明用の仮ハッシュ**です。実際には各素材のSHA-256（64桁小文字16進数）を記録します。
-
-| キー | 型 | 内容 |
-|---|---|---|
-| `<ファイル名>` | 文字列キー | 例：`hero.png`。同じ拡張子・同じファイル名をまとめます |
-| `path` | 文字列 | ファイル名が一意なら相対パス。同名が複数なら空文字 |
-| `paths` | オブジェクト | SHA-256文字列→**相対パス配列**。同名ファイルが複数の場合に使用 |
-
-同名で**内容も同一**の場合は、同じハッシュキーの配列に複数パスが入ります。対象が0件なら`{}`です。
+実際の`hash_groups`には素材のSHA-256をキーとして記録します。同名で内容が同一のファイルは、そのハッシュに対応する配列に複数のインデックスを持ちます。対象が0件の辞書も `{"directories":[],"files":{},"hash_groups":{}}` を出力します。
 
 ソース内のシンボリックリンクは除外します。辞書生成前には変更予定を確認し、書き込み時は既存ファイルのハッシュを照合してから原子的に置き換えます。
 
