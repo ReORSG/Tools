@@ -9,7 +9,7 @@ use tools_desktop::dictionary::{self, Preview};
 pub struct DictionaryView {
     root: PathBuf,
     preview: Option<Preview>,
-    pending: Option<mpsc::Receiver<Result<Preview, String>>>,
+    pending: Option<mpsc::Receiver<Result<Option<Preview>, String>>>,
 }
 impl DictionaryView {
     pub fn show(&mut self, ui: &mut egui::Ui, root: &Path, status: &mut String) {
@@ -23,11 +23,12 @@ impl DictionaryView {
                 Ok(result) => {
                     self.pending = None;
                     match result {
-                        Ok(preview) => {
+                        Ok(Some(preview)) => {
                             self.preview = Some(preview);
                             status.clear();
                         }
-                        Err(error) => *status = format!("素材の走査に失敗しました。\n{error}"),
+                        Ok(None) => *status = "辞書を保存しました。".into(),
+                        Err(error) => *status = error,
                     }
                 }
                 Err(mpsc::TryRecvError::Empty) => {
@@ -36,7 +37,7 @@ impl DictionaryView {
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
                     self.pending = None;
-                    *status = "素材の走査が停止しました。".into();
+                    *status = "辞書の処理が停止しました。".into();
                 }
             }
         }
@@ -49,7 +50,11 @@ impl DictionaryView {
             self.preview = None;
             self.pending = Some(receive);
             std::thread::spawn(move || {
-                let _ = send.send(dictionary::preview(&root));
+                let _ = send.send(
+                    dictionary::preview(&root)
+                        .map(Some)
+                        .map_err(|error| format!("素材の走査に失敗しました。\n{error}")),
+                );
             });
         }
         if self.pending.is_some() {
@@ -74,12 +79,20 @@ impl DictionaryView {
                     .set_buttons(rfd::MessageButtons::YesNo)
                     .show()
                     == rfd::MessageDialogResult::Yes
+                && let Some(preview) = self.preview.take()
             {
-                *status = tools_desktop::backup_stamp()
-                    .and_then(|stamp| dictionary::generate(root, preview, &stamp))
-                    .map(|_| "辞書を保存しました。".into())
-                    .unwrap_or_else(|error| format!("辞書の保存に失敗しました。\n{error}"));
-                self.preview = None;
+                let (send, receive) = mpsc::channel();
+                let root = root.to_owned();
+                self.pending = Some(receive);
+                *status = "辞書を保存しています…".into();
+                ui.ctx().request_repaint();
+                std::thread::spawn(move || {
+                    let result = tools_desktop::backup_stamp()
+                        .and_then(|stamp| dictionary::generate(&root, &preview, &stamp))
+                        .map(|()| None)
+                        .map_err(|error| format!("辞書の保存に失敗しました。\n{error}"));
+                    let _ = send.send(result);
+                });
             }
         }
     }
