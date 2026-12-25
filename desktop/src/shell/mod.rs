@@ -29,6 +29,7 @@ use tools_desktop::{Document, Editor};
 
 struct App {
     root: Option<PathBuf>,
+    startup_dictionary: Option<std::sync::mpsc::Receiver<Result<(), String>>>,
     editor: Editor,
     files: Vec<String>,
     document: Option<Document>,
@@ -78,6 +79,7 @@ impl App {
     fn new() -> Self {
         Self {
             root: None,
+            startup_dictionary: None,
             editor: Editor::Quest,
             files: vec![],
             document: None,

@@ -3,6 +3,9 @@ use eframe::egui;
 
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        if self.wait_for_dictionary(ctx) {
+            return;
+        }
         self.shortcut_windows(ctx);
         if ctx.input(|i| i.viewport().close_requested()) && !self.allow_leave() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);

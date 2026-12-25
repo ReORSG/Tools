@@ -15,7 +15,7 @@ fn scan(root: &Path) -> Result<Vec<String>, String> {
     while let Some(folder) = folders.pop() {
         for entry in fs::read_dir(folder).map_err(|e| e.to_string())? {
             let entry = entry.map_err(|e| e.to_string())?;
-            let metadata = fs::symlink_metadata(entry.path()).map_err(|e| e.to_string())?;
+            let metadata = entry.metadata().map_err(|e| e.to_string())?;
             if path::is_link(&metadata) {
                 continue;
             }
@@ -90,6 +90,46 @@ pub(crate) fn metadata(root: &Path) -> Result<Vec<resource::AssetMetadata>, Stri
         });
     }
     Ok(records)
+}
+
+pub fn initialize(root: &Path) -> Result<(), String> {
+    let mut missing = Vec::new();
+    for extension in resource::EXTENSIONS {
+        let file = format!("out/dict/{extension}/assets_dict.json");
+        let target = path::resolve(root, &file, false).map_err(|e| e.to_string())?;
+        match fs::metadata(target) {
+            Ok(metadata) if metadata.is_file() => {}
+            Ok(_) => return Err(format!("{file}: ファイルではありません。")),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => missing.push(file),
+            Err(error) => return Err(format!("{file}: {error}")),
+        }
+    }
+    if missing.is_empty() {
+        return Ok(());
+    }
+    let assets = metadata(root)?;
+    // Leave an empty workspace eligible for initialization after assets are added.
+    if assets.is_empty() {
+        return Ok(());
+    }
+    let result = resource::compile_dictionary(&assets)?;
+    for file in missing {
+        let value = result["outputs"]
+            .get(&file)
+            .ok_or_else(|| format!("{file}: 辞書の出力データがありません。"))?;
+        let bytes = serde_json::to_vec(value).map_err(|e| e.to_string())?;
+        write::atomic_write(
+            root,
+            &file,
+            &bytes,
+            write::WritePolicy::Authored {
+                expected: None,
+                overwrite: false,
+            },
+        )
+        .map_err(|error| format!("{file}: {error}"))?;
+    }
+    Ok(())
 }
 
 pub fn preview(root: &Path) -> Result<Preview, String> {
@@ -179,6 +219,16 @@ mod tests {
             serde_json::json!([1])
         );
         assert_eq!(preview(&root).unwrap().outputs, before.outputs);
+        let png_path = root.join("out/dict/png/assets_dict.json");
+        let json_path = root.join("out/dict/json/assets_dict.json");
+        fs::write(&json_path, b"{}\n").unwrap();
+        fs::remove_file(&png_path).unwrap();
+        initialize(&root).unwrap();
+        assert_eq!(
+            fs::read(&png_path).unwrap(),
+            before.outputs["out/dict/png/assets_dict.json"]
+        );
+        assert_eq!(fs::read(&json_path).unwrap(), b"{}\n");
         fs::remove_dir_all(root).unwrap();
     }
 }

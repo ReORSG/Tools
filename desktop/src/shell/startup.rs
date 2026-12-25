@@ -31,12 +31,46 @@ pub(crate) fn run() -> eframe::Result<()> {
                         app.status = error;
                         app.notices.record(&app.status);
                     }
+                    let (send, receive) = std::sync::mpsc::channel();
+                    let dictionary_root = root.clone();
+                    std::thread::spawn(move || {
+                        let _ = send.send(tools_desktop::dictionary::initialize(&dictionary_root));
+                    });
                     app.root = Some(root);
-                    app.restore_workspace();
+                    app.startup_dictionary = Some(receive);
                 }
                 Err(error) => app.status = error,
             }
             Ok(Box::new(app))
         }),
     )
+}
+
+impl App {
+    pub(super) fn wait_for_dictionary(&mut self, ctx: &egui::Context) -> bool {
+        use std::sync::mpsc::TryRecvError;
+
+        let Some(pending) = &self.startup_dictionary else {
+            return false;
+        };
+        let result = match pending.try_recv() {
+            Ok(result) => result,
+            Err(TryRecvError::Empty) => {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label("素材辞書を準備しています…");
+                    });
+                });
+                return true;
+            }
+            Err(TryRecvError::Disconnected) => Err("辞書の生成処理が停止しました。".into()),
+        };
+        self.startup_dictionary = None;
+        self.restore_workspace();
+        if let Err(error) = result {
+            self.status = format!("素材辞書を準備できませんでした。\n{error}");
+        }
+        false
+    }
 }
