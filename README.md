@@ -2,8 +2,33 @@
 
 ## Rustネイティブ版
 
-- 起動 `launch.bat`（Windows）、`./launch.sh`（Linux/macOS）
-- 配布ZIP作成 `python -B package_release.py`
+シーン・クエスト・編成・マスターの編集や素材のプレビューに使うデスクトップツールです。
+
+### 配布ZIPから始める
+
+自分のOSとCPUに合うネイティブ版ZIPを展開し、展開先の `tools-desktop.exe`（Windows）または `tools-desktop`（Linux/macOS）を起動します。展開先には書き込み権限が必要です。ネイティブ版の実行にはRust、Python、WebView2は不要です。
+
+### ソースから始める
+
+GitとRust 1.89以上（Cargoを含む）が必要です。GitHubからサブモジュールをSSHで取得できるようにし、アクセス制限のあるリポジトリには閲覧権限を用意してください。最初にToolsを `git clone` し、Toolsのディレクトリで以下を実行します。
+
+| OS | 事前に用意するもの | セットアップ | 起動 |
+|---|---|---|---|
+| Windows | Visual Studio Build Toolsの「C++ によるデスクトップ開発」とWindows SDK、MSVC版Rust | `setup-native.bat` | `launch.bat` |
+| Linux | Cリンカー、pkg-config、ALSA開発ヘッダー、X11またはWaylandのデスクトップ環境。Debian/Ubuntu系ではビルド用に `build-essential pkg-config libasound2-dev` | `sh setup.sh` | `sh launch.sh` |
+| macOS | Xcode Command Line Tools（`xcode-select --install`） | `sh setup.sh` | `sh launch.sh` |
+
+実行にはwgpuが利用できるグラフィックスドライバーが必要です。セットアップはGitHubから固定コミットのサブモジュールを取得し、Cargoの依存を取得してビルドします。OSパッケージやRustは事前に用意してください。サブモジュール参照やCargo.lockが更新されたときはセットアップを再実行できます。
+
+### 素材と辞書
+
+手元の素材をリポジトリまたは配布版のルートにある `assets/` に置きます。素材のディレクトリ構造を保って配置してください。素材と編集済みデータは配布ZIPに同梱されません。編集結果は原則として `out/` に保存されます。
+
+起動時に `out/dict/<拡張子>/assets_dict.json` が不足していれば、ローカル素材から不足分を自動生成します。既存辞書は保持されます。素材がまだなければ、配置した後の起動時に生成します。素材を追加・更新したときは「アセット辞書作成」で再走査して保存してください。
+
+### 配布ZIPの作成と開発資料
+
+- 配布ZIPはPython 3.11以上で `python -B package_release.py` を実行すると、ビルドしたOS・CPU向けに作成できます。
 - [実装構成](docs/architecture.md)
 - [品質検証と未検証範囲](docs/quality_assurance.md)
 
