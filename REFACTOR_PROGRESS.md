@@ -1,6 +1,14 @@
 # リファクタリング作業記録
 
-- T42 IN_PROGRESS、優先度中、依存T41。web/scene/editor.js からプレビュー時計と配置別の再生管理を分離し、描画の要否を rust/preview/playback/clock.rs で判定。停止・再開、初回表示、非ループ最終フレーム、画面の離脱を実WASMとブラウザーで検証する。
+- T46 IN_PROGRESS、優先度中、依存T42。Scene編集の素材・UV編集ダイアログから描画とドラッグ入力を分離し、合成素材で確認する。矩形の投影と8つの操作点をまとめて受け取る。
+
+- T45 COMPLETED、優先度中、依存T44。25741cc で web/motion/stage.js の被弾モーション最終フレームをRustへ移し、描画時の区間一覧を再利用。Rust 33件、WebView 17件、両ターゲットのClippy、Release WASM、fmt成功。要求URLを照合。Edgeの試験用文字列評価がCSPで拒否されたため、ポリシーを維持してテストの待機を変更。合成素材2体の再生とシーク・停止・終端復帰に成功。
+
+- T44 COMPLETED、優先度高、依存T43。f859d4e で web/motion/editor.js の60fps積算、終端停止、シーク範囲、トラック座標の丸めを rust_core/src/animation/motion に移した。Rust 33件・WebView 16件で時刻の後退、端数、ゼロ幅、終端の旧式と照合。Release WASM、両ターゲットのClippy、fmt成功。Edgeで合成素材を選択しトラック移動・キー停止・終端復帰を確認。
+
+- T43 COMPLETED、優先度高、依存T42。全リポジトリの追跡ソース種別・変更状況と既存記録を照合。Tools 9e09677→59cb0c5 はweb JS 7,051→7,308行、Rust 53,239→54,044行。計算が残るモーション時計をT44へ追加。Clientの並行変更32件、サイトの未確定3文書、Toolsの既存2件は対象差分に含めない。サイトは配布APIと型変換、PublicAPIはCSP下の認証フォーム、SceneLogicは試験用JS、その他のサーバーとGameLogicにJS/TSなし。GameAssetsは追跡ファイル名の検査のみ。
+
+- T42 COMPLETED、優先度中、依存T41。59cb0c5 で web/scene/animation/playback.js に再生時計と配置別の再生管理を分離。rust/preview/playback/clock.rs の新旧APIで最終フレーム、同一フレームへの周回、低FPSを照合。時計を進める際の配置ごとのWASM比較は最大2回から1回、再描画決定後は0回。Node全4スイート（86件）で停止・再開、改名、画面離脱、Edgeで初回描画を確認。wasm32 Clippy、fmt成功。検証後にTools開発用819ファイルを整理し、Releaseを維持。
 
 - T41 COMPLETED、優先度高、依存T40。4e01d37 で rust/preview/playback/sheet.rs と web/scene/runtime/wasm.js の範囲・先読みとページ別の切り抜きを一括化。準備済み11フレームのシート処理は1ページで88→11回、11ページで143→11回。合成Node試験11,000フレーム7回の中央値は順に69.744→54.834 ms、58.250→46.003 ms。時計・DOM・GPUは計測外。Release WASMは1,028,135→1,028,866バイト。Node 86件、既存APIとの照合、メモリ拡張、Edge初回描画、wasm32 Clippy、fmt成功。
 
