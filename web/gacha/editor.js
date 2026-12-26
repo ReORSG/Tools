@@ -46,13 +46,17 @@ const GachaStudio = (() => {
    });
   }
  }
- function addCandidates(rarity,values){
+ function addCandidates(rarity,input){
   if(!master)throw Error('先にCharacter Master CSVを読み込んでください。');
-  table=toolsPreview('gacha.editor_add',{table,rarity,values,valid_ids:master.ids});
+  const before=table[rarity].length;
+  const fromText=typeof input==='string';
+  const candidates=fromText?{raw:input}:{values:input};
+  table=toolsPreview(fromText?'gacha.editor_add_text':'gacha.editor_add',
+   {table,rarity,...candidates,valid_ids:master.ids});
   filter='';$('#gacha-filter').value='';pages[rarity]=Math.floor((table[rarity].length-1)/VIEW_LIMIT);
   dirty();renderRows();
   const list=$(`#gacha-rows-${rarity}`).closest('.gacha-list');list.scrollTop=list.scrollHeight;
-  notice(`${rarity}に${values.length}件追加しました。`);
+  notice(`${rarity}に${table[rarity].length-before}件追加しました。`);
  }
  function openPicker(rarity){
   if(!master){notice('先にCharacter Master CSVを読み込んでください。',true);return;}
@@ -116,9 +120,8 @@ const GachaStudio = (() => {
   $$('[data-action=gacha-picker]').forEach(b=>b.onclick=()=>{if(!busy)openPicker(b.dataset.rarity);});
   $$('[data-action=gacha-add]').forEach(b=>b.onclick=()=>attempt(()=>{
    const rarity=b.dataset.rarity,area=$(`#gacha-add-${rarity}`);
-   const values=area.value.trim().split(/[\s,、，;]+/).filter(Boolean);
    if(busy)return;
-   addCandidates(rarity,values);area.value='';
+   addCandidates(rarity,area.value);area.value='';
   }));
   $('[data-action=gacha-validate]').onclick=()=>guarded(async epoch=>{
    const result=await validate();if(!currentRoute(epoch,'gacha'))return;$('#gacha-save-message').textContent=`検証成功: 合計${result.total}件`;

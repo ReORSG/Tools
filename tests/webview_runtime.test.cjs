@@ -166,6 +166,18 @@ test('formation grid selection wins over capacity and removal selects the first 
  assert.throws(()=>redirect(11,'UP'));
 });
 
+test('gacha text and picker share candidate rules while preserving input order',()=>{
+ const table={R:[1],SR:[],SSR:[],UR:[]};
+ const input={table,rarity:'SR',valid_ids:[1,2,3,4,5]};
+ const paste=raw=>context.toolsPreview('gacha.editor_add_text',{...input,raw});
+ const picked=context.toolsPreview('gacha.editor_add',{...input,values:['5','2','4','3']});
+ assert.equal(JSON.stringify(paste('\uFEFF5、2，4;3\n')),JSON.stringify(picked));
+ assert.throws(()=>paste('2,1'),/duplicate candidate/);
+ assert.throws(()=>paste(' \t、;'),/Select candidates/);
+ assert.throws(()=>paste('2\u00853'));
+ assert.deepEqual(table.SR,[]);
+});
+
 test('decimal IDs preserve field-specific ranges and reject malformed browser input',()=>{
  for(const field of ['quest','enemy','drop_item','character_preview']){
   for(const text of ['','01','+1',' 1','1.0','1e2','\uFF11','\uD800']){

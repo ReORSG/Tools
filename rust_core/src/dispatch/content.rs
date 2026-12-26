@@ -68,6 +68,12 @@ pub(super) fn handle(op: &str, v: &Value) -> Result<Value> {
             &typed::<Vec<String>>(&v["values"])?,
             &typed(&v["valid_ids"])?,
         ),
+        "gacha.editor_add_text" => gacha::editor_add_text(
+            &v["table"],
+            text(v, "rarity")?,
+            text(v, "raw")?,
+            &typed(&v["valid_ids"])?,
+        ),
         "gacha.validate" => gacha::validate_table(&v["table"], &typed(&v["valid_ids"])?),
         "gacha.encode" => gacha::encode_table(&v["table"], &typed(&v["valid_ids"])?),
         "gacha.read" => crate::tool_catalog::read_gacha(

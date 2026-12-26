@@ -123,7 +123,31 @@ pub fn editor_add(
     values: &[String],
     allowed: &BTreeSet<u32>,
 ) -> Result<Value> {
-    if !RARITIES.contains(&rarity) || values.is_empty() {
+    add_candidates(table, rarity, values.iter().map(String::as_str), allowed)
+}
+
+pub(crate) fn editor_add_text(
+    table: &Value,
+    rarity: &str,
+    text: &str,
+    allowed: &BTreeSet<u32>,
+) -> Result<Value> {
+    let values = text
+        .split(|c| {
+            crate::editor::browser_text::is_whitespace(c) || matches!(c, ',' | '、' | '，' | ';')
+        })
+        .filter(|value| !value.is_empty());
+    add_candidates(table, rarity, values, allowed)
+}
+
+fn add_candidates<'a>(
+    table: &Value,
+    rarity: &str,
+    values: impl Iterator<Item = &'a str>,
+    allowed: &BTreeSet<u32>,
+) -> Result<Value> {
+    let mut values = values.peekable();
+    if !RARITIES.contains(&rarity) || values.peek().is_none() {
         return Err("Select candidates and a rarity".into());
     }
     let mut seen = BTreeSet::new();

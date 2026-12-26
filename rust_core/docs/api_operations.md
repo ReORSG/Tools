@@ -108,6 +108,7 @@
 - formation.editor_renumber
 - formation.editor_text
 - gacha.editor_add
+- gacha.editor_add_text
 - gacha.editor_summary
 - motion.preview_intervals
 - motion.preview_layout
