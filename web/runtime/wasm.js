@@ -25,8 +25,8 @@ function toolsPreview(operation,input){
  return result.data;
 }
 function validEditorId(field,text){
- // JSON can carry unpaired UTF-16 surrogates that Rust strings cannot represent.
- if(text.isWellFormed && !text.isWellFormed())return false;
+ // Unicode mode matches isolated surrogates, leaving valid pairs for Rust to validate.
+ if(/[\uD800-\uDFFF]/u.test(text))return false;
  return toolsPreview('editor.valid_id',{field,text});
 }
 async function loadRuntimeModule(name){
