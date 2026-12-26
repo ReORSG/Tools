@@ -1,13 +1,17 @@
+mod clipboard;
+mod conversion;
+
+pub use clipboard::{duplicate_root, paste_roots};
+pub use conversion::convert_root;
+
 use scene_logic::asset::PathUse;
-use scene_logic::document::{DocumentEditError, ImageState, SceneDocument, WindowBinding};
+use scene_logic::document::{DocumentEditError, SceneDocument};
 use scene_logic::edit::{Asset, AssetRef, Document, EditError, Kind};
 #[path = "editor_creation.rs"]
 mod editor_creation;
 use scene_logic::layout::LoadingFlags;
 use scene_logic::transition::SceneName;
-use scene_logic::uv::TextureSize;
 use scene_logic::visibility::{Graph, Node, Toggle, ToggleEvent};
-use scene_logic::window::OutputLimits;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub fn insert_root(input: &str) -> Result<String, String> {
@@ -298,159 +302,6 @@ pub fn insert_exclusive_toggles(input: &str) -> Result<String, String> {
     Ok(serde_json::json!({"records": records, "asset_order": next.asset_order, "initial": selected}).to_string())
 }
 
-pub fn convert_root(input: &str) -> Result<String, String> {
-    let request = scene_logic::json::parse_value(input)?;
-    let source = request["source"]
-        .as_str()
-        .and_then(AssetRef::parse)
-        .ok_or("Invalid conversion source")?;
-    let destination = match request["destination"].as_str() {
-        Some("image") => Kind::Image,
-        Some("button") => Kind::Button,
-        Some("toggle button") => Kind::Toggle,
-        Some("window") => Kind::Window,
-        _ => return Err("Invalid conversion destination".into()),
-    };
-    let state = match request["state"].as_str() {
-        Some("idle" | "off") => Some(ImageState::Idle),
-        Some("on push" | "on") => Some(ImageState::Pressed),
-        None if request["state"].is_null() => None,
-        _ => return Err("Invalid conversion state".into()),
-    };
-    let choices = request["initial_choices"]
-        .as_object()
-        .ok_or("Invalid initial toggle choices")?
-        .iter()
-        .map(|(group, name)| {
-            Ok((
-                group.clone(),
-                name.as_str()
-                    .ok_or("Invalid initial toggle name")?
-                    .to_owned(),
-            ))
-        })
-        .collect::<Result<BTreeMap<_, _>, &str>>()?;
-    let raw = &request["document"];
-    let name = raw["scene"]
-        .as_str()
-        .and_then(SceneName::new)
-        .ok_or("Invalid Scene name")?;
-    let scene = SceneDocument::parse(&raw.to_string(), name)?;
-    let next = if destination == Kind::Window {
-        let integer = |value: Option<u64>| {
-            value
-                .and_then(|value| u32::try_from(value).ok())
-                .ok_or("Invalid window conversion dimensions")
-        };
-        let texture = TextureSize::new(
-            integer(request["texture"][0].as_u64())?,
-            integer(request["texture"][1].as_u64())?,
-        )
-        .ok_or("Invalid texture size")?;
-        let limits = OutputLimits::UNBOUNDED;
-        let binding = WindowBinding::parse(&request["window"], PathUse::Authoring, limits)
-            .map_err(|error| format!("{error:?}"))?;
-        binding
-            .geometry(texture, limits)
-            .map_err(|error| format!("{error:?}"))?;
-        scene.convert_image_to_window(&source, texture, binding.window, limits)
-    } else {
-        scene.convert_visual_asset(&source, destination, state, &choices)
-    }
-    .map_err(|error| format!("{error:?}"))?;
-    let mut plan = raw.clone();
-    plan["assets"]["ui"]["image"] = next.assets.ui.image.into_iter().collect();
-    plan["assets"]["ui"]["button"] = next.assets.ui.button.into_iter().collect();
-    plan["assets"]["ui"]["toggle button"] = next.assets.ui.toggle.into_iter().collect();
-    plan["assets"]["ui"]["window"] = next.assets.ui.window.into_iter().collect();
-    plan["asset_order"] = next.asset_order.into();
-    plan["critical"] = next.critical.into();
-    plan["prefetch"] = next.prefetch.into();
-    plan["scroll_groups"] = next.scroll_groups.into_iter().collect();
-    Ok(plan.to_string())
-}
-
-pub fn duplicate_root(input: &str) -> Result<String, String> {
-    let request = scene_logic::json::parse_value(input)?;
-    let source = request["source"]
-        .as_str()
-        .and_then(AssetRef::parse)
-        .ok_or("Invalid duplication source")?;
-    let name = request["name"].as_str().ok_or("Invalid duplication name")?;
-    let destination = AssetRef::new(source.parts().0, name).ok_or("Invalid duplication name")?;
-    let child_names = request["children"]
-        .as_object()
-        .ok_or("Invalid duplication child names")?
-        .iter()
-        .map(|(reference, name)| {
-            Ok((
-                AssetRef::parse(reference).ok_or("Invalid duplication child")?,
-                name.as_str()
-                    .ok_or("Invalid duplication child name")?
-                    .to_owned(),
-            ))
-        })
-        .collect::<Result<BTreeMap<_, _>, &str>>()?;
-    let raw = &request["document"];
-    let scene = raw["scene"]
-        .as_str()
-        .and_then(SceneName::new)
-        .ok_or("Invalid Scene name")?;
-    let scene = SceneDocument::parse(&raw.to_string(), scene)?;
-    let duplicate = scene
-        .duplicate_asset(&source, name, &child_names)
-        .map_err(|error| format!("{error:?}"))?;
-    let layout = duplicate.layout().map_err(|error| format!("{error:?}"))?;
-    let copy = layout.nodes.get(&destination).ok_or("Missing duplicate")?;
-    Ok(serde_json::json!({
-        "record": copy.data,
-        "asset_order": duplicate.asset_order,
-        "scroll_groups": duplicate.scroll_groups,
-    })
-    .to_string())
-}
-
-pub fn paste_roots(input: &str) -> Result<String, String> {
-    let request = scene_logic::json::parse_value(input)?;
-    let parse_scene = |value: &serde_json::Value| {
-        let name = value["scene"]
-            .as_str()
-            .and_then(SceneName::new)
-            .ok_or("Invalid Scene name")?;
-        SceneDocument::parse(&value.to_string(), name)
-    };
-    let destination = parse_scene(&request["document"])?;
-    let snapshot = parse_scene(&request["snapshot"])?;
-    let roots = request["roots"]
-        .as_array()
-        .ok_or("Invalid clipboard roots")?
-        .iter()
-        .map(|reference| {
-            reference
-                .as_str()
-                .and_then(AssetRef::parse)
-                .ok_or("Invalid clipboard root")
-        })
-        .collect::<Result<BTreeSet<_>, _>>()?;
-    let names = request["names"]
-        .as_object()
-        .ok_or("Invalid clipboard names")?
-        .iter()
-        .map(|(reference, name)| {
-            Ok((
-                AssetRef::parse(reference).ok_or("Invalid clipboard reference")?,
-                name.as_str().ok_or("Invalid clipboard name")?.to_owned(),
-            ))
-        })
-        .collect::<Result<BTreeMap<_, _>, &str>>()?;
-    let offset: [f64; 2] = serde_json::from_value(request["offset"].clone())
-        .map_err(|_| "Invalid clipboard offset")?;
-    let next = destination
-        .copy_roots(&snapshot, &roots, &names, offset)
-        .map_err(|error| format!("{error:?}"))?;
-    serde_json::to_string(&next).map_err(|error| error.to_string())
-}
-
 pub fn reorder_roots(input: &str) -> Result<String, String> {
     let request = scene_logic::json::parse_value(input)?;
     let owners = request["owners"].as_array().ok_or("Invalid layers")?;
@@ -563,8 +414,15 @@ pub fn delete_scene_assets(input: &str) -> Result<String, String> {
 }
 
 pub(crate) fn editable_scene(raw: &serde_json::Value) -> Option<SceneDocument> {
-    let name = SceneName::new(raw["scene"].as_str()?)?;
-    SceneDocument::parse(&raw.to_string(), name).ok()
+    parse_edit_scene(raw).ok()
+}
+
+fn parse_edit_scene(raw: &serde_json::Value) -> Result<SceneDocument, String> {
+    let name = raw["scene"]
+        .as_str()
+        .and_then(SceneName::new)
+        .ok_or("Invalid Scene name")?;
+    SceneDocument::from_value(raw.clone(), Some(name.as_str()))
 }
 
 pub(crate) fn asset_edit_response(
