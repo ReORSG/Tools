@@ -1,7 +1,19 @@
 use serde_json::{json, Value};
+use std::collections::BTreeSet;
 use tools_core::{decimal, dispatch, motion_edit, quest};
 mod common;
 use common::same;
+
+#[test]
+fn quest_publication_reports_the_first_skill_field_and_its_raw_value() {
+    let raw = br#"{"enemy_status":{"1000":{"skill1":"15","skill2":false}}}"#;
+    let error = tools_core::public_data::publish_quest(raw, 12, &BTreeSet::new(), &BTreeSet::new())
+        .unwrap_err();
+    assert_eq!(
+        error,
+        "Quest 12/EnemyID 1000/skill1: \"15\": Skill Master ID missing"
+    );
+}
 fn fixture() -> Value {
     tools_core::json::parse(
         include_bytes!("fixtures/phase2b_baseline.json"),

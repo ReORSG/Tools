@@ -75,14 +75,14 @@ pub fn publish_quest(
                 continue;
             }
             let mut resolved = [0; 2];
-            for (index, field) in ["skill1", "skill2"].into_iter().enumerate() {
-                let label = format!("Quest {quest_id}/EnemyID {id}/{field}: {}", status[field]);
-                let value = quest::public_skill_id(&status[field])
-                    .map_err(|error| format!("{label}: {error}"))?;
-                if value != 0 && !skills.contains(&value) {
-                    return Err(format!("{label}: Skill Master ID missing"));
+            for (resolved_id, field) in resolved.iter_mut().zip(["skill1", "skill2"]) {
+                let raw = &status[field];
+                let label = || format!("Quest {quest_id}/EnemyID {id}/{field}: {raw}");
+                *resolved_id =
+                    quest::public_skill_id(raw).map_err(|error| format!("{}: {error}", label()))?;
+                if *resolved_id != 0 && !skills.contains(resolved_id) {
+                    return Err(format!("{}: Skill Master ID missing", label()));
                 }
-                resolved[index] = value;
             }
             if resolved[0] != 0 && resolved[0] == resolved[1] {
                 return Err(format!(
