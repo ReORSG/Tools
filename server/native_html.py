@@ -44,6 +44,7 @@ def build_html(web_root: Path = WEB_ROOT) -> str:
         'motion/stage.js',
         'masters/character.js',
         'masters/additional.js',
+        'gacha/filter.js',
         'gacha/editor.js',
         'quest/routes.js',
         'runtime/start.js',

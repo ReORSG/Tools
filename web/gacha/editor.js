@@ -22,9 +22,10 @@ const GachaStudio = (() => {
  }
  function updateSummary(){const host=$('#gacha-probabilities');if(host)host.innerHTML=summaryMarkup();}
  function renderRows(){
+  const query=filter.toLowerCase();
   for(const rarity of RARITIES){
    const list=table[rarity], host=$(`#gacha-rows-${rarity}`);if(!host)continue;
-   const indices=list.map((id,index)=>({id,index})).filter(x=>!filter||`${x.id} ${master?.names?.[String(x.id)]||''}`.toLowerCase().includes(filter.toLowerCase()));
+   const indices=list.map((id,index)=>({id,index})).filter(x=>!query||gachaCandidateMatches(x.id,master?.names,query));
    const pageCount=Math.max(1,Math.ceil(indices.length/VIEW_LIMIT));pages[rarity]=Math.min(pages[rarity],pageCount-1);const first=pages[rarity]*VIEW_LIMIT;const scroller=host.closest('.gacha-list'),top=scroller.scrollTop;
    host.innerHTML=indices.slice(first,first+VIEW_LIMIT).map(({id,index})=>`<tr><td>${index+1}</td><td>${id}${master?.names?.[String(id)]?`<small class="gacha-character-name">${esc(master.names[String(id)])}</small>`:''}</td><td><button class="btn ghost mini" data-gacha-up="${rarity}:${index}" ${index===0?'disabled':''} title="順序を前へ">↑</button><button class="btn ghost mini" data-gacha-down="${rarity}:${index}" ${index===list.length-1?'disabled':''} title="順序を後へ">↓</button><button class="btn ghost mini" data-gacha-remove="${rarity}:${index}">削除</button></td></tr>`).join('');
    scroller.scrollTop=top;
@@ -59,11 +60,12 @@ const GachaStudio = (() => {
   let page=0;
   modal(`${rarity}の候補を選択`,`<div class="gacha-picker"><input id="gacha-picker-search" placeholder="ID・キャラクター名で検索" aria-label="候補検索" autofocus><label><input type="checkbox" id="gacha-picker-unused" checked> 未登録のみ</label><div class="toolbar"><span id="gacha-picker-count" role="status"></span>${button('このページを選択','gacha-picker-all','ghost mini')}${button('選択解除','gacha-picker-clear','ghost mini')}</div><div class="gacha-picker-list table-scroll"><table><thead><tr><th>選択</th><th>ID・名称</th><th>登録状況</th></tr></thead><tbody id="gacha-picker-rows"></tbody></table></div><div class="toolbar">${button('前へ','gacha-picker-prev','ghost mini')}<span id="gacha-picker-page" role="status"></span>${button('次へ','gacha-picker-next','ghost mini')}</div></div>`,()=>{addCandidates(rarity,[...chosen].map(String));return true;},'選択した候補を追加');
   const host=$('#modal-host'),find=id=>$('#'+id,host),action=id=>$(`[data-action=${id}]`,host);
+  const filterPicker=createGachaPickerFilter(assigned);
   let visible=[];
   const updateCount=()=>{find('gacha-picker-count').textContent=`${chosen.size}件選択中`;action('submit').disabled=!chosen.size;};
   const renderPicker=()=>{
    const q=find('gacha-picker-search').value.trim().toLowerCase(),unused=find('gacha-picker-unused').checked;
-   const matches=master.ids.filter(id=>(!unused||!assigned.has(id))&&`${id} ${master.names?.[String(id)]||''}`.toLowerCase().includes(q));
+   const matches=filterPicker(master,q,unused);
    const pages=Math.max(1,Math.ceil(matches.length/PICKER_PAGE_SIZE));page=Math.min(page,pages-1);
    visible=matches.slice(page*PICKER_PAGE_SIZE,(page+1)*PICKER_PAGE_SIZE);
    find('gacha-picker-rows').innerHTML=visible.length?visible.map(id=>`<tr><td><input type="checkbox" data-picker-id="${id}" aria-label="ID ${id} を選択" ${assigned.has(id)?'disabled':''} ${chosen.has(id)?'checked':''}></td><td>${id} ${esc(master.names?.[String(id)]||'')}</td><td>${assigned.get(id)||'未登録'}</td></tr>`).join(''):'<tr><td colspan="3">対象候補がありません。</td></tr>';
