@@ -9,13 +9,17 @@ fn editor_save_validates_and_preserves_external_changes() {
     fs::create_dir_all(&folder).unwrap();
     let file = "out/data/formation/formation.csv";
     let original = format!(
-        "{}\n1,Initial,,1,NONE,,,,,,,,\n",
+        "{}\n1,Initial★110,,1,NONE,,,,,,,,\n",
         tools_core::formation::HEADERS.join(",")
     );
     fs::write(root.join(file), &original).unwrap();
     assert_eq!(Editor::Formation.files(&root).unwrap(), vec![file]);
     let mut document = Document::open(&root, Editor::Formation, file).unwrap();
     assert!(!document.dirty());
+    document.text = original.replace("★110", "★1");
+    assert!(document.validate().is_err());
+    assert!(document.save("20261218_130000").is_err());
+    assert_eq!(fs::read_to_string(root.join(file)).unwrap(), original);
     document.text = original.replace("Initial", "Changed");
     assert!(document.dirty());
     document.validate().unwrap();

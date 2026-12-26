@@ -13,7 +13,7 @@ impl Editor {
             Self::Quest => {
                 tools_core::quest::serialize(&tools_core::quest::parse(text.as_bytes())?)
             }
-            Self::Formation => tools_core::formation::normalize(text, true, true),
+            Self::Formation => tools_core::formation::normalize_named(text, true, true),
             _ => master::encode(root, self, text),
         }
     }

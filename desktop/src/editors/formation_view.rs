@@ -118,7 +118,16 @@ impl FormationEditor {
             && ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::N));
         ui.horizontal_wrapped(|ui| {
             if ui.button("新規").clicked() || new_shortcut {let id=formations.len()+1;formations.push(serde_json::json!({"id":id,"name":format!("フォーメーション {id}"),"description":"","positions":[]}));self.selected=id-1;self.source=None;self.search.clear();changed=true;}
-            if ui.add_enabled(selected_visible, egui::Button::new("複製")).clicked(){let mut copy=formations[self.selected].clone();let name=copy["name"].as_str().unwrap_or_default();let suffix=" のコピー";let mut prefix=String::new();for ch in name.chars(){if prefix.encode_utf16().count()+ch.len_utf16()+suffix.encode_utf16().count()>20{break;}prefix.push(ch);}copy["name"]=serde_json::json!(format!("{prefix}{suffix}"));copy["id"]=serde_json::json!(formations.len()+1);formations.push(copy);self.selected=formations.len()-1;self.source=None;self.search.clear();changed=true;}
+            if ui.add_enabled(selected_visible, egui::Button::new("複製")).clicked() {
+                let mut copy = formations[self.selected].clone();
+                copy["name"] = duplicate_name(copy["name"].as_str().unwrap_or_default()).into();
+                copy["id"] = (formations.len() + 1).into();
+                formations.push(copy);
+                self.selected = formations.len() - 1;
+                self.source = None;
+                self.search.clear();
+                changed = true;
+            }
             if ui.add_enabled(selected_visible && formations.len()>1,egui::Button::new("削除")).clicked()&&rfd::MessageDialog::new().set_title("編成削除").set_description("選択中の編成を削除しますか？").set_buttons(rfd::MessageButtons::YesNo).show()==rfd::MessageDialogResult::Yes{formations.remove(self.selected);self.selected=self.selected.min(formations.len()-1);self.source=None;changed=true;}
         });
         ui.horizontal(|ui| {
@@ -265,43 +274,7 @@ impl FormationEditor {
         let row = &mut rows[self.selected];
         let mut changed = false;
         ui.strong(format!("編成 {}", self.selected + 1));
-        ui.push_id("formation-metadata", |ui| {
-            for (key, label, limit) in [("name", "名前", 20), ("description", "説明", 256)] {
-                let mut text = row[key].as_str().unwrap_or_default().to_owned();
-                let response = ui
-                    .horizontal(|ui| {
-                        ui.add_sized(
-                            [44.0, ui.spacing().interact_size.y],
-                            egui::Label::new(label).wrap_mode(egui::TextWrapMode::Extend),
-                        );
-                        let width = (ui.available_width() - 80.0).max(1.0);
-                        let response = if key == "name" {
-                            ui.add(
-                                egui::TextEdit::singleline(&mut text)
-                                    .desired_width(width)
-                                    .char_limit(limit),
-                            )
-                        } else {
-                            ui.add(
-                                egui::TextEdit::multiline(&mut text)
-                                    .desired_width(width)
-                                    .char_limit(limit)
-                                    .desired_rows(2),
-                            )
-                        };
-                        ui.add(
-                            egui::Label::new(format!("{} / {limit}", text.encode_utf16().count()))
-                                .wrap_mode(egui::TextWrapMode::Extend),
-                        );
-                        response
-                    })
-                    .inner;
-                if response.changed() {
-                    row[key] = serde_json::json!(text);
-                    changed = true;
-                }
-            }
-        });
+        changed |= edit_metadata(ui, row);
         ui.separator();
         let slots = row["positions"].as_array().unwrap().clone();
         let count = slots.len();
@@ -482,6 +455,93 @@ impl FormationEditor {
         changed
     }
 }
+fn edit_metadata(ui: &mut egui::Ui, row: &mut serde_json::Value) -> bool {
+    let original = row["name"].as_str().unwrap_or_default();
+    let separator = formation::NAME_SEPARATOR;
+    let (base, number) = original.rsplit_once(separator).unwrap_or((original, ""));
+    let (mut base, mut number) = (base.to_owned(), number.to_owned());
+    let name_changed = ui
+        .horizontal_wrapped(|ui| {
+            ui.label("名前");
+            let base = ui.add(
+                egui::TextEdit::singleline(&mut base)
+                    .id_salt("formation-name-base")
+                    .desired_width((ui.available_width() - 155.0).max(64.0)),
+            );
+            ui.label(separator);
+            let number = ui.add(
+                egui::TextEdit::singleline(&mut number)
+                    .id_salt("formation-name-number")
+                    .desired_width(64.0)
+                    .hint_text("数字"),
+            );
+            base.changed() || number.changed()
+        })
+        .inner;
+    let name = if name_changed {
+        format!("{base}{separator}{number}")
+    } else {
+        original.to_owned()
+    };
+    let mut changed = false;
+    let length = name.encode_utf16().count();
+    if length > 20 {
+        ui.colored_label(
+            ui.visuals().error_fg_color,
+            "編成名は全体で20文字以内です（UTF-16単位）。",
+        );
+    } else if name_changed {
+        row["name"] = name.clone().into();
+        changed = true;
+    }
+    if let Err(error) = formation::validate_name(&name) {
+        ui.colored_label(ui.visuals().error_fg_color, error);
+    }
+    let mut description = row["description"].as_str().unwrap_or_default().to_owned();
+    ui.horizontal(|ui| {
+        ui.label("説明");
+        if ui
+            .add(
+                egui::TextEdit::multiline(&mut description)
+                    .id_salt("formation-description")
+                    .desired_width(ui.available_width())
+                    .desired_rows(2)
+                    .char_limit(256),
+            )
+            .changed()
+        {
+            row["description"] = description.into();
+            changed = true;
+        }
+    });
+    changed
+}
+
+fn duplicate_name(name: &str) -> String {
+    let (base, suffix) = name
+        .rmatch_indices(formation::NAME_SEPARATOR)
+        .next()
+        .map_or((name, ""), |(index, _)| name.split_at(index));
+    let copy = " のコピー";
+    let available =
+        20usize.saturating_sub((copy.encode_utf16().count()) + suffix.encode_utf16().count());
+    if available == 0 {
+        return name.to_owned();
+    }
+    let mut used = 0;
+    let prefix: String = base
+        .chars()
+        .take_while(|character| {
+            used += character.len_utf16();
+            used <= available
+        })
+        .collect();
+    if prefix.trim().is_empty() {
+        return name.to_owned();
+    }
+    format!("{prefix}{copy}{suffix}")
+}
+
 fn read_formations(file: &std::path::Path) -> Result<Vec<serde_json::Value>, String> {
     use std::io::Read;
     let mut bytes = Vec::new();

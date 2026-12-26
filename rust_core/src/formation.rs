@@ -13,7 +13,36 @@ const KINDS: [&str; 5] = ["ATK", "DEF", "SPD", "SKILLRATE", "SKILLPOWER"];
 
 pub use game_logic::master_source::formation::normalize_effect;
 
+pub const NAME_SEPARATOR: &str = "★1";
+
+pub fn validate_name(name: &str) -> Result<()> {
+    let valid = name
+        .rsplit_once(NAME_SEPARATOR)
+        .is_some_and(|(base, number)| {
+            !base.trim().is_empty()
+                && !number.is_empty()
+                && number.bytes().all(|digit| digit.is_ascii_digit())
+        });
+    if !valid {
+        return Err("編成名には名前と、★1の後ろに続く半角数字が必要です。".into());
+    }
+    Ok(())
+}
+
+pub fn normalize_named(text: &str, protect_formulas: bool, sequential: bool) -> Result<String> {
+    normalize_rows(text, protect_formulas, sequential, true)
+}
+
 pub fn normalize(text: &str, protect_formulas: bool, sequential: bool) -> Result<String> {
+    normalize_rows(text, protect_formulas, sequential, false)
+}
+
+fn normalize_rows(
+    text: &str,
+    protect_formulas: bool,
+    sequential: bool,
+    check_name: bool,
+) -> Result<String> {
     let mut rows = csv::records(text, &HEADERS, MAX_BYTES, MAX_ROWS, false)?;
     if rows.is_empty() {
         return Err("編成データが1件以上必要です".into());
@@ -23,6 +52,9 @@ pub fn normalize(text: &str, protect_formulas: bool, sequential: bool) -> Result
         let id = canonical(&row[0], 0, u32::MAX as u64)?;
         if !ids.insert(id) || (sequential && id != idx as u64 + 1) {
             return Err(format!("{}行目: ID重複または連番不正", idx + 2));
+        }
+        if check_name {
+            validate_name(&row[1]).map_err(|error| format!("{}行目: {error}", idx + 2))?;
         }
         for (i, max) in [(1, 20), (2, 256)] {
             let value = &mut row[i];
