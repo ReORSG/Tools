@@ -1,20 +1,19 @@
-use super::Outputs;
+use super::{Outputs, Sources};
 use crate::{quest, Result};
 use serde_json::json;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 const ROUTES: &str = "out/data/quest/quest_routes.json";
 
-pub(super) fn collect_quests<'a>(
-    input: &'a BTreeMap<String, Vec<u8>>,
-    read: &mut impl FnMut(&str, usize) -> Result<&'a Vec<u8>>,
+pub(super) fn collect_quests(
+    sources: &mut Sources<'_>,
     outputs: &mut Outputs,
     skills: &BTreeSet<u32>,
     items: &BTreeSet<u32>,
     routes_validated: bool,
 ) -> Result<()> {
-    let paths: Vec<_> = input
-        .keys()
+    let paths: Vec<_> = sources
+        .paths()
         .filter(|p| {
             p.strip_prefix("out/quest/")
                 .is_some_and(|n| !n.contains('/') && n.ends_with(".json"))
@@ -27,7 +26,7 @@ pub(super) fn collect_quests<'a>(
     for path in paths {
         let id =
             crate::quest_index::parse_file_name(&path[10..]).ok_or("Invalid Quest filename")?;
-        let raw = read(path, quest::MAX_BYTES)?;
+        let raw = sources.read(path, quest::MAX_BYTES)?;
         let serialized = publish_quest(raw, id, skills, items)?;
         outputs.add(
             &path[4..],
@@ -39,15 +38,15 @@ pub(super) fn collect_quests<'a>(
         quest_ids.insert(id);
     }
     // Route bytes are permitted only after the SceneLogic adapter supplies a validated result.
-    if input.contains_key(ROUTES) {
-        let raw = read(ROUTES, quest::MAX_BYTES)?;
+    if sources.contains(ROUTES) {
+        let raw = sources.read(ROUTES, quest::MAX_BYTES)?;
         let routes = crate::quest_routes::parse(raw)?;
         crate::quest_routes::check_quest_ids(&routes, &quest_ids)?;
         if routes.as_object().is_some_and(|m| !m.is_empty()) {
             if !routes_validated {
                 return Err("SceneLogicでQuest遷移の検証が必要".into());
             }
-            let mut candidates = input.keys().filter(|path| {
+            let mut candidates = sources.paths().filter(|path| {
                 path.starts_with("out/scene/")
                     && path.rsplit('/').next() == Some("quest_select.json")
             });
@@ -55,7 +54,7 @@ pub(super) fn collect_quests<'a>(
             if candidates.next().is_some() {
                 return Err("Duplicate Quest Select Scene".into());
             }
-            read(path, 32 * 1024 * 1024)?;
+            sources.read(path, 32 * 1024 * 1024)?;
         }
         outputs.add(&ROUTES[4..], raw.clone(), Some("quest_routes_json"))?;
     }

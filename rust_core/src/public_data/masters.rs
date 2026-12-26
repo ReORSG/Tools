@@ -1,4 +1,4 @@
-use super::Outputs;
+use super::{Outputs, Sources};
 use crate::{character, formation, masters, quest, tool_catalog, Result};
 use game_logic::master_source as shared;
 use std::collections::{BTreeMap, BTreeSet};
@@ -9,9 +9,8 @@ pub(super) struct MasterReferences {
     pub(super) gacha_candidates: BTreeSet<u32>,
 }
 
-pub(super) fn collect_masters<'a>(
-    input: &'a BTreeMap<String, Vec<u8>>,
-    read: &mut impl FnMut(&str, usize) -> Result<&'a Vec<u8>>,
+pub(super) fn collect_masters(
+    sources: &mut Sources<'_>,
     outputs: &mut Outputs,
 ) -> Result<MasterReferences> {
     let mut ids = BTreeMap::<&str, BTreeSet<u32>>::new();
@@ -22,7 +21,7 @@ pub(super) fn collect_masters<'a>(
         ("offline_item", masters::Kind::OfflineItem),
     ] {
         let path = tool_catalog::default_master_path(name)?;
-        let rows = masters::parse_csv(kind, read(&path, masters::MAX_BYTES)?)?;
+        let rows = masters::parse_csv(kind, sources.read(&path, masters::MAX_BYTES)?)?;
         if rows.is_empty() {
             return Err(format!("{path}: 空のMaster"));
         }
@@ -50,7 +49,7 @@ pub(super) fn collect_masters<'a>(
         return Err("Offline Item固定ID 1～4が必要".into());
     }
     let path = tool_catalog::default_master_path("character")?;
-    let rows = character::parse_csv(read(&path, 16 * 1024 * 1024)?)?;
+    let rows = character::parse_csv(sources.read(&path, 16 * 1024 * 1024)?)?;
     if rows.is_empty() {
         return Err("Character Masterが空です".into());
     }
@@ -86,7 +85,7 @@ pub(super) fn collect_masters<'a>(
         Some("character_csv"),
     )?;
     let path = tool_catalog::FORMATION_PATH;
-    let raw = read(path, 32 * 1024 * 1024)?;
+    let raw = sources.read(path, 32 * 1024 * 1024)?;
     let text = std::str::from_utf8(raw).map_err(|e| e.to_string())?;
     let csv = formation::normalize(text.strip_prefix('\u{feff}').unwrap_or(text), false, false)?;
     shared::formation::parse(&csv)?;
@@ -97,8 +96,8 @@ pub(super) fn collect_masters<'a>(
     )?;
     for kind in ["character", "skill"] {
         let path = format!("out/data/{kind}/{kind}_quest_display.json");
-        if input.contains_key(&path) {
-            let raw = read(&path, quest::MAX_BYTES)?;
+        if sources.contains(&path) {
+            let raw = sources.read(&path, quest::MAX_BYTES)?;
             validate_display(raw, kind, &ids[kind])?;
             outputs.add(
                 &path[4..],

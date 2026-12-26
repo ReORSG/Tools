@@ -9,11 +9,13 @@ mod manifest;
 mod masters;
 mod outputs;
 mod quests;
+mod sources;
 
 pub use manifest::{manifest, ManifestEntry};
 pub use masters::validate_display;
 use outputs::Outputs;
 pub use quests::publish_quest;
+use sources::Sources;
 #[derive(Default, Deserialize)]
 pub struct Options {
     #[serde(default)]
@@ -38,22 +40,12 @@ pub fn collect(
     routes_validated: bool,
 ) -> Result<Plan> {
     let mut outputs = Outputs::default();
-    let mut sources = BTreeMap::new();
-    let mut read = |path: &str, limit: usize| -> Result<&Vec<u8>> {
-        let b = input
-            .get(path)
-            .ok_or_else(|| format!("原本がありません: {path}"))?;
-        if b.len() > limit {
-            return Err(format!("原本サイズ上限超過: {path}"));
-        }
-        sources.insert(path.into(), resource::sha256(b));
-        Ok(b)
-    };
-    let references = masters::collect_masters(input, &mut read, &mut outputs)?;
+    let mut sources = Sources::new(input);
+    let references = masters::collect_masters(&mut sources, &mut outputs)?;
     if opts.include_gacha {
         for kind in ["rare", "normal"] {
             let path = tool_catalog::gacha_path(kind, 0)?;
-            let raw = read(&path, gacha::MAX_TABLE_BYTES)?;
+            let raw = sources.read(&path, gacha::MAX_TABLE_BYTES)?;
             gacha::validate_table(
                 &crate::json::parse(raw, gacha::MAX_TABLE_BYTES)?,
                 &references.gacha_candidates,
@@ -63,8 +55,7 @@ pub fn collect(
     }
     if opts.include_quests {
         quests::collect_quests(
-            input,
-            &mut read,
+            &mut sources,
             &mut outputs,
             &references.skills,
             &references.items,
@@ -91,7 +82,7 @@ pub fn collect(
     outputs.add(MANIFEST, manifest_bytes, None)?;
     Ok(Plan {
         outputs: outputs.into_files(),
-        sources,
+        sources: sources.into_revisions(),
     })
 }
 pub fn check_revisions(plan: &Plan, current: &BTreeMap<String, String>) -> Result<()> {
