@@ -2,6 +2,16 @@ use super::MAX_MASTER_ROWS;
 use crate::{character, csv, Result};
 use std::collections::BTreeSet;
 
+const NUMERIC_LIMITS: [u32; 7] = [
+    character::MAX_ID,
+    3,
+    99,
+    u32::MAX,
+    u16::MAX as u32,
+    u16::MAX as u32,
+    character::MAX_SPEED,
+];
+
 pub fn master_ids(raw: &[u8]) -> Result<BTreeSet<u32>> {
     let rows = csv::records(
         &csv::decode(raw, true, csv::MAX_BYTES)?,
@@ -24,20 +34,8 @@ pub fn master_ids(raw: &[u8]) -> Result<BTreeSet<u32>> {
                 return Err(format!("{}: 整数が必要です", character::COLUMNS[i]));
             }
         }
-        let mut nums = vec![];
-        for (column, (s, max)) in row[..7]
-            .iter()
-            .zip([
-                character::MAX_ID,
-                3,
-                99,
-                u32::MAX,
-                u16::MAX as u32,
-                u16::MAX as u32,
-                character::MAX_SPEED,
-            ])
-            .enumerate()
-        {
+        let mut nums = [0; NUMERIC_LIMITS.len()];
+        for (column, (s, max)) in row.iter().zip(NUMERIC_LIMITS).enumerate() {
             let n = s.trim().parse::<i64>().map_err(|_| "整数範囲不正")?;
             if n < 0 || n > max as i64 {
                 return Err(format!(
@@ -45,14 +43,15 @@ pub fn master_ids(raw: &[u8]) -> Result<BTreeSet<u32>> {
                     character::COLUMNS[column]
                 ));
             }
-            nums.push(n as u32);
+            nums[column] = n as u32;
         }
-        character::character_id(nums[0], Some(nums[2]))?;
-        if !ids.insert(nums[0]) {
+        let [id, _, bp, ..] = nums;
+        character::character_id(id, Some(bp))?;
+        if !ids.insert(id) {
             return Err("CharacterID重複".into());
         }
-        if nums[2] != 0 {
-            eligible.insert(nums[0]);
+        if bp != 0 {
+            eligible.insert(id);
         }
     }
     if ids.is_empty() {
