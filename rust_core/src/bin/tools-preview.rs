@@ -2,12 +2,39 @@
 mod browser {
     use serde_json::json;
     use std::cell::RefCell;
+    use tools_core::motion::{self, Playback, PlaybackStep};
     use tools_core::{dispatch, json as strict_json};
 
     thread_local! {
+        static MOTION: RefCell<Playback> = const { RefCell::new(Playback::new(0.0)) };
         static FRAMES: RefCell<Vec<[f64;4]>> = const { RefCell::new(Vec::new()) };
         static INPUT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
         static OUTPUT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn tools_motion_begin(timestamp_ms: f64) {
+        MOTION.set(Playback::new(timestamp_ms));
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn tools_motion_tick(now_ms: f64, tick: f64, end: f64) -> f64 {
+        // Only nonnegative finite ticks are displayable. No allocation on idle callbacks.
+        match MOTION.with_borrow_mut(|clock| clock.advance(now_ms, tick, end)) {
+            PlaybackStep::Hold => f64::NAN,
+            PlaybackStep::RewindAndStop => -1.0,
+            PlaybackStep::Seek(next) => next,
+        }
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn tools_motion_seek(tick: f64, end: f64) -> f64 {
+        motion::seek_tick(tick, end)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn tools_motion_track(x: f64, left: f64, width: f64, end: f64) -> f64 {
+        motion::track_tick(x, left, width, end)
     }
 
     /// One packed [x, y, width, height] per sprite, in the order shown by the viewer.

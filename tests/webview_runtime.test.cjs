@@ -75,6 +75,47 @@ test('timeline batches marker ticks and refreshes after an in-place motion edit'
  assert.deepEqual(Array.from(context.toolsPreview('motion.preview_shift',{offsets:[0,3,-4,null,0.5],delta:-7})),[-7,-4,-11,-7,-7]);
 });
 
+test('motion clock matches fractional callbacks, seek limits and inclusive playback end',()=>{
+ const core=context.toolsCore();
+ for(const tick of [NaN,Infinity,-3,1.5,0,1,10,11,2**53]){
+  const expected=Number.isSafeInteger(tick)?Math.max(0,Math.min(tick,10)):0;
+  assert.equal(core.tools_motion_seek(tick,10),expected);
+ }
+ for(const width of [0,10,133.25]){
+  for(const x of [-100,0,5,10,20,199]){
+   const expected=Math.round(Math.max(0,Math.min(1,(x-5)/width))*53);
+   assert.equal(core.tools_motion_track(x,5,width,53),expected);
+  }
+ }
+ for(const times of [[0,10,50,50.5,100],[0,-1,2,11,22,88],[80,81,92,99,100,112,120,1500]]){
+  let last=times[0],fraction=0,tick=0;
+  core.tools_motion_begin(last);
+  for(const now of times.slice(1)){
+   fraction+=(now-last)*60/1000;last=now;
+   const step=Math.floor(fraction);fraction-=step;
+   const expected=!step?NaN:tick+step>3?-1:Math.max(0,tick+step);
+   assert.equal(core.tools_motion_tick(now,tick,3),expected);
+   if(expected===-1)break;
+   if(step)tick=expected;
+  }
+ }
+ let callback;
+ const drawn=[],editor=vm.createContext({
+  state:{motion:{markers:[]},motionTick:0},$:()=>null,performance:{now:()=>0},
+  toolsCore:()=>core,requestAnimationFrame(fn){callback=fn;return 1;},
+  cancelAnimationFrame(){callback=null;},
+  MotionStage:{sample(tick){drawn.push(tick);return {};},draw(){}},
+ });
+ vm.runInContext(fs.readFileSync(path.join(root,'web/motion/editor.js'),'utf8'),editor);
+ editor.$=id=>id==='#play-tick'?{}:null;
+ editor.motionEnd=()=>3;
+ editor.playMotion();
+ callback(10);callback(50);callback(100);
+ assert.deepEqual(drawn,[3,0]);
+ assert.equal(callback,null);
+ assert.equal(editor.state.motionPlaying,false);
+});
+
 test('generator accepts padded enemy IDs and rejects syntax before overflow or duplicates',()=>{
  const ids=(text,toggle)=>Array.from(context.toolsPreview('quest.editor_enemy_ids',{text,toggle}));
  assert.deepEqual(ids('0001\uFEFF, 0,4294967295'),[1,0,4294967295]);
