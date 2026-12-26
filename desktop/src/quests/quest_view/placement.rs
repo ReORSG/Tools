@@ -1,4 +1,5 @@
 use super::items::{self, FieldDraft, ItemPicker};
+use super::sprite_preview::{EnemyAsset, SpritePreview};
 use eframe::egui;
 use serde_json::{Value, json};
 use std::path::Path;
@@ -9,7 +10,9 @@ pub(super) struct PlacementEditor {
     wave: String,
     selected: String,
     enemy_id: Option<u64>,
-    catalog: Vec<(u64, String)>,
+    catalog: Vec<EnemyAsset>,
+    preview: SpritePreview,
+    preview_candidate: bool,
     search: String,
     tsv: String,
     replace_drops: bool,
@@ -128,6 +131,7 @@ impl PlacementEditor {
         if self.wave != wave {
             self.wave = wave.to_owned();
             self.selected.clear();
+            self.preview_candidate = false;
         }
         let mode = quest::wave_mode(&document[wave]).to_owned();
         if mode != "fixed" && mode != "auto" {
@@ -152,6 +156,7 @@ impl PlacementEditor {
                     Ok(result) => {
                         *document = result["document"].clone();
                         self.selected.clear();
+                        self.preview_candidate = false;
                         changed = true;
                     }
                     Err(error) => *status = error,
@@ -207,6 +212,7 @@ impl PlacementEditor {
                             .clicked()
                         {
                             self.selected = key;
+                            self.preview_candidate = false;
                         }
                         if (slot - 1).is_multiple_of(3) {
                             ui.end_row();
@@ -231,6 +237,7 @@ impl PlacementEditor {
             });
             if ui.button("新しい敵候補").clicked() {
                 self.selected.clear();
+                self.preview_candidate = true;
             }
         }
         if mode == "auto"
@@ -245,6 +252,7 @@ impl PlacementEditor {
                     .clicked()
                 {
                     self.selected.clone_from(key);
+                    self.preview_candidate = false;
                 }
             }
         }
@@ -264,6 +272,7 @@ impl PlacementEditor {
                 Ok(()) => {
                     *document = candidate;
                     changed = true;
+                    self.preview_candidate = false;
                     status.clear();
                 }
                 Err(error) => *status = error,
@@ -274,6 +283,20 @@ impl PlacementEditor {
             | egui::ScrollArea::vertical()
                 .id_salt("quest-enemy-detail")
                 .show(&mut right, |ui| {
+                    let placed = if changed {
+                        quest::wave_enemies(&document[wave])[&self.selected]["id"].as_u64()
+                    } else {
+                        enemies[&self.selected]["id"].as_u64()
+                    };
+                    let candidate = self.preview_candidate.then_some(self.enemy_id).flatten();
+                    if let Some(id) = candidate.or(placed) {
+                        let path = self
+                            .catalog
+                            .iter()
+                            .find(|entry| entry.id == id)
+                            .map(|entry| entry.path.as_str());
+                        self.preview.show(ui, root, id, path, candidate.is_some());
+                    }
                     self.edit_enemy(ui, root, document, wave, &mode, status)
                 })
                 .inner
@@ -289,14 +312,11 @@ impl PlacementEditor {
                         .as_array()
                         .into_iter()
                         .flatten()
-                        .filter_map(|row| {
-                            Some((
-                                row["id"].as_u64()?,
-                                row["name"].as_str().unwrap_or("").to_owned(),
-                            ))
-                        })
+                        .filter_map(EnemyAsset::from_catalog)
                         .collect();
                     self.enemy_id = None;
+                    self.preview_candidate = false;
+                    self.preview = Default::default();
                 }
                 Err(error) => *status = error,
             }
@@ -305,14 +325,23 @@ impl PlacementEditor {
         let matches = self
             .catalog
             .iter()
-            .filter(|(id, name)| format!("{id} {name}").contains(&self.search))
+            .filter(|entry| format!("{} {}", entry.id, entry.name).contains(&self.search))
             .collect::<Vec<_>>();
         egui::ScrollArea::vertical()
             .id_salt("quest-enemy-catalog")
             .max_height((ui.available_height() - 50.0).max(70.0))
             .show_rows(ui, 20.0, matches.len(), |ui, range| {
-                for (id, name) in &matches[range] {
-                    ui.selectable_value(&mut self.enemy_id, Some(*id), format!("{id} {name}"));
+                for entry in &matches[range] {
+                    if ui
+                        .selectable_value(
+                            &mut self.enemy_id,
+                            Some(entry.id),
+                            format!("{} {}", entry.id, entry.name),
+                        )
+                        .clicked()
+                    {
+                        self.preview_candidate = true;
+                    }
                 }
             });
     }

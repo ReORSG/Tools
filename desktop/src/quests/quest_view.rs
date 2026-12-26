@@ -1,6 +1,7 @@
 mod drops;
 pub(crate) mod items;
 mod placement;
+mod sprite_preview;
 use eframe::egui;
 use tools_core::quest;
 use tools_desktop::Document;
