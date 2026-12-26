@@ -88,6 +88,19 @@ pub extern "C" fn preview_placement_frame(
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn preview_placement_changed(
+    previous: f64,
+    current: f64,
+    epoch: f64,
+    fps: f64,
+    duration: f64,
+    looping: u32,
+) -> bool {
+    let frame = |ticks| preview_placement_frame(ticks, epoch, fps, duration, looping);
+    frame(previous) != frame(current)
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn clip_index(frame: f64, duration: u32, looping: u32) -> u32 {
     frame_at(frame, 1.0, duration, looping != 0).expect("invalid preview clip")
 }

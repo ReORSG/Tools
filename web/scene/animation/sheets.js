@@ -1,5 +1,5 @@
 'use strict';
-function createSceneAnimationSheets({runtime,frameFor,animationInfo,firstFrame,statusElement,active,request,redraw}){
+function createSceneAnimationSheets({runtime,playback,statusElement,active,request,redraw}){
  const MAX_ANIMATION_SHEETS=12, ANIMATION_POLL_MS=160;
  const animationSheets=new Map(),lastAnimationImage=new Map();
  function sceneAnimationStatus(){
@@ -11,13 +11,13 @@ function createSceneAnimationSheets({runtime,frameFor,animationInfo,firstFrame,s
   status.title=errors.length?errors[0].reason:'';
  }
  function sceneAnimationFrame(e,forcedFrame=null){
-  const current=frameFor(e),info=animationInfo.get(JSON.stringify([e.item.file,e.item.key]));
-  if(!info||info.pending)return null;
+  const info=playback.movement(e);
+  if(!info)return null;
   const stableKey=JSON.stringify([e.key,e.item.file,e.item.key]);
   // Keep the first non-looping motion at frame zero while its sheet is prepared.
   // Otherwise it can finish playing before its first pixels reach the preview.
   const firstFrameReady=lastAnimationImage.has(stableKey);
-  const frame=forcedFrame===null&&!firstFrameReady?0:(forcedFrame??current);
+  const frame=forcedFrame===null&&!firstFrameReady?0:(forcedFrame??playback.frameFor(e,info));
   // First frame is a separate one-frame request. Waiting for the full
   // 12-frame PNG previously delayed *all* animation feedback.
   const requestedFrame=firstFrameReady?frame:0;
@@ -65,7 +65,7 @@ function createSceneAnimationSheets({runtime,frameFor,animationInfo,firstFrame,s
    if(!tile)return null;
    const out={status:'ready',image:tile.image,width:data.width,height:data.height,bounds:data.bounds,
     crop:tile.crop.slice()};
-   if(!firstFrameReady)firstFrame(e.key);
+   if(!firstFrameReady)playback.firstFrame(e.key);
    lastAnimationImage.set(stableKey,out);
    return out;
   }

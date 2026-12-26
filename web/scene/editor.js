@@ -9,9 +9,9 @@ const SceneStudio=(()=>{
  const {updateIsometric,syncIsoFromWorld,createIsoAtWorld}=ScenePlacement;
  const LABELS={'image':'画像','button':'ボタン','toggle button':'トグル','window':'スライス画像','animation':'アニメーション'};
  let imageCache=new Map(),visible=new Set(),toggleStates=new Map(),selected='',selectedKeys=new Set(),marquee=null,pan={x:0,y:0},zoom=1,
-     groupVisibility=new Map(),groupOffsets=new Map(),animationFrame=0,animationTimer=null,
-     showGrid=false,snap=true,snapAlign=true,snapGap=true,snapStep=1,snapGuides=[],drag=null,panDrag=null,previewPress=null,skipClick=false,renderPending=false,drawEditorPending=false,version=0,searchText='',animationInfo=new Map(),previewAnimationTimer=null,previewAnimationPlaying=true,pausedAnimations=new Set(),animationEpoch=new Map(),sceneContextMenu=null,assetClipboard=null,pasteCount=0,layerDragKey=null,expandedScrollGroups=new Set(),editorPreviewSync=false;
- let previewClockLifecycle, previewDocument=null,previewLayers=[],previewFindings=[],previewBackdrop=false;
+     groupVisibility=new Map(),groupOffsets=new Map(),animationTimer=null,
+     showGrid=false,snap=true,snapAlign=true,snapGap=true,snapStep=1,snapGuides=[],drag=null,panDrag=null,previewPress=null,skipClick=false,renderPending=false,drawEditorPending=false,version=0,searchText='',sceneContextMenu=null,assetClipboard=null,pasteCount=0,layerDragKey=null,expandedScrollGroups=new Set(),editorPreviewSync=false;
+ let previewDocument=null,previewLayers=[],previewFindings=[],previewBackdrop=false;
  const previewData=()=>previewDocument??state.doc?.data;
  function previewRoots(){return previewDocument?readEntries(previewDocument):normalized();}
  function previewScrollGroups(){return scrollGroups(previewData());}
@@ -74,57 +74,13 @@ const SceneStudio=(()=>{
    const [name,item]=registries[groupIndex][index];return {name,item,group:groups[groupIndex],key,ref};
   });
  }
- function frameFor(entry){
-  const key=JSON.stringify([entry.item.file,entry.item.key]);
-  const info=animationInfo.get(key);
-  if(!info){
-   const request={pending:true};
-   animationInfo.set(key,request);
-   api('/api/scene/animation-info',{entry:entry.item}).then(result=>{
-    if(animationInfo.get(key)!==request)return;
-    const m=(result.movements||[]).find(m=>m.name===entry.item.key);
-    animationInfo.set(key,m||{duration:1,fps:60,loop:false});drawSoon(true);
-   }).catch(error=>{
-    if(animationInfo.get(key)===request)
-     animationInfo.set(key,{duration:1,fps:60,loop:false,error:error.message});
-   });
-   return 0;
-  }
-  if(info.pending||pausedAnimations.has(entry.key))return 0;
-  return clock().preview_placement_frame(animationFrame,animationEpoch.get(entry.key)||0,Number(info.fps)||60,
-   Number(info.duration),Number(Boolean(info.loop)));
- }
- function stopSceneAnimation(){
-  if(previewAnimationTimer!==null)clearInterval(previewAnimationTimer);
-  previewAnimationTimer=null;
-  previewClockLifecycle?.abort();previewClockLifecycle=null;
- }
- function beginSceneAnimation(){
-  stopSceneAnimation();
-  animationFrame=0;
-  clock().preview_seek(performance.now(),animationFrame);
-  previewClockLifecycle=new AbortController();
-  const {signal}=previewClockLifecycle;
-  let pagePresent=true;
-  const foreground=()=>pagePresent&&!document.hidden;
-  const update=()=>clock().preview_foreground(performance.now(),Number(foreground()));
-  document.addEventListener('visibilitychange',update,{signal});
-  window.addEventListener('pagehide',()=>{pagePresent=false;update();},{signal});
-  window.addEventListener('pageshow',()=>{pagePresent=true;update();},{signal});
-  update();
-  previewAnimationTimer=setInterval(()=>{
-   if(state.route!=='scene'||!state.doc||!document.getElementById('scene-preview')){stopSceneAnimation();return}
-   if(!previewAnimationPlaying||!foreground())return;
-   const next=clock().preview_frame(performance.now());
-   if(next===animationFrame)return;
-   const animated=previewSnapshot().entries.filter(e=>e.group==='animation'&&!pausedAnimations.has(e.key));
-   const previous=animated.map(frameFor);
-   animationFrame=next;
-   // Avoid redrawing the full 1280x720 preview after a non-looping
-   // movement reaches its final frame or while no movement is active.
-   if(animated.some((entry,index)=>frameFor(entry)!==previous[index]))drawSoon(true);
-  },50);
- }
+ const playback=createScenePlayback({
+  clock,active:()=>state.route==='scene'&&state.doc&&el('preview'),
+  entries:()=>previewSnapshot().entries,
+  request:entry=>api('/api/scene/animation-info',{entry}),
+  redraw:()=>drawSoon(true)
+ });
+ const {frameFor,begin:beginSceneAnimation}=playback;
  const audio=createSceneAudio({el,previewData});
  const {playAttachedEffect,automaticPreviewBgm,audioSource,playSceneSound,pruneSceneAudio,
   stopSceneAudio,updateAudioControls}=audio;
@@ -183,8 +139,7 @@ const SceneStudio=(()=>{
   return key;
  }
  const sheets=createSceneAnimationSheets({
-  runtime:ScenePreviewRuntime,frameFor,animationInfo,
-  firstFrame:key=>animationEpoch.set(key,animationFrame),
+  runtime:ScenePreviewRuntime,playback,
   statusElement:()=>el('render-status'),
   active:()=>state.route==='scene'&&state.doc,
   request:input=>api('/api/scene/animation-sheet',input,{quiet:true}),
@@ -608,9 +563,7 @@ const SceneStudio=(()=>{
   clearPreviewPress();version++;
   toggleStates.clear();togglePreviewConfig.clear();
   groupVisibility.clear();groupOffsets.clear();
-  pausedAnimations.clear();animationEpoch.clear();
-  for(const entry of entries)
-   if(entry.group==='animation')animationEpoch.set(entry.key,animationFrame);
+  playback.enter(entries);
   const back=document.getElementById?.(id('preview-back'));
   if(back)back.disabled=!previewDocument;
   const apply=document.getElementById?.(id('preview-apply'));
@@ -959,10 +912,9 @@ const SceneStudio=(()=>{
    endNudge();changeDoc(raw=>{Object.keys(raw).forEach(key=>delete raw[key]);Object.assign(raw,next);});
    // Preview keys contain the root name for every nested show asset.
    const renamedKey=key=>key===entry.key||key.startsWith(entry.key+':show:')?newKey+key.slice(entry.key.length):key;
-   visible=new Set([...visible].map(renamedKey));pausedAnimations=new Set([...pausedAnimations].map(renamedKey));
+   visible=new Set([...visible].map(renamedKey));playback.rename(renamedKey);
    toggleStates=new Map([...toggleStates].map(([key,value])=>[renamedKey(key),value]));
    togglePreviewConfig=new Map([...togglePreviewConfig].map(([key,value])=>[renamedKey(key),value]));
-   animationEpoch=new Map([...animationEpoch].map(([key,value])=>[renamedKey(key),value]));
    clearPreviewPress();selected=newKey;selectedKeys=new Set([newKey]);layerSelectionAnchor=newKey;state.sceneSelected=newKey;
    updateToolbar();drawLayers();drawInspector();drawSoon();
    $('#modal-host').returnFocus=[...el('layers').querySelectorAll('[data-pick]')].find(node=>node.dataset.pick===newKey)||el('edit');
@@ -1019,7 +971,7 @@ const SceneStudio=(()=>{
   modal('配置要素を削除',`<p>選択した${entries.length}件${childCount?`（付随する追加表示要素 ${childCount}件を含め合計${removedKeys.size}件）`:''}を削除します。関連参照も整理します。元画像は変更されません。</p><textarea class="scene-delete-targets" readonly aria-label="削除対象">${esc(names)}</textarea>`,()=>{
    if(state.doc!==doc||JSON.stringify(doc.data)!==baseline)throw Error('編集中のシーンが変更されました。削除対象を選択し直してください。');
    endNudge();changeDoc(raw=>{Object.keys(raw).forEach(key=>delete raw[key]);Object.assign(raw,next);});
-   for(const key of removedKeys){visible.delete(key);pausedAnimations.delete(key);animationEpoch.delete(key);}
+   for(const key of removedKeys){visible.delete(key);playback.remove(key);}
    // Event indices and exclusive toggle defaults can change after deletion.
    toggleStates.clear();clearPreviewPress();groupVisibility.clear();
    selectedKeys.clear();selected='';layerSelectionAnchor=null;selectionInitialized=true;state.sceneSelected='';
@@ -3125,12 +3077,12 @@ const SceneStudio=(()=>{
    <div class="field"><input type="range" id="scene-anim-range" min="0" max="${move.duration-1}" value="0"></div>`,host=>{
     const key=host.querySelector('#scene-action-motion').value;
     mutate(d=>groupData(d,e.group)[e.name].key=key,{full:false});
-    animationFrame=0;if(animationTimer){clearInterval(animationTimer);animationTimer=null}return true;
+    playback.frame=0;if(animationTimer){clearInterval(animationTimer);animationTimer=null}return true;
   },'Motionを設定');
   const host=$('#modal-host'),motionSel=host.querySelector('#scene-action-motion'),range=host.querySelector('#scene-anim-range'),frame=host.querySelector('#scene-anim-frame'),status=host.querySelector('#scene-anim-status');
   let running=false,current=move;
   const sync=()=>{range.max=frame.max=current.duration-1;const v=Math.max(0,Math.min(current.duration-1,Number(range.value)||0));
-   range.value=frame.value=v;status.textContent=v+' / '+(current.duration-1)+'f';animationFrame=v;drawSoon();};
+   range.value=frame.value=v;status.textContent=v+' / '+(current.duration-1)+'f';playback.frame=v;drawSoon();};
   const stop=()=>{running=false;if(animationTimer)clearInterval(animationTimer);animationTimer=null;};
   motionSel.onchange=()=>{stop();current=movements.find(x=>x.name===motionSel.value);range.value='0';sync();};
   range.oninput=sync;frame.onchange=()=>{range.value=frame.value;sync()};
@@ -3193,7 +3145,7 @@ const SceneStudio=(()=>{
    }drag=null;panDrag=null;drawSoon();
   });
   el('edit').addEventListener('wheel',e=>{if(e.ctrlKey){e.preventDefault();adjustEditorZoom(e.deltaY>0?2:3);}},{passive:false});
-  el('preview-animation-toggle').onclick=()=>{previewAnimationPlaying=!previewAnimationPlaying;el('preview-animation-toggle').textContent=previewAnimationPlaying?'アニメ停止':'アニメ再生';if(previewAnimationPlaying)clock().preview_seek(performance.now(),animationFrame);};
+  el('preview-animation-toggle').onclick=()=>{playback.toggle();el('preview-animation-toggle').textContent=playback.playing?'アニメ停止':'アニメ再生';};
   // Scroll groups are wheel-controlled viewports. Pointer drag is reserved for
   // clicking buttons/toggles and must never pan the contents of a group.
   el('preview').addEventListener('pointerdown',e=>{
@@ -3243,10 +3195,7 @@ const SceneStudio=(()=>{
    if(hit.group==='toggle button')switchPreviewToggle(hit);
    else if(hit.group==='button')applyInteraction(hit,true);
    else if(hit.group==='animation'){
-    if(pausedAnimations.has(hit.key)){
-     pausedAnimations.delete(hit.key);animationEpoch.set(hit.key,animationFrame);
-     playAttachedEffect(hit.item);
-    }else pausedAnimations.add(hit.key);
+    if(playback.togglePlacement(hit.key))playAttachedEffect(hit.item);
     drawSoon();
    }else if(hit.group==='background')playAttachedEffect(hit.item);
   };
@@ -3278,12 +3227,12 @@ const SceneStudio=(()=>{
   host.querySelector('[data-action=scene-audio]').onclick=()=>attempt(editSceneAudio);
   host.querySelector('[data-action=scene-background-action]').onclick=()=>attempt(editBackgroundAction);
   audio.bindControls();
-  updateAudioControls();updateToolbar();drawLayers();drawInspector();drawSoon();if(previewAnimationTimer===null)beginSceneAnimation();
+  updateAudioControls();updateToolbar();drawLayers();drawInspector();drawSoon();if(!playback.running)beginSceneAnimation();
   el('layers').scrollTop=layerTop;el('inspector').scrollTop=inspectorTop;el('zoom-label').textContent=Math.round(zoom*100)+'%';
   if(restoreCanvas||restoreLayer){const row=restoreLayer?[...el('layers').querySelectorAll('[data-pick]')].find(b=>b.dataset.pick===selected):null;(row||el('edit')).focus({preventScroll:true});}
   const finding=state.doc.findings||[];const significant=finding.filter(x=>x.severity==='error');
   if(significant.length)el('message').textContent='検証エラー: '+significant.slice(0,2).map(x=>x.message).join(' / ');
  }
- function reset(){previewDocument=null;previewLayers=[];previewFindings=[];ScenePreviewRuntime.current?.preview_route_cancel();textEditorView=null;textRasters.reset();cancelScrollDrag();scrollMoveEnabled=false;endNudge();layerSelectionAnchor=null;selectionInitialized=false;renderedDoc=null;audio.selectBgm('');searchText='';closeSceneContextMenu();audio.setHcaPermission(false);stopSceneAnimation();stopSceneAudio();animationInfo.clear();sheets.clear();previewAnimationPlaying=true;snapGuides=[];if(animationTimer){clearInterval(animationTimer);animationTimer=null;}animationFrame=0;groupVisibility.clear();groupOffsets.clear();expandedScrollGroups.clear();editorPreviewSync=false;visible.clear();toggleStates.clear();togglePreviewConfig.clear();clearPreviewPress();selected='';selectedKeys.clear();marquee=null;drag=null;panDrag=null;assetClipboard=null;pasteCount=0;layerDragKey=null;pausedAnimations.clear();animationEpoch.clear();zoom=1;pan={x:0,y:0};version++;imageCache.clear();}
- return {render,reset,readEntries,keyboard,scrollLimits,updateDraftStatus,updateToolbar,validSceneName,refreshFindings:()=>drawSoon(),selection:()=>[...selectedKeys],previewOrder:()=>previewSnapshot().entries.map(e=>e.ref),previewState:()=>({toggles:Object.fromEntries(toggleStates),visible:previewSnapshot().entries.map(e=>e.ref),visibleGroups:[...previewSnapshot().visibleGroups],scroll:Object.fromEntries([...groupOffsets].map(([k,v])=>[k,{...v}])),playing:previewAnimationPlaying,animationFrame,pausedAnimations:[...pausedAnimations]})};
+ function reset(){previewDocument=null;previewLayers=[];previewFindings=[];ScenePreviewRuntime.current?.preview_route_cancel();textEditorView=null;textRasters.reset();cancelScrollDrag();scrollMoveEnabled=false;endNudge();layerSelectionAnchor=null;selectionInitialized=false;renderedDoc=null;audio.selectBgm('');searchText='';closeSceneContextMenu();audio.setHcaPermission(false);playback.reset();stopSceneAudio();sheets.clear();snapGuides=[];if(animationTimer){clearInterval(animationTimer);animationTimer=null;}groupVisibility.clear();groupOffsets.clear();expandedScrollGroups.clear();editorPreviewSync=false;visible.clear();toggleStates.clear();togglePreviewConfig.clear();clearPreviewPress();selected='';selectedKeys.clear();marquee=null;drag=null;panDrag=null;assetClipboard=null;pasteCount=0;layerDragKey=null;zoom=1;pan={x:0,y:0};version++;imageCache.clear();}
+ return {render,reset,readEntries,keyboard,scrollLimits,updateDraftStatus,updateToolbar,validSceneName,refreshFindings:()=>drawSoon(),selection:()=>[...selectedKeys],previewOrder:()=>previewSnapshot().entries.map(e=>e.ref),previewState:()=>({toggles:Object.fromEntries(toggleStates),visible:previewSnapshot().entries.map(e=>e.ref),visibleGroups:[...previewSnapshot().visibleGroups],scroll:Object.fromEntries([...groupOffsets].map(([k,v])=>[k,{...v}])),playing:playback.playing,animationFrame:playback.frame,pausedAnimations:playback.pausedKeys()})};
 })();

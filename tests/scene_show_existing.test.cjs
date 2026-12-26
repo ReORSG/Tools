@@ -14,7 +14,7 @@ const source=require('./scene_runtime.cjs');
 const marker='return {render,reset,readEntries,';
 assert.ok(source.includes(marker));
 const instrumented=source.replace(marker,
- 'return {clock,windowRaster,windowGeometryError,drawCanvas,previewHit,groupOffsets,imageFor,beginSceneAnimation,stopSceneAnimation,sceneAnimationFrame,frameFor,editSceneAudioRegistration,audioPreviewData:audio.audioPreviewData,playSceneSound,playSelectedPreviewBgm:audio.playSelectedPreviewBgm,pruneSceneAudio,copyAsset,pasteAsset,updateSelection,updateIsometric,nudgePositions,editHandles,layerTree,previewSnapshot,switchPreviewToggle,applyInteraction,returnToEditedPreview,rewriteAssetReferences,rewriteTargetEvents,renameDocument,planDeletion,planDuplicate,planRootOrder,rewriteScrollEventReferences,normalized,render,reset,readEntries,clearPreviewPress,setPreviewPress:press=>{previewPress=press;},');
+ 'return {clock,windowRaster,windowGeometryError,drawCanvas,previewHit,groupOffsets,imageFor,beginSceneAnimation,stopSceneAnimation:playback.stop,playback,sceneAnimationFrame,frameFor,editSceneAudioRegistration,audioPreviewData:audio.audioPreviewData,playSceneSound,playSelectedPreviewBgm:audio.playSelectedPreviewBgm,pruneSceneAudio,copyAsset,pasteAsset,updateSelection,updateIsometric,nudgePositions,editHandles,layerTree,previewSnapshot,switchPreviewToggle,applyInteraction,returnToEditedPreview,rewriteAssetReferences,rewriteTargetEvents,renameDocument,planDeletion,planDuplicate,planRootOrder,rewriteScrollEventReferences,normalized,render,reset,readEntries,clearPreviewPress,setPreviewPress:press=>{previewPress=press;},');
 const show=target=>({type:'show_existing',target});
 const hide=target=>({type:'hide',target});
 const image=name=>({file:'./assets/'+name+'.png',px:12,py:34,sx:1,sy:1,rotate:0});
@@ -415,6 +415,29 @@ test('embedded preview animation advances and each placement starts at its first
   assert.equal(core.preview_placement_frame(1,2,60,30,1),0);
   assert.equal(core.preview_placement_frame(90,0,60,30,0),29);
   assert.equal(core.preview_placement_frame(91,0,60,30,1),1);
+  for(const [before,after,epoch,fps,duration,loop] of [
+   [0,1,2,60,30,1],[29,30,0,60,30,1],[30,60,0,60,30,1],
+   [29,90,0,60,30,0],[5,6,1,24,30,0],[7,9,3,60,NaN,1]
+  ]){
+   const frame=t=>core.preview_placement_frame(t,epoch,fps,duration,loop);
+   assert.equal(!!core.preview_placement_changed(before,after,epoch,fps,duration,loop),frame(before)!==frame(after));
+  }
+  const playback=editor.playback;
+  playback.toggle();
+  const atPause=playback.frame;
+  now+=500;tick();
+  assert.equal(playback.frame,atPause);
+  playback.toggle();
+  now+=100;tick();
+  assert.equal(playback.frame,atPause+6);
+  assert.equal(playback.togglePlacement(entry.key),false);
+  assert.equal(editor.frameFor(entry),0);
+  playback.rename(key=>'new/'+key);
+  assert.deepEqual(Array.from(playback.pausedKeys()),['new/'+entry.key]);
+  assert.equal(playback.togglePlacement('new/'+entry.key),true);
+  assert.equal(editor.frameFor({...entry,key:'new/'+entry.key}),0);
+  canvasMounted=false;tick();
+  assert.equal(playback.running,false);
  }finally{editor.stopSceneAnimation();}
 });
 
