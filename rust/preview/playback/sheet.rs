@@ -22,6 +22,17 @@ pub extern "C" fn preview_sheet_count(start: u32, duration: u32) -> u32 {
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn preview_sheet_prefetch(start: u32, duration: u32) -> u32 {
+    // The next sheet starts at start + count. Only the first two sheets may
+    // trigger another fetch. Zero is reserved for the initial frame.
+    if start > 1 {
+        return 0;
+    }
+    let next = start + preview_sheet_count(start, duration);
+    if next < duration { next } else { 0 }
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn preview_sheet_crop(
     frame: u32,
     start: u32,

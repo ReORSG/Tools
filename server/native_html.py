@@ -41,6 +41,7 @@ def build_html(web_root: Path = WEB_ROOT) -> str:
         'scene/audio/playback.js',
         'scene/audio/dialog.js',
         'scene/text/raster_cache.js',
+        'scene/animation/sheets.js',
         'scene/editor.js',
         'viewer/atlas_viewer.js',
         'motion/stage.js',

@@ -404,6 +404,11 @@ test('embedded preview animation advances and each placement starts at its first
   assert.deepEqual(Array.from(editor.sceneAnimationFrame(entry,5).crop),[0,0,10,20]);
   assert.deepEqual(Array.from(editor.sceneAnimationFrame(entry,8).crop),[0,20,10,20]);
   const core=editor.clock();
+  assert.equal(core.preview_sheet_prefetch(0,1),0);
+  assert.equal(core.preview_sheet_prefetch(0,2),1);
+  assert.equal(core.preview_sheet_prefetch(1,12),0);
+  assert.equal(core.preview_sheet_prefetch(1,13),12);
+  assert.equal(core.preview_sheet_prefetch(12,30),0);
   assert.equal(core.preview_sheet_crop(5,1,4,2,10,20),0);
   assert.equal(core.preview_sheet_crop(1,1,4,0,10,20),0);
   assert.equal(core.preview_sheet_crop(2,1,4,2,0xffffffff,20),0);

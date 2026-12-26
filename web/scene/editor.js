@@ -31,8 +31,6 @@ const SceneStudio=(()=>{
  const SCROLL_HANDLE_FONT=12, SCROLL_HANDLE_PADDING=6;
  let scrollDrag=null,scrollMoveEnabled=false;
  function endNudge(){nudgeSession=null;}
- const MAX_ANIMATION_SHEETS=12, ANIMATION_POLL_MS=160;
- const animationSheets=new Map(),lastAnimationImage=new Map();
  const groups=['image','button','toggle button','window','animation'];
  const PLIST_GROUPS=new Set(['image','button','toggle button']);
  const CONVERTIBLE_GROUPS=new Set([...PLIST_GROUPS,'window']);
@@ -184,83 +182,15 @@ const SceneStudio=(()=>{
   rasterKeys.set(raw,key);
   return key;
  }
- function sceneAnimationStatus(){
-  const status=el('render-status');if(!status)return;
-  const loading=[...animationSheets.values()].filter(v=>v.status==='loading').length;
-  const errors=[...animationSheets.values()].filter(v=>v.status==='error');
-  status.textContent=loading?`アニメーション準備中 ${loading}件`:
-     errors.length?`描画失敗 ${errors.length}件`:'';
-  status.title=errors.length?errors[0].reason:'';
- }
- function sceneAnimationFrame(e,forcedFrame=null){
-  const current=frameFor(e),info=animationInfo.get(JSON.stringify([e.item.file,e.item.key]));
-  if(!info||info.pending)return null;
-  const stableKey=JSON.stringify([e.key,e.item.file,e.item.key]);
-  // Keep the first non-looping motion at frame zero while its sheet is prepared.
-  // Otherwise it can finish playing before its first pixels reach the preview.
-  const firstFrameReady=lastAnimationImage.has(stableKey),core=clock();
-  const frame=forcedFrame===null&&!firstFrameReady?0:(forcedFrame??current);
-  const total=core.preview_clip_duration(Number(info.duration))>>>0;
-  // First frame is a separate one-frame request. Waiting for the full
-  // 12-frame PNG previously delayed *all* animation feedback.
-  const requestedFrame=firstFrameReady?frame:0;
-  const start=core.preview_sheet_start(requestedFrame)>>>0;
-  const count=core.preview_sheet_count(start,total);
-  const key=JSON.stringify([e.item.file,e.item.key,start,count]);
-  let data=animationSheets.get(key);
-  if(!data){
-   if(animationSheets.size>=MAX_ANIMATION_SHEETS){
-    const evict=[...animationSheets].find(([,item])=>item.status!=='loading')?.[0]||animationSheets.keys().next().value;
-    if(evict!==undefined)animationSheets.delete(evict);
-   }
-   data={status:'loading'};animationSheets.set(key,data);
-   sceneAnimationStatus();
-   // Sheet baking is scheduled on a Python worker. Polling returns immediately
-   // and never puts all frame PNGs through the WebView bridge one by one.
-   const fetchSheet=async()=>{
-    if(state.route!=='scene'||!state.doc||animationSheets.get(key)!==data)return;
-    try{
-     const result=await api('/api/scene/animation-sheet',{entry:{file:e.item.file,key:e.item.key},start,count},{quiet:true});
-     if(animationSheets.get(key)!==data)return;
-     if(result.pending){setTimeout(fetchSheet,ANIMATION_POLL_MS);return;}
-     // Each page is full-resolution. Large batches contain several pages,
-     // not a single reduced-resolution thumbnail sheet.
-     const loadPage=part=>new Promise((resolve,reject)=>{
-      const sprite=new Image();
-      sprite.onload=()=>resolve({image:sprite,start:part.start,count:part.count,
-       columns:part.columns,tileWidth:part.tile_width,tileHeight:part.tile_height});
-      sprite.onerror=()=>reject(Error('アニメーションシートを表示できません'));
-      sprite.src=part.image;
-     });
-     const parts=result.pages||[result];
-     const pages=await Promise.all(parts.map(loadPage));
-     if(animationSheets.get(key)!==data)return;
-     Object.assign(data,{status:'ready',pages,width:result.width,height:result.height,
-      bounds:result.bounds,start:result.start,count:result.count});
-     if(start===0){
-      // Store the first frame before requesting later frames.
-      sceneAnimationFrame(e,0);
-      if(total>1)sceneAnimationFrame(e,1);
-     }else if(start===1&&start+count<total){
-      // Prefetch one more batch only; never bake an unlimited motion in the background.
-      sceneAnimationFrame(e,start+count);
-     }
-     sceneAnimationStatus();drawSoon(true);
-    }catch(error){data.status='error';data.reason=error.message;sceneAnimationStatus();drawSoon(true);}
-   };
-   fetchSheet();
-  }
-  if(data.status==='ready'){
-   const page=data.pages.find(part=>core.preview_sheet_crop(frame,part.start,part.count,part.columns,part.tileWidth,part.tileHeight));
-   if(!page)return null;
-   const out={status:'ready',image:page.image,width:data.width,height:data.height,bounds:data.bounds,
-    crop:Array.from({length:4},(_,index)=>core.preview_sheet_crop_value(index)>>>0)};
-   if(!firstFrameReady)animationEpoch.set(e.key,animationFrame);
-   lastAnimationImage.set(stableKey,out);
-   return out;
-  }
-  return lastAnimationImage.get(stableKey)||null;
- }
+ const sheets=createSceneAnimationSheets({
+  clock,frameFor,animationInfo,
+  firstFrame:key=>animationEpoch.set(key,animationFrame),
+  statusElement:()=>el('render-status'),
+  active:()=>state.route==='scene'&&state.doc,
+  request:input=>api('/api/scene/animation-sheet',input,{quiet:true}),
+  redraw:()=>drawSoon(true)
+ });
+ const sceneAnimationFrame=sheets.frame;
  const {WINDOW_MAX_SIDE,WINDOW_MODES,WINDOW_EDGES,windowDimensions,windowSliceMode,
   windowSliceModeLabel,windowModeEdges,prepareWindow,windowGeometryError,
   linearContext,windowRaster,windowSourceRecord}=SceneWindow;
@@ -3354,6 +3284,6 @@ const SceneStudio=(()=>{
   const finding=state.doc.findings||[];const significant=finding.filter(x=>x.severity==='error');
   if(significant.length)el('message').textContent='検証エラー: '+significant.slice(0,2).map(x=>x.message).join(' / ');
  }
- function reset(){previewDocument=null;previewLayers=[];previewFindings=[];ScenePreviewRuntime.current?.preview_route_cancel();textEditorView=null;textRasters.reset();cancelScrollDrag();scrollMoveEnabled=false;endNudge();layerSelectionAnchor=null;selectionInitialized=false;renderedDoc=null;audio.selectBgm('');searchText='';closeSceneContextMenu();audio.setHcaPermission(false);stopSceneAnimation();stopSceneAudio();animationInfo.clear();animationSheets.clear();lastAnimationImage.clear();previewAnimationPlaying=true;snapGuides=[];if(animationTimer){clearInterval(animationTimer);animationTimer=null;}animationFrame=0;groupVisibility.clear();groupOffsets.clear();expandedScrollGroups.clear();editorPreviewSync=false;visible.clear();toggleStates.clear();togglePreviewConfig.clear();clearPreviewPress();selected='';selectedKeys.clear();marquee=null;drag=null;panDrag=null;assetClipboard=null;pasteCount=0;layerDragKey=null;pausedAnimations.clear();animationEpoch.clear();zoom=1;pan={x:0,y:0};version++;imageCache.clear();}
+ function reset(){previewDocument=null;previewLayers=[];previewFindings=[];ScenePreviewRuntime.current?.preview_route_cancel();textEditorView=null;textRasters.reset();cancelScrollDrag();scrollMoveEnabled=false;endNudge();layerSelectionAnchor=null;selectionInitialized=false;renderedDoc=null;audio.selectBgm('');searchText='';closeSceneContextMenu();audio.setHcaPermission(false);stopSceneAnimation();stopSceneAudio();animationInfo.clear();sheets.clear();previewAnimationPlaying=true;snapGuides=[];if(animationTimer){clearInterval(animationTimer);animationTimer=null;}animationFrame=0;groupVisibility.clear();groupOffsets.clear();expandedScrollGroups.clear();editorPreviewSync=false;visible.clear();toggleStates.clear();togglePreviewConfig.clear();clearPreviewPress();selected='';selectedKeys.clear();marquee=null;drag=null;panDrag=null;assetClipboard=null;pasteCount=0;layerDragKey=null;pausedAnimations.clear();animationEpoch.clear();zoom=1;pan={x:0,y:0};version++;imageCache.clear();}
  return {render,reset,readEntries,keyboard,scrollLimits,updateDraftStatus,updateToolbar,validSceneName,refreshFindings:()=>drawSoon(),selection:()=>[...selectedKeys],previewOrder:()=>previewSnapshot().entries.map(e=>e.ref),previewState:()=>({toggles:Object.fromEntries(toggleStates),visible:previewSnapshot().entries.map(e=>e.ref),visibleGroups:[...previewSnapshot().visibleGroups],scroll:Object.fromEntries([...groupOffsets].map(([k,v])=>[k,{...v}])),playing:previewAnimationPlaying,animationFrame,pausedAnimations:[...pausedAnimations]})};
 })();
