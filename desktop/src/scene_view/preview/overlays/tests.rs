@@ -2,8 +2,21 @@ use super::*;
 use serde_json::json;
 use std::fs;
 
-#[test]
-fn overlay_button_and_outside_tap_open_and_close_modal_layer() {
+use crate::scene_view::tests::SceneHarness;
+
+fn preview(root: PathBuf) -> SceneHarness {
+    let mut h = SceneHarness::from_root(root, "out/scene/base.json");
+    h.editor.preview = true;
+    h.screen = egui::vec2(900., 650.);
+    h
+}
+
+fn hover_and_click(h: &mut SceneHarness, point: egui::Pos2) {
+    h.frame(vec![egui::Event::PointerMoved(point)]);
+    h.click(point);
+}
+
+fn modal_scene() -> SceneHarness {
     let root = std::env::temp_dir().join(format!("tools-overlay-modal-{}", std::process::id()));
     fs::create_dir_all(root.join("assets/ui")).unwrap();
     fs::create_dir_all(root.join("out/scene")).unwrap();
@@ -40,34 +53,16 @@ fn overlay_button_and_outside_tap_open_and_close_modal_layer() {
         )
         .unwrap();
     }
-    let mut document =
-        Document::open(&root, tools_desktop::Editor::Scene, "out/scene/base.json").unwrap();
-    let mut editor = SceneEditor {
-        preview: true,
-        ..Default::default()
-    };
-    let ctx = egui::Context::default();
-    let mut status = String::new();
-    let screen = Some(egui::Rect::from_min_size(
-        egui::Pos2::ZERO,
-        egui::vec2(900., 650.),
-    ));
-    let frame = |editor: &mut SceneEditor, document: &mut Document, status: &mut String, events| {
-        ctx.run(
-            egui::RawInput {
-                screen_rect: screen,
-                events,
-                ..Default::default()
-            },
-            |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| editor.show(ui, document, status));
-            },
-        )
-    };
-    let output = frame(&mut editor, &mut document, &mut status, vec![]);
-    assert!(!editor.overlays.layers[0].opened);
+    preview(root)
+}
+
+#[test]
+fn overlay_button_and_outside_tap_open_and_close_modal_layer() {
+    let mut h = modal_scene();
+    let output = h.frame(vec![]);
+    assert!(!h.editor.overlays.layers[0].opened);
     let reference = AssetRef::parse("ui.button.action").unwrap();
-    let texture = editor.visuals.assets[&reference].texture.id();
+    let texture = h.editor.visuals.assets[&reference].texture.id();
     let center = output
         .shapes
         .iter()
@@ -78,35 +73,11 @@ fn overlay_button_and_outside_tap_open_and_close_modal_layer() {
             _ => None,
         })
         .unwrap();
-    let click = |editor: &mut SceneEditor, document: &mut Document, status: &mut String, point| {
-        frame(
-            editor,
-            document,
-            status,
-            vec![egui::Event::PointerMoved(point)],
-        );
-        for pressed in [true, false] {
-            frame(
-                editor,
-                document,
-                status,
-                vec![
-                    egui::Event::PointerMoved(point),
-                    egui::Event::PointerButton {
-                        pos: point,
-                        button: egui::PointerButton::Primary,
-                        pressed,
-                        modifiers: egui::Modifiers::NONE,
-                    },
-                ],
-            );
-        }
-    };
-    click(&mut editor, &mut document, &mut status, center);
-    assert!(editor.overlays.layers[0].opened, "{status}");
-    frame(&mut editor, &mut document, &mut status, vec![]);
+    hover_and_click(&mut h, center);
+    assert!(h.editor.overlays.layers[0].opened, "{}", h.status);
+    h.frame(vec![]);
     assert_eq!(
-        editor.overlays.layers[0].editor.visuals.assets[&reference]
+        h.editor.overlays.layers[0].editor.visuals.assets[&reference]
             .texture
             .id(),
         texture
@@ -119,54 +90,35 @@ fn overlay_button_and_outside_tap_open_and_close_modal_layer() {
         button: egui::PointerButton::Primary,
         modifiers: egui::Modifiers::NONE,
     };
-    frame(
-        &mut editor,
-        &mut document,
-        &mut status,
-        vec![egui::Event::PointerMoved(outside), button(outside, true)],
-    );
-    frame(
-        &mut editor,
-        &mut document,
-        &mut status,
-        vec![egui::Event::PointerMoved(drag_end)],
-    );
-    frame(
-        &mut editor,
-        &mut document,
-        &mut status,
-        vec![button(drag_end, false)],
-    );
+    h.frame(vec![
+        egui::Event::PointerMoved(outside),
+        button(outside, true),
+    ]);
+    h.frame(vec![egui::Event::PointerMoved(drag_end)]);
+    h.frame(vec![button(drag_end, false)]);
     assert!(
-        editor.overlays.layers[0].opened,
+        h.editor.overlays.layers[0].opened,
         "drag must not close an overlay"
     );
-    editor.overlays.layers[0].options.close_on_outside_tap = false;
-    click(&mut editor, &mut document, &mut status, outside);
+    h.editor.overlays.layers[0].options.close_on_outside_tap = false;
+    hover_and_click(&mut h, outside);
     assert!(
-        editor.overlays.layers[0].opened,
+        h.editor.overlays.layers[0].opened,
         "disabled outside closing must consume input"
     );
-    editor.overlays.layers[0].options.close_on_outside_tap = true;
-    click(
-        &mut editor,
-        &mut document,
-        &mut status,
-        center + egui::vec2(100., 0.),
-    );
-    assert!(!editor.overlays.layers[0].opened, "{status}");
-    assert!(editor.overlays.layers[0].editor.visuals.assets.is_empty());
-    click(&mut editor, &mut document, &mut status, center);
-    assert!(editor.overlays.layers[0].opened);
-    click(&mut editor, &mut document, &mut status, center);
-    assert!(!editor.overlays.layers[0].opened, "{status}");
-    assert!(status.is_empty(), "{status}");
-    fs::remove_dir_all(root).unwrap();
+    h.editor.overlays.layers[0].options.close_on_outside_tap = true;
+    hover_and_click(&mut h, outside);
+    assert!(!h.editor.overlays.layers[0].opened, "{}", h.status);
+    assert!(h.editor.overlays.layers[0].editor.visuals.assets.is_empty());
+    hover_and_click(&mut h, center);
+    assert!(h.editor.overlays.layers[0].opened);
+    hover_and_click(&mut h, center);
+    assert!(!h.editor.overlays.layers[0].opened, "{}", h.status);
+    assert!(h.status.is_empty(), "{}", h.status);
 }
 
-#[test]
-fn preview_order_and_input_follow_saved_overlay_order() {
-    let root = std::env::temp_dir().join(format!("tools-overlay-preview-{}", std::process::id()));
+fn stacked_overlays(label: &str) -> (SceneHarness, Value) {
+    let root = std::env::temp_dir().join(format!("tools-overlay-{label}-{}", std::process::id()));
     fs::create_dir_all(root.join("assets/ui")).unwrap();
     fs::create_dir_all(root.join("out/scene")).unwrap();
     let empty = |name: &str| json!({"version":2,"scene":name,"assets":{"bgm":{},"se":{},"background":{},"animation":{},"ui":{"image":{},"button":{},"toggle button":{},"window":{}}},"asset_order":[],"critical":[],"prefetch":[]});
@@ -208,178 +160,123 @@ fn preview_order_and_input_follow_saved_overlay_order() {
             .to_string(),
     )
     .unwrap();
-    let mut document =
-        Document::open(&root, tools_desktop::Editor::Scene, "out/scene/base.json").unwrap();
-    let ctx = egui::Context::default();
+    (preview(root), base)
+}
+
+fn check_overlay_input(h: &mut SceneHarness, expected: &str) {
     let reference = AssetRef::parse("ui.toggle button.switch").unwrap();
-    let screen = Some(egui::Rect::from_min_size(
-        egui::Pos2::ZERO,
-        egui::vec2(900.0, 650.0),
-    ));
-    for expected in ["picker", "hud"] {
-        let mut editor = SceneEditor {
-            preview: true,
-            ..Default::default()
-        };
-        let mut status = String::new();
-        let _ = ctx.run(
-            egui::RawInput {
-                screen_rect: screen,
-                ..Default::default()
-            },
-            |ctx| {
-                egui::CentralPanel::default()
-                    .show(ctx, |ui| editor.show(ui, &mut document, &mut status));
-            },
-        );
-        assert!(status.is_empty(), "{status}");
-        assert!(
-            editor
-                .overlays
-                .layers
-                .iter()
-                .all(|layer| layer.editor.visuals.assets.is_empty())
-        );
-        editor.overlays.apply(
-            None,
-            vec![
-                OverlayAction::Open("hud".into()),
-                OverlayAction::Open("picker".into()),
-            ],
-            &ctx,
-        );
-        let output = ctx.run(
-            egui::RawInput {
-                screen_rect: screen,
-                ..Default::default()
-            },
-            |ctx| {
-                egui::CentralPanel::default()
-                    .show(ctx, |ui| editor.show(ui, &mut document, &mut status));
-            },
-        );
-        let textures: Vec<_> = editor
+    h.frame(vec![]);
+    assert!(h.status.is_empty(), "{}", h.status);
+    assert!(
+        h.editor
             .overlays
             .layers
             .iter()
-            .map(|layer| layer.editor.visuals.assets[&reference].texture.id())
-            .collect();
-        let meshes: Vec<_> = output
-            .shapes
-            .iter()
-            .filter_map(|shape| match &shape.shape {
-                egui::Shape::Mesh(mesh) if textures.contains(&mesh.texture_id) => {
-                    Some((mesh.texture_id, mesh.calc_bounds().center()))
-                }
-                _ => None,
-            })
-            .collect();
-        assert_eq!(
-            meshes.iter().map(|(id, _)| *id).collect::<Vec<_>>(),
-            textures
-        );
-        let point = meshes.last().unwrap().1;
-        for pressed in [true, false] {
-            let _ = ctx.run(
-                egui::RawInput {
-                    screen_rect: screen,
-                    events: vec![
-                        egui::Event::PointerMoved(point),
-                        egui::Event::PointerButton {
-                            pos: point,
-                            button: egui::PointerButton::Primary,
-                            pressed,
-                            modifiers: egui::Modifiers::NONE,
-                        },
-                    ],
-                    ..Default::default()
-                },
-                |ctx| {
-                    egui::CentralPanel::default()
-                        .show(ctx, |ui| editor.show(ui, &mut document, &mut status));
-                },
-            );
-        }
-        let active: Vec<_> = editor
-            .overlays
-            .layers
-            .iter()
-            .filter(|layer| layer.editor.preview_on.contains(reference.as_str()))
-            .map(|layer| layer.branch.as_str())
-            .collect();
-        assert_eq!(active, [expected]);
-        assert!(!editor.preview_on.contains(reference.as_str()));
-        assert!(status.is_empty(), "{status}");
-        let before = document.text.clone();
-        let index = editor
-            .overlays
-            .layers
-            .iter()
-            .position(|layer| layer.branch == expected)
-            .unwrap();
-        editor.overlays.close(index);
-        let hidden = ctx.run(
-            egui::RawInput {
-                screen_rect: screen,
-                ..Default::default()
-            },
-            |ctx| {
-                egui::CentralPanel::default()
-                    .show(ctx, |ui| editor.show(ui, &mut document, &mut status));
-            },
-        );
-        assert!(!hidden.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Mesh(mesh) if Some(&mesh.texture_id) == textures.last())));
-        assert_eq!(document.text, before);
-        editor.overlays.close(0);
-        editor.overlays.close(1);
-        for pressed in [true, false] {
-            let _ = ctx.run(
-                egui::RawInput {
-                    screen_rect: screen,
-                    events: vec![
-                        egui::Event::PointerMoved(point),
-                        egui::Event::PointerButton {
-                            pos: point,
-                            button: egui::PointerButton::Primary,
-                            pressed,
-                            modifiers: egui::Modifiers::NONE,
-                        },
-                    ],
-                    ..Default::default()
-                },
-                |ctx| {
-                    egui::CentralPanel::default()
-                        .show(ctx, |ui| editor.show(ui, &mut document, &mut status));
-                },
-            );
-        }
-        assert!(editor.preview_on.contains(reference.as_str()));
-        assert_eq!(document.text, before);
-        if expected == "picker" {
-            base["overlays"] = json!(["picker", "hud"]);
-            document.text = base.to_string();
-            document.save("20261218_190000").unwrap();
-            document =
-                Document::open(&root, tools_desktop::Editor::Scene, "out/scene/base.json").unwrap();
-            assert_eq!(
-                serde_json::from_str::<Value>(&document.text).unwrap()["overlays"],
-                json!(["picker", "hud"])
-            );
-        }
-    }
+            .all(|layer| layer.editor.visuals.assets.is_empty())
+    );
+    h.editor.overlays.apply(
+        None,
+        vec![
+            OverlayAction::Open("hud".into()),
+            OverlayAction::Open("picker".into()),
+        ],
+        &h.context,
+    );
+    let output = h.frame(vec![]);
+    let textures: Vec<_> = h
+        .editor
+        .overlays
+        .layers
+        .iter()
+        .map(|layer| layer.editor.visuals.assets[&reference].texture.id())
+        .collect();
+    let meshes: Vec<_> = output
+        .shapes
+        .iter()
+        .filter_map(|shape| match &shape.shape {
+            egui::Shape::Mesh(mesh) if textures.contains(&mesh.texture_id) => {
+                Some((mesh.texture_id, mesh.calc_bounds().center()))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        meshes.iter().map(|(id, _)| *id).collect::<Vec<_>>(),
+        textures
+    );
+    let point = meshes.last().unwrap().1;
+    h.click(point);
+    let active: Vec<_> = h
+        .editor
+        .overlays
+        .layers
+        .iter()
+        .filter(|layer| layer.editor.preview_on.contains(reference.as_str()))
+        .map(|layer| layer.branch.as_str())
+        .collect();
+    assert_eq!(active, [expected]);
+    assert!(!h.editor.preview_on.contains(reference.as_str()));
+    assert!(h.status.is_empty(), "{}", h.status);
+    let before = h.document.text.clone();
+    let index = h
+        .editor
+        .overlays
+        .layers
+        .iter()
+        .position(|layer| layer.branch == expected)
+        .unwrap();
+    h.editor.overlays.close(index);
+    let hidden = h.frame(vec![]);
+    assert!(!hidden.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Mesh(mesh) if Some(&mesh.texture_id) == textures.last())));
+    assert_eq!(h.document.text, before);
+    h.editor.overlays.close(0);
+    h.editor.overlays.close(1);
+    h.click(point);
+    assert!(h.editor.preview_on.contains(reference.as_str()));
+    assert_eq!(h.document.text, before);
+}
+
+#[test]
+fn preview_order_and_input_follow_saved_overlay_order() {
+    let (mut h, mut base) = stacked_overlays("order");
+    check_overlay_input(&mut h, "picker");
+    base["overlays"] = json!(["picker", "hud"]);
+    h.document.text = base.to_string();
+    h.document.save("20261218_190000").unwrap();
+    h.document =
+        Document::open(&h.root, tools_desktop::Editor::Scene, "out/scene/base.json").unwrap();
+    h.editor = SceneEditor {
+        preview: true,
+        ..Default::default()
+    };
+    assert_eq!(
+        serde_json::from_str::<Value>(&h.document.text).unwrap()["overlays"],
+        json!(["picker", "hud"])
+    );
+    check_overlay_input(&mut h, "hud");
+}
+
+#[test]
+fn overlay_validation_reports_missing_children_and_rename_updates_parent() {
+    let (mut h, mut base) = stacked_overlays("rename");
     base["overlays"] = json!(["missing"]);
-    document.text = base.to_string();
-    assert!(document.validate().unwrap_err().contains("base -> missing"));
+    h.document.text = base.to_string();
+    assert!(
+        h.document
+            .validate()
+            .unwrap_err()
+            .contains("base -> missing")
+    );
     let mut child =
-        Document::open(&root, tools_desktop::Editor::Scene, "out/scene/hud.json").unwrap();
+        Document::open(&h.root, tools_desktop::Editor::Scene, "out/scene/hud.json").unwrap();
     let mut renamed: Value = serde_json::from_str(&child.text).unwrap();
     renamed["scene"] = json!("renamed_hud");
     child.text = renamed.to_string();
     child.save("20261218_190001").unwrap();
-    let base = Document::open(&root, tools_desktop::Editor::Scene, "out/scene/base.json").unwrap();
+    let base =
+        Document::open(&h.root, tools_desktop::Editor::Scene, "out/scene/base.json").unwrap();
     assert_eq!(
         serde_json::from_str::<Value>(&base.text).unwrap()["overlays"],
-        json!(["picker", "renamed_hud"])
+        json!(["renamed_hud", "picker"])
     );
-    fs::remove_dir_all(root).unwrap();
 }

@@ -106,13 +106,13 @@ fn sample() -> Value {
     value
 }
 
-struct SceneHarness {
-    editor: SceneEditor,
-    document: Document,
-    status: String,
-    context: egui::Context,
-    screen: egui::Vec2,
-    root: std::path::PathBuf,
+pub(super) struct SceneHarness {
+    pub(super) editor: SceneEditor,
+    pub(super) document: Document,
+    pub(super) status: String,
+    pub(super) context: egui::Context,
+    pub(super) screen: egui::Vec2,
+    pub(super) root: std::path::PathBuf,
 }
 
 impl Drop for SceneHarness {
@@ -135,8 +135,11 @@ impl SceneHarness {
         .unwrap();
         fs::write(root.join("assets/ui").join(image), png).unwrap();
         write_scene(&root, value);
-        let document =
-            Document::open(&root, tools_desktop::Editor::Scene, "out/scene/sample.json").unwrap();
+        Self::from_root(root, "out/scene/sample.json")
+    }
+
+    pub(super) fn from_root(root: std::path::PathBuf, path: &str) -> Self {
+        let document = Document::open(&root, tools_desktop::Editor::Scene, path).unwrap();
         Self {
             editor: SceneEditor::default(),
             document,
@@ -147,7 +150,7 @@ impl SceneHarness {
         }
     }
 
-    fn frame(&mut self, events: Vec<egui::Event>) -> egui::FullOutput {
+    pub(super) fn frame(&mut self, events: Vec<egui::Event>) -> egui::FullOutput {
         self.context.run(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, self.screen)),
@@ -180,7 +183,7 @@ impl SceneHarness {
         self.frame(events)
     }
 
-    fn click(&mut self, point: egui::Pos2) {
+    pub(super) fn click(&mut self, point: egui::Pos2) {
         for pressed in [true, false] {
             self.pointer(point, egui::PointerButton::Primary, Some(pressed));
         }
