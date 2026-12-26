@@ -1,5 +1,7 @@
 # リファクタリング作業記録
 
+- T40 COMPLETED、依存T37、優先度中。1867c62 で web/scene/animation/sheets.js に取得・画像寿命を分離し、先読みの停止条件を rust/preview/playback/sheet.rs へ集約。実WASMで1・2・12・13フレームの境界と複数ページを確認。Node全86件、Edge初回要求順、リセット時の遅延応答と再取得、HTML組み込み順、wasm32 Clippyとfmt成功。検証後はTools本体とrust_coreの開発用成果物を整理しReleaseを維持。
+
 - T39 COMPLETED、優先度高、依存T33。53b8a25 で web/quest/generator.js の確認・確定時の編集件数制限、未保存文書の競合、保存後に開く条件を rust_core の Generation に集約。JSはフォームのスナップショット照合と確認ダイアログを担当。失効優先・破棄確認・保存終了時に編集済みの場合の保持を実WASMで検証。Rust 32件、WebView 15件、Release WASMビルド、Clippy、fmt、JS構文成功。
 
 - T38 COMPLETED、依存T37、優先度高。bf4c367 で tools-storage の hash・hash_batch のみプロセスを再利用。合成ファイル10回の照合は単発起動1.023秒、再利用0.055秒。内容変更・欠落・並列実行・終了後の再起動・タイムアウトを確認。別ルート同名ファイルを含むストレージ回帰2件成功。Edgeを含むRelease統合32件が63.384秒で全件成功。platformはGPU・フォント込み20件、Clippy、fmt成功。破損した開発用キャッシュを再生成し、検証後にdesktop・platform・PublicAPIの開発用成果物を整理。今後も検証の区切りで容量を確認して整理する。
