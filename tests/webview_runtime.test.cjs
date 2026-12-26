@@ -188,6 +188,16 @@ test('formation grid selection wins over capacity and removal selects the first 
  assert.throws(()=>redirect(11,'UP'));
 });
 
+test('Quest route import keeps identical existing mappings and rejects conflicting additions',()=>{
+ const input={existing:[['saved',1]],buttons:['next','another'],quest_ids:[2,3]};
+ const merge=imported=>context.toolsPreview('quest.editor_route_import_additions',{...input,imported});
+ assert.equal(JSON.stringify(merge([['saved',1],['another',3],['next',2]])),'[["another",3],["next",2]]');
+ assert.throws(()=>merge([['next',2],['saved',3]]),/既存の対応と競合しています: saved/);
+ assert.throws(()=>merge([['missing',2]]),/参照候補がありません: missing → 2/);
+ assert.throws(()=>merge([['next',4]]),/参照候補がありません: next → 4/);
+ assert.equal(JSON.stringify(input.existing),'[["saved",1]]');
+});
+
 test('gacha text and picker share candidate rules while preserving input order',()=>{
  const table={R:[1],SR:[],SSR:[],UR:[]};
  const input={table,rarity:'SR',valid_ids:[1,2,3,4,5]};

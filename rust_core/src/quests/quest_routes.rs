@@ -2,7 +2,7 @@
 //! button identity resolution, or generic Action registry is implemented here.
 use crate::{quest, Result};
 use serde_json::{json, Map, Value};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 mod story;
 pub use story::{parse_story_page, StoryChapter, StoryEpisode, StoryPage, STORY_PAGES};
 const MAX_ROWS: usize = 50_000;
@@ -63,6 +63,29 @@ pub fn classify_batch(ids: &[u32]) -> Result<Value> {
 
 pub fn encode(rows: &Value) -> Result<String> {
     serde_json::to_string(&mapping(rows)?).map_err(|error| error.to_string())
+}
+
+pub(crate) fn editor_import_additions(
+    existing: Vec<(String, u32)>,
+    imported: Vec<(String, u32)>,
+    buttons: &BTreeSet<String>,
+    quest_ids: &BTreeSet<u32>,
+) -> Result<Vec<(String, u32)>> {
+    let existing: BTreeMap<_, _> = existing.into_iter().collect();
+    let mut additions = Vec::new();
+    for (key, id) in imported {
+        if let Some(previous) = existing.get(&key) {
+            if *previous != id {
+                return Err(format!("既存の対応と競合しています: {key}"));
+            }
+        } else {
+            if !buttons.contains(&key) || !quest_ids.contains(&id) {
+                return Err(format!("参照候補がありません: {key} → {id}"));
+            }
+            additions.push((key, id));
+        }
+    }
+    Ok(additions)
 }
 
 /// Reserved dynamic route keys use the exact canonical SID of an existing story episode.

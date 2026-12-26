@@ -78,12 +78,9 @@ const QuestRouteStudio=(()=>{
  function bulk(){
   modal('確認済み対応を一括取込',`<p>既に確認した正式ボタンキーとQuestIDの対応をJSON Object、CSV、TSVで取り込みます。CSV/TSVの先頭行は button_key,quest_id の2列です。既存と異なる対応・重複キーは上書きせず拒否します。</p><div class="field"><label for="route-import-format">形式</label><select id="route-import-format"><option value="json">JSON</option><option value="csv">CSV</option><option value="tsv">TSV（タブ区切り）</option></select></div><div class="field"><label for="route-import-file">ローカルファイル（任意）</label><input type="file" id="route-import-file" accept=".json,.csv,.tsv,.txt"></div><div class="field"><label for="route-import-text">取込内容（貼り付け可）</label><textarea id="route-import-text" rows="9" spellcheck="false"></textarea></div>`,async host=>{
    const data=await api('/api/quest-routes/import',{format:$('#route-import-format',host).value,text:$('#route-import-text',host).value});
-   const existing=new Map(rows),added=[];
-   for(const [key,id] of data.rows){
-    if(existing.has(key)){if(existing.get(key)!==id)throw Error(`既存の対応と競合しています: ${key}`);continue;}
-    if(!buttons.has(key)||!quests.has(id))throw Error(`参照候補がありません: ${key} → ${id}`);
-    added.push([key,id]);
-   }
+   const added=toolsPreview('quest.editor_route_import_additions',{
+    existing:rows,imported:data.rows,buttons:[...buttons],quest_ids:[...quests.keys()]
+   });
    if(added.length){rows=rows.concat(added);dirty();page=0;filter='';kind='';draw();}
    notice(`${added.length}件を追加しました。同一の既存対応 ${data.rows.length-added.length}件。`);return true;
   },'検査して取り込む');

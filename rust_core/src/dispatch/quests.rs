@@ -248,6 +248,14 @@ pub(super) fn handle(op: &str, v: &Value) -> Result<Value> {
             crate::quest_routes::classify_batch(&typed::<Vec<u32>>(&v["ids"])?)
         }
         "quest.route_mapping" => crate::quest_routes::mapping(&v["rows"]),
+        "quest.editor_route_import_additions" => {
+            as_json(crate::quest_routes::editor_import_additions(
+                typed(&v["existing"])?,
+                typed(&v["imported"])?,
+                &typed(&v["buttons"])?,
+                &typed(&v["quest_ids"])?,
+            )?)
+        }
         "quest.route_encode" => as_json(crate::quest_routes::encode(&v["rows"])?),
         "quest.route_parse" => crate::quest_routes::parse(text(v, "content")?.as_bytes()),
         "quest.route_import" => {
