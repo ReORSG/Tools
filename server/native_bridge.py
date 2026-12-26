@@ -202,8 +202,9 @@ class NativeBridge:
         raise ValueError('許可されていない操作です。')
 
     def _close(self) -> None:
-        """Release GPU resources before the process exits."""
+        """Release native preview resources before the process exits."""
         self._window = None
-        from . import gpu_preview, scene_logic
+        from . import gpu_preview, scene_logic, storage_bridge
         gpu_preview.close()
         scene_logic.close_preview_worker()
+        storage_bridge.close_hash_worker()

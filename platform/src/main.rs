@@ -4,17 +4,23 @@ use tools_platform::{gpu, invoke, number, path};
 
 const HEADER_LIMIT: u64 = 64 * 1024;
 
-fn run() -> io::Result<(Value, Vec<u8>)> {
-    let mut stdin = io::stdin().lock();
+fn read_request(input: &mut impl BufRead) -> io::Result<Option<Value>> {
     let mut header = String::new();
-    stdin
-        .by_ref()
-        .take(HEADER_LIMIT + 1)
-        .read_line(&mut header)?;
+    if input.take(HEADER_LIMIT + 1).read_line(&mut header)? == 0 {
+        return Ok(None);
+    }
     if header.len() as u64 > HEADER_LIMIT || !header.ends_with('\n') {
         return Err(path::invalid("Invalid request header"));
     }
-    let request = serde_json::from_str(&header).map_err(io::Error::other)?;
+    serde_json::from_str(&header)
+        .map(Some)
+        .map_err(io::Error::other)
+}
+
+fn run() -> io::Result<(Value, Vec<u8>)> {
+    let mut stdin = io::stdin().lock();
+    let request =
+        read_request(&mut stdin)?.ok_or_else(|| path::invalid("Invalid request header"))?;
     invoke(&request, stdin)
 }
 
@@ -67,9 +73,22 @@ fn gpu_worker() -> io::Result<()> {
     }
 }
 
-fn main() -> io::Result<()> {
-    if std::env::args().nth(1).as_deref() == Some("--gpu-worker") {
-        return gpu_worker();
+fn hash_worker() -> io::Result<()> {
+    let mut input = io::stdin().lock();
+    let mut output = io::stdout().lock();
+    while let Some(request) = read_request(&mut input)? {
+        if !matches!(request["operation"].as_str(), Some("hash" | "hash_batch")) {
+            return Err(path::invalid("Invalid hash operation"));
+        }
+        respond(&mut output, invoke(&request, io::empty()))?;
     }
-    respond(io::stdout().lock(), run())
+    Ok(())
+}
+
+fn main() -> io::Result<()> {
+    match std::env::args().nth(1).as_deref() {
+        Some("--gpu-worker") => gpu_worker(),
+        Some("--hash-worker") => hash_worker(),
+        _ => respond(io::stdout().lock(), run()),
+    }
 }

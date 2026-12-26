@@ -350,6 +350,25 @@ class Phase3HostIntegration(unittest.TestCase):
 
 
 class StoragePlatformIntegration(unittest.TestCase):
+    def test_hash_requests_isolate_roots_and_recheck_changed_files_after_errors(self):
+        from server.storage import StorageError, hash_file_at, hash_files_at, sha256
+        from server.storage_bridge import close_hash_worker
+
+        with tempfile.TemporaryDirectory() as directory:
+            first = Path(directory)
+            second = first / 'another'
+            second.mkdir()
+            (first / 'sample').write_bytes(b'first')
+            (second / 'sample').write_bytes(b'other')
+            self.assertEqual(hash_file_at(first, 'sample'), sha256(b'first'))
+            with self.assertRaises(StorageError):
+                hash_files_at(second, ['sample', 'missing'])
+            self.assertEqual(hash_file_at(second, 'sample'), sha256(b'other'))
+            (first / 'sample').write_bytes(b'later')
+            self.assertEqual(hash_files_at(first, ['sample']), {'sample': sha256(b'later')})
+            close_hash_worker()
+            self.assertEqual(hash_file_at(first, 'sample'), sha256(b'later'))
+
     def test_native_conflict_backup_and_bounded_read(self):
         from concurrent.futures import ThreadPoolExecutor
         from server.storage import StorageError, atomic_write, read_bytes, list_files, replace_recovery, delete_recovery
