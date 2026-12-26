@@ -7,9 +7,11 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 const MANIFEST: &str = "game_assets_manifest.json";
 mod manifest;
+mod outputs;
 mod quests;
 
 pub use manifest::{manifest, ManifestEntry};
+use outputs::Outputs;
 pub use quests::publish_quest;
 #[derive(Default, Deserialize)]
 pub struct Options {
@@ -24,21 +26,6 @@ pub struct Options {
 pub struct Plan {
     pub outputs: BTreeMap<String, Vec<u8>>,
     pub sources: BTreeMap<String, String>,
-}
-fn add(
-    out: &mut BTreeMap<String, Vec<u8>>,
-    kinds: &mut BTreeMap<String, String>,
-    path: &str,
-    data: Vec<u8>,
-    kind: Option<&str>,
-) -> Result<()> {
-    if !tool_catalog::relative_path(path) || out.insert(path.into(), data).is_some() {
-        return Err("公開出力先不正または重複".into());
-    }
-    if let Some(kind) = kind {
-        kinds.insert(path.into(), kind.into());
-    }
-    Ok(())
 }
 fn compact(v: &Value) -> Result<Vec<u8>> {
     serde_json::to_vec(v).map_err(|e| e.to_string())
@@ -58,9 +45,8 @@ pub fn collect(
     assets: &[resource::AssetMetadata],
     routes_validated: bool,
 ) -> Result<Plan> {
-    let mut out = BTreeMap::new();
+    let mut outputs = Outputs::default();
     let mut sources = BTreeMap::new();
-    let mut kinds = BTreeMap::new();
     let mut read = |path: &str, limit: usize| -> Result<&Vec<u8>> {
         let b = input
             .get(path)
@@ -97,9 +83,7 @@ pub fn collect(
                 .collect::<Result<BTreeSet<_>>>()?,
         };
         ids.insert(name, master_ids);
-        add(
-            &mut out,
-            &mut kinds,
+        outputs.add(
             path.strip_prefix("out/assets/").unwrap_or(&path[4..]),
             csv.into_bytes(),
             Some(&format!("{name}_csv")),
@@ -139,9 +123,7 @@ pub fn collect(
         .filter(|record| record.bp != 0)
         .map(|record| record.id)
         .collect();
-    add(
-        &mut out,
-        &mut kinds,
+    outputs.add(
         path.strip_prefix("out/assets/").unwrap_or(&path[4..]),
         csv.into_bytes(),
         Some("character_csv"),
@@ -151,9 +133,7 @@ pub fn collect(
     let text = std::str::from_utf8(raw).map_err(|e| e.to_string())?;
     let csv = formation::normalize(text.strip_prefix('\u{feff}').unwrap_or(text), false, false)?;
     shared::formation::parse(&csv)?;
-    add(
-        &mut out,
-        &mut kinds,
+    outputs.add(
         path.strip_prefix("out/").ok_or("Invalid Formation path")?,
         csv.into_bytes(),
         Some("formation_csv"),
@@ -163,9 +143,7 @@ pub fn collect(
         if input.contains_key(&path) {
             let raw = read(&path, quest::MAX_BYTES)?;
             validate_display(raw, kind, &ids[kind])?;
-            add(
-                &mut out,
-                &mut kinds,
+            outputs.add(
                 &path[4..],
                 raw.clone(),
                 Some(&format!("{kind}_quest_display_json")),
@@ -180,21 +158,14 @@ pub fn collect(
                 &crate::json::parse(raw, gacha::MAX_TABLE_BYTES)?,
                 &gacha_candidates,
             )?;
-            add(
-                &mut out,
-                &mut kinds,
-                &path[7..],
-                raw.clone(),
-                Some("gacha_json"),
-            )?;
+            outputs.add(&path[7..], raw.clone(), Some("gacha_json"))?;
         }
     }
     if opts.include_quests {
         quests::collect_quests(
             input,
             &mut read,
-            &mut out,
-            &mut kinds,
+            &mut outputs,
             &ids["skill"],
             &ids["offline_item"],
             routes_validated,
@@ -208,40 +179,18 @@ pub fn collect(
             let path = format!("out/dict/{relative}");
             let data = compact(generated["outputs"].get(&path).ok_or("辞書出力欠落")?)?;
             entries.push(json!({"path":relative,"sha256":resource::sha256(&data)}));
-            add(
-                &mut out,
-                &mut kinds,
-                &format!("dict/{relative}"),
-                data,
-                Some("asset_dictionary"),
-            )?;
+            outputs.add(&format!("dict/{relative}"), data, Some("asset_dictionary"))?;
         }
-        add(
-            &mut out,
-            &mut kinds,
+        outputs.add(
             "asset_dictionary_sha256.json",
             compact(&json!({"files":entries}))?,
             None,
         )?;
     }
-    let files = kinds
-        .iter()
-        .map(|(path, kind)| ManifestEntry {
-            path: path.clone(),
-            kind: kind.clone(),
-            size_bytes: out[path].len(),
-            sha256: resource::sha256(&out[path]),
-        })
-        .collect();
-    add(
-        &mut out,
-        &mut kinds,
-        MANIFEST,
-        compact(&manifest(files)?)?,
-        None,
-    )?;
+    let manifest_bytes = compact(&manifest(outputs.manifest_entries())?)?;
+    outputs.add(MANIFEST, manifest_bytes, None)?;
     Ok(Plan {
-        outputs: out,
+        outputs: outputs.into_files(),
         sources,
     })
 }

@@ -1,4 +1,4 @@
-use super::add;
+use super::Outputs;
 use crate::{quest, Result};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
@@ -8,8 +8,7 @@ const ROUTES: &str = "out/data/quest/quest_routes.json";
 pub(super) fn collect_quests<'a>(
     input: &'a BTreeMap<String, Vec<u8>>,
     read: &mut impl FnMut(&str, usize) -> Result<&'a Vec<u8>>,
-    out: &mut BTreeMap<String, Vec<u8>>,
-    kinds: &mut BTreeMap<String, String>,
+    outputs: &mut Outputs,
     skills: &BTreeSet<u32>,
     items: &BTreeSet<u32>,
     routes_validated: bool,
@@ -24,34 +23,25 @@ pub(super) fn collect_quests<'a>(
     if paths.is_empty() {
         return Err("Quest JSONなし".into());
     }
+    let mut quest_ids = BTreeSet::new();
     for path in paths {
         let id =
             crate::quest_index::parse_file_name(&path[10..]).ok_or("Invalid Quest filename")?;
         let raw = read(path, quest::MAX_BYTES)?;
         let serialized = publish_quest(raw, id, skills, items)?;
-        add(
-            out,
-            kinds,
+        outputs.add(
             &path[4..],
             serialized
                 .map(String::into_bytes)
                 .unwrap_or_else(|| raw.clone()),
             Some("quest_json"),
         )?;
+        quest_ids.insert(id);
     }
     // Route bytes are permitted only after the SceneLogic adapter supplies a validated result.
     if input.contains_key(ROUTES) {
         let raw = read(ROUTES, quest::MAX_BYTES)?;
         let routes = crate::quest_routes::parse(raw)?;
-        let quest_ids = kinds
-            .iter()
-            .filter(|(_, k)| k.as_str() == "quest_json")
-            .filter_map(|(p, _)| {
-                p.rsplit('/')
-                    .next()
-                    .and_then(crate::quest_index::parse_file_name)
-            })
-            .collect();
         crate::quest_routes::check_quest_ids(&routes, &quest_ids)?;
         if routes.as_object().is_some_and(|m| !m.is_empty()) {
             if !routes_validated {
@@ -67,13 +57,7 @@ pub(super) fn collect_quests<'a>(
             }
             read(path, 32 * 1024 * 1024)?;
         }
-        add(
-            out,
-            kinds,
-            &ROUTES[4..],
-            raw.clone(),
-            Some("quest_routes_json"),
-        )?;
+        outputs.add(&ROUTES[4..], raw.clone(), Some("quest_routes_json"))?;
     }
     Ok(())
 }
