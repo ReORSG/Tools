@@ -35,10 +35,11 @@ impl SceneEditor {
                         self.editing.add_open = true;
                     }
                     if ui
-                        .add_enabled(!self.preview, egui::Button::new("スクロール・グループ"))
+                        .add_enabled(!self.preview, egui::Button::new("スクロールグループ"))
                         .clicked()
                     {
                         self.editing.groups_open = true;
+                        self.editing.group_panel.select_scroll();
                     }
                     preview_changed = ui.checkbox(&mut self.preview, "操作プレビュー").changed();
                 }
@@ -129,11 +130,18 @@ impl SceneEditor {
             let mut grouped = None;
             if !destination && self.editing.groups_open {
                 let mut open = self.editing.groups_open;
-                egui::Window::new("スクロール・グループ")
+                egui::Window::new("グループ設定")
                     .open(&mut open)
+                    .default_width(540.0)
                     .vscroll(true)
                     .show(ui.ctx(), |ui| {
-                        grouped = self.editing.group_panel.show(ui, scene, value, status);
+                        grouped = self.editing.group_panel.show(
+                            ui,
+                            scene,
+                            value,
+                            &self.editing.layers.selected_roots,
+                            status,
+                        );
                     });
                 self.editing.groups_open = open;
             }

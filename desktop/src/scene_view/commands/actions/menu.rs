@@ -32,6 +32,7 @@ impl Actions<'_, '_> {
         });
         if ui.button("スクロール範囲を設定").clicked() {
             self.editor.groups_open = true;
+            self.editor.group_panel.select_scroll();
             ui.close_menu();
         }
         if ui.button("背景を設定").clicked() {

@@ -1,26 +1,32 @@
+mod scroll;
+
 #[path = "../../../../rust/preview/authoring/toggle_choices.rs"]
 mod toggle_choices;
 
 use crate::scene_view::{AssetRef, BTreeMap, SceneDocument, Value, egui, scene};
 use scene_logic::edit::Kind;
-use serde_json::json;
+use std::collections::BTreeSet;
 
 #[derive(Default)]
 pub(in crate::scene_view) struct GroupPanel {
-    selection: Option<String>,
-    new_name: String,
-    settings: Value,
+    scroll: scroll::ScrollPanel,
+    toggle_tab: bool,
     toggle_group: String,
     toggle_members: std::collections::BTreeSet<String>,
     initial: String,
 }
 
 impl GroupPanel {
+    pub(in crate::scene_view) fn select_scroll(&mut self) {
+        self.toggle_tab = false;
+    }
+
     pub(in crate::scene_view) fn select_toggles(
         &mut self,
         scene: &SceneDocument,
         selected: &std::collections::BTreeSet<AssetRef>,
     ) {
+        self.toggle_tab = true;
         self.toggle_members = selected
             .iter()
             .filter(|reference| reference.parts().0 == Kind::Toggle)
@@ -73,78 +79,90 @@ impl GroupPanel {
         ui: &mut egui::Ui,
         scene: &SceneDocument,
         value: &Value,
+        selected: &BTreeSet<AssetRef>,
+        status: &mut String,
+    ) -> Option<Value> {
+        ui.horizontal(|ui| {
+            ui.selectable_value(&mut self.toggle_tab, false, "スクロールグループ");
+            ui.selectable_value(&mut self.toggle_tab, true, "排他トグル");
+        });
+        ui.separator();
+        if !self.toggle_tab {
+            return self.scroll.show(ui, scene, value, selected, status);
+        }
+        self.show_toggles(ui, scene, value, status)
+    }
+
+    fn show_toggles(
+        &mut self,
+        ui: &mut egui::Ui,
+        scene: &SceneDocument,
+        value: &Value,
         status: &mut String,
     ) -> Option<Value> {
         let mut result = None;
-        egui::CollapsingHeader::new("スクロールグループ").default_open(true).show(ui,|ui|{
-            ui.horizontal_wrapped(|ui|{if ui.button("New group").clicked(){self.selection=None;self.new_name="scroll_1".into();self.settings=json!({"px":0,"py":0,"width":640,"height":360,"scroll_x":false,"scroll_y":true,"members":[]});}for (name,settings) in &scene.scroll_groups{if ui.selectable_label(self.selection.as_ref()==Some(name),name).clicked(){self.selection=Some(name.clone());self.new_name=name.clone();self.settings=settings.clone();}}});
-            if !self.settings.is_object(){return;}
-            ui.text_edit_singleline(&mut self.new_name);
-            egui::Grid::new("group-geometry").show(ui,|ui|{for row in [[("px","X "),("py","Y ")],[("width","幅 "),("height","高さ ")]] {for (key,label) in row {let mut number=self.settings[key].as_f64().unwrap_or_default();if crate::widgets::numeric_input::drag(ui, &mut number, |field| field.prefix(label)).changed(){self.settings[key]=json!(number);}}ui.end_row();}for (key,label) in [("scroll_x","横スクロール"),("scroll_y","縦スクロール")]{let mut flag=self.settings[key].as_bool().unwrap_or(false);if ui.checkbox(&mut flag,label).changed(){self.settings[key]=json!(flag);}}ui.end_row();});
-            if let Ok(layout)=scene.layout(){let Some(members)=self.settings["members"].as_array_mut() else{*status="Invalid scroll group members".into();return;};for reference in &layout.layers{let mut member=members.iter().any(|name|name==reference.as_str());if ui.checkbox(&mut member,reference.as_str()).changed(){if member{members.push(json!(reference.as_str()));}else{members.retain(|name|name!=reference.as_str());}}}}
-            if ui.button("Apply scroll group").clicked(){let next=scene.set_scroll_group(self.selection.as_deref(),&self.new_name,self.settings.clone()).map_err(|e|format!("{e:?}")).and_then(|next|scene::edited_value(value,next));match next{Ok(next)=>{result=Some(next);self.selection=Some(self.new_name.clone());status.clear();},Err(error)=>*status=error}}
-            if ui.add_enabled(self.selection.is_some(),egui::Button::new("Remove scroll group")).clicked()&&let Some(name)=&self.selection{match scene.remove_scroll_group(name).map_err(|e|format!("{e:?}")).and_then(|next|scene::edited_value(value,next)){Ok(next)=>{result=Some(next);self.selection=None;self.settings=Value::Null;},Err(error)=>*status=error}}
-        });
-        egui::CollapsingHeader::new("排他トグル設定")
-            .default_open(true)
-            .show(ui, |ui| {
+        ui.vertical(|ui| {
+            ui.horizontal(|ui| {
+                ui.label("グループ名");
                 ui.text_edit_singleline(&mut self.toggle_group);
-                self.toggle_members
-                    .retain(|name| scene.assets.ui.toggle.contains_key(name));
-                for name in scene.assets.ui.toggle.keys() {
-                    let mut selected = self.toggle_members.contains(name);
-                    if ui.checkbox(&mut selected, name).changed() {
-                        if selected {
-                            self.toggle_members.insert(name.clone());
-                        } else {
-                            self.toggle_members.remove(name);
+            });
+            self.toggle_members
+                .retain(|name| scene.assets.ui.toggle.contains_key(name));
+            for name in scene.assets.ui.toggle.keys() {
+                let mut selected = self.toggle_members.contains(name);
+                if ui.checkbox(&mut selected, name).changed() {
+                    if selected {
+                        self.toggle_members.insert(name.clone());
+                    } else {
+                        self.toggle_members.remove(name);
+                    }
+                }
+            }
+            ui.label("開始時にオンにするトグル");
+            egui::ComboBox::from_id_salt("initial-toggle")
+                .selected_text(&self.initial)
+                .show_ui(ui, |ui| {
+                    for name in &self.toggle_members {
+                        ui.selectable_value(&mut self.initial, name.clone(), name);
+                    }
+                });
+            ui.horizontal(|ui| {
+                for (label, grouping) in [
+                    (
+                        "排他グループを反映",
+                        scene_logic::document::ToggleGrouping::Exclusive {
+                            group: &self.toggle_group,
+                            initial: &self.initial,
+                        },
+                    ),
+                    (
+                        "グループから外す",
+                        scene_logic::document::ToggleGrouping::Independent,
+                    ),
+                ] {
+                    if ui.button(label).clicked() {
+                        let members = self.toggle_members.iter().map(String::as_str).collect();
+                        let selected = self
+                            .toggle_members
+                            .iter()
+                            .filter_map(|name| AssetRef::new(Kind::Toggle, name))
+                            .collect();
+                        let choices = initial_choices(value, &selected);
+                        match scene
+                            .configure_toggle_group(&members, grouping, &choices)
+                            .map_err(|e| format!("{e:?}"))
+                            .and_then(|next| scene::edited_value(value, next))
+                        {
+                            Ok(next) => {
+                                result = Some(next);
+                                status.clear();
+                            }
+                            Err(error) => *status = error,
                         }
                     }
                 }
-                egui::ComboBox::from_id_salt("initial-toggle")
-                    .selected_text(&self.initial)
-                    .show_ui(ui, |ui| {
-                        for name in &self.toggle_members {
-                            ui.selectable_value(&mut self.initial, name.clone(), name);
-                        }
-                    });
-                ui.horizontal(|ui| {
-                    for (label, grouping) in [
-                        (
-                            "Apply exclusive group",
-                            scene_logic::document::ToggleGrouping::Exclusive {
-                                group: &self.toggle_group,
-                                initial: &self.initial,
-                            },
-                        ),
-                        (
-                            "Make independent",
-                            scene_logic::document::ToggleGrouping::Independent,
-                        ),
-                    ] {
-                        if ui.button(label).clicked() {
-                            let members = self.toggle_members.iter().map(String::as_str).collect();
-                            let selected = self
-                                .toggle_members
-                                .iter()
-                                .filter_map(|name| AssetRef::new(Kind::Toggle, name))
-                                .collect();
-                            let choices = initial_choices(value, &selected);
-                            match scene
-                                .configure_toggle_group(&members, grouping, &choices)
-                                .map_err(|e| format!("{e:?}"))
-                                .and_then(|next| scene::edited_value(value, next))
-                            {
-                                Ok(next) => {
-                                    result = Some(next);
-                                    status.clear();
-                                }
-                                Err(error) => *status = error,
-                            }
-                        }
-                    }
-                });
             });
+        });
         result
     }
 }
