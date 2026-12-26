@@ -1,5 +1,11 @@
 # リファクタリング作業記録
 
+- T35 COMPLETED、依存T34、優先度中。web/quest/rewards.js の報酬一覧をDocumentFragmentで一括配置。合成DOMで100明細を表示したときのID参照は5,150回から100回に減少。初期表示・手動追加・検索結果追加・全消去・再配置のHTML、表示名、フォーカス、変更通知が変更前と一致。Node全4スイート85件とJS構文確認成功。実ブラウザーの描画時間は未測定。コミット f8d244c。
+
+- T34 COMPLETED、依存T33、優先度中。報酬画面から配置分類を web/quest/placement/metadata.js へ分離。server/native_html.py の出力に全33スクリプトがHTML宣言順で含まれ、分類画面が一度だけ定義されることを確認。実WASMのWebView 14件成功。コミット 8989afa。
+
+- T33 COMPLETED、優先度高、依存T32。Quest分類・表示設定のWave名と配置先をRustで判定。5項目の確定時は5呼び出しから1回に集約し、表示時には配置先の問い合わせが1回増える。下書きと文書順、最初のエラー位置、文書変更による失効、部分更新の防止を実WASMで検証。Rust 32件、WebView 14件、Release WASMビルド、Clippy、fmt、JS構文確認成功。コミット 00230a1。
+
 - T32 COMPLETED、優先度高、依存T03。web/quest/status.js の敵編集確定で10項目と重複判定を一括化。rust_core の既存パーサーを使用し、通常時のWASM呼び出しは11回から1回。転送失敗時のみ項目単位でエラー位置を特定。実WASMで未変更の文字列ID、最初のエラーとフォーカス、重複判定、壊れた入力の訂正を確認。Rust 32件、WebView 13件、Clippy、fmt、JS構文確認成功。コミット 52f2f68。
 
 ワークスペースの `REFACTOR_GOAL.md` に基づく今回の作業を記録する。前回の横断検証は `../GameServer/REFACTOR_PROGRESS.md` を参照する。
