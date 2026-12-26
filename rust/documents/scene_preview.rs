@@ -9,7 +9,8 @@ pub fn validate_output_fields(input: &str, limit: usize) -> Result<String, Strin
 
 pub fn preview_document(input: &str, limit: usize) -> Result<String, String> {
     let document = scene_logic::json::parse_value_with_limit(input, limit)?;
-    let scene = SceneDocument::from_value(document.clone(), None)?;
+    // The host has already validated wire identities and resolved local paths.
+    let scene = SceneDocument::from_resolved_value(document.clone(), None)?;
     let layout = scene.layout().map_err(|error| format!("{error:?}"))?;
     button_transitions(&layout)
         .map_err(|(reference, error)| format!("{}: {error:?}", reference.as_str()))?;

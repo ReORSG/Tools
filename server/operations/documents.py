@@ -35,6 +35,8 @@ def handle(session: NativeBridge, operation: str, query: dict[str, list[str]], d
             parsed = bridge.parse_json(source)
             _require(isinstance(parsed, dict) and type(parsed.get('version')) is int and parsed['version'] == 2,
                      'Scene version 2が必要です。')
+            from ..scene_documents import scene_references
+            parsed = scene_references(root, 'resolve', parsed)
             findings = bridge.validate_scene(parsed)
             from ..scene_uv import document_uv_errors
             findings += [{'severity': 'error', 'message': msg} for msg in document_uv_errors(root, parsed)]
@@ -54,9 +56,9 @@ def handle(session: NativeBridge, operation: str, query: dict[str, list[str]], d
                 findings += quest_references(root, doc, 0)
         elif tool == 'scene':
             findings = bridge.validate_scene(doc)
-            from ..scene_documents import validate_output_fields
+            from ..scene_documents import scene_references, validate_output_fields
             try:
-                validate_output_fields(doc)
+                validate_output_fields(scene_references(root, 'encode', doc))
             except ValueError as error:
                 findings.append({'severity': 'error', 'message': str(error)})
             from ..scene_uv import document_uv_errors
@@ -78,8 +80,6 @@ def handle(session: NativeBridge, operation: str, query: dict[str, list[str]], d
             _require(not errors, 'Questの検証に失敗しました。' + (' '+errors[0]['path']+': '+errors[0]['message'] if errors else ''))
             _require(path.lower().endswith('.json'), 'Questの保存先は.jsonが必要です。')
         elif tool == 'scene':
-            from ..scene_documents import validate_output_fields
-            validate_output_fields(obj.get('data') or {})
             findings = bridge.validate_scene(obj.get('data') or {})
             from ..scene_uv import document_uv_errors
             findings += [{'severity': 'error', 'message': msg} for msg in document_uv_errors(root, obj.get('data') or {})]

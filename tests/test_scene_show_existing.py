@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from hashlib import sha256
 import json
 from pathlib import Path
 import shutil
@@ -13,11 +14,12 @@ from PIL import Image
 from server.bridge import validate_scene
 from server.native_bridge import NativeBridge
 from server.quest_routes import scene_buttons
+from server.scene_documents import read_preview_scene
 from server.scene_features import validate_interactions
 
 
-def make_scene():
-    source = {'file': './assets/ui.png', 'uv': {'u0': 0, 'v0': 0, 'u1': 1, 'v1': 1}}
+def make_scene(file='./assets/ui.png'):
+    source = {'file': file, 'uv': {'u0': 0, 'v0': 0, 'u1': 1, 'v1': 1}}
     toggle = {'state': {'off': source, 'on': source}, 'px': -100, 'py': 0,
               'default': 'on', 'group': 'tabs'}
     left = deepcopy(toggle)
@@ -96,7 +98,15 @@ class TestExistingAssetEvents(unittest.TestCase):
                 reopened = bridge.request('/api/document/open', {'tool': 'scene', 'path': path})
                 self.assertTrue(reopened['ok'], reopened)
                 self.assertEqual(reopened['data']['data'], scene)
-                self.assertEqual(json.loads((root/path).read_text(encoding='utf-8')), scene)
+                digest = sha256((root/'assets/ui.png').read_bytes()).hexdigest()
+                wire = make_scene({'name': 'ui.png', 'sha256': digest})
+                wire['assets']['ui']['toggle button']['right']['events'] = [
+                    event('ui.image.panel'), event('ui.button.quest')]
+                self.assertEqual(json.loads((root/path).read_text(encoding='utf-8')), wire)
+                self.assertEqual(read_preview_scene(root, scene['scene'])['data'], scene)
+                wire['assets']['ui']['image']['panel']['file'] = './assets/ui.png'
+                (root/path).write_text(json.dumps(wire), encoding='utf-8')
+                self.assertFalse(bridge.request('/api/document/open', {'tool': 'scene', 'path': path})['ok'])
             finally:
                 bridge._close()
 

@@ -9,6 +9,7 @@ from hashlib import sha256 as scene_name_digest
 import re
 import json
 import os
+import subprocess
 import time
 import uuid
 from pathlib import Path
@@ -64,9 +65,10 @@ def save_scene_document(root: Path, original_relative: str, document: dict, *,
     if original.parent != target.parent or original.suffix.lower() != '.json':
         raise StorageError('シーンの保存先が不正です。')
     _assert_unique_target(safe_relative(root, SCENE_FOLDER), target, original)
-    validate_output_fields(document)
-    _validate_overlays(root, original, target, document)
-    encoded = compact_json_bytes(document)
+    wire = scene_references(root, 'encode', document)
+    validate_output_fields(wire)
+    _validate_overlays(root, original, target, wire)
+    encoded = compact_json_bytes(wire)
     if original == target:
         return atomic_write(root, target_relative, encoded,
                             expected_hash=expected_hash, overwrite=overwrite)
@@ -125,6 +127,21 @@ def save_scene_document(root: Path, original_relative: str, document: dict, *,
     return saved
 
 
+def scene_references(root: Path, operation: str, document: dict | bytes) -> dict:
+    binary = scene_logic.resolve_native_binary(
+        'tools-desktop', scene_logic.MANIFEST.parent / 'desktop/Cargo.toml', 'TOOLS_DESKTOP_BINARY',
+    )
+    process = subprocess.run(
+        [str(binary), '--scene-references', operation, str(root.resolve())],
+        input=document if isinstance(document, bytes) else compact_json_bytes(document),
+        capture_output=True, check=False,
+        creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
+    )
+    if process.returncode:
+        raise StorageError(process.stderr.decode('utf-8', errors='replace').strip())
+    return json.loads(process.stdout)
+
+
 def validate_output_fields(document: dict) -> None:
     try:
         scene_logic.call('validate-scene-output-fields', document)
@@ -177,7 +194,8 @@ def read_preview_scene(root: Path, name: object) -> dict:
     path = scene_path(name)
     checked_path(root, 'scene', path, must_exist=True)
     source = read_bytes(root, path, MAX_READ).removeprefix(b'\xef\xbb\xbf')
-    preview = scene_logic.call('preview-scene-document', source)
+    resolved = scene_references(root, 'resolve', source)
+    preview = scene_logic.call('preview-scene-document', resolved)
     if preview['data'].get('scene') != name:
         raise ValueError('シーン名とファイル名が一致しません。')
     return preview

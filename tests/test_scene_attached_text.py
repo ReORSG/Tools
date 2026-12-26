@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 from copy import deepcopy
+from hashlib import sha256
 import io
 import json
 from pathlib import Path
@@ -109,12 +110,11 @@ class TestAssetText(unittest.TestCase):
                 self.assertEqual(document_text_resource_errors(root, scene), [])
                 validated = bridge.request('/api/document/validate', {'tool':'scene', 'data':scene})
                 self.assertTrue(validated['ok'] and validated['data']['valid'], validated)
-                formal = deepcopy(scene)
-                saved = bridge.request('/api/document/save', {'tool':'scene', 'path':path, 'data':formal})
+                saved = bridge.request('/api/document/save', {'tool':'scene', 'path':path, 'data':scene})
                 self.assertTrue(saved['ok'], saved)
                 reopened = bridge.request('/api/document/open', {'tool':'scene', 'path':path})
                 self.assertTrue(reopened['ok'], reopened)
-                self.assertEqual(reopened['data']['data'], formal)
+                self.assertEqual(reopened['data']['data'], scene)
                 self.assertEqual(reopened['data']['findings'], [])
                 bad = deepcopy(scene)
                 bad['assets']['ui']['image']['panel']['texts'][0]['font'] = './assets/fonts/missing.ttf'
@@ -129,6 +129,10 @@ class TestAssetText(unittest.TestCase):
                 self.assertTrue(draft['ok'], draft)
                 recovered = bridge.request('/api/draft?tool=scene&path=out/scene/text_test.json')
                 self.assertEqual(recovered['data']['draft']['data'], scene)
+                formal = deepcopy(scene)
+                formal['assets']['ui']['image']['panel']['file'] = {
+                    'name': 'ui.png', 'sha256': sha256((root/'assets/ui.png').read_bytes()).hexdigest(),
+                }
                 self.assertEqual(json.loads((root/path).read_text(encoding='utf-8')), formal)
             finally:
                 bridge._close()
