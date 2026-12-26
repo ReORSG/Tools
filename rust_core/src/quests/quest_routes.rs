@@ -114,6 +114,31 @@ pub(crate) fn editor_import_additions(
     Ok(additions)
 }
 
+pub(crate) fn editor_route_status(
+    rows: &[(String, u32)],
+    buttons: &BTreeSet<String>,
+    quest_ids: &BTreeSet<u32>,
+) -> Value {
+    let used: BTreeSet<_> = rows.iter().map(|(key, _)| key.as_str()).collect();
+    let unmapped = buttons
+        .iter()
+        .filter(|key| !used.contains(key.as_str()))
+        .count();
+    let issues: Vec<_> = rows
+        .iter()
+        .map(|(key, id)| {
+            if !buttons.contains(key) {
+                "missing_button"
+            } else if !quest_ids.contains(id) {
+                "missing_quest"
+            } else {
+                "resolved"
+            }
+        })
+        .collect();
+    json!({"unmapped": unmapped, "issues": issues})
+}
+
 /// Reserved dynamic route keys use the exact canonical SID of an existing story episode.
 pub fn story_sid(key: &str) -> Result<Option<u32>> {
     key.strip_prefix("story/")

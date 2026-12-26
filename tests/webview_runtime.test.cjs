@@ -203,6 +203,12 @@ test('Quest route import keeps identical existing mappings and rejects conflicti
  assert.throws(()=>edit({text:'02'}),/実在するQuest/);
  assert.throws(()=>edit({text:'1'}),/実在するQuest/);
  assert.throws(()=>edit({button_exists:false,text:'02'}),/一意なボタン名/);
+ const status=context.toolsPreview('quest.editor_route_status',{
+  rows:[['gone',4],['next',4],['another',3]],
+  buttons:['next','another','unused'],quest_ids:[3]
+ });
+ assert.equal(status.unmapped,1);
+ assert.deepEqual(Array.from(status.issues),['missing_button','missing_quest','resolved']);
 });
 
 test('gacha text and picker share candidate rules while preserving input order',()=>{

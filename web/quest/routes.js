@@ -4,13 +4,14 @@ const QuestRouteStudio=(()=>{
  const PAGE_SIZE=50,SUGGESTION_LIMIT=100,MAX_IMPORT_BYTES=5*1024*1024;
  let model=null,rows=[],page=0,filter='',kind='',buttons=new Set(),quests=new Map();
  const storyLabel=ident=>{const s=quests.get(ident)?.story;return s?`${s.kind} 第${s.part}部 / ID ${s.incremental} / 話数 ${s.episode}`:'採番範囲外・分類未確定';};
- const issue=([key,id])=>!buttons.has(key)?'ボタン未確認':!quests.has(id)?'Questなし':'参照候補あり';
- const dirty=()=>{state.dirty=true;};
+ const ISSUE_LABELS={missing_button:'ボタン未確認',missing_quest:'Questなし',resolved:'参照候補あり'};
+ let routeStatus=null;
+ const dirty=()=>{routeStatus=null;state.dirty=true;};
  async function start(){
   const epoch=routeEpoch;view.innerHTML='<div class="blank">辞書と参照元を読み込んでいます。</div>';
   try{
    const data=await api('/api/quest-routes/open');if(!currentRoute(epoch,'quest_routes'))return;
-   model=data;rows=data.rows;buttons=new Set(data.buttons);quests=new Map(data.quests.map(q=>[q.id,q]));page=0;filter='';kind='';state.dirty=false;draw();
+   model=data;rows=data.rows;routeStatus=null;buttons=new Set(data.buttons);quests=new Map(data.quests.map(q=>[q.id,q]));page=0;filter='';kind='';state.dirty=false;draw();
   }catch(error){if(currentRoute(epoch,'quest_routes'))showInitialLoadFailure(error.message,start);}
  }
  function draw(){
@@ -35,18 +36,18 @@ const QuestRouteStudio=(()=>{
   drawRows();
  }
  function drawRows(){
-  const used=new Set(rows.map(row=>row[0]));
+  routeStatus??=toolsPreview('quest.editor_route_status',{rows,buttons:[...buttons],quest_ids:[...quests.keys()]});
   $('#route-total').textContent=`辞書 ${rows.length}件`;
-  $('#route-unmapped').textContent=`未登録ボタン候補 ${[...buttons].filter(key=>!used.has(key)).length}件（全件登録は不要）`;
-  const candidates=rows.map((row,index)=>({row,index})).filter(({row})=>{
-   const [key,id]=row,s=quests.get(id)?.story;
-   return (!kind||(kind==='参照未解決'?issue(row)!=='参照候補あり':kind==='分類未確定'?!s:s?.kind===kind));
+  $('#route-unmapped').textContent=`未登録ボタン候補 ${routeStatus.unmapped}件（全件登録は不要）`;
+  const candidates=rows.map((row,index)=>({row,index})).filter(({row,index})=>{
+   const s=quests.get(row[1])?.story;
+   return (!kind||(kind==='参照未解決'?routeStatus.issues[index]!=='resolved':kind==='分類未確定'?!s:s?.kind===kind));
   });
   const indexed=searchRows(candidates,filter,({row:[key,id]})=>key+" "+id+" "+storyLabel(id));
   const pages=Math.max(1,Math.ceil(indexed.length/PAGE_SIZE));page=Math.max(0,Math.min(page,pages-1));
   $('#route-page').textContent=`${page+1}/${pages}ページ（${indexed.length?page*PAGE_SIZE+1:0}～${Math.min(indexed.length,(page+1)*PAGE_SIZE)} / ${indexed.length}件）`;
   $('#route-prev').disabled=page===0;$('#route-next').disabled=page+1===pages;
-  $('#route-rows').innerHTML=indexed.slice(page*PAGE_SIZE,(page+1)*PAGE_SIZE).map(({row,index})=>`<tr><td class="mono">${esc(row[0])}</td><td class="mono">${row[1]}</td><td>${esc(storyLabel(row[1]))}</td><td>${esc(issue(row))}</td><td><div class="actions"><button type="button" class="btn secondary mini" data-route-edit="${index}">編集</button><button type="button" class="btn secondary mini" data-route-delete="${index}">削除</button></div></td></tr>`).join('')||'<tr><td colspan="5" class="muted">該当する対応がありません。「対応を追加」または「一括取込」を使用してください。</td></tr>';
+  $('#route-rows').innerHTML=indexed.slice(page*PAGE_SIZE,(page+1)*PAGE_SIZE).map(({row,index})=>`<tr><td class="mono">${esc(row[0])}</td><td class="mono">${row[1]}</td><td>${esc(storyLabel(row[1]))}</td><td>${esc(ISSUE_LABELS[routeStatus.issues[index]])}</td><td><div class="actions"><button type="button" class="btn secondary mini" data-route-edit="${index}">編集</button><button type="button" class="btn secondary mini" data-route-delete="${index}">削除</button></div></td></tr>`).join('')||'<tr><td colspan="5" class="muted">該当する対応がありません。「対応を追加」または「一括取込」を使用してください。</td></tr>';
   document.querySelectorAll('[data-route-edit]').forEach(b=>b.onclick=()=>edit(Number(b.dataset.routeEdit)));
   document.querySelectorAll('[data-route-delete]').forEach(b=>b.onclick=()=>{const index=Number(b.dataset.routeDelete);askConfirm('辞書から対応を削除',`${rows[index][0]} → ${rows[index][1]} を削除します。Quest原本は削除しません。`,()=>{rows.splice(index,1);dirty();drawRows();return true;});});
  }
