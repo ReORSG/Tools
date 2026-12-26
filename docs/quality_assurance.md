@@ -127,12 +127,12 @@ python -B package_release.py --native
 ## 最新ゲーム入力契約の検証
 
 - Tactics TP/Limit、Characterの非ゼロTactics参照、Skillの必須段階、Abilityの確率段階・戦闘不能時反撃、Offline Itemのu32・正規ID・固定名称、Formationの全5種UP/DOWNおよび1～5マス、QuestのWave連番・Drop ID・採用枠警告を確認します。
-- `test_data_integrity_contracts.py` でQuest統合フィールドの未分類拒否・保存競合、旧独立JSONを公開しないこと、原本を変更しない公開用CSV・ZIPの生成、全種の表示文字列（空欄・引用符・改行・数式対策Prefixを含む）の保持、Formationの公開時文字数検証、ID参照、上書き拒否を検証します。公開用ZIPはゲームRuntime Readyの保証ではなく、最終配布集合の目録・実データ・実機の照合は別工程です。
+- `test_data_integrity_contracts.py`と`test_public_export.py` でQuest統合フィールドの未分類拒否・保存競合、旧独立JSONを公開しないこと、原本を変更しない公開用CSV・ZIPの生成、全種の表示文字列（空欄・引用符・改行・数式対策Prefixを含む）の保持、Formationの公開時文字数検証、ID参照、上書き拒否を検証します。公開用ZIPはゲームRuntime Readyの保証ではなく、最終配布集合の目録・実データ・実機の照合は別工程です。
 
 - 最新Quest入力契約: 同一非ゼロSkill禁止、DAMAGE_X2の攻撃限定・重複禁止、非負有限f32、報酬の安全整数境界と静的上界、必須clear_rewardsと明細の完全性・ボスの正重み、Skill候補の実Master照合を既存テストで検証します。
 - JSON原文の安全整数検証: JavaScript Numberへ変換前にDrop countの原文を検証します。不正な数値は読込時に編集用文字列として保持し、修正前の保存を拒否します。原本は読込時に変更しません。
 
-- 最新版の公開境界（`specifications (1)(1).zip` OF-AUDIT-23/26）のツール側を `test_data_integrity_contracts.py` と `test_quest_status.py` で検証します。全敵定義の正規文字列変換、未使用定義の不正値・未知ID・予約値・変換後重複の拒否、0/0・UF単独、原本保持、初回報酬の重複明細・順序・欠落・型・合算上界・旧独立報酬JSONの除外、変換後の目録サイズ・SHA-256、13辞書のRaw SHA-256、収録辞書のkind・サイズ・Raw SHA-256の目録照合、公開画面の入力切替、敵ステータス編集時の未変更文字列保持を対象にします。
+- 最新版の公開境界（`specifications (1)(1).zip` OF-AUDIT-23/26）のツール側を `test_public_export.py` と `test_quest_status.py` で検証します。全敵定義の正規文字列変換、未使用定義の不正値・未知ID・予約値・変換後重複の拒否、0/0・UF単独、原本保持、初回報酬の重複明細・順序・欠落・型・合算上界・旧独立報酬JSONの除外、変換後の目録サイズ・SHA-256、13辞書のRaw SHA-256、収録辞書のkind・サイズ・Raw SHA-256の目録照合、公開画面の入力切替、敵ステータス編集時の未変更文字列保持を対象にします。
 
 ### 現行の出力整合性
 
@@ -140,8 +140,8 @@ Skill計算用補助JSONの有無に依存せず、旧ファイルは公開収�
 
 - Character合成IDの構成要素・BP一致・合成ID全体の重複・基礎IDの名称参照と、画面での明示合成（`test_character_master_editor.py`、`test_gacha_tables.py`）。
 - Ability被攻撃時3効果のCondition/Levelの許容範囲（`test_extra_master_editors.py`）。
-- Formationの公開時非連番IDおよび数式対策Prefix付与後のUTF-16上限（`test_formation_contract.py`、`test_data_integrity_contracts.py`）。
-- Client用辞書の元名許容文字、大小文字表記衝突、予約Path拒否、辞書収録時のManifest種別/サイズ/Hash（`test_asset_dictionary.py`、`test_data_integrity_contracts.py`）。
+- Formationの公開時非連番IDおよび数式対策Prefix付与後のUTF-16上限（`test_formation_contract.py`、`test_public_export.py`）。
+- Client用辞書の元名許容文字、大小文字表記衝突、予約Path拒否、辞書収録時のManifest種別/サイズ/Hash（`test_asset_dictionary.py`、`test_public_export.py`）。
 - Scene名、音源登録型/Path/拡張子、イベント追加アセットのSE参照（`test_scene_studio.py`）、同一内容BGM継続・切替失敗保護・SE上限（`test_scene_audio_and_naming.py`、`test_editor_ux_regressions.py`）。
 
 これらは `specifications(5)_revised_v8(1).zip` の入力・配布契約を基準とします。最終Releaseの全ファイル照合、実素材の登録・Decode・Client Runtime・Windows WebView2の検証とは区別します。
@@ -152,7 +152,7 @@ Skill計算用補助JSONの有無に依存せず、旧ファイルは公開収�
 
 ### Quest分類・表示値の統合
 
-`test_quest_status.py` と `test_data_integrity_contracts.py` で、必須10項目、固定4項目・auto候補3項目、整数型・nullの拒否・未解決値0、i32境界、同一EnemyIDの候補別bosstype、宝箱制約、公開目録を確認する。ランダム生成とプリセットは明示分類を保持し、既存乱数呼出順を変更しない。元ゲームデータの実値・uniqueid対応は提供された原本に基づく別工程。
+`test_quest_status.py` と `test_public_export.py` で、必須10項目、固定4項目・auto候補3項目、整数型・nullの拒否・未解決値0、i32境界、同一EnemyIDの候補別bosstype、宝箱制約、公開目録を確認する。ランダム生成とプリセットは明示分類を保持し、既存乱数呼出順を変更しない。元ゲームデータの実値・uniqueid対応は提供された原本に基づく別工程。
 
 - 利用者の最新指示に基づき復元した速度の33段階（SS9=0〜F-=32）、CharacterとQuestの選択表示、BP別統計、ランダム生成・数値の無変換往復、全13種辞書の元名・大小文字衝突・半角ピリオド保持を既存テストで検証する。
 
@@ -160,4 +160,4 @@ Skill計算用補助JSONの有無に依存せず、旧ファイルは公開収�
 
 ### Quest遷移辞書
 
-`test_quest_routes.py` では採番範囲・欠番・0話候補・6桁sid、JSONの重複/型/値域、CSV/TSV、Sceneの同名・ネストボタン、完全一致参照、Quest構造、確認必須、原本競合・バックアップ、一括再採番禁止、10,001件のScene候補・Questファイル・辞書対応、Chromiumでの編集・一括取込・50件ページ・保存・ID指定新規を検証します。`test_data_integrity_contracts.py` は公開ZIPの辞書kind・パス・Raw Hash・既存13辞書の独立性・未解決参照の拒否を検証します。合成Fixtureであり、実SceneのRuntimeキー、実在話、同一Active Buildでの到達性、Windows WebView2は別途検証が必要です。
+`test_quest_routes.py` では採番範囲・欠番・0話候補・6桁sid、JSONの重複/型/値域、CSV/TSV、Sceneの同名・ネストボタン、完全一致参照、Quest構造、確認必須、原本競合・バックアップ、一括再採番禁止、10,001件のScene候補・Questファイル・辞書対応、Chromiumでの編集・一括取込・50件ページ・保存・ID指定新規を検証します。`test_public_export.py` は公開ZIPの辞書kind・パス・Raw Hash・既存13辞書の独立性・未解決参照の拒否を検証します。合成Fixtureであり、実SceneのRuntimeキー、実在話、同一Active Buildでの到達性、Windows WebView2は別途検証が必要です。
