@@ -502,6 +502,36 @@ fn scene_editor_uploads_texture_and_draws_shared_plan() {
     assert_eq!(pasted.assets.ui.image["test_2"]["px"], 32.0);
     assert_eq!(pasted.assets.ui.image["test_2"]["py"], -32.0);
     assert_eq!(source.assets.ui.image.len(), 1);
+    let mut layered = source.clone();
+    layered
+        .assets
+        .ui
+        .image
+        .insert("front".into(), source.assets.ui.image["test"].clone());
+    layered.asset_order.push("ui.image.front".into());
+    layered.assets.ui.toggle.get_mut("switch").unwrap()["events"] = json!([{
+        "type":"show",
+        "asset":{"group":"image","name":"child","layer":1,"critical":false,"prefetch":false,
+            "data":source.assets.ui.image["test"]}
+    }]);
+    let mut clipboard = clipboard::Clipboard::capture(&layered, &roots).unwrap();
+    let (adjacent, _) = clipboard.paste(&layered).unwrap();
+    assert_eq!(
+        adjacent
+            .layout()
+            .unwrap()
+            .layers
+            .iter()
+            .map(AssetRef::as_str)
+            .collect::<Vec<_>>(),
+        [
+            "ui.image.test",
+            "ui.image.test_2",
+            "ui.image.child",
+            "ui.toggle button.switch",
+            "ui.image.front"
+        ]
+    );
     let mut overlay_source = source.clone();
     overlay_source.overlays = vec!["picker".into(), "unused".into()];
     overlay_source.assets.ui.button.insert(

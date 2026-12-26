@@ -76,6 +76,9 @@ impl Clipboard {
         let mut next = scene
             .copy_roots(&self.source, &self.roots, &names, [distance, -distance])
             .map_err(|error| format!("{error:?}"))?;
+        if !cross_scene {
+            place_above_sources(&mut next, &names)?;
+        }
         let mut required = BTreeSet::new();
         for reference in names.keys() {
             if reference.parts().0 == Kind::Button {
@@ -96,5 +99,68 @@ impl Clipboard {
         }
         self.step = step;
         Ok((next, selected))
+    }
+}
+
+fn place_above_sources(
+    scene: &mut SceneDocument,
+    names: &BTreeMap<AssetRef, String>,
+) -> Result<(), String> {
+    let layout = scene.layout().map_err(|error| format!("{error:?}"))?;
+    let positions: BTreeMap<_, _> = layout
+        .layers
+        .iter()
+        .enumerate()
+        .map(|(index, reference)| (reference, index))
+        .collect();
+    let mut adjacent = BTreeMap::new();
+    let mut moved = BTreeSet::new();
+    for (source, name) in names {
+        let copy = AssetRef::new(source.parts().0, name).ok_or("Invalid copied asset")?;
+        if let (Some(&source), Some(&copy)) = (positions.get(source), positions.get(&copy)) {
+            adjacent.insert(source, copy);
+            moved.insert(copy);
+        }
+    }
+    // Iterate back-to-front, inserting each surviving source's copy immediately after it.
+    let order = (0..layout.layers.len())
+        .filter(|index| !moved.contains(index))
+        .flat_map(|index| std::iter::once(index).chain(adjacent.get(&index).copied()));
+    let mut new_positions = vec![0; layout.layers.len()];
+    let mut roots = Vec::with_capacity(scene.asset_order.len());
+    for (new, old) in order.enumerate() {
+        new_positions[old] = new;
+        let reference = &layout.layers[old];
+        if layout.nodes[reference].owner.is_none() {
+            roots.push(reference.as_str().to_owned());
+        }
+    }
+    scene.asset_order = roots;
+    // Show events store absolute indices into the full order, including embedded assets.
+    for toggle in scene.assets.ui.toggle.values_mut() {
+        remap_embedded_layers(toggle, &new_positions);
+    }
+    scene.layout().map_err(|error| format!("{error:?}"))?;
+    Ok(())
+}
+
+fn remap_embedded_layers(value: &mut serde_json::Value, positions: &[usize]) {
+    if let Some(events) = value
+        .get_mut("events")
+        .and_then(serde_json::Value::as_array_mut)
+    {
+        for event in events {
+            if event["type"] != "show" {
+                continue;
+            }
+            let asset = &mut event["asset"];
+            if let Some(position) = asset["layer"]
+                .as_u64()
+                .and_then(|old| positions.get(old as usize))
+            {
+                asset["layer"] = (*position).into();
+            }
+            remap_embedded_layers(&mut asset["data"], positions);
+        }
     }
 }
