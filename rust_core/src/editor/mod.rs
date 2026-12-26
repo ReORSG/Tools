@@ -1,4 +1,5 @@
 pub(crate) mod atlas;
+pub(crate) mod browser_text;
 pub mod drafts;
 pub mod editor_camera;
 pub mod editor_resize;

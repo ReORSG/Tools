@@ -93,6 +93,27 @@ test('generator accepts padded enemy IDs and rejects syntax before overflow or d
  assert.throws(()=>context.toolsPreview('quest.editor_rewards',{rows:[['1','2'],['01','3']],item_ids:[]}),/Item ID/);
 });
 
+test('Quest status batches preserve missing-field order and browser whitespace',()=>{
+ const fields=['attribute','hp','attack','defense','speed','skill1','skill2','gold','objecttype','animationeffect'];
+ const statuses=[null,{},{
+  attribute:0,hp:'\uFEFF',attack:'\u0085',defense:' 2',speed:0,skill1:'',
+  skill2:'0',gold:null,objecttype:0,animationeffect:false
+ }];
+ const expected=statuses.map(status=>fields.filter(key=>{
+  const value=status?.[key];
+  return value==null||(typeof value==='string'&&!value.trim());
+ }));
+ const actual=context.toolsPreview('quest.editor_missing_status_fields',{statuses});
+ assert.deepEqual(Array.from(actual,fields=>Array.from(fields)),expected);
+ const index=context.toolsPreview('quest.editor_status_index',{document:{
+  enemy_status:{1:statuses[2],2:null},
+  wave1:{placement:{mode:'fixed',slots:{1:{id:3}}}}
+ }});
+ assert.deepEqual(Array.from(index.references),['3']);
+ assert.equal(index.missing['1'],expected[2].length);
+ assert.equal(index.missing['2'],fields.length);
+});
+
 test('Atlas selection keeps the first smallest frame and refreshes after a sheet switch',()=>{
  const frame=(x,size)=>({x,y:0,packed_width:size,packed_height:size});
  const sheet={frames:[frame(0,100),frame(10,20),frame(10,20)],image_size:[100,100]};

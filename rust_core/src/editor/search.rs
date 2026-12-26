@@ -1,3 +1,5 @@
+use super::browser_text;
+
 pub struct SearchQuery(Vec<String>);
 
 impl SearchQuery {
@@ -7,8 +9,7 @@ impl SearchQuery {
 
     /// WebView uses ECMAScript whitespace and the host's Unicode case mapping.
     pub fn browser(normalized: &str) -> Self {
-        let words =
-            normalized.split(|c: char| c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}'));
+        let words = normalized.split(browser_text::is_whitespace);
         Self(
             words
                 .filter(|word| !word.is_empty())

@@ -35,6 +35,34 @@ pub(super) fn handle(op: &str, v: &Value) -> Result<Value> {
             as_json(rewards)
         }
         "quest.editor_wave_keys" => as_json(quest::editor_wave_keys(&v["document"])),
+        "quest.editor_missing_status_fields" => as_json(
+            v["statuses"]
+                .as_array()
+                .ok_or("Missing Quest statuses")?
+                .iter()
+                .map(quest::editor_missing_status_fields)
+                .collect::<Vec<_>>(),
+        ),
+        "quest.editor_status_index" => {
+            let document = &v["document"];
+            let count = |status| json!(quest::editor_missing_status_fields(status).len());
+            let missing: serde_json::Map<_, _> = match &document["enemy_status"] {
+                Value::Object(rows) => rows
+                    .iter()
+                    .map(|(id, status)| (id.clone(), count(status)))
+                    .collect(),
+                Value::Array(rows) => rows
+                    .iter()
+                    .enumerate()
+                    .map(|(id, status)| (id.to_string(), count(status)))
+                    .collect(),
+                _ => serde_json::Map::new(),
+            };
+            Ok(json!({
+                "references":quest::editor_status_references(document),
+                "missing":missing,
+            }))
+        }
         "quest.editor_wave_change" => quest::editor_wave_change(
             &v["document"],
             text(v, "selected")?,

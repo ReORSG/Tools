@@ -1,4 +1,4 @@
-use super::contract::{id, public_skill_id};
+use super::contract::{id, public_skill_id, STATUS_FIELDS};
 use super::waves::{empty_wave, enemies};
 use crate::{canonical, Result, MAX_SAFE_COUNT};
 use serde_json::{json, Map, Value};
@@ -96,6 +96,19 @@ pub fn editor_status_references(document: &Value) -> BTreeSet<String> {
         .iter()
         .flat_map(|wave| enemies(&document[wave]))
         .filter_map(|(_, enemy)| id(&enemy["id"]).map(|id| id.to_string()))
+        .collect()
+}
+
+pub fn editor_missing_status_fields(status: &Value) -> Vec<&'static str> {
+    STATUS_FIELDS
+        .into_iter()
+        .filter(|field| {
+            let value = &status[*field];
+            value.is_null()
+                || value.as_str().is_some_and(|text| {
+                    text.chars().all(crate::editor::browser_text::is_whitespace)
+                })
+        })
         .collect()
 }
 

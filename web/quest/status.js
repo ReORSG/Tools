@@ -6,17 +6,29 @@ function ensureQuestStatus(doc,enemyId){
  return doc.enemy_status[id];
 }
 function questStatusMissingKeys(status){
- return QUEST_STATUS_FIELDS.filter(([key])=>!status||status[key]===undefined||status[key]===null||(typeof status[key]==='string'&&!status[key].trim())).map(([key])=>key);
+ return missingQuestStatusFields([status])[0];
+}
+function missingQuestStatusFields(statuses){
+ return toolsPreview('quest.editor_missing_status_fields',{statuses});
 }
 function questStatusReferences(doc){
  return new Set(toolsPreview('quest.editor_status_references',{document:doc}));
 }
 function openQuestStatusIndex(){
  const doc=state.doc?.data;if(!doc)return;
- const refs=questStatusReferences(doc);
+ const statusIndex=toolsPreview('quest.editor_status_index',{document:doc});
+ const refs=new Set(statusIndex.references);
  const ids=new Set([...Object.keys(doc.enemy_status||{}),...refs]);
  const sorted=[...ids].sort((a,b)=>a.localeCompare(b,'ja',{numeric:true}));
- const content=`<div class="toolbar"><input id="quest-status-search" placeholder="敵IDで検索" aria-label="敵ID検索">${button('新しい敵IDを登録','quest-status-new','secondary mini')}</div><div class="select-list quest-status-index">${sorted.map(id=>`<div class="quest-status-index-item" data-status-entry="${esc(id)}"><button class="list-item" type="button" data-status-id="${esc(id)}"><strong>Enemy ${esc(id)}</strong><small>${Object.hasOwn(doc.enemy_status||{},id)?'Gold: '+esc(doc.enemy_status[id]?.gold??'未入力')+(questStatusMissingKeys(doc.enemy_status[id]).length?' / 未入力'+questStatusMissingKeys(doc.enemy_status[id]).length+'件':' / 入力済み'):'未登録'}${refs.has(id)?' / Waveで使用中':' / 未使用'}</small></button>${!refs.has(id)&&Object.hasOwn(doc.enemy_status||{},id)?button('削除','quest-status-delete','danger mini',`data-status-delete="${esc(id)}"`):''}</div>`).join('')||'<div class="blank">敵ステータスは未登録です。</div>'}</div>`;
+ const rows=sorted.map(id=>{
+  const registered=Object.hasOwn(doc.enemy_status||{},id),used=refs.has(id);
+  const count=statusIndex.missing[id]??QUEST_STATUS_FIELDS.length;
+  const status=registered
+   ?'Gold: '+esc(doc.enemy_status[id]?.gold??'未入力')+(count?' / 未入力'+count+'件':' / 入力済み')
+   :'未登録';
+  return `<div class="quest-status-index-item" data-status-entry="${esc(id)}"><button class="list-item" type="button" data-status-id="${esc(id)}"><strong>Enemy ${esc(id)}</strong><small>${status}${used?' / Waveで使用中':' / 未使用'}</small></button>${!used&&registered?button('削除','quest-status-delete','danger mini',`data-status-delete="${esc(id)}"`):''}</div>`;
+ });
+ const content=`<div class="toolbar"><input id="quest-status-search" placeholder="敵IDで検索" aria-label="敵ID検索">${button('新しい敵IDを登録','quest-status-new','secondary mini')}</div><div class="select-list quest-status-index">${rows.join('')||'<div class="blank">敵ステータスは未登録です。</div>'}</div>`;
  modal('敵ステータス',content,null,'閉じる');
  const host=$('#modal-host');host.querySelector('.dialog').classList.add('quest-status-dialog');
  host.querySelector('[data-action=quest-status-new]').onclick=()=>{

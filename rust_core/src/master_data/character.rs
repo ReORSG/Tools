@@ -170,8 +170,7 @@ fn stat_int(v: &Value, max: u32) -> Option<u32> {
 fn editor_number(value: &Value) -> Option<u32> {
     match value.as_str() {
         Some(raw) => {
-            let digits =
-                raw.trim_matches(|c: char| c == '\u{feff}' || (c != '\u{85}' && c.is_whitespace()));
+            let digits = raw.trim_matches(crate::editor::browser_text::is_whitespace);
             unsigned(digits, 0, MAX_ID.into()).ok().map(|id| id as u32)
         }
         None => stat_int(value, MAX_ID),

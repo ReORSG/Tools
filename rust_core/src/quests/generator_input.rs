@@ -4,8 +4,7 @@ use serde_json::{json, Map, Value};
 use std::collections::BTreeSet;
 
 fn trim_id(token: &str) -> &str {
-    // ECMAScript WhiteSpace and LineTerminator include BOM and exclude NEXT LINE.
-    token.trim_matches(|c: char| c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}'))
+    token.trim_matches(crate::editor::browser_text::is_whitespace)
 }
 
 pub(crate) fn enemy_ids(raw: &str, toggle: Option<u32>) -> Result<Vec<u32>> {
