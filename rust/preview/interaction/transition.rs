@@ -51,6 +51,42 @@ pub extern "C" fn preview_route_reset() {
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn preview_route_begin_from_editor(back: bool) -> u64 {
+    crate::preview::input_buffer::with_input(|bytes| {
+        let Some((origin, destination)) = preview_json(bytes)
+            .and_then(|value| serde_json::from_value::<(Option<String>, String)>(value).ok())
+        else {
+            return 0;
+        };
+        NAVIGATION.with_borrow_mut(|controller| {
+            controller.clear_history();
+            let Some(origin) = origin.as_deref().and_then(SceneName::new) else {
+                return 0;
+            };
+            let Ok(ticket) = controller.begin(origin, PREVIEW_IDENTITY) else {
+                return 0;
+            };
+            if controller
+                .commit(&ticket, PREVIEW_IDENTITY, origin, true)
+                .is_err()
+            {
+                return 0;
+            }
+            if back {
+                return controller
+                    .begin_back(PREVIEW_IDENTITY)
+                    .ok()
+                    .flatten()
+                    .map_or(0, |ticket| ticket.request());
+            }
+            SceneName::new(&destination)
+                .and_then(|scene| controller.begin(scene, PREVIEW_IDENTITY).ok())
+                .map_or(0, |ticket| ticket.request())
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn preview_route_begin_back() -> u64 {
     NAVIGATION.with_borrow_mut(|controller| {
         if let Some(previous) = controller.pending().cloned() {
@@ -98,6 +134,19 @@ pub extern "C" fn preview_route_commit(request: u64) -> bool {
 pub extern "C" fn preview_route_cancel() {
     NAVIGATION.with_borrow_mut(|controller| {
         if let Some(ticket) = controller.pending().cloned() {
+            controller.fail(&ticket);
+        }
+    });
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn preview_route_cancel_request(request: u64) {
+    NAVIGATION.with_borrow_mut(|controller| {
+        if let Some(ticket) = controller
+            .pending()
+            .filter(|ticket| ticket.request() == request)
+            .cloned()
+        {
             controller.fail(&ticket);
         }
     });

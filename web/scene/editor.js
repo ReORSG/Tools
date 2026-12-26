@@ -690,14 +690,10 @@ const SceneStudio=(()=>{
  async function navigatePreview(name,back=false){
   const editor=state.doc,sourceDocument=previewData(),sourceRevision=editor?.editRevision;
   const fromSavedScene=Boolean(previewDocument),core=clock();
-  if(!fromSavedScene){
-   core.preview_route_reset();
-   writePreviewLayoutInput(core,sourceDocument.scene);
-   const origin=core.preview_route_begin();
-   if(origin===0n||!core.preview_route_commit(origin))return;
-  }
-  writePreviewLayoutInput(core,name);
-  const request=back?core.preview_route_begin_back():core.preview_route_begin();
+  writePreviewLayoutInput(core,fromSavedScene?name:JSON.stringify([sourceDocument.scene??null,name]));
+  const request=fromSavedScene
+   ?(back?core.preview_route_begin_back():core.preview_route_begin())
+   :core.preview_route_begin_from_editor(back);
   if(request===0n)return;
   const current=()=>state.doc===editor&&state.route==='scene'&&previewData()===sourceDocument&&
    (fromSavedScene||editor?.editRevision===sourceRevision)&&core.preview_route_pending(request);
@@ -725,7 +721,7 @@ const SceneStudio=(()=>{
   }catch(error){
    if(current())notice(error.message,true);
   }finally{
-   if(core.preview_route_pending(request))core.preview_route_cancel();
+   core.preview_route_cancel_request(request);
   }
  }
  function returnToEditedPreview(){
