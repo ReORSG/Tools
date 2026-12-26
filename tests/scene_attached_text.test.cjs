@@ -1,16 +1,12 @@
 'use strict';
 const assert=require('node:assert/strict');
-const {execFileSync}=require('node:child_process');
 const {test}=require('node:test');
 const fs=require('node:fs');
 const path=require('node:path');
 const vm=require('node:vm');
 
 const root=path.join(__dirname,'..');
-const artifacts=execFileSync('cargo',['build','--offline','--locked','--release',
- '--target','wasm32-unknown-unknown','--bin','scene-preview-clock','--message-format=json'],
- {cwd:root,encoding:'utf8'}).trim().split(/\r?\n/).map(line=>JSON.parse(line));
-const wasm=fs.readFileSync(artifacts.find(entry=>entry.executable).executable).toString('base64');
+const {wasm,sceneCommand}=require('./scene_artifacts.cjs');
 const source=require('./scene_runtime.cjs');
 const marker='return {render,reset,readEntries,';
 assert.ok(source.includes(marker));
@@ -48,9 +44,7 @@ test('toggle appearance validation rejects extra image states',()=>{
  const image={file:'./assets/menu.png',uv:{u0:0,v0:0,u1:1,v1:1}};
  const records=[[reference,{state:{off:image,on:image}}],
   [reference,{state:{off:image,on:image,extra:image}}]];
- const results=JSON.parse(execFileSync('cargo',
-  ['run','--quiet','--offline','--locked','--','toggle-appearance-issues'],
-  {cwd:root,input:JSON.stringify(records),encoding:'utf8'}));
+ const results=sceneCommand('toggle-appearance-issues',records);
  assert.deepEqual(results,[[reference,'Field("state")']]);
 });
 
@@ -60,9 +54,7 @@ test('Scene load diagnostics keep valid required resources beside invalid regist
   assets:{bgm:{bad:{file:'./assets/bad.wav'},valid:{file:'./assets/valid.hca'}},
    se:{tap:{file:'./assets/tap.hca'}},background:{main:{file:'./assets/back.png',button:{se:'tap'}}},animation:{},
    ui:{image:{panel:{file:'./assets/panel.png'}},button:{},window:{},'toggle button':{}}}};
- const diagnostics=JSON.parse(execFileSync('cargo',
-  ['run','--quiet','--offline','--locked','--','scene-load-checks'],
-  {cwd:root,input:JSON.stringify(document),encoding:'utf8'}));
+ const diagnostics=sceneCommand('scene-load-checks',document);
  assert.deepEqual(diagnostics.resources,[
   {path:'back.png',required:true,references:['background.main']},
   {path:'panel.png',required:true,references:[panel]},
@@ -73,9 +65,7 @@ test('Scene load diagnostics keep valid required resources beside invalid regist
 });
 
 test('text raster budget resumes between measurement batches and accepts the exact limit',()=>{
- const check=request=>JSON.parse(execFileSync('cargo',
-  ['run','--quiet','--offline','--locked','--','text-raster-budget'],
-  {cwd:root,input:JSON.stringify(request),encoding:'utf8'}));
+ const check=request=>sceneCommand('text-raster-budget',request);
  const full=[0,0,4096,4096];
  const start=check({reserved:0,bounds:[full,full,full]});
  assert.equal(start.reserved,50331648);
@@ -159,8 +149,7 @@ test('label appearance cache ignores offset; text validation handles RGBA, font 
  assert.equal(editor.textRasterKey(label({color:'#ffffff'})),null);
  assert.notEqual(editor.textRasterKey(label()),editor.textRasterKey(label({font_size:25})));
  const appearances=[label(),label({offset_x:200,color:'#ff9933dd'}),label({font_size:25})];
- const styles=JSON.parse(execFileSync('cargo',['run','--quiet','--offline','--locked','--','validate-text-labels'],
-  {cwd:root,input:JSON.stringify(appearances),encoding:'utf8'}));
+ const styles=sceneCommand('validate-text-labels',appearances);
  assert.deepEqual(styles.map(style=>JSON.stringify(style.raster_key)),appearances.map(editor.textRasterKey));
  assert.equal(editor.textLabelError(label({text:'日本語\n😀'})),'');
  for(const bad of [{text:''},{text:'   '},{text:'x\t'},{text:'\uD800'},{color:'#112233'},{font:'./assets/../out/font.ttf'},
@@ -174,8 +163,7 @@ test('kind conversion keeps attached labels, updates references and removes owne
   scroll_groups:{list:{members:['ui.image.item']}}};
  const {planVisualConversion}=setup(doc,{api:(route,request)=>{
   assert.equal(route,'/api/scene/convert-root');
-  return JSON.parse(execFileSync('cargo',['run','--quiet','--offline','--locked','--','convert-root'],
-   {cwd:root,input:JSON.stringify(request),encoding:'utf8'}));
+  return sceneCommand('convert-root',request);
  }});
  const toToggle=await planVisualConversion(doc,{group:'image',ref:'ui.image.item'},'toggle button');
  const converted=toToggle.assets.ui['toggle button'].item;
@@ -194,18 +182,15 @@ test('kind conversion keeps attached labels, updates references and removes owne
 
 test('window conversion uses cropped source dimensions and preserves scene references',async()=>{
  const image=data({sx:1,sy:1,uv:{u0:0,v0:0,u1:.5,v1:1}});
- const native=(op,request)=>JSON.parse(execFileSync('cargo',
-  ['run','--quiet','--offline','--locked','--',op],
-  {cwd:root,input:JSON.stringify(request),encoding:'utf8'}));
  const texture=[100,2];
- const defaults=native('window-conversion-defaults',{entry:image,texture});
+ const defaults=sceneCommand('window-conversion-defaults',{entry:image,texture});
  assert.deepEqual(defaults,{size:{width:50,height:2},slice:{left:10,right:10,top:0,bottom:0},
   slice_mode:'horizontal'});
  const doc={version:2,scene:'home',assets:{ui:{image:{item:image}}},
   asset_order:['ui.image.item'],critical:['ui.image.item'],prefetch:[]};
  const {planVisualConversion}=setup(doc,{api:(route,request)=>{
   assert.equal(route,'/api/scene/convert-root');
-  return native('convert-root',{...request,texture,max_side:8192,max_pixels:16777216});
+  return sceneCommand('convert-root',{...request,texture,max_side:8192,max_pixels:16777216});
  }});
  const candidate={...image,...defaults,fill:'stretch',alpha:'source'};
  const plan=await planVisualConversion(doc,{group:'image',ref:'ui.image.item'},'window',null,candidate);

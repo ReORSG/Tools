@@ -4,12 +4,8 @@ const {test}=require('node:test');
 const fs=require('node:fs');
 const path=require('node:path');
 const vm=require('node:vm');
-const {execFileSync}=require('node:child_process');
 
-const artifacts=execFileSync('cargo',['build','--offline','--locked','--release',
- '--target','wasm32-unknown-unknown','--bin','scene-preview-clock','--message-format=json'],
- {cwd:path.join(__dirname,'..'),encoding:'utf8'}).trim().split(/\r?\n/).map(line=>JSON.parse(line));
-const wasm=fs.readFileSync(artifacts.find(entry=>entry.executable).executable).toString('base64');
+const {wasm,sceneCommand}=require('./scene_artifacts.cjs');
 const runtimeSource=['runtime/wasm.js','scene/runtime/wasm.js']
  .map(name=>fs.readFileSync(path.join(__dirname,'../web',name),'utf8')).join('\n');
 const source=require('./scene_runtime.cjs');
@@ -480,9 +476,7 @@ test('native sheet pages and WASM crops agree within the padded pixel budget',()
  assert.equal(partial.has(1),true);
  assert.equal(partial.has(2),false);
  assert.throws(()=>runtime.sheetFrames(0,13,[overflow]),/frame range/);
- const plan=(width,height,start,count)=>JSON.parse(execFileSync('cargo',
-  ['run','--quiet','--offline','--locked','--','animation-sheet-plan'],
-  {cwd:path.join(__dirname,'..'),input:JSON.stringify({width,height,start,count}),encoding:'utf8'}));
+ const plan=(width,height,start,count)=>sceneCommand('animation-sheet-plan',{width,height,start,count});
  for(const [width,height,start,count] of [[513,385,1,11],[6000,2000,0,12],[2000,1300,20,6]]){
   const pages=plan(width,height,start,count);
   const frames=runtime.sheetFrames(start,count,pages.map(page=>({
@@ -1031,9 +1025,7 @@ test('root layer moves retain absolute slots for nested embedded layers',async()
  const before=JSON.stringify(doc);
  const {editor}=setup(doc,{api:(operation,request)=>{
   assert.equal(operation,'/api/scene/reorder-roots');
-  return JSON.parse(execFileSync('cargo',['run','--quiet','--offline','--locked','--','reorder-roots'],{
-   cwd:path.join(__dirname,'..'),input:JSON.stringify(request),encoding:'utf8'
-  }));
+  return sceneCommand('reorder-roots',request);
  }});
  const order=await editor.planRootOrder(editor.readEntries(),0,3);
  assert.deepEqual(Array.from(editor.previewSnapshot().ordered,entry=>entry.ref),
@@ -1103,9 +1095,7 @@ test('duplicate assigns new embedded names and rewrites only internal targets',a
  const before=JSON.stringify(doc);
  const {editor}=setup(doc,{clone:structuredClone,api:(operation,request)=>{
   assert.equal(operation,'/api/scene/duplicate-root');
-  return JSON.parse(execFileSync('cargo',['run','--quiet','--offline','--locked','--','duplicate-root'],{
-   cwd:path.join(__dirname,'..'),input:JSON.stringify(request),encoding:'utf8'
-  }));
+  return sceneCommand('duplicate-root',request);
  }});
  const entry=editor.readEntries().find(item=>item.name==='owner');
  const plan=await editor.planDuplicate(doc,entry,'owner_copy',{[ref('panel')]:'panel_copy'});
@@ -1135,9 +1125,7 @@ test('paste uses the copied snapshot and commits once',async()=>{
   changeDoc(fn){history.push(structuredClone(doc));fn(doc);},
   api(operation,request){
    assert.equal(operation,'/api/scene/paste-roots');
-   return JSON.parse(execFileSync('cargo',['run','--quiet','--offline','--locked','--','paste-roots'],{
-    cwd:path.join(__dirname,'..'),input:JSON.stringify(request),encoding:'utf8'
-   }));
+   return sceneCommand('paste-roots',request);
   },
  });
  editor.updateSelection(['image/a','image/b','toggle button/owner'],'image/a');
@@ -1271,26 +1259,20 @@ test('asset rename applies shared reference slots without changing the edited so
 });
 test('Widget timing uses its authored seconds per frame and includes the last frame',()=>{
  const samples=[[0.125,7],[1/240,0],[60,2],[0,0],[61,5]];
- const result=JSON.parse(execFileSync('cargo',
-  ['run','--quiet','--offline','--locked','--','animation-widget-timings'],
-  {cwd:path.join(__dirname,'..'),input:JSON.stringify(samples),encoding:'utf8'}));
+ const result=sceneCommand('animation-widget-timings',samples);
  assert.deepEqual(result,[[8,8],[1,240],[3,1/60],null,null]);
 });
 
 test('preview movement layouts use shared end-exclusive duration and stable authored key order',()=>{
  const samples=[[0,[[5.75,1,1]]],[-2,[[8.25,-1],[2]]],[0,[]],[3,[[9]]],[3.5,[[9]]]];
- const result=JSON.parse(execFileSync('cargo',
-  ['run','--quiet','--offline','--locked','--','animation-movement-layouts'],
-  {cwd:path.join(__dirname,'..'),input:JSON.stringify(samples),encoding:'utf8'}));
+ const result=sceneCommand('animation-movement-layouts',samples);
  assert.deepEqual(result,[[6,[[1,2,0]]],[9,[[1,0],[0]]],[1,[]],[3,[[0]]],[null,[[0]]]]);
 });
 
 test('effect references distinguish missing values from malformed and unknown names',()=>{
  const references=[['omitted',{}],['valid',{se:'tap'}],['empty',{se:''}],
   ['unknown',{se:'Tap'}],['null',{se:null}]];
- const result=JSON.parse(execFileSync('cargo',
-  ['run','--quiet','--offline','--locked','--','effect-reference-issues'],
-  {cwd:path.join(__dirname,'..'),input:JSON.stringify([['tap'],references]),encoding:'utf8'}));
+ const result=sceneCommand('effect-reference-issues',[['tap'],references]);
  assert.deepEqual(result,['empty','unknown','null']);
 });
 
@@ -1308,9 +1290,7 @@ test('audio registration edits use the typed scene bridge for background referen
    assert.deepEqual(Array.from(request.selected),['se.confirm']);
    command='delete-scene-assets';
   }
-  return JSON.parse(execFileSync('cargo',['run','--quiet','--offline','--locked','--',command],{
-   cwd:path.join(__dirname,'..'),input:JSON.stringify(request),encoding:'utf8',
-  }));
+  return sceneCommand(command,request);
  }});
  const renamed=await editor.editSceneAudioRegistration(doc,'se','tap','confirm');
  assert.equal(renamed.assets.background.main.button.se,'confirm');
@@ -1378,9 +1358,7 @@ test('scroll group edits rewrite only matching root and embedded commands throug
  doc.assets.ui.button.action.events=[{type:'toggle_scroll_group',group:'old'}];
  const {editor}=setup(doc,{api:(operation,request)=>{
   assert.equal(operation,'/api/scene/scroll-event-plan');
-  return JSON.parse(execFileSync('cargo',['run','--quiet','--offline','--locked','--','scroll-event-plan'],{
-   cwd:path.join(__dirname,'..'),input:JSON.stringify(request),encoding:'utf8'
-  }));
+  return sceneCommand('scroll-event-plan',request);
  }});
  const owner=doc.assets.ui['toggle button'].owner;
  await editor.rewriteScrollEventReferences(doc,'old','new');

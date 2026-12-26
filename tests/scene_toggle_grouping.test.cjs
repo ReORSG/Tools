@@ -2,14 +2,8 @@
 // Exercise the actual editor's private grouping/preview functions without a browser.
 const assert=require('node:assert/strict');
 const {test}=require('node:test');
-const fs=require('node:fs');
-const path=require('node:path');
 const vm=require('node:vm');
-const {execFileSync}=require('node:child_process');
-const artifacts=execFileSync('cargo',['build','--offline','--locked','--release',
- '--target','wasm32-unknown-unknown','--bin','scene-preview-clock','--message-format=json'],
- {cwd:path.join(__dirname,'..'),encoding:'utf8'}).trim().split(/\r?\n/).map(line=>JSON.parse(line));
-const wasm=fs.readFileSync(artifacts.find(entry=>entry.executable).executable).toString('base64');
+const {wasm,sceneCommand}=require('./scene_artifacts.cjs');
 const source=require('./scene_runtime.cjs');
 const marker='return {render,reset,readEntries,';
 assert.ok(source.includes(marker));
@@ -30,9 +24,7 @@ const setup=()=>{
  const api=(operation,request)=>{
   const command={'/api/scene/configure-toggle-group':'configure-toggle-group','/api/scene/set-toggle-initial':'set-toggle-initial'}[operation];
   assert.ok(command);
-  return JSON.parse(execFileSync('cargo',['run','--quiet','--offline','--locked','--',command],{
-   cwd:path.join(__dirname,'..'),input:JSON.stringify(request),encoding:'utf8'
-  }));
+  return sceneCommand(command,request);
  };
  const context=vm.createContext({state:{doc:{data:doc}},TextEncoder,TextDecoder,requestAnimationFrame:()=>{},atob,
   window:{__SCENE_PREVIEW_WASM_B64__:wasm,addEventListener:()=>{}},document:{addEventListener:()=>{}},api});
