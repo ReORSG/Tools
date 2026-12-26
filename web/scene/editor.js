@@ -344,8 +344,12 @@ const SceneStudio=(()=>{
  // Text labels are children of an asset; the raster cache excludes offsets
  // so dragging/scaling a parent never re-rasterizes its text.
  const TEXT_MAX_PER_ASSET=32,TEXT_DEFAULT_SIZE=24,TEXT_DEFAULT_COLOR='#FFFFFFFF',
-  TEXT_CACHE_PIXELS=67108864,TEXT_RENDER_CONCURRENCY=3,TEXT_RENDER_DEBOUNCE=150;
- let textRasterCache=new Map(),textRasterQueue=[],textRasterInFlight=0,textEditorView=null;
+  TEXT_RENDER_DEBOUNCE=150;
+ const textRasters=createSceneTextRasterCache(
+  label=>api('/api/scene/text',{label},{quiet:true}),
+  ()=>{if(state.route==='scene')drawSoon();}
+ );
+ let textEditorView=null;
  function attachedTexts(e){return Array.isArray(e?.item?.texts)?e.item.texts.slice(0,TEXT_MAX_PER_ASSET):[];}
  function textLabelError(label){
   if(!label||typeof label!=='object'||Array.isArray(label))return 'テキストの設定が不正です。';
@@ -369,31 +373,7 @@ const SceneStudio=(()=>{
  }
  function textRasterFor(label){
   const key=textRasterKey(label);
-  if(key===null)return null;
-  const cached=textRasterCache.get(key);
-  if(cached)return cached;
-  const job={status:'queued',key,label:{text:label.text,font:label.font,font_size:label.font_size,color:label.color,offset_x:0,offset_y:0}};
-  job.promise=new Promise(resolve=>{job.complete=resolve;});
-  textRasterCache.set(key,job);textRasterQueue.push(job);pumpTextRasters();return job;
- }
- function pumpTextRasters(){
-  while(textRasterInFlight<TEXT_RENDER_CONCURRENCY&&textRasterQueue.length){
-   const job=textRasterQueue.shift();
-   if(textRasterCache.get(job.key)!==job){job.status='cancelled';job.complete(job);continue;}
-   textRasterInFlight++;job.status='loading';
-   (async()=>{
-    try{
-     const data=await api('/api/scene/text',{label:job.label},{quiet:true});
-     if(textRasterCache.get(job.key)!==job){job.status='cancelled';return;}
-     const img=new Image();img.src=data.image;await img.decode();
-     if(textRasterCache.get(job.key)!==job){job.status='cancelled';return;}
-     const pixels=[...textRasterCache.values()].reduce((n,item)=>n+(item.status==='ready'?item.width*item.height:0),0);
-     if(pixels+data.width*data.height>TEXT_CACHE_PIXELS)throw Error('シーンのテキスト描画容量が上限を超えています。');
-     Object.assign(job,{status:'ready',image:img,width:data.width,height:data.height});
-    }catch(error){job.status='error';job.reason=error.message;}
-    finally{job.complete(job);textRasterInFlight--;pumpTextRasters();if(state.route==='scene')drawSoon();}
-   })();
-  }
+  return key===null?null:textRasters.get(key,label);
  }
  function pruneTextRasters(){
   const used=new Set();
@@ -402,11 +382,7 @@ const SceneStudio=(()=>{
   if(previewDocument)for(const entry of previewLayers)add(attachedTexts(entry));
   if(textEditorView&&!textEditorView.canvas.isConnected)textEditorView=null;
   if(textEditorView)add(textEditorView.labels);
-  for(const [key,job] of textRasterCache)if(!used.has(key)){
-   textRasterCache.delete(key);
-   if(job.status==='queued'){job.status='cancelled';job.complete(job);}
-  }
-  textRasterQueue=textRasterQueue.filter(job=>textRasterCache.get(job.key)===job);
+  textRasters.prune(used);
  }
  function textGeometry(e,label,raster,press=1){
   const core=clock();
@@ -886,7 +862,7 @@ const SceneStudio=(()=>{
   drawEditorPending=false;
   drawCanvas('preview',false);
   if(textEditorView)textEditorView.refresh();
-  const errors=[...imageCache.values(),...textRasterCache.values()].filter(x=>x.status==='error');
+  const errors=[...imageCache.values(),...textRasters.values()].filter(x=>x.status==='error');
   const validation=(state.doc?.findings||[]).filter(x=>x.severity==='error');
   const diagnostic=el('diagnostic');if(diagnostic)diagnostic.textContent=`診断の詳細（${(state.doc?.findings||[]).length+errors.length}件）`;
   const msg=el('message');if(msg)msg.textContent=errors.length
@@ -3264,7 +3240,7 @@ const SceneStudio=(()=>{
   el('draft-review').onclick=showSceneDraftReview;
   el('diagnostic').onclick=()=>{
    const findings=previewDocument?previewFindings:state.doc?.findings||[];
-   const errors=[...imageCache.entries(),...textRasterCache.entries()].filter(([,item])=>item.status==='error');
+   const errors=[...imageCache.entries(),...textRasters.entries()].filter(([,item])=>item.status==='error');
    const intro=previewDocument?`プレビュー中のシーン：${previewDocument.scene}`:
     '最後の検証結果と現在の画像・テキストキャッシュのエラーを表示します。最新の検証は「検証」から実行できます。';
    modal('シーンの診断',`<p class="muted">${esc(intro)}</p>${findingsHTML(findings)}${errors.length?`<div class="panel"><h3>画像・テキストエラー（${errors.length}件）</h3><div class="validation-findings">${errors.map(([key,item])=>`<p>${esc(item.reason)}<br><code>${esc(key)}</code></p>`).join('')}</div></div>`:''}${!findings.length&&!errors.length?'<p>記録された診断はありません。</p>':''}`,null,'閉じる');
@@ -3382,6 +3358,6 @@ const SceneStudio=(()=>{
   const finding=state.doc.findings||[];const significant=finding.filter(x=>x.severity==='error');
   if(significant.length)el('message').textContent='検証エラー: '+significant.slice(0,2).map(x=>x.message).join(' / ');
  }
- function reset(){previewDocument=null;previewLayers=[];previewFindings=[];ScenePreviewRuntime.current?.preview_route_cancel();textEditorView=null;for(const job of textRasterQueue){job.status='cancelled';job.complete(job);}textRasterQueue=[];textRasterCache.clear();cancelScrollDrag();scrollMoveEnabled=false;endNudge();layerSelectionAnchor=null;selectionInitialized=false;renderedDoc=null;audio.selectBgm('');searchText='';closeSceneContextMenu();audio.setHcaPermission(false);stopSceneAnimation();stopSceneAudio();animationInfo.clear();animationSheets.clear();lastAnimationImage.clear();previewAnimationPlaying=true;snapGuides=[];if(animationTimer){clearInterval(animationTimer);animationTimer=null;}animationFrame=0;groupVisibility.clear();groupOffsets.clear();expandedScrollGroups.clear();editorPreviewSync=false;visible.clear();toggleStates.clear();togglePreviewConfig.clear();clearPreviewPress();selected='';selectedKeys.clear();marquee=null;drag=null;panDrag=null;assetClipboard=null;pasteCount=0;layerDragKey=null;pausedAnimations.clear();animationEpoch.clear();zoom=1;pan={x:0,y:0};version++;imageCache.clear();}
+ function reset(){previewDocument=null;previewLayers=[];previewFindings=[];ScenePreviewRuntime.current?.preview_route_cancel();textEditorView=null;textRasters.reset();cancelScrollDrag();scrollMoveEnabled=false;endNudge();layerSelectionAnchor=null;selectionInitialized=false;renderedDoc=null;audio.selectBgm('');searchText='';closeSceneContextMenu();audio.setHcaPermission(false);stopSceneAnimation();stopSceneAudio();animationInfo.clear();animationSheets.clear();lastAnimationImage.clear();previewAnimationPlaying=true;snapGuides=[];if(animationTimer){clearInterval(animationTimer);animationTimer=null;}animationFrame=0;groupVisibility.clear();groupOffsets.clear();expandedScrollGroups.clear();editorPreviewSync=false;visible.clear();toggleStates.clear();togglePreviewConfig.clear();clearPreviewPress();selected='';selectedKeys.clear();marquee=null;drag=null;panDrag=null;assetClipboard=null;pasteCount=0;layerDragKey=null;pausedAnimations.clear();animationEpoch.clear();zoom=1;pan={x:0,y:0};version++;imageCache.clear();}
  return {render,reset,readEntries,keyboard,scrollLimits,updateDraftStatus,updateToolbar,validSceneName,refreshFindings:()=>drawSoon(),selection:()=>[...selectedKeys],previewOrder:()=>previewSnapshot().entries.map(e=>e.ref),previewState:()=>({toggles:Object.fromEntries(toggleStates),visible:previewSnapshot().entries.map(e=>e.ref),visibleGroups:[...previewSnapshot().visibleGroups],scroll:Object.fromEntries([...groupOffsets].map(([k,v])=>[k,{...v}])),playing:previewAnimationPlaying,animationFrame,pausedAnimations:[...pausedAnimations]})};
 })();

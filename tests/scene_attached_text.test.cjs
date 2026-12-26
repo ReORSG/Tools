@@ -15,6 +15,34 @@ const source=require('./scene_runtime.cjs');
 const marker='return {render,reset,readEntries,';
 assert.ok(source.includes(marker));
 
+test('text raster jobs retain the concurrency and pixel limits across pruning',async()=>{
+ const context=vm.createContext({Image:class{async decode(){}}});
+ vm.runInContext(fs.readFileSync(path.join(root,'web/scene/text/raster_cache.js'),'utf8'),context);
+ const requests=[];
+ const cache=context.createSceneTextRasterCache(
+  label=>new Promise(resolve=>requests.push({label,resolve})),
+  ()=>{}
+ );
+ const label={text:'sample',font:'test.ttf',font_size:24,color:'#FFFFFFFF',offset_x:80,offset_y:5};
+ const first=cache.get('one',label), second=cache.get('two',label), third=cache.get('three',label);
+ const queued=cache.get('queued',label);
+ assert.equal(cache.get('one',label),first);
+ assert.equal(requests.length,3);
+ assert.equal(requests[0].label.offset_x,0);
+ cache.prune(new Set(['two','three']));
+ assert.equal((await queued.promise).status,'cancelled');
+ requests[0].resolve({width:1,height:1,image:'ignored'});
+ requests[1].resolve({width:8192,height:8192,image:'first raster'});
+ await first.promise;
+ await second.promise;
+ assert.equal(first.status,'cancelled');
+ assert.equal(second.status,'ready');
+ requests[2].resolve({width:1,height:1,image:'over budget'});
+ assert.equal((await third.promise).status,'error');
+ cache.reset();
+ assert.deepEqual(Array.from(cache.entries()),[]);
+});
+
 test('toggle appearance validation rejects extra image states',()=>{
  const reference='ui.toggle button.menu';
  const image={file:'./assets/menu.png',uv:{u0:0,v0:0,u1:1,v1:1}};
