@@ -204,5 +204,6 @@ class NativeBridge:
     def _close(self) -> None:
         """Release GPU resources before the process exits."""
         self._window = None
-        from . import gpu_preview
+        from . import gpu_preview, scene_logic
         gpu_preview.close()
+        scene_logic.close_preview_worker()

@@ -2,10 +2,14 @@ use crate::resources::plist;
 use std::io::{self, Read, Write};
 mod commands;
 mod input;
+mod worker;
 
 pub(super) fn run() -> io::Result<()> {
     let mut input = String::new();
     let operation = std::env::args().nth(1);
+    if operation.as_deref() == Some("--preview-worker") {
+        return worker::run(io::stdin().lock(), io::stdout().lock());
+    }
     let plist = match operation.as_deref() {
         Some("decode-binary-plist") => Some(plist::decode_binary(
             io::stdin().lock(),
