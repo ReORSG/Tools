@@ -1,6 +1,29 @@
 # リファクタリング作業記録
 
-- T46 IN_PROGRESS、優先度中、依存T42。Scene編集の素材・UV編集ダイアログから描画とドラッグ入力を分離し、合成素材で確認する。矩形の投影と8つの操作点をまとめて受け取る。
+- T51 COMPLETED、優先度中、依存T50。7ff1210 の tests/scene_artifacts.cjs がSceneの3スイートのWASMとCLIを解決。ホスト指定のReleaseと単独実行のdevで各71件成功。開発用成果物641.1 MiBを整理した直後にも、指定バイナリーでPythonの2試験（Node 53件と11件）が7.112秒で成功。再度のdev整理は削除0件。20秒の制限を維持。単独実行時の初回ビルドには別途時間と容量が必要。
+
+- T50 COMPLETED、優先度高、依存T49の検出結果。aeacb72 でScene、Tools、編成HTMLのBase64デコード先を事前確保。実WASMとタイムアウトを維持し、test_editor_logic は20秒超過から10.683秒で成功。Nodeで合成100万バイトの7回中央値301.148→139.445 ms。0〜256バイトの境界と不正入力を照合。統合再試験でも成功。WebView2は別実行で起動・合成PCM再生成功（一時ディレクトリの暗黙解放警告あり）。
+
+- T49 COMPLETED、優先度高、依存T48、T50、T51。全体照合と既存失敗の切り分けを実施。最終梱包はWebViewの37スクリプトがHTML宣言と一致し、初期設定を含む38個のインラインスクリプトの構文と804,843バイトのHTMLを確認。結果と対象外の既存問題は以下に記録。
+
+## 横断検証の結果
+
+Tools の基準 9e09677 から、web のJSは7,051→7,411行、Rustは53,239→54,207行。製品側のTSは0行。実行系の分割と橋渡しの追加を含む。Releaseの tools-preview は4,010,817→4,151,725バイト。scene-preview-clock はT41直前の1,028,135→1,031,015バイト。端末全体の起動時間と常駐メモリは未計測。合成試験の時間を実機全体の高速化率に使わない。
+
+- Questの入力・配置を web/quest/placement、Rustの編集を quests/quest/editor、ルートを quests/quest_routes に分離。formation、gacha、public_data で入出力・編集・公開検査を分離。Sceneは web/scene/animation、canvas、forms、text が各UIを担当。Rustが時刻・矩形・順序を計算し、JSがイベント・表示・応答世代・画像寿命を管理。公開関数の経路を維持し、RustからWebViewを要求しない。ブラウザー内の検索はT04の計測、DOMの選択状態とロケール依存の照合に基づき維持。Sceneの初期化・クリップボード用合成入力の修正は aba8b13 と 4f8deec。
+- Rustはブリッジ2件、rust_core 33件、platform 20件、desktop 54件と個別GPU・合成WAVの2件を各変更に対応する検証で確認。Nodeは11+53+7+17件。標準unittest 5スイートの再試験は46件中43成功、2失敗、1件は明示起動で別途成功。EdgeとWebView2を使用。T51後は変更に関係するNodeとPythonの起動試験を再実行。pytest専用試験・実ゲーム素材・実HCAは使用していない。
+- SceneLogic 6835df4→fd4c24e はRust 20,188→20,315行。document/assemblyで組立順と描画準備を分け、resourcesの依存伝播を検証。GameLogic f3d19e5→32c93ce は14,412→14,467行。各ライブラリの試験、WASMとClippyの結果は各 REFACTOR_PROGRESS.md に記録。サブモジュール参照は変更していない。
+- Client API01（999eab33）はAPIの変換とストリームを web/api/protobuf へ移動、JS行数は同じ。並行開発の作業差分は検証・コミット対象に含めていない。PublicAPI 6c63533 はJS 74行を認可画面の責務別に分け、配信バイト列を維持。Rustは2,365→2,369行。サーバー群の検証は GameServer/REFACTOR_PROGRESS.md も参照。サイトは配布判定が既にWASM、JSがDOM・取得・起動失敗時の案内を担当する。外部サービスと本番公開は検証していない。
+
+### 既存不具合（挙動変更を伴うため今回の修正対象外）
+
+test_native_roundtrip_preserves_normal_asset_settings と test_native_save_reopen_validation_and_missing_font はWebViewの保存境界で失敗。9e09677と同一の server/operations/documents.py、server/scene_documents.py と rust/documents/scene_preview.rs で、正式出力側が素材パスを拒否し、編集側は逆に name と sha256 の組を拒否する。合成素材で両方を再現。単発CLIと常駐ワーカーでエラーが一致し、素材なしSceneの保存・再読込、両方の不正入力で上書き拒否後も元ファイルがバイト一致することを確認。テストの期待値と公開時の検査は変更していない。解消には編集用の解決済みデータと公開用表現を相互に変換する仕様対応が別途必要。
+
+- T48 COMPLETED、優先度中、依存T46。824424b でSceneのフォルダーUIを web/scene/forms/folders.js へ移し、ディレクトリ表示・フィルター・設定保存を共有。Edgeで新規追加の先頭選択、既存UV素材を保持した絞り込み、親階層への移動、切替前の遅延応答破棄を確認。Node 88件、Rustブリッジ2件、Clippy、fmt成功。
+
+- T47 COMPLETED、優先度中、依存T46。5680ecf でUV座標の逆変換を一度で行い、WASMでドラッグ矩形を一括返却。ポインター移動中の描画前の呼び出しは8回から2回。従来の数値APIで移動・リサイズ・強制描画・範囲外を照合。Scene 53件、Edgeでドラッグとキャンセル復元、wasm32 Clippy・fmt成功。
+
+- T46 COMPLETED、優先度中、依存T42。ff02a11 で web/scene/canvas/uv.js に描画と入力を分離。通常矩形の投影・操作点取得は投影設定後の21回を1回に集約。無効な矩形は従来の外枠表示を維持。Node Scene 53件、Edgeで合成120×60画像の150%拡大・フィット・ドラッグ・リセット、wasm32 Clippy・fmt成功。
 
 - T45 COMPLETED、優先度中、依存T44。25741cc で web/motion/stage.js の被弾モーション最終フレームをRustへ移し、描画時の区間一覧を再利用。Rust 33件、WebView 17件、両ターゲットのClippy、Release WASM、fmt成功。要求URLを照合。Edgeの試験用文字列評価がCSPで拒否されたため、ポリシーを維持してテストの待機を変更。合成素材2体の再生とシーク・停止・終端復帰に成功。
 
@@ -44,7 +67,7 @@
 
 今回の開始時点でToolsは `9e09677`。既存変更の `.gitignore` と `server/quest_random.py` は作業差分から除外する。
 
-- 分類は PROGRESS、停滞0回。直近の成果は `41fc482`。
+- T01〜T05時点の成果は `41fc482`。以降の検証結果を含む集計は冒頭を参照。
 - `C:\Program Files\nodejs\node.exe`（v18.14.0）の変更前のWebView WASM試験は8件成功、1件失敗。既存の `validEditorId` は `String.prototype.isWellFormed` がない環境で単独サロゲートをRustに渡す。今回のID参照照合とは独立した環境差として記録し、テストの定義は維持した。変更後は影響対象の8件を再実行した。
 - Tools previewのWASMは変更前4,010,817 bytes、T02後3,998,689 bytes。起動時間は未計測。DOM読み取りとマスターのキー取得はJSに残し、許可の判断はRustに移した。WASMへ送るマスターキーは入力行に対応するものに限定した。
 - 報酬候補の比較にはNode 18、合成20,000件、各30回の中央値を使用。WASM試作は0件で3.180→8.099 ms、希少一致で3.575→9.031 ms。転送・パースを含む遅化があったためJSを維持した。採用案の別測定は多一致で9.871→3.631 ms、0件で11.281→10.930 ms。実WebViewの時間は未計測。
