@@ -956,10 +956,11 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
-    #[test]
-    fn animation_renders_explicit_atlas_and_particle_dependencies() {
-        let root =
-            std::env::temp_dir().join(format!("tools-mixed-animation-{}", std::process::id()));
+    fn animation_fixture(label: &str) -> (std::path::PathBuf, Value) {
+        let root = std::env::temp_dir().join(format!(
+            "tools-mixed-animation-{label}-{}",
+            std::process::id()
+        ));
         let folder = root.join("assets/animation");
         fs::create_dir_all(folder.join("textures")).unwrap();
         let (_, png) = tools_platform::invoke(
@@ -988,6 +989,12 @@ mod tests {
             }]}]
         });
         fs::write(folder.join("hero.ExportJson"), export.to_string()).unwrap();
+        (root, export)
+    }
+
+    #[test]
+    fn explicit_atlas_switches_from_sprite_to_gravity_particle() {
+        let (root, _) = animation_fixture("gravity");
         let mut animation = Animation::load(
             &root,
             &json!({"file":"./assets/animation/hero.ExportJson","key":"flash"}),
@@ -1001,8 +1008,21 @@ mod tests {
         let mut next = 0;
         let (sprite, _) = animation.pose(&root, &ctx, 0.0, &mut next).unwrap();
         assert_eq!(sprite.len(), 1);
+        let (particle, _) = animation.pose(&root, &ctx, 1.5, &mut next).unwrap();
+        assert!(
+            !particle.is_empty(),
+            "particle display must render after its visible interval starts"
+        );
+        assert!(animation.emitters.contains_key("animation/spark.plist"));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn preview_capture_contains_visible_sprite_pixels() {
+        let (root, mut viewer_export) = animation_fixture("viewer");
+        let folder = root.join("assets/animation");
+        let ctx = egui::Context::default();
         let mut preview = crate::asset_views::MotionPreview::default();
-        let mut viewer_export = export.clone();
         viewer_export["texture_data"][0]["width"] = json!(12);
         fs::write(folder.join("viewer.ExportJson"), viewer_export.to_string()).unwrap();
         let _ = ctx.run(
@@ -1035,12 +1055,15 @@ mod tests {
                 .any(|pixel| pixel[3] != 0),
             "preview must contain rendered sprite pixels"
         );
-        let (particle, _) = animation.pose(&root, &ctx, 1.5, &mut next).unwrap();
-        assert!(
-            !particle.is_empty(),
-            "particle display must render after its visible interval starts"
-        );
-        assert!(animation.emitters.contains_key("animation/spark.plist"));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn radius_renders_and_unsupported_modes_preserve_sprites_with_one_warning() {
+        let (root, mut radius_export) = animation_fixture("radius");
+        let folder = root.join("assets/animation");
+        let ctx = egui::Context::default();
+        let mut next = 0;
         let radius_settings = fs::read_to_string(folder.join("spark.plist"))
             .unwrap()
             .replace(
@@ -1049,7 +1072,6 @@ mod tests {
             );
         fs::write(folder.join("radius.plist"), &radius_settings).unwrap();
         super::clear_asset_names();
-        let mut radius_export = export.clone();
         radius_export["config_file_path"] = json!(["hero.plist", "radius.plist"]);
         radius_export["armature_data"][0]["bone_data"][0]["display_data"][1] =
             json!({"name":"radius.plist","displayType":2});
@@ -1103,6 +1125,14 @@ mod tests {
                 .unwrap()
                 .contains("UnsupportedMode")
         );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn empty_atlas_reports_the_failing_path() {
+        let root = std::env::temp_dir().join(format!("tools-empty-atlas-{}", std::process::id()));
+        let folder = root.join("assets/animation");
+        fs::create_dir_all(&folder).unwrap();
         fs::write(
             folder.join("empty.plist"),
             "<plist><dict><key>frames</key><dict/></dict></plist>",
