@@ -1009,6 +1009,16 @@ test('normal button rejects the whole batch when a scroll group is missing',()=>
  assert.equal(notices.length,previousNotices+1);
  assert.match(notices.at(-1),/スクロールグループ.*不正/);
 });
+function usePublishedReferences(doc) {
+ for (const [key,value] of Object.entries(doc)) {
+  if (key==='file' && typeof value==='string') {
+   doc[key]={name:path.posix.basename(value),sha256:'a'.repeat(64)};
+  } else if (value && typeof value==='object') {
+   usePublishedReferences(value);
+  }
+ }
+}
+
 test('duplicate assigns new embedded names and rewrites only internal targets',async()=>{
  const child={group:'image',name:'panel',layer:1,critical:false,prefetch:false,data:image('panel')};
  const owner={...image('owner'),...toggle(true,[{type:'show',asset:child},hide(ref('panel')),show(ref('a'))],'tabs'),
@@ -1016,6 +1026,7 @@ test('duplicate assigns new embedded names and rewrites only internal targets',a
  const doc={...root({owner},['a','b']),version:2,scene:'home'};
  doc.scroll_groups={list:{px:0,py:0,width:100,height:100,scroll_x:false,scroll_y:true,
   members:[ref('owner','toggle button')]}};
+ usePublishedReferences(doc);
  const before=JSON.stringify(doc);
  const {editor}=setup(doc,{clone:structuredClone,api:(operation,request)=>{
   assert.equal(operation,'/api/scene/duplicate-root');
@@ -1044,6 +1055,7 @@ test('paste uses the copied snapshot and commits once',async()=>{
  Object.assign(doc.assets.ui['toggle button'].owner,{px:0,py:0,sx:1,sy:1,rotate:0});
  const group={px:0,py:0,width:100,height:100,scroll_x:false,scroll_y:true};
  doc.scroll_groups={zebra:{...group,members:[ref('a')]},alpha:{...group,members:[ref('b')]}};
+ usePublishedReferences(doc);
  const history=[];
  const {editor}=setup(doc,{clone:structuredClone,notice(){},
   document:{addEventListener(){},getElementById:()=>null,querySelector:()=>null},
