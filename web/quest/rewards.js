@@ -29,12 +29,28 @@ function wireClearRewardTable(host,initial,masterProvider,onChange=()=>{}){
   const q=search.value.trim().toLowerCase();
   results.innerHTML=q?rewardSearchMatches(items,q).map(([id,name])=>`<button type="button" class="list-item" data-reward-choice="${esc(id)}">${esc(id)} ${esc(name)}</button>`).join('')||'<div class="muted">一致するItemがありません。</div>':'';
  };
- const add=(row={item_id:'',count:1},focus=false)=>{const tr=document.createElement('tr');tr.dataset.clearReward='';tr.innerHTML=`<td><input data-reward-id inputmode="numeric" aria-label="報酬Item ID" value="${esc(row?.item_id??'')}"><small data-reward-name class="muted"></small></td><td><input data-reward-count inputmode="numeric" aria-label="報酬個数" value="${esc(row?.count??'')}"></td><td>${button('削除','remove-clear-reward','danger mini')}</td>`;body.append(tr);refresh();if(focus)tr.querySelector('[data-reward-id]').focus();};
- const replace=rows=>{body.replaceChildren();for(const row of rows||[])add(row);refresh();};
- host.querySelector('[data-action=add-clear-reward]').onclick=()=>{add(undefined,true);onChange();};
+ const makeRow=(row={item_id:'',count:1})=>{
+  const tr=document.createElement('tr');
+  tr.dataset.clearReward='';
+  tr.innerHTML=`<td><input data-reward-id inputmode="numeric" aria-label="報酬Item ID" value="${esc(row?.item_id??'')}"><small data-reward-name class="muted"></small></td><td><input data-reward-count inputmode="numeric" aria-label="報酬個数" value="${esc(row?.count??'')}"></td><td>${button('削除','remove-clear-reward','danger mini')}</td>`;
+  return tr;
+ };
+ const replace=rows=>{
+  const fragment=document.createDocumentFragment();
+  for(const row of rows||[])fragment.append(makeRow(row));
+  body.replaceChildren(fragment);
+  refresh();
+ };
+ host.querySelector('[data-action=add-clear-reward]').onclick=()=>{
+  const tr=makeRow();
+  body.append(tr);
+  refresh();
+  tr.querySelector('[data-reward-id]').focus();
+  onChange();
+ };
  body.addEventListener('input',()=>{refresh();onChange();});
  body.addEventListener('click',e=>{const b=e.target.closest('[data-action=remove-clear-reward]');if(b){b.closest('tr').remove();refresh();onChange();}});
- search.oninput=refresh;results.onclick=e=>{const b=e.target.closest('[data-reward-choice]');if(b){add({item_id:b.dataset.rewardChoice,count:1});search.value='';refresh();onChange();}};
+ search.oninput=refresh;results.onclick=e=>{const b=e.target.closest('[data-reward-choice]');if(b){body.append(makeRow({item_id:b.dataset.rewardChoice,count:1}));search.value='';refresh();onChange();}};
  replace(initial);return {replace,refresh};
 }
 function openQuestClearRewards(){
