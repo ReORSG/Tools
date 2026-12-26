@@ -14,6 +14,12 @@ const ScenePreviewRuntime=(()=>{
   return previewDecoder.decode(new Uint8Array(core.memory.buffer,pointer,length));
  }
  // The result buffers are reused. Never hold a WASM view across another call or await.
+ function uvDrag(pointerX,pointerY){
+  const core=clock(),ptr=core.preview_uv_drag_at(pointerX,pointerY);
+  if(!ptr)return null;
+  const [x,y,w,h]=new Uint32Array(core.memory.buffer,ptr,4);
+  return {x,y,w,h};
+ }
  function uvOverlay({x,y,w,h}){
   const core=clock(),ptr=core.preview_uv_handle_points(x,y,w,h);
   if(!ptr){
@@ -100,7 +106,7 @@ const ScenePreviewRuntime=(()=>{
   return length?readPreviewText(core,core.preview_raster_key_bytes(),length):null;
  }
  return {
-  clock,uvOverlay,sheetRequest,sheetFrames,readPreviewText,writePreviewLayoutInput,registryPlan,validSceneName,validFilename,sceneCandidates,rasterKey,
+  clock,uvDrag,uvOverlay,sheetRequest,sheetFrames,readPreviewText,writePreviewLayoutInput,registryPlan,validSceneName,validFilename,sceneCandidates,rasterKey,
   // Cleanup must not instantiate an unused preview.
   get current(){return previewClock;}
  };

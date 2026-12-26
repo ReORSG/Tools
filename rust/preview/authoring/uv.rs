@@ -42,10 +42,14 @@ pub extern "C" fn preview_uv_project(x: f64, y: f64, axis: usize) -> f64 {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn preview_uv_pointer(x: f64, y: f64, axis: usize) -> f64 {
+    pointer_pixel(x, y)[axis]
+}
+
+fn pointer_pixel(x: f64, y: f64) -> [f64; 2] {
     let (transform, extent) = UV_PROJECTION.get();
-    transform.unproject([x, y]).map_or(0.0, |point| {
+    transform.unproject([x, y]).map_or([0.0; 2], |point| {
         // Round the clamped pointer position to the nearest editable pixel edge.
-        point[axis].clamp(0.0, extent[axis]).round()
+        std::array::from_fn(|axis| point[axis].clamp(0.0, extent[axis]).round())
     })
 }
 
@@ -105,6 +109,15 @@ pub extern "C" fn preview_uv_handle_pick(
     pointer_x: f64,
     pointer_y: f64,
 ) -> i32 {
+    let pixel = pointer_pixel(pointer_x, pointer_y);
+    pick_handle([x, y, w, h], [pointer_x, pointer_y], pixel)
+}
+
+fn pick_handle(
+    [x, y, w, h]: [f64; 4],
+    [pointer_x, pointer_y]: [f64; 2],
+    [px, py]: [f64; 2],
+) -> i32 {
     if !preview_uv_handles(x, y, w, h) || ![pointer_x, pointer_y].into_iter().all(f64::is_finite) {
         return -1;
     }
@@ -114,13 +127,43 @@ pub extern "C" fn preview_uv_handle_pick(
     }) {
         return index as i32;
     }
-    let px = preview_uv_pointer(pointer_x, pointer_y, 0);
-    let py = preview_uv_pointer(pointer_x, pointer_y, 1);
     if (x..=x + w).contains(&px) && (y..=y + h).contains(&py) {
         MOVE as i32
     } else {
         DRAW as i32
     }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn preview_uv_start_at(
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+    pointer_x: f64,
+    pointer_y: f64,
+    force_draw: u32,
+) -> bool {
+    let pixel = pointer_pixel(pointer_x, pointer_y);
+    let mode = if force_draw != 0 {
+        DRAW
+    } else {
+        let picked = pick_handle([x, y, w, h], [pointer_x, pointer_y], pixel);
+        let Ok(index) = usize::try_from(picked) else {
+            return false;
+        };
+        index
+    };
+    preview_uv_drag_begin(mode, x, y, w, h, pixel[0] as u32, pixel[1] as u32)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn preview_uv_drag_at(pointer_x: f64, pointer_y: f64) -> *const u32 {
+    let [x, y] = pointer_pixel(pointer_x, pointer_y);
+    if !preview_uv_drag_update(x as u32, y as u32) {
+        return std::ptr::null();
+    }
+    UV_DRAG_RESULT.with(|rect| rect.as_ptr().cast())
 }
 
 #[unsafe(no_mangle)]

@@ -9,7 +9,7 @@ function createSceneUvCanvas({node,normalButton,rectKeys,clearError,fillFields,g
  }
  function clear(){ctx.clearRect(0,0,canvas.width,canvas.height);}
  function fit(){uvZoom=1;sizeCanvas();}
- const UV_MOVE=8,UV_DRAW=9;
+ const UV_MOVE=8;
  function uvProjection(left,top,width,height){
   const info=getInfo();
   const core=clock();
@@ -46,31 +46,31 @@ function createSceneUvCanvas({node,normalButton,rectKeys,clearError,fillFields,g
    ctx.fillStyle='#ffcd82';ctx.fillRect(hx-radius,hy-radius,2*radius,2*radius);
    ctx.strokeStyle='#543215';ctx.strokeRect(hx-radius,hy-radius,2*radius,2*radius);}
  }
- function eventPixel(event){
-  const box=canvas.getBoundingClientRect(),core=uvProjection(box.left,box.top,box.width,box.height);
-  return [core.preview_uv_pointer(event.clientX,event.clientY,0),core.preview_uv_pointer(event.clientX,event.clientY,1)];
- }
- function locateHandle(event){
-  const info=getInfo();
-  const box=canvas.getBoundingClientRect(),r=info.rect;
-  const projection=uvProjection(box.left,box.top,box.width,box.height);
-  return projection.preview_uv_handle_pick(...rectKeys.map(key=>r[key]),event.clientX,event.clientY);
+ function pointerProjection(){
+  const box=canvas.getBoundingClientRect();
+  return uvProjection(box.left,box.top,box.width,box.height);
  }
  canvas.addEventListener('pointerdown',event=>{
   const info=getInfo();
   if(event.button!==0||!info||drag)return;
-  const mode=forceDraw?UV_DRAW:locateHandle(event),start=eventPixel(event);
-  if(mode<0||!clock().preview_uv_drag_begin(mode,...rectKeys.map(key=>info.rect[key]),...start))return;
+  const {x,y,w,h}=info.rect;
+  if(!pointerProjection().preview_uv_start_at(x,y,w,h,event.clientX,event.clientY,Number(forceDraw)))return;
   drag={id:event.pointerId,rect:{...info.rect}};forceDraw=false;canvas.setPointerCapture(event.pointerId);
  });
  canvas.addEventListener('pointermove',event=>{
   const info=getInfo();
   if(!info)return;
-  if(!drag){canvas.style.cursor=locateHandle(event)===UV_MOVE?'move':'crosshair';return;}
+  if(!drag){
+   const {x,y,w,h}=info.rect;
+   const handle=pointerProjection().preview_uv_handle_pick(x,y,w,h,event.clientX,event.clientY);
+   canvas.style.cursor=handle===UV_MOVE?'move':'crosshair';
+   return;
+  }
   if(drag.id!==event.pointerId)return;
-  const point=eventPixel(event),core=clock();
-  if(!core.preview_uv_drag_update(...point))return;
-  info.rect=Object.fromEntries(rectKeys.map((key,index)=>[key,core.preview_uv_drag_value(index)]));
+  pointerProjection();
+  const rect=ScenePreviewRuntime.uvDrag(event.clientX,event.clientY);
+  if(!rect)return;
+  info.rect=rect;
   for(const k of rectKeys)node('source-pixel-'+k).value=info.rect[k];
   drawCanvas();
  });

@@ -146,6 +146,18 @@ test('UV handle selection and dragging preserve bounded pixel crops',()=>{
  assert.equal(core.preview_uv_handle_pick(...rect,61,71),0);
  assert.equal(core.preview_uv_handle_pick(...rect,90,90),8);
  assert.equal(core.preview_uv_handle_pick(...rect,0,0),9);
+ for(const [x,y,force] of [[90,90,0],[50,60,0],[90,90,1],[0,0,0]]){
+  const mode=force?9:core.preview_uv_handle_pick(...rect,x,y);
+  const pixel=(x,y)=>[0,1].map(axis=>core.preview_uv_pointer(x,y,axis));
+  assert.equal(core.preview_uv_drag_begin(mode,...rect,...pixel(x,y)),1);
+  assert.equal(core.preview_uv_drag_update(...pixel(230,169)),1);
+  const expected=result();
+  core.preview_uv_drag_end();
+  assert.equal(runtime.uvDrag(230,169),null);
+  assert.equal(core.preview_uv_start_at(...rect,x,y,force),1);
+  assert.deepEqual(Object.values(runtime.uvDrag(230,169)),expected);
+  core.preview_uv_drag_end();
+ }
  assert.equal(core.preview_uv_drag_begin(8,...rect,40,35),1);
  assert.equal(core.preview_uv_drag_update(99,80),1);
  assert.deepEqual(result(),[60,50,40,30]);
