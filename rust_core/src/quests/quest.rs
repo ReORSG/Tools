@@ -15,6 +15,7 @@ pub use contract::{
 };
 pub use draft::{editor_json_check, editor_open, integer_fields, invalid_reward_counts};
 pub use drops::{apply_drop_rates, plan_drop_rates, DropChange, DropPlan};
+pub(crate) use editor::editor_wave_view;
 pub use editor::{
     editor_drop_tsv, editor_missing_status_fields, editor_percent, editor_status_references,
     editor_status_value, editor_wave_change, editor_wave_keys,

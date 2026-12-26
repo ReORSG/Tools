@@ -35,6 +35,10 @@ pub(super) fn handle(op: &str, v: &Value) -> Result<Value> {
             as_json(rewards)
         }
         "quest.editor_wave_keys" => as_json(quest::editor_wave_keys(&v["document"])),
+        "quest.editor_wave_view" => Ok(quest::editor_wave_view(
+            &v["document"],
+            v["selected"].as_str(),
+        )),
         "quest.editor_missing_status_fields" => as_json(
             v["statuses"]
                 .as_array()

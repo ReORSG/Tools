@@ -137,6 +137,7 @@
 - quest.editor_status_value
 - quest.editor_wave_change
 - quest.editor_wave_keys
+- quest.editor_wave_view
 - resource.dictionary_compact
 
 ## ホスト側の責務

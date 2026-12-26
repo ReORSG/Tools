@@ -140,6 +140,28 @@ test('extra slots distinguish the selected owner and report conflicting partial 
  assert.deepEqual(toggle([3,4,3],3,false),[4]);
 });
 
+test('Quest wave view preserves selection and placement across editor drafts',()=>{
+ const fixed={placement:{mode:'fixed',slots:{1:{id:8,multi:[3]},3:{id:9},8:null}}};
+ const auto={placement:{mode:'auto',candidates:[{id:10}]}};
+ const document={wave10:auto,wave02:fixed,wave3:null,clear_rewards:[]};
+ const view=(selected,doc=document)=>context.toolsPreview('quest.editor_wave_view',{document:doc,selected});
+ const fallback=view('missing');
+ assert.deepEqual(Array.from(fallback.waves),['wave02','wave3','wave10']);
+ assert.equal(fallback.selected,'wave02');
+ assert.equal(fallback.occupied[3],'1');
+ assert.equal(fallback.occupied[8],undefined);
+ assert.equal(fallback.enemies[3].id,9);
+ assert.equal(fallback.can_move_up,false);
+ assert.equal(fallback.can_move_down,true);
+ const last=view('wave10');
+ assert.equal(last.enemies[0].id,10);
+ assert.equal(Object.keys(last.occupied).length,0);
+ assert.equal(last.can_move_up,true);
+ assert.equal(last.can_move_down,false);
+ assert.equal(Object.keys(view('wave3').enemies).length,0);
+ assert.equal(view(undefined,{}).selected,null);
+});
+
 test('formation grid selection wins over capacity and removal selects the first remaining grid',()=>{
  const edit=(grids,grid,action='select')=>context.toolsPreview('formation.editor_grid',{grids,grid,action});
  const full=[1,3,4,6,8];

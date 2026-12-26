@@ -1,5 +1,5 @@
 use super::contract::{id, public_skill_id, STATUS_FIELDS};
-use super::waves::{empty_wave, enemies};
+use super::waves::{empty_wave, enemies, fixed_occupied_slots, wave_mode};
 use crate::{canonical, Result, MAX_SAFE_COUNT};
 use serde_json::{json, Map, Value};
 use std::collections::BTreeSet;
@@ -23,6 +23,35 @@ pub fn editor_wave_keys(doc: &Value) -> Vec<String> {
         a.len().cmp(&b.len()).then_with(|| a.cmp(b))
     });
     names
+}
+
+pub(crate) fn editor_wave_view(document: &Value, current: Option<&str>) -> Value {
+    let waves = editor_wave_keys(document);
+    let index = current
+        .and_then(|current| waves.iter().position(|name| name == current))
+        .unwrap_or(0);
+    let selected = waves.get(index);
+    let wave = selected
+        .and_then(|key| document.get(key))
+        .unwrap_or(&Value::Null);
+    let entries = enemies(wave);
+    let occupied = if wave_mode(wave) == "fixed" {
+        fixed_occupied_slots(&entries)
+    } else {
+        Default::default()
+    };
+    let enemies = entries
+        .into_iter()
+        .map(|(name, enemy)| (name, enemy.clone()))
+        .collect::<Map<_, _>>();
+    json!({
+        "waves": waves,
+        "selected": selected,
+        "can_move_up": index > 0,
+        "can_move_down": index + 1 < waves.len(),
+        "enemies": enemies,
+        "occupied": occupied,
+    })
 }
 
 pub fn editor_wave_change(

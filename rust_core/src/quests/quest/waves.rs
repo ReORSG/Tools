@@ -100,11 +100,15 @@ pub fn wave_enemies(wave: &Value) -> Value {
 }
 
 pub fn occupied_slots(wave: &Value) -> BTreeMap<u32, String> {
-    let mut out = BTreeMap::new();
     if wave_mode(wave) != "fixed" {
-        return out;
+        return BTreeMap::new();
     }
-    for (k, v) in enemies(wave) {
+    fixed_occupied_slots(&enemies(wave))
+}
+
+pub(super) fn fixed_occupied_slots(enemies: &[(String, &Value)]) -> BTreeMap<u32, String> {
+    let mut out = BTreeMap::new();
+    for (k, v) in enemies {
         if !v.is_object() {
             continue;
         }
