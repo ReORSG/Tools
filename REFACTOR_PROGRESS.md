@@ -1,5 +1,7 @@
 # リファクタリング作業記録
 
+- T32 COMPLETED、優先度高、依存T03。web/quest/status.js の敵編集確定で10項目と重複判定を一括化。rust_core の既存パーサーを使用し、通常時のWASM呼び出しは11回から1回。転送失敗時のみ項目単位でエラー位置を特定。実WASMで未変更の文字列ID、最初のエラーとフォーカス、重複判定、壊れた入力の訂正を確認。Rust 32件、WebView 13件、Clippy、fmt、JS構文確認成功。コミット 52f2f68。
+
 ワークスペースの `REFACTOR_GOAL.md` に基づく今回の作業を記録する。前回の横断検証は `../GameServer/REFACTOR_PROGRESS.md` を参照する。
 
 | ID | 優先度・依存 | 状態 | 対象と完了条件 |
