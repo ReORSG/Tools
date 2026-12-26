@@ -1,7 +1,8 @@
 use scene_logic::{
     asset::PathUse,
-    document::{ImageState, WindowBinding},
+    document::{ImageState, SceneDocument, WindowBinding},
     edit::{AssetRef, Kind},
+    transition::SceneName,
     uv::TextureSize,
     window::OutputLimits,
 };
@@ -40,7 +41,12 @@ pub fn convert_root(input: &str) -> Result<String, String> {
         })
         .collect::<Result<BTreeMap<_, _>, &str>>()?;
     let raw = &request["document"];
-    let scene = super::parse_edit_scene(raw)?;
+    let scene_name = raw["scene"]
+        .as_str()
+        .and_then(SceneName::new)
+        .ok_or("Invalid Scene name")?;
+    // Conversion consumes the editor's resolved view, as does window texture sizing.
+    let scene = SceneDocument::from_resolved_value(raw.clone(), Some(scene_name.as_str()))?;
     let next = if destination == Kind::Window {
         let integer = |value: Option<u64>| {
             value
