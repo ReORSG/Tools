@@ -34,7 +34,7 @@ const setup=(doc,globals={})=>{
  const editor=vm.runInContext('SceneStudio',context);
  const visible=()=>Array.from(editor.previewSnapshot().entries,e=>e.ref);
  const click=name=>editor.switchPreviewToggle(editor.normalized().find(e=>e.group==='toggle button'&&e.name===name));
- return {editor,visible,click};
+ return {editor,visible,click,runtime:vm.runInContext('ScenePreviewRuntime',context)};
 };
 
 test('Scene candidates preserve order across packets and discard interrupted requests',()=>{
@@ -128,9 +128,18 @@ test('window defaults and editor diagnostics use the shared geometry',()=>{
 });
 
 test('UV handle selection and dragging preserve bounded pixel crops',()=>{
- const {editor}=setup(root({})),core=editor.clock();
+ const {editor,runtime}=setup(root({})),core=editor.clock();
  core.preview_uv_projection(100,80,10,20,200,160);
  const rect=[20,20,40,30],result=()=>Array.from({length:4},(_,index)=>core.preview_uv_drag_value(index));
+ assert.equal(core.preview_uv_handles(...rect),1);
+ const overlay=runtime.uvOverlay({x:20,y:20,w:40,h:30});
+ assert.deepEqual([overlay.left,overlay.top,overlay.right,overlay.bottom],[50,60,130,120]);
+ const original=Array.from({length:16},(_,i)=>core.preview_uv_handle_value(i>>1,i%2));
+ runtime.uvOverlay({x:1,y:2,w:3,h:4});
+ assert.deepEqual(Array.from(overlay.points),original);
+ const invalid=runtime.uvOverlay({x:1,y:2,w:100,h:4});
+ assert.equal(invalid.points.length,0);
+ assert.equal(invalid.right,212);
  assert.equal(core.preview_uv_handles(...rect),1);
  assert.deepEqual([core.preview_uv_handle_value(0,0),core.preview_uv_handle_value(0,1)],[50,60]);
  assert.deepEqual([core.preview_uv_handle_value(1,0),core.preview_uv_handle_value(1,1)],[90,60]);

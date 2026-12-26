@@ -2029,7 +2029,7 @@ const SceneStudio=(()=>{
   }
   let appearancePreviewRevision=0, scheduleButtonPreview=()=>{};
   let variant=variants[0],info=null,fullImage=null,loadRequestId=0,cropRequestId=0,
-      atlasRequestId=0,drag=null,forceDraw=false,lastInput='pixel',uvZoom=1,fieldsPending=false,fieldsValid=true;
+      atlasRequestId=0,lastInput='pixel',fieldsPending=false,fieldsValid=true;
   const markup=`<div class="scene-source-editor${normalButton?' button-ux-editor':''}">
    ${normalButton?`<div class="scene-button-appearance"><section class="button-ux-section"><h3>1. ボタンの構成</h3><div class="scene-fields"><div class="field"><label for="source-button-layout">画像構成</label><select id="source-button-layout">${labeledOpt(['single','repeat'],repeatEnabled?'repeat':'single',{single:'1枚の画像・UV',repeat:'可変長（端＋中央の反復）'})}</select></div><div class="field" id="source-button-width-field" ${repeatEnabled?'':'hidden'}><label for="source-button-width">完成幅（px）</label><input type="number" id="source-button-width" min="1" max="${BUTTON_MAX_WIDTH}" step="1" value="${esc(e.item.repeat_width??BUTTON_DEFAULT_WIDTH)}"></div><div class="field"><label for="source-button-press">押下時の見た目</label><select id="source-button-press">${labeledOpt(['image','scale'],scaleEnabled?'scale':'image',{image:'別の画像に切り替える',scale:'通常画像を縮小する'})}</select></div><div class="field" id="source-button-scale-field" ${scaleEnabled?'':'hidden'}><label for="source-button-scale">押下倍率（%）</label><input type="number" id="source-button-scale" min="2" max="100" step="any" value="${esc(initialScalePercent)}"></div></div><p class="muted" id="source-button-scale-help" ${scaleEnabled?'':'hidden'}>通常画像だけ設定します。保存時に押下中へ自動反映します。</p></section>
    <section class="button-ux-section"><h3>2. 編集する画像を選ぶ</h3><div id="source-button-states" class="button-ux-states" role="group" aria-label="ボタンの状態"><button type="button" class="btn secondary" data-source-state="idle">押下前（通常）</button><button type="button" class="btn secondary" data-source-state="on push">押下中</button></div><div id="source-button-edge-fields" ${repeatEnabled?'':'hidden'}>${baseVariants.map(edgeControls).join('')}<p id="source-button-repeat-help" class="muted"></p></div><div id="source-button-parts" class="button-ux-parts" role="group" aria-label="編集する画像部品"></div><button type="button" class="btn mini secondary" id="source-button-copy" ${scaleEnabled?'hidden':''}>通常の画像一式を押下中にコピー</button></section>
@@ -2123,7 +2123,6 @@ const SceneStudio=(()=>{
   host.querySelector('.dialog').classList.add('uv-dialog');
   const sourceDialog=host.querySelector('.dialog');
   const node=id=>sourceDialog.querySelector('#'+id);
-  const canvas=node('source-uv-canvas'),ctx=canvas.getContext('2d');
   const rectKeys=['x','y','w','h'],uvKeys=['u0','v0','u1','v1'];
   function showError(message){for(const key of ['source-preview-error','source-atlas-error','source-modal-error','source-button-error']){const label=node(key);if(label)label.textContent=message;}}
   function clearError(){showError('');}
@@ -2136,7 +2135,7 @@ const SceneStudio=(()=>{
    for(const k of uvKeys)node('source-'+k).value=result.uv[k];
    if(info){info.rect=result.rect;info.uv=result.uv;}
    const draft=drafts.get(variant);draft.rect={...result.rect};draft.uv={...result.uv};
-   clearError();drawCanvas();refreshCrop();if(normalButton)updatePartSummary(variant);
+   clearError();uvCanvas.draw();refreshCrop();if(normalButton)updatePartSummary(variant);
   }
   function saveCurrentDraft(){
    const d=drafts.get(variant);
@@ -2170,93 +2169,29 @@ const SceneStudio=(()=>{
     if(generation===cropRequestId&&sourceDialog.isConnected){const preview=node('source-preview');preview.src=result.image;if(normalButton){const factor=Math.min(6,Math.max(1,preview.parentElement.clientWidth-16)/result.width,76/result.height);preview.style.width=`${result.width*factor}px`;preview.style.height=`${result.height*factor}px`;}}
    }catch(error){if(generation===cropRequestId)showError(error.message);}
   }
-  const UV_MOVE=8,UV_DRAW=9;
-  function uvProjection(left,top,width,height){
-   const core=clock();
-   core.preview_uv_projection(info.width,info.height,left,top,width,height);
-   return core;
-  }
-  function projectUv(core,x,y){return [core.preview_uv_project(x,y,0),core.preview_uv_project(x,y,1)];}
-  function sizeCanvas(){
-   if(!info)return;
-   const viewport=node('source-uv-viewport');
-   if(!viewport)return;
-   const maxWidth=Math.max(40,viewport.clientWidth-24), maxHeight=Math.max(40,viewport.clientHeight-24);
-   const factor=Math.min(maxWidth/canvas.width,maxHeight/canvas.height)*uvZoom;
-   canvas.style.width=`${Math.max(1,Math.round(canvas.width*factor))}px`;
-   canvas.style.height=`${Math.max(1,Math.round(canvas.height*factor))}px`;
-   node('source-uv-zoom-label').textContent=`${Math.round(uvZoom*100)}%`;
-   drawCanvas();
-  }
-  function drawCanvas(){
-   if(!info||!fullImage)return;
-   ctx.clearRect(0,0,canvas.width,canvas.height);
-   ctx.imageSmoothingEnabled=!normalButton;ctx.drawImage(fullImage,0,0,canvas.width,canvas.height);
-   const projection=uvProjection(0,0,canvas.width,canvas.height);
-   const {x,y,w,h}=info.rect,[left,top]=projectUv(projection,x,y),[right,bottom]=projectUv(projection,x+w,y+h);
-   ctx.fillStyle='rgba(7,15,28,0.52)';
-   ctx.fillRect(0,0,canvas.width,top);ctx.fillRect(0,bottom,canvas.width,canvas.height-bottom);
-   ctx.fillRect(0,top,left,bottom-top);ctx.fillRect(right,top,canvas.width-right,bottom-top);
-   const scale=canvas.width/Math.max(1,canvas.getBoundingClientRect().width);
-   const line=normalButton?Math.max(.5,1.5*scale):2;ctx.lineWidth=line;ctx.strokeStyle='#ffc56d';if(normalButton)ctx.strokeRect(left,top,Math.max(1,right-left),Math.max(1,bottom-top));else ctx.strokeRect(left+1,top+1,Math.max(1,right-left-2),Math.max(1,bottom-top-2));
-   const radius=normalButton?Math.max(.5,4*scale):Math.max(4,Math.min(20,5*scale));
-   if(projection.preview_uv_handles(x,y,w,h))for(let index=0;index<8;index++){
-    const hx=projection.preview_uv_handle_value(index,0),hy=projection.preview_uv_handle_value(index,1);
-    ctx.fillStyle='#ffcd82';ctx.fillRect(hx-radius,hy-radius,2*radius,2*radius);
-    ctx.strokeStyle='#543215';ctx.strokeRect(hx-radius,hy-radius,2*radius,2*radius);}
-  }
-  function eventPixel(event){
-   const box=canvas.getBoundingClientRect(),core=uvProjection(box.left,box.top,box.width,box.height);
-   return [core.preview_uv_pointer(event.clientX,event.clientY,0),core.preview_uv_pointer(event.clientX,event.clientY,1)];
-  }
-  function locateHandle(event){
-   const box=canvas.getBoundingClientRect(),r=info.rect;
-   const projection=uvProjection(box.left,box.top,box.width,box.height);
-   return projection.preview_uv_handle_pick(...rectKeys.map(key=>r[key]),event.clientX,event.clientY);
-  }
-  canvas.addEventListener('pointerdown',event=>{
-   if(event.button!==0||!info||drag)return;
-   const mode=forceDraw?UV_DRAW:locateHandle(event),start=eventPixel(event);
-   if(mode<0||!clock().preview_uv_drag_begin(mode,...rectKeys.map(key=>info.rect[key]),...start))return;
-   drag={id:event.pointerId,rect:{...info.rect}};forceDraw=false;canvas.setPointerCapture(event.pointerId);
+  const uvCanvas=createSceneUvCanvas({
+   node,normalButton,rectKeys,clearError,fillFields,
+   getInfo:()=>info,getImage:()=>fullImage,
+   apply:rect=>{lastInput='pixel';return updateRect('from_pixels',rect);}
   });
-  canvas.addEventListener('pointermove',event=>{
-   if(!info)return;
-   if(!drag){canvas.style.cursor=locateHandle(event)===UV_MOVE?'move':'crosshair';return;}
-   if(drag.id!==event.pointerId)return;
-   const point=eventPixel(event),core=clock();
-   if(!core.preview_uv_drag_update(...point))return;
-   info.rect=Object.fromEntries(rectKeys.map((key,index)=>[key,core.preview_uv_drag_value(index)]));
-   for(const k of rectKeys)node('source-pixel-'+k).value=info.rect[k];
-   drawCanvas();
-  });
-  function releaseUvDrag(){if(!drag)return;const id=drag.id;drag=null;clock().preview_uv_drag_end();if(canvas.hasPointerCapture(id))canvas.releasePointerCapture(id);}
-  async function endDrag(event){if(!drag||drag.id!==event.pointerId)return;releaseUvDrag();
-   lastInput='pixel';await updateRect('from_pixels',info.rect);
-  }
-  canvas.addEventListener('pointerup',endDrag);
-  function cancelDrag(event){if(!drag||drag.id!==event.pointerId)return;info.rect=drag.rect;releaseUvDrag();drawCanvas();fillFields({...info,rect:info.rect});}
-  canvas.addEventListener('pointercancel',cancelDrag);
-  canvas.addEventListener('lostpointercapture',cancelDrag);
   async function loadImage(uvOverride){
    const file=drafts.get(variant).file;
    const thisRequest=++loadRequestId;
-   releaseUvDrag();
+   uvCanvas.release();
    info=null;fullImage=null;
    node('source-image-size').textContent='';
    if(!file){showError('画像ファイルがありません。');return;}
-   fieldsPending=true;ctx.clearRect(0,0,canvas.width,canvas.height);node('source-preview').removeAttribute('src');showError('画像を読み込んでいます…');
+   fieldsPending=true;uvCanvas.clear();node('source-preview').removeAttribute('src');showError('画像を読み込んでいます…');
    try{
     const d=drafts.get(variant),uv=uvOverride||d.uv||{u0:0,v0:0,u1:1,v1:1};
     const result=await api('/api/scene/uv',{action:'load',file:'./'+file,uv});
     if(thisRequest!==loadRequestId)return;
     const image=new Image();image.src=result.image;await image.decode();
     if(thisRequest!==loadRequestId)return;
-    fullImage=image;info=result;uvZoom=1;
-    const overlayScale=normalButton?Math.max(1,512/Math.max(result.preview_width,result.preview_height)):1;
-    canvas.width=Math.max(1,Math.round(result.preview_width*overlayScale));canvas.height=Math.max(1,Math.round(result.preview_height*overlayScale));
+    fullImage=image;info=result;
+    uvCanvas.setSize(result);
     node('source-image-size').textContent=`元画像 ${result.width} × ${result.height} px`;
-    sizeCanvas();fillFields(result);
+    uvCanvas.fit();fillFields(result);
    }catch(error){if(thisRequest===loadRequestId){info=null;fullImage=null;fieldsPending=false;fieldsValid=false;showError(error.message);if(normalButton){appearancePreviewRevision++;scheduleButtonPreview();}}}
   }
   async function updateSprites(){
@@ -2350,7 +2285,7 @@ const SceneStudio=(()=>{
    const d=drafts.get(variant);
    node('source-kind').value=d.kind;
    node('source-image-fields').hidden=d.kind==='atlas';node('source-atlas-fields').hidden=d.kind!=='atlas';
-   releaseUvDrag();info=null;fullImage=null;lastInput='pixel';fieldsPending=false;fieldsValid=true;clearError();ctx.clearRect(0,0,canvas.width,canvas.height);node('source-preview').removeAttribute('src');
+   uvCanvas.release();info=null;fullImage=null;lastInput='pixel';fieldsPending=false;fieldsValid=true;clearError();uvCanvas.clear();node('source-preview').removeAttribute('src');
    if(isButton)node('source-state-copy').disabled=!variants.includes(counterpart(variant));
    if(normalButton){node('source-state-copy').hidden=scaleEnabled||!variants.includes(counterpart(variant))||d.kind==='atlas';node('source-copy-left').hidden=partSuffix(variant)!==BUTTON_RIGHT_SUFFIX;renderButtonNavigation();}
    if(d.kind==='atlas'){atlasBrowser.sync();updateSprites();}else{imageBrowser.sync();loadImage();}
@@ -2488,14 +2423,6 @@ const SceneStudio=(()=>{
    host.querySelector('.scene-source-editor').addEventListener('change',event=>{if(!event.target.closest('.scene-button-appearance')&&event.target.id!=='source-variant'){invalidatePreview();if(['source-image','source-plist','source-sprite','source-kind'].includes(event.target.id))renderButtonNavigation();}});
    scheduleButtonPreview();
   }
-  node('source-uv-zoom-in').onclick=()=>{uvZoom=Math.min(8,uvZoom*1.5);sizeCanvas();};
-  node('source-uv-zoom-out').onclick=()=>{uvZoom=Math.max(1,uvZoom/1.5);sizeCanvas();};
-  node('source-uv-zoom-fit').onclick=()=>{uvZoom=1;sizeCanvas();};
-  node('source-uv-viewport').addEventListener('wheel',event=>{
-   if(!event.ctrlKey&&!event.altKey)return;
-   event.preventDefault();uvZoom=Math.max(1,Math.min(8,uvZoom*(event.deltaY<0?1.25:0.8)));sizeCanvas();
-  },{passive:false});
-  node('source-uv-redraw').onclick=()=>{forceDraw=true;canvas.style.cursor='crosshair';clearError();};
   node('source-uv-reset').onclick=async()=>{if(info){lastInput='pixel';await updateRect('from_pixels',
     {x:0,y:0,w:info.width,h:info.height});}};
   node('source-pixel-apply').onclick=()=>{lastInput='pixel';updateRect('from_pixels',formRect());};

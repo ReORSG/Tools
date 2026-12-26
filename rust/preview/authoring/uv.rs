@@ -83,6 +83,15 @@ pub extern "C" fn preview_uv_handles(x: f64, y: f64, w: f64, h: f64) -> bool {
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn preview_uv_handle_points(x: f64, y: f64, w: f64, h: f64) -> *const f64 {
+    if !preview_uv_handles(x, y, w, h) {
+        return std::ptr::null();
+    }
+    // Eight (x, y) pairs in clockwise order, starting at the top-left corner.
+    UV_HANDLES.with(|points| points.as_ptr().cast())
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn preview_uv_handle_value(index: usize, axis: usize) -> f64 {
     UV_HANDLES.get()[index][axis]
 }

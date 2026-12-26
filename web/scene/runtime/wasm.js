@@ -14,6 +14,16 @@ const ScenePreviewRuntime=(()=>{
   return previewDecoder.decode(new Uint8Array(core.memory.buffer,pointer,length));
  }
  // The result buffers are reused. Never hold a WASM view across another call or await.
+ function uvOverlay({x,y,w,h}){
+  const core=clock(),ptr=core.preview_uv_handle_points(x,y,w,h);
+  if(!ptr){
+   // A draft outside the texture still has a projected outline, without handles.
+   const project=(x,y,axis)=>core.preview_uv_project(x,y,axis);
+   return {left:project(x,y,0),top:project(x,y,1),right:project(x+w,y+h,0),bottom:project(x+w,y+h,1),points:[]};
+  }
+  const points=new Float64Array(core.memory.buffer,ptr,16).slice();
+  return {left:points[0],top:points[1],right:points[8],bottom:points[9],points};
+ }
  function sheetRequest(frame,duration){
   const core=clock(),ptr=core.preview_sheet_request(frame,duration);
   const words=new Uint32Array(core.memory.buffer,ptr,3);
@@ -90,7 +100,7 @@ const ScenePreviewRuntime=(()=>{
   return length?readPreviewText(core,core.preview_raster_key_bytes(),length):null;
  }
  return {
-  clock,sheetRequest,sheetFrames,readPreviewText,writePreviewLayoutInput,registryPlan,validSceneName,validFilename,sceneCandidates,rasterKey,
+  clock,uvOverlay,sheetRequest,sheetFrames,readPreviewText,writePreviewLayoutInput,registryPlan,validSceneName,validFilename,sceneCandidates,rasterKey,
   // Cleanup must not instantiate an unused preview.
   get current(){return previewClock;}
  };
