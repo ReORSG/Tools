@@ -419,12 +419,31 @@ test('embedded preview animation advances and each placement starts at its first
 });
 
 test('native sheet pages and WASM crops agree within the padded pixel budget',()=>{
- const {editor}=setup(root({})),core=editor.clock();
+ const context=vm.createContext({TextEncoder,TextDecoder,atob,window:{__SCENE_PREVIEW_WASM_B64__:wasm}});
+ vm.runInContext(fs.readFileSync(path.join(__dirname,'../web/scene/runtime/wasm.js'),'utf8'),context);
+ const runtime=vm.runInContext('ScenePreviewRuntime',context),core=runtime.clock();
+ for(const duration of [NaN,0,1,2,12,13,25.5,Infinity]){
+  for(const frame of [0,1,11,12,23,0xffffffff]){
+   const total=core.preview_clip_duration(duration)>>>0,start=core.preview_sheet_start(frame)>>>0;
+   assert.deepEqual({...runtime.sheetRequest(frame,duration)},
+    {start,count:core.preview_sheet_count(start,total),next:core.preview_sheet_prefetch(start,total)});
+  }
+ }
+ const overflow={start:1,count:2,columns:2,tileWidth:0xffffffff,tileHeight:1};
+ const partial=runtime.sheetFrames(1,2,[overflow]);
+ assert.equal(partial.has(1),true);
+ assert.equal(partial.has(2),false);
+ assert.throws(()=>runtime.sheetFrames(0,13,[overflow]),/frame range/);
  const plan=(width,height,start,count)=>JSON.parse(execFileSync('cargo',
   ['run','--quiet','--offline','--locked','--','animation-sheet-plan'],
   {cwd:path.join(__dirname,'..'),input:JSON.stringify({width,height,start,count}),encoding:'utf8'}));
  for(const [width,height,start,count] of [[513,385,1,11],[6000,2000,0,12],[2000,1300,20,6]]){
   const pages=plan(width,height,start,count);
+  const frames=runtime.sheetFrames(start,count,pages.map(page=>({
+   ...page,image:page,tileWidth:width,tileHeight:height
+  })));
+  assert.equal(frames.size,count);
+  core.memory.grow(1);
   let frame=start;
   for(const page of pages){
    assert.equal(page.start,frame);
@@ -434,6 +453,9 @@ test('native sheet pages and WASM crops agree within the padded pixel budget',()
     assert.equal(core.preview_sheet_crop(frame++,page.start,page.count,page.columns,width,height),1);
     const crop=Array.from({length:4},(_,index)=>core.preview_sheet_crop_value(index)>>>0);
     assert.deepEqual(crop,[...offset,width,height]);
+    const tile=frames.get(frame-1);
+    assert.equal(tile.image,page);
+    assert.deepEqual(Array.from(tile.crop),crop);
     assert.ok(crop[0]+width<=page.size[0]&&crop[1]+height<=page.size[1]);
    }
   }

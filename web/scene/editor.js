@@ -183,7 +183,7 @@ const SceneStudio=(()=>{
   return key;
  }
  const sheets=createSceneAnimationSheets({
-  clock,frameFor,animationInfo,
+  runtime:ScenePreviewRuntime,frameFor,animationInfo,
   firstFrame:key=>animationEpoch.set(key,animationFrame),
   statusElement:()=>el('render-status'),
   active:()=>state.route==='scene'&&state.doc,

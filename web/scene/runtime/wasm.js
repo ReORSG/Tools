@@ -13,6 +13,27 @@ const ScenePreviewRuntime=(()=>{
  function readPreviewText(core,pointer,length){
   return previewDecoder.decode(new Uint8Array(core.memory.buffer,pointer,length));
  }
+ // The result buffers are reused. Never hold a WASM view across another call or await.
+ function sheetRequest(frame,duration){
+  const core=clock(),ptr=core.preview_sheet_request(frame,duration);
+  const words=new Uint32Array(core.memory.buffer,ptr,3);
+  return {start:words[0],count:words[1],next:words[2]};
+ }
+ function sheetFrames(start,count,pages){
+  const core=clock(),frames=new Map();
+  for(const page of pages){
+   const ptr=core.preview_sheet_page(start,count,page.start,page.count,page.columns,page.tileWidth,page.tileHeight);
+   if(!ptr)throw Error('Invalid Scene sheet frame range');
+   const words=new Uint32Array(core.memory.buffer,ptr,count*4);
+   for(let i=0;i<count;i++){
+    const offset=i*4,frame=start+i;
+    // A zero-width crop belongs to another page. Keep the first matching image.
+    if(!words[offset+2]||frames.has(frame))continue;
+    frames.set(frame,{image:page.image,crop:Array.from(words.subarray(offset,offset+4))});
+   }
+  }
+  return frames;
+ }
  function registryPlan(operation,input){
   const core=clock();
   writePreviewLayoutInput(core,JSON.stringify(input));
@@ -69,7 +90,7 @@ const ScenePreviewRuntime=(()=>{
   return length?readPreviewText(core,core.preview_raster_key_bytes(),length):null;
  }
  return {
-  clock,readPreviewText,writePreviewLayoutInput,registryPlan,validSceneName,validFilename,sceneCandidates,rasterKey,
+  clock,sheetRequest,sheetFrames,readPreviewText,writePreviewLayoutInput,registryPlan,validSceneName,validFilename,sceneCandidates,rasterKey,
   // Cleanup must not instantiate an unused preview.
   get current(){return previewClock;}
  };

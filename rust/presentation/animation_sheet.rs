@@ -1,3 +1,5 @@
+pub(crate) const BATCH_FRAMES: u32 = 12;
+
 pub fn tile_crop(index: u32, columns: u32, width: u32, height: u32) -> Option<[u32; 4]> {
     if columns == 0 || width == 0 || height == 0 {
         return None;
@@ -12,13 +14,12 @@ pub fn tile_crop(index: u32, columns: u32, width: u32, height: u32) -> Option<[u
 
 #[cfg(not(target_arch = "wasm32"))]
 mod native {
-    use super::tile_crop;
+    use super::{BATCH_FRAMES, tile_crop};
     use serde_json::{Value, json};
 
     const MAX_SIDE: u32 = 8192;
     const MAX_PIXELS: u32 = 16_777_216;
     const MAX_COLUMNS: u32 = 4;
-    const BATCH_FRAMES: u32 = 12;
 
     pub fn plan(input: &str) -> Result<String, String> {
         let input: Value = scene_logic::json::parse(input)?;

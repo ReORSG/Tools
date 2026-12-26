@@ -1,5 +1,5 @@
 'use strict';
-function createSceneAnimationSheets({clock,frameFor,animationInfo,firstFrame,statusElement,active,request,redraw}){
+function createSceneAnimationSheets({runtime,frameFor,animationInfo,firstFrame,statusElement,active,request,redraw}){
  const MAX_ANIMATION_SHEETS=12, ANIMATION_POLL_MS=160;
  const animationSheets=new Map(),lastAnimationImage=new Map();
  function sceneAnimationStatus(){
@@ -16,14 +16,12 @@ function createSceneAnimationSheets({clock,frameFor,animationInfo,firstFrame,sta
   const stableKey=JSON.stringify([e.key,e.item.file,e.item.key]);
   // Keep the first non-looping motion at frame zero while its sheet is prepared.
   // Otherwise it can finish playing before its first pixels reach the preview.
-  const firstFrameReady=lastAnimationImage.has(stableKey),core=clock();
+  const firstFrameReady=lastAnimationImage.has(stableKey);
   const frame=forcedFrame===null&&!firstFrameReady?0:(forcedFrame??current);
-  const total=core.preview_clip_duration(Number(info.duration))>>>0;
   // First frame is a separate one-frame request. Waiting for the full
   // 12-frame PNG previously delayed *all* animation feedback.
   const requestedFrame=firstFrameReady?frame:0;
-  const start=core.preview_sheet_start(requestedFrame)>>>0;
-  const count=core.preview_sheet_count(start,total);
+  const {start,count,next}=runtime.sheetRequest(requestedFrame,Number(info.duration));
   const key=JSON.stringify([e.item.file,e.item.key,start,count]);
   let data=animationSheets.get(key);
   if(!data){
@@ -53,10 +51,9 @@ function createSceneAnimationSheets({clock,frameFor,animationInfo,firstFrame,sta
      const parts=result.pages||[result];
      const pages=await Promise.all(parts.map(loadPage));
      if(animationSheets.get(key)!==data)return;
-     Object.assign(data,{status:'ready',pages,width:result.width,height:result.height,
-      bounds:result.bounds,start:result.start,count:result.count});
+     const frames=runtime.sheetFrames(start,count,pages);
+     Object.assign(data,{status:'ready',frames,width:result.width,height:result.height,bounds:result.bounds});
      if(start===0)sceneAnimationFrame(e,0);
-     const next=core.preview_sheet_prefetch(start,total);
      if(next)sceneAnimationFrame(e,next);
      sceneAnimationStatus();redraw();
     }catch(error){data.status='error';data.reason=error.message;sceneAnimationStatus();redraw();}
@@ -64,10 +61,10 @@ function createSceneAnimationSheets({clock,frameFor,animationInfo,firstFrame,sta
    fetchSheet();
   }
   if(data.status==='ready'){
-   const page=data.pages.find(part=>core.preview_sheet_crop(frame,part.start,part.count,part.columns,part.tileWidth,part.tileHeight));
-   if(!page)return null;
-   const out={status:'ready',image:page.image,width:data.width,height:data.height,bounds:data.bounds,
-    crop:Array.from({length:4},(_,index)=>core.preview_sheet_crop_value(index)>>>0)};
+   const tile=data.frames.get(frame>>>0);
+   if(!tile)return null;
+   const out={status:'ready',image:tile.image,width:data.width,height:data.height,bounds:data.bounds,
+    crop:tile.crop.slice()};
    if(!firstFrameReady)firstFrame(e.key);
    lastAnimationImage.set(stableKey,out);
    return out;
