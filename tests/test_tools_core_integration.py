@@ -330,7 +330,12 @@ class Phase3HostIntegration(unittest.TestCase):
                 path.write_bytes(data)
             records, summary = asset_dictionary.collect(root)
             self.assertEqual(summary['files'], 3)
-            self.assertEqual(records['.png']['sample.png']['paths'], {sha256(b'one'): ['a/sample.png'], sha256(b'two'): ['b/sample.png']})
+            png = records['.png']
+            self.assertEqual(png['directories'], ['./assets/a', './assets/b'])
+            self.assertEqual(png['files'], {'sample.png': [0, 1], 'single.PNG': [0]})
+            self.assertEqual(png['hash_groups'], {
+                'sample.png': {sha256(b'one'): [0], sha256(b'two'): [1]},
+            })
             from zipfile import ZipFile
             destination = root / 'public.zip'
             count = public_data.export(root, destination, include_quests=True, include_dictionaries=True)
