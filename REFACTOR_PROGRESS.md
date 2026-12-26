@@ -1,0 +1,20 @@
+# リファクタリング作業記録
+
+ワークスペースの `REFACTOR_GOAL.md` に基づく今回の作業を記録する。前回の横断検証は `../GameServer/REFACTOR_PROGRESS.md` を参照する。
+
+| ID | 優先度・依存 | 状態 | 対象と完了条件 |
+|---|---|---|---|
+| T01 | 高・なし | COMPLETED | WebViewのQuest編集を `web/quest/placement/`（Wave・敵配置・プレビュー）と `web/quest/items.js`（マスター取込）に分離。スクリプト断片の連結内容、登録順、断片を再連結した梱包HTMLの非空行が変更前と一致。コミット `992c315`。 |
+| T02 | 高・T01 | COMPLETED | 初回報酬のID照合を `quest.editor_rewards` に統合し、未読込・空・有効・不明IDとエラー優先順を実WASMで検証。Node対象8件、WASM Clippy、整形・構文検査成功。コミット `9ee59c8`。 |
+| T03 | 高・T02 | COMPLETED | Questの敵ステータス未入力判定をRustへ移し、一覧の参照済みIDと未入力数を1回のWASM呼び出しで取得。ECMAScript空白・フィールド順・0値と不完全な行を前後比較。Rust 31件、Node実WASM 9件、WASM Clippy成功。コミット `9ba2a08`。 |
+| T04 | 通常・T03 | COMPLETED | 報酬候補を先頭50件で打ち切り、並び順と連続部分一致を維持。20,000件・5入力の照合と構文検査成功。WASM試作は結果が少ない場合の転送コストにより採用せず。コミット `414db87`。 |
+| T05 | 通常・T03 | COMPLETED | ガチャ候補の部分一致と抽出キャッシュを `web/gacha/filter.js` に分離。条件不変のページ送り・選択では再検索を省く。Nodeで旧実装との結果・順序比較と、同一条件10回の再取得でマスターを再参照しないことを確認。梱包HTML・構文検査成功。コミット `41fc482`。 |
+| T06 | 通常・T05 | PENDING | Scene編集、編成・マスターの未移行処理および新規追加領域の境界を確認する。 |
+
+今回の開始時点でToolsは `9e09677`。既存変更の `.gitignore` と `server/quest_random.py` は作業差分から除外する。
+
+- 分類は PROGRESS、停滞0回。直近の成果は `41fc482`。
+- `C:\Program Files\nodejs\node.exe`（v18.14.0）の変更前のWebView WASM試験は8件成功、1件失敗。既存の `validEditorId` は `String.prototype.isWellFormed` がない環境で単独サロゲートをRustに渡す。今回のID参照照合とは独立した環境差として記録し、テストの定義は維持した。変更後は影響対象の8件を再実行した。
+- Tools previewのWASMは変更前4,010,817 bytes、T02後3,998,689 bytes。起動時間は未計測。DOM読み取りとマスターのキー取得はJSに残し、許可の判断はRustに移した。WASMへ送るマスターキーは入力行に対応するものに限定した。
+- 報酬候補の比較にはNode 18、合成20,000件、各30回の中央値を使用。WASM試作は0件で3.180→8.099 ms、希少一致で3.575→9.031 ms。転送・パースを含む遅化があったためJSを維持した。採用案の別測定は多一致で9.871→3.631 ms、0件で11.281→10.930 ms。実WebViewの時間は未計測。
+- 共有ライブラリの現行基準として GameLogic `f3d19e5` の47件と SceneLogic `6835df4` の126件が `cargo test --locked --offline --all-features --quiet` で成功。両方の整形検査も成功。Client側の進捗は `../Client/REFACTOR_PROGRESS.md` に記録した。
