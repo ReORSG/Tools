@@ -2,6 +2,7 @@ use super::{as_json, boolean, optional_ids, text, typed};
 use crate::quests::{generator_input, slots};
 use crate::{quest, quest_index, quest_random, Result};
 use serde_json::{json, Value};
+use std::collections::BTreeSet;
 
 pub(super) fn handle(op: &str, v: &Value) -> Result<Value> {
     match op {
@@ -20,7 +21,19 @@ pub(super) fn handle(op: &str, v: &Value) -> Result<Value> {
             v.get("toggle").map(typed).transpose()?,
         )?),
         "quest.editor_generator" => generator_input::config(v),
-        "quest.editor_rewards" => as_json(generator_input::rewards(&v["rows"])?),
+        "quest.editor_rewards" => {
+            let rewards = generator_input::rewards(&v["rows"])?;
+            if let Some(ids) = v.get("item_ids") {
+                let ids = typed::<BTreeSet<String>>(ids)?;
+                if rewards
+                    .iter()
+                    .any(|row| !ids.contains(&row["item_id"].to_string()))
+                {
+                    return Err("Offline Item Masterに存在しないIDがあります。".into());
+                }
+            }
+            as_json(rewards)
+        }
         "quest.editor_wave_keys" => as_json(quest::editor_wave_keys(&v["document"])),
         "quest.editor_wave_change" => quest::editor_wave_change(
             &v["document"],

@@ -86,6 +86,11 @@ test('generator accepts padded enemy IDs and rejects syntax before overflow or d
  const rewards=context.toolsPreview('quest.editor_rewards',{rows:[['1','2'],['1','3']]});
  assert.deepEqual(Array.from(rewards,row=>row.count),[2,3]);
  assert.throws(()=>context.toolsPreview('quest.editor_rewards',{rows:[['01','2']]}),/Item ID/);
+ const checked=context.toolsPreview('quest.editor_rewards',{rows:[['1','2'],['1','3']],item_ids:['1']});
+ assert.deepEqual(Array.from(checked,row=>row.count),[2,3]);
+ assert.deepEqual(Array.from(context.toolsPreview('quest.editor_rewards',{rows:[],item_ids:[]})),[]);
+ assert.throws(()=>context.toolsPreview('quest.editor_rewards',{rows:[['1','2']],item_ids:[]}),/Offline Item Master/);
+ assert.throws(()=>context.toolsPreview('quest.editor_rewards',{rows:[['1','2'],['01','3']],item_ids:[]}),/Item ID/);
 });
 
 test('Atlas selection keeps the first smallest frame and refreshes after a sheet switch',()=>{

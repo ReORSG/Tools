@@ -4,8 +4,10 @@ function clearRewardFields(host){
   row.querySelector('[data-reward-id]').value.trim(),row.querySelector('[data-reward-count]').value
  ]);
 }
-function readClearRewardRows(host){
- return toolsPreview('quest.editor_rewards',{rows:clearRewardFields(host)});
+function readClearRewardRows(host,master){
+ const rows=clearRewardFields(host);
+ const item_ids=master?.found?rows.map(([id])=>id).filter(id=>Object.hasOwn(master.items,id)):undefined;
+ return toolsPreview('quest.editor_rewards',{rows,item_ids});
 }
 function clearRewardTableHTML(){return `<p class="muted">初回クリア時のみ付与します。空欄の一覧は報酬なし（[]）。同じItem IDの複数明細も保持します。Dropの4枠には含めません。</p><div class="table-scroll"><table><thead><tr><th>Item ID / 名称</th><th>個数</th><th>操作</th></tr></thead><tbody data-reward-rows></tbody></table></div><div class="toolbar">${button('報酬を追加','add-clear-reward','secondary mini')}<span class="muted" data-reward-summary></span></div><div class="field"><label>Item ID・名称で検索して追加</label><input data-reward-search placeholder="IDまたは名称" autocomplete="off"><div class="select-list" data-reward-results style="max-height:140px;overflow:auto"></div></div>`;}
 function wireClearRewardTable(host,initial,masterProvider,onChange=()=>{}){
@@ -27,8 +29,7 @@ function wireClearRewardTable(host,initial,masterProvider,onChange=()=>{}){
 function openQuestClearRewards(){
  const d=state.doc;if(!d)return;
  modal('初回クリア報酬',clearRewardTableHTML(),host=>{
-  const rows=readClearRewardRows(host),master=state.questItemMaster;
-  if(master?.found&&rows.some(row=>!Object.hasOwn(master.items,String(row.item_id))))throw Error('Offline Item Masterに存在しないIDがあります。');
+  const rows=readClearRewardRows(host,state.questItemMaster);
   changeDoc(doc=>doc.clear_rewards=rows);renderQuest();return true;
  },'設定を反映');
  const host=$('#modal-host');wireClearRewardTable(host,Array.isArray(d.data.clear_rewards)?d.data.clear_rewards:[],()=>state.questItemMaster);
