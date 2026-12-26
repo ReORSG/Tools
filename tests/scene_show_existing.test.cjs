@@ -23,7 +23,7 @@ const ref=(name,kind='image')=>'ui.'+kind+'.'+name;
 const root=(toggles,images=['a','b','shared'])=>{
  const ui={image:Object.fromEntries(images.map(name=>[name,image(name)])),
   'toggle button':toggles,button:{action:{state:{idle:image('a'),'on push':image('b')}}},window:{}};
- return {assets:{ui,animation:{effect:{file:'./assets/effect.ExportJson',key:'idle'}}},
+ return {scene:'source',assets:{ui,animation:{effect:{file:'./assets/effect.ExportJson',key:'idle'}}},
   asset_order:[...images.map(name=>ref(name)),...Object.keys(toggles).map(name=>ref(name,'toggle button')),ref('action','button'),'animation.effect'],
   critical:[ref('a')],prefetch:[ref('b')]};
 };
