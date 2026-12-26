@@ -11,7 +11,7 @@
 
 | ツール | 主な正式成果物 | 形式 | 用途 |
 |---|---|---|---|
-| 編成編集 | `./out/assets/data/formation/formation.csv` | UTF-8 BOM付きCSV | 編成ID・名称・配置マス・効果 |
+| 編成編集 | `./out/data/formation/formation.csv` | UTF-8 BOM付きCSV | 編成ID・名称・配置マス・効果 |
 | クエスト編集 | `./out/quest/<ID>.json` | JSON | Wave別の敵配置・ドロップ。IDは数値ファイル名で管理 |
 | ストーリー・Quest遷移辞書 | `./out/data/quest/quest_routes.json` | JSON Object | 正式Sceneボタンキー → QuestID（u32） |
 | シーン編集 | `./out/scene/<ファイル名>.json` | JSON | Scene v2のUI・背景・イベント・素材 |

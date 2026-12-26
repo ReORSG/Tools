@@ -89,7 +89,7 @@ Scene プレビュー用 WASM のビルドには Rust の `wasm32-unknown-unknow
 | シーン編集 | 素材配置・UV・アニメーション・ボタン/トグル・スクロール・音声 | `out/scene/<シーン名>.json` |
 | クエスト編集 | Wave、敵ステータス、配置、ドロップ、一括ランダム生成、確定ID指定 | `out/quest/<ID>.json` |
 | ストーリー・Quest遷移辞書 | 実SceneボタンとQuestID/sidの対応、JSON/CSV/TSV一括取込、参照検証 | `out/data/quest/quest_routes.json` |
-| 編成編集 | 1～5マスの編成・並べ替え・属性効果 | `out/assets/data/formation/formation.csv` |
+| 編成編集 | 1～5マスの編成・並べ替え・属性効果 | `out/data/formation/formation.csv` |
 | モーション編集 | プリセット、キャラクター別補正、モーションタイミング | `out/` 内のプロジェクト・採用済みJSON |
 | 素材ビューアー | plist、画像、ExportJson、アニメーション再生 | `out/viewer/`（明示的なPNG出力のみ） |
 | アセット辞書 | 拡張子ごとの素材一覧・ハッシュ検証 | `out/dict/` |
@@ -300,7 +300,7 @@ Character・Skill・Ability・Tacticsの各CSVは `./out/assets/data/<種別>/` 
 
 ### 編成CSVの保存先
 
-編成CSVは `./out/assets/data/formation/formation.csv` で読み込み・保存します。同名CSVがある場合は競合検出を行います。
+編成CSVは `./out/data/formation/formation.csv` で読み込み・保存します。同名CSVがある場合は競合検出を行います。
 
 ## マスター一覧の表示
 

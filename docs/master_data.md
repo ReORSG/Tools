@@ -93,7 +93,7 @@ Character・Skill・Ability・Tacticsの編集CSVは `./out/assets/data/<種別>
 
 ## フォーメーションCSVの保存先
 
-編成CSVは `./out/assets/data/formation/formation.csv` に固定します。
+編成CSVは `./out/data/formation/formation.csv` に固定します。
 
 ## キャラクター素材のプレビュー
 
