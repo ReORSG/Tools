@@ -69,3 +69,5 @@
 - T29 COMPLETED。Node 18の全WebView試験で、孤立サロゲートがWASM JSON解析例外となる既存環境差を確認。Unicodeモードの判定に置換し、新旧エンジンでWASMへ渡す前に拒否する既存意図を満たした（49624b0）。全4スイートを再試験し、既存Scene 53件、トグル7件、WebView 13件が成功。添付テキストは既存の変換契約不整合2件が残る。JS構文と差分チェック成功。
 
 - T30 COMPLETED、依存T08・T29。素材変換CLIは寸法確認と同じ解決済み編集ビューを受け取り、保存用の識別子の検証と分離。既存コードの不整合で失敗していた種別変換とスライス変換が既存の試験データ・アサーションのまま復旧。Node 18で4スイート全84件、SceneブリッジRust 2件、Clippy、fmtが成功。保存処理の参照検証は従来どおり。コミット a375be0。
+
+- T31 BLOCKED（ネイティブ統合試験のみ）。desktop documentテストとPythonホスト統合13件／Scene起動19件を実行。desktopとtools-storageのfreetype-sys 0.23.0ビルドでPermissionDenied（build.rs:32）が発生。tools-core単体のReleaseビルドと、ネイティブ保存を使わない編成相互運用・モーション統合テストは成功。Scene起動は3 failures・11 errors・1 skipped。ストレージのエラーを期待するテストにもビルドエラーが伝播した。実行許可に依存しないRustとWebViewの検証を継続。
