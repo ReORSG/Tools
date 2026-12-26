@@ -38,6 +38,7 @@ def build_html(web_root: Path = WEB_ROOT) -> str:
         'scene/canvas/placement.js',
         'scene/canvas/window.js',
         'scene/forms/transition.js',
+        'scene/forms/folders.js',
         'scene/audio/playback.js',
         'scene/audio/dialog.js',
         'scene/text/raster_cache.js',

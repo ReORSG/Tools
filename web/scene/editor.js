@@ -53,7 +53,7 @@ const SceneStudio=(()=>{
   return active&&(entry.group!=='button'||clock().button_uses_pressed_image(
    Number(Object.hasOwn(entry.item,'press_scale')),entry.item.press_scale)!==0);
  }
- const isPlist=path=>/\.plist$/i.test(path);
+ const {isPlist,folderSelectorMarkup,attachFolderSelector}=SceneFolders;
  const id=key=>'scene-'+key;
  const el=key=>document.getElementById(id(key));
  let previewRootInput='',previewRootEntries=[];
@@ -1353,63 +1353,6 @@ const SceneStudio=(()=>{
   return async ()=>{const current=candidate();if(!current)throw Error('素材とスプライトを選択してください。');if(current.source&&JSON.stringify(current)!==JSON.stringify(ready))await api('/api/scene/image',{group:'image',entry:current});if(JSON.stringify(current)!==JSON.stringify(candidate()))throw Error('素材の選択が変更されました。再度実行してください。');return clone(current);};
  }
  function stateSource(entry){return entry.source?clone(entry):{...entry,uv:{u0:0,v0:0,u1:1,v1:1}};}
- function folderSelectorMarkup(selectId,includePlist=false){
-  return `<div class="scene-folder-browser" data-browser="${esc(selectId)}">
-   <div class="scene-folder-controls"><button type="button" class="btn mini ghost" data-dir-up>上へ</button>
-    <strong data-dir-current>assets</strong></div>
-   <div data-dir-folders class="scene-folder-list" role="navigation" aria-label="素材フォルダー"></div>
-   ${includePlist?'<label class="scene-folder-filter">素材形式<select data-dir-kind><option value="all">すべて（画像・plist）</option><option value="image">画像（UV指定）</option><option value="atlas">plist（スプライトキー）</option></select></label>':''}
-   <label class="scene-folder-filter">フォルダー内のファイル名検索<input type="search" data-dir-filter placeholder="ファイル名を検索"></label>
-   <select id="${esc(selectId)}" size="7" aria-label="素材ファイル" required></select><small data-dir-count></small>
-  </div>`;
- }
- function attachFolderSelector(host,selectId,kind='image',options={}){
-  const wrap=host.querySelector(`[data-browser="${selectId}"]`),select=host.querySelector('#'+selectId),
-        folders=wrap.querySelector('[data-dir-folders]'),current=wrap.querySelector('[data-dir-current]'),
-        up=wrap.querySelector('[data-dir-up]'),filter=wrap.querySelector('[data-dir-filter]'),count=wrap.querySelector('[data-dir-count]'),format=wrap.querySelector('[data-dir-kind]');
-  // Avoid deriving directories from a truncated (1,500-file) global search.
-  // Every directory, including empty or non-image-only folders, is discoverable.
-  let directory=options.initialDirectory||state.sceneAssetDirectory||'assets',listed=null,generation=0;
-  const persist=()=>{if(options.persist===false)return;state.sceneAssetDirectory=directory;
-   api('/api/ui/preferences',{scene_asset_directory:directory}).catch(error=>notice(error.message,true));};
-  function paint(){
-   if(!listed)return;
-   const query=filter.value.trim().toLocaleLowerCase();
-   current.textContent=directory;current.title=directory;up.disabled=directory==='assets';
-   folders.replaceChildren(...listed.directories.map(entry=>{
-    const button=document.createElement('button');button.type='button';button.className='btn mini secondary';
-    button.textContent=entry.name+'/';button.dataset.openDir=entry.path;
-    button.title=entry.path;button.onclick=()=>attempt(()=>navigate(entry.path));return button;
-   }));
-   // Directories are never hidden by a file search, including in assets/image/.
-   const entries=listed.files.filter(entry=>(!query||entry.name.toLocaleLowerCase().includes(query))&&(!format||format.value==='all'||(format.value==='atlas'&&isPlist(entry.path))||(format.value==='image'&&!isPlist(entry.path))));
-   const old=select.value;
-   select.replaceChildren(...entries.map(entry=>new Option(entry.name,entry.path)));
-   select.value=entries.some(entry=>entry.path===old)?old:(entries[0]?.path||'');
-   count.textContent=`${listed.directories.length}フォルダー / ${entries.length}素材`;
-   if(old!==select.value)select.dispatchEvent(new Event('change',{bubbles:true}));
-  }
-  async function navigate(next,persistChoice=true){
-   const request=++generation;
-   count.textContent='フォルダーを読み込み中…';folders.replaceChildren();select.replaceChildren();select.dispatchEvent(new Event('change',{bubbles:true}));
-   const url='/api/scene/folder?kind='+encodeURIComponent(kind)+'&directory='+encodeURIComponent(next);
-   try{
-    const result=await api(url);
-    if(request!==generation||!select.isConnected)return;
-    directory=result.directory;listed=result;filter.value='';paint();
-    if(persistChoice)persist();
-   }catch(error){
-    if(request!==generation||!select.isConnected)return;
-    if(!persistChoice&&next!=='assets'){await navigate('assets',false);return;}
-    count.textContent=error.message;notice(error.message,true);
-   }
-  }
-  up.onclick=()=>{if(directory!=='assets')attempt(()=>navigate(directory.split('/').slice(0,-1).join('/')||'assets'));};
-  filter.oninput=paint;if(format)format.onchange=paint;
-  attempt(()=>navigate(directory,false));
-  return select;
- }
-
  async function openSceneAssetBrowser(){
   const [images,animations,atlases]=await Promise.all(['image','motion','atlas'].map(async kind=>(await api('/api/files?kind='+kind)).files));
   const lists={image:images.filter(f=>/\.(png|jpe?g|webp)$/i.test(f.path)),animation:animations.filter(f=>/\.(exportjson|json)$/i.test(f.path)),atlas:atlases};
@@ -2218,47 +2161,8 @@ const SceneStudio=(()=>{
   // Use the same directory endpoint and markup as new element placement.
   // Browsing is separate from the assigned file, so filtering or entering an empty
   // directory never changes the draft or discards its UV coordinates.
-  function makeSourceBrowser(id,kind,key){
-   const select=node(id),wrap=select.closest('.scene-folder-browser'),filter=wrap.querySelector('[data-dir-filter]'),
-     folders=wrap.querySelector('[data-dir-folders]'),current=wrap.querySelector('[data-dir-current]'),
-     up=wrap.querySelector('[data-dir-up]'),count=wrap.querySelector('[data-dir-count]');
-   filter.id=id+'-filter';count.id=id+'-count';
-   let directory='assets',listed=null,generation=0;
-   const selected=()=>drafts.get(variant)[key];
-   const parent=path=>path.split('/').slice(0,-1).join('/')||'assets';
-   function selectionLabel(){const path=selected();node(id+'-selected').textContent=path?`設定中：${path}`:'素材を選択してください。';}
-   function paint(){
-    if(!listed)return;
-    const query=filter.value.trim().toLocaleLowerCase(),path=selected();
-    const matches=listed.files.filter(f=>f.name.toLocaleLowerCase().includes(query));
-    select.replaceChildren();
-    for(const f of matches)select.add(new Option(f.name,f.path));
-    if(path&&parent(path)===directory&&!listed.files.some(f=>f.path===path)&&(!query||path.split('/').pop().toLocaleLowerCase().includes(query)))select.add(new Option(path.split('/').pop()+'（見つかりません）',path));
-    select.value=path||'';
-    count.textContent=`${listed.directories.length}フォルダー / ${matches.length}素材`;
-    selectionLabel();
-   }
-   async function navigate(next,persist=false){
-    const ticket=++generation,requestedVariant=variant;
-    listed=null;directory=next;filter.value='';current.textContent=next;current.title=next;up.disabled=next==='assets';
-    count.textContent='フォルダーを読み込み中…';folders.replaceChildren();select.replaceChildren();selectionLabel();
-    try{
-     const result=await api('/api/scene/folder?kind='+encodeURIComponent(kind)+'&directory='+encodeURIComponent(next),undefined,{quiet:true});
-     if(ticket!==generation||requestedVariant!==variant||!select.isConnected)return;
-     directory=result.directory;listed=result;current.textContent=directory;up.disabled=directory==='assets';
-     for(const entry of result.directories){const button=document.createElement('button');button.type='button';button.className='btn mini secondary';button.textContent=entry.name+'/';button.dataset.openDir=entry.path;button.title=entry.path;button.onclick=()=>attempt(()=>navigate(entry.path,true));folders.append(button);}
-     paint();
-     if(persist){state.sceneAssetDirectory=directory;api('/api/ui/preferences',{scene_asset_directory:directory}).catch(error=>notice(error.message,true));}
-    }catch(error){
-     if(ticket!==generation||requestedVariant!==variant||!select.isConnected)return;
-     if(next!=='assets'){await navigate('assets');return;}
-     count.textContent=error.message;
-    }
-   }
-   filter.oninput=paint;up.onclick=()=>{if(directory!=='assets')attempt(()=>navigate(parent(directory),true));};
-   return {sync:()=>navigate(selected()?parent(selected()):state.sceneAssetDirectory||'assets'),selectionLabel};
-  }
-  const imageBrowser=makeSourceBrowser('source-image','image','file'),atlasBrowser=makeSourceBrowser('source-plist','atlas','plist');
+  const imageBrowser=SceneFolders.attachSourceBrowser(node,'source-image','image',()=>drafts.get(variant).file,()=>variant);
+  const atlasBrowser=SceneFolders.attachSourceBrowser(node,'source-plist','atlas',()=>drafts.get(variant).plist,()=>variant);
   function partSummary(v){const d=drafts.get(v);if(d.kind==='atlas')return d.sprite||'未設定';if(!d.file)return '未設定';const rect=d.rect,uv=d.uv;return `${d.file.split('/').pop()}${rect?` ／ ${rect.w}×${rect.h}px (${rect.x}, ${rect.y})`:uv?` ／ UV (${Number(uv.u0.toFixed(3))}, ${Number(uv.v0.toFixed(3))}) → (${Number(uv.u1.toFixed(3))}, ${Number(uv.v1.toFixed(3))})`:''}`;}
   function updatePartSummary(v){const detail=[...node('source-button-parts').querySelectorAll('[data-source-part]')].find(b=>b.dataset.sourcePart===v)?.querySelector('small');if(detail)detail.textContent=partSummary(v);}
   function renderButtonNavigation(){
