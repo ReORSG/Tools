@@ -3,6 +3,48 @@ use crate::{canonical, quest, Result, MAX_SAFE_COUNT};
 use serde_json::{json, Map, Value};
 use std::collections::BTreeSet;
 
+#[derive(serde::Deserialize)]
+#[serde(tag = "stage", rename_all = "snake_case")]
+pub(crate) enum Generation<'a> {
+    Preview {
+        output: &'a str,
+        count: i64,
+    },
+    Submit {
+        output: &'a str,
+        count: i64,
+        confirmed: bool,
+        dirty: bool,
+        current: Option<&'a str>,
+        #[serde(borrow)]
+        paths: Vec<&'a str>,
+    },
+    Created {
+        count: usize,
+        dirty: bool,
+    },
+}
+
+impl Generation<'_> {
+    pub(crate) fn action(self) -> Result<&'static str> {
+        match self {
+            Self::Submit { confirmed: false, .. } =>
+                Err("現在の条件で「生成結果を確認」を実行してください。".into()),
+            Self::Preview { output: "editor", count }
+            | Self::Submit { output: "editor", count, .. } if count != 1 =>
+                Err("編集画面への反映は1件のみです。".into()),
+            Self::Preview { .. } => Ok("preview"),
+            Self::Submit { output: "editor", dirty, .. } =>
+                Ok(if dirty { "confirm_replace" } else { "replace" }),
+            Self::Submit { dirty: true, current: Some(path), paths, .. } if paths.contains(&path) =>
+                Err("編集中の未保存クエストと保存先IDが重複します。先に保存するか編集を破棄してください。".into()),
+            Self::Submit { .. } => Ok("create"),
+            Self::Created { count: 1, dirty: false } => Ok("open"),
+            Self::Created { .. } => Ok("keep"),
+        }
+    }
+}
+
 fn trim_id(token: &str) -> &str {
     token.trim_matches(crate::editor::browser_text::is_whitespace)
 }

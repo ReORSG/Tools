@@ -93,6 +93,28 @@ test('generator accepts padded enemy IDs and rejects syntax before overflow or d
  assert.throws(()=>context.toolsPreview('quest.editor_rewards',{rows:[['1','2'],['01','3']],item_ids:[]}),/Item ID/);
 });
 
+test('Quest generation gates preview, confirmation, conflicting writes and opening after save',()=>{
+ const editor=vm.createContext({toolsPreview:context.toolsPreview});
+ vm.runInContext(fs.readFileSync(path.join(root,'web/quest/generator.js'),'utf8'),editor);
+ const action=editor.questGenerationAction;
+ const submit={stage:'submit',output:'editor',count:1,confirmed:true,dirty:true,
+  current:'out/quest/1.json',paths:['out/quest/2.json','out/quest/1.json']};
+ assert.throws(()=>action({...submit,count:2,confirmed:false}),/生成結果を確認/);
+ for(const stage of ['preview','submit']){
+  assert.throws(()=>action({...submit,stage,count:2}),/1件のみ/);
+ }
+ assert.equal(action({stage:'preview',output:'files',count:2}),'preview');
+ assert.equal(action(submit),'confirm_replace');
+ assert.equal(action({...submit,dirty:false}),'replace');
+ const files={...submit,output:'files',count:2};
+ assert.throws(()=>action(files),/保存先IDが重複/);
+ assert.equal(action({...files,current:'out/quest/3.json'}),'create');
+ assert.equal(action({...files,dirty:false}),'create');
+ assert.equal(action({stage:'created',dirty:false,count:1}),'open');
+ assert.equal(action({stage:'created',dirty:true,count:1}),'keep');
+ assert.equal(action({stage:'created',dirty:false,count:2}),'keep');
+});
+
 test('Quest status batches preserve missing-field order and browser whitespace',()=>{
  const fields=['attribute','hp','attack','defense','speed','skill1','skill2','gold','objecttype','animationeffect'];
  const statuses=[null,{},{

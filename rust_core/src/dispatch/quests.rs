@@ -22,6 +22,11 @@ pub(super) fn handle(op: &str, v: &Value) -> Result<Value> {
             v.get("toggle").map(typed).transpose()?,
         )?),
         "quest.editor_generator" => generator_input::config(v),
+        "quest.editor_generator_action" => as_json(
+            generator_input::Generation::deserialize(v)
+                .map_err(|error| error.to_string())?
+                .action()?,
+        ),
         "quest.editor_rewards" => {
             let rewards = generator_input::rewards(&v["rows"])?;
             if let Some(ids) = v.get("item_ids") {

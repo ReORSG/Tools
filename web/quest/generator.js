@@ -1,4 +1,7 @@
 'use strict';
+function questGenerationAction(input){
+ return toolsPreview('quest.editor_generator_action',input);
+}
 function openQuestRandomGenerator(management=false,returnDraft=null){
  const entries=state.questEnemies?.entries||[];
  const speedEntries=state.questSpeedCodes?.entries||[];
@@ -75,18 +78,20 @@ function openQuestRandomGenerator(management=false,returnDraft=null){
  modal(management?'生成プリセット管理':'クエストをランダム生成',content,async host=>{
   if(management)return false;
   const config=readConfig(host),signature=JSON.stringify(config);
-  if(!planned||planInput!==signature)throw Error('現在の条件で「生成結果を確認」を実行してください。');
-  const output=host.querySelector('#random-output').value;
-  if(output==='editor'){
-   if(config.quest_count!==1)throw Error('編集画面への反映は1件のみです。');
-   if(state.dirty&&!confirm('現在の未保存の編集内容を破棄して生成結果を開きますか？'))return false;
+  const action=questGenerationAction({
+   stage:'submit',output:host.querySelector('#random-output').value,count:config.quest_count,
+   confirmed:!!planned&&planInput===signature,dirty:!!state.dirty,
+   current:state.doc?.path,paths:planned?.paths??[]
+  });
+  if(action==='replace'||action==='confirm_replace'){
+   if(action==='confirm_replace'&&!confirm('現在の未保存の編集内容を破棄して生成結果を開きますか？'))return false;
    setDocument('quest',{path:planned.paths[0],data:planned.document,sha256:null,findings:[]});
    state.dirty=true;state.questEnemyKey=null;renderQuest();notice('生成結果を編集中に反映しました。確認してから保存してください。');return true;
   }
-  if(state.dirty&&planned.paths.includes(state.doc?.path))throw Error('編集中の未保存クエストと保存先IDが重複します。先に保存するか編集を破棄してください。');
+  if(action!=='create')throw Error('生成結果の出力先を確認できません。');
   const result=await api('/api/quest/random/create',{config,revision:planned.revision,pool_revision:planned.pool_revision});
   state.questIndex=result.index;state.files=result.index.items;drawQuestFiles();
-  if(!state.dirty && result.created.length===1){
+  if(questGenerationAction({stage:'created',count:result.created.length,dirty:!!state.dirty})==='open'){
    const opened=await api('/api/document/open',{tool:'quest',path:result.created[0]});
    setDocument('quest',opened);renderQuest();drawQuestFiles();
   }
@@ -356,7 +361,7 @@ function openQuestRandomGenerator(management=false,returnDraft=null){
   const token=++requestVersion;
   try{
    const config=readConfig(host),signature=JSON.stringify(config);
-   if(host.querySelector('#random-output').value==='editor'&&config.quest_count!==1)throw Error('編集画面への反映は1件のみです。');
+   questGenerationAction({stage:'preview',output:host.querySelector('#random-output').value,count:config.quest_count});
    const plan=await api('/api/quest/random/preview',config);
    if(!currentDialog()||token!==requestVersion)return;
    planned=plan;planInput=signature;go.disabled=presetWriteBusy;
