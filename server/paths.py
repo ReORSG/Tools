@@ -71,9 +71,9 @@ def scene_preview_material_path(root: Path, path: str) -> str:
         raise ValueError(result['error'])
     return path
 
-FORMATION_CSV_PATH = 'out/assets/data/formation/formation.csv'
+FORMATION_CSV_PATH = 'out/data/formation/formation.csv'
 
-FIXED_FOLDERS = ('assets', 'out', 'out/data', 'out/assets/data/formation', 'out/dict', 'out/scene', 'out/quest')
+FIXED_FOLDERS = ('assets', 'out', 'out/data', 'out/data/formation', 'out/dict', 'out/scene', 'out/quest')
 READ_FOLDERS = {
     'motion': ('assets',),
     'atlas': ('assets',),
@@ -81,14 +81,14 @@ READ_FOLDERS = {
     'image': ('assets',),
     'audio': ('assets',),
     'font': ('assets',),
-    'formation': ('out/assets/data/formation',),
+    'formation': ('out/data/formation',),
     'project': ('out',),
     'quest': ('out/quest',),
     'scene': ('out/scene',),
 }
 WRITE_FOLDERS = {
     'motion': ('out',),
-    'formation': ('out/assets/data/formation',),
+    'formation': ('out/data/formation',),
     'quest': ('out/quest',),
     'scene': ('out/scene',),
 }
@@ -139,7 +139,7 @@ def checked_path(root: Path, category: str, relative: str, *, writing: bool = Fa
             raise StorageError(f'編成CSVは ./{FORMATION_CSV_PATH} に固定されています。')
     # A segment-boundary match; "out_fake" must not count as "out".
     parts = PurePosixPath(relative).parts
-    if writing and category != 'formation' and tuple(part.casefold() for part in parts[:2]) == ('out', 'assets'):
+    if writing and tuple(part.casefold() for part in parts[:2]) == ('out', 'assets'):
         raise StorageError('出力先は ./out/ 直下の新配置を指定してください。旧 ./out/assets/ には保存できません。')
     if not any(parts[:len(PurePosixPath(folder).parts)] == PurePosixPath(folder).parts
                and len(parts) > len(PurePosixPath(folder).parts) for folder in allowed):

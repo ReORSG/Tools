@@ -1,6 +1,6 @@
 'use strict';
 const MASTER_LIST_PAGE_SIZE = 50;
-const FORMATION_CSV_PATH = 'out/assets/data/formation/formation.csv';
+const FORMATION_CSV_PATH = 'out/data/formation/formation.csv';
 const MOTIONS = ['attack','attack2','attack_in','attack_out','damage','dead','def_damage','def_wait','entry','escape','flatline','landing','run','skill_all','skill_in','skill_out','wait','win'];
 const EVENTS = ['hit_visual','damage_number','reaction_motion','movement_start','movement_end','cutin_show','cutin_hide','particle_show','particle_hide','voice_request','se_request','camera_shake','annotation'];
 const TITLES = {home:'ツール一覧',motion:'モーション調整',formation:'編成編集',atlas:'素材ビューアー',quest:'クエスト編集',quest_routes:'ストーリー・Quest遷移辞書',scene:'シーン編集',dictionary:'アセット辞書',gacha:'ガチャ排出編集',character:'キャラクターマスター編集',skillmaster:'スキルマスター編集',abilitymaster:'Abilityマスター編集',tacticsmaster:'タクティクスマスター編集',offline_itemmaster:'オフラインアイテムマスター編集'};

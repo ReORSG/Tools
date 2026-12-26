@@ -29,7 +29,7 @@ fn fixed_documents_open_without_entering_a_path() {
     fs::create_dir(&root).unwrap();
     let root = workspace::prepare(&root).unwrap();
     let formation = Document::open_or_new_fixed(&root, Editor::Formation, "").unwrap();
-    assert_eq!(formation.file, "out/assets/data/formation/formation.csv");
+    assert_eq!(formation.file, "out/data/formation/formation.csv");
     assert_eq!(
         tools_core::formation::editor_import_draft(&formation.text)
             .unwrap()
@@ -91,13 +91,8 @@ fn native_editor_panels_render_without_mutating_open_documents() {
                     tools_core::formation::HEADERS.join(",")
                 );
                 Some(
-                    Document::create(
-                        &root,
-                        editor,
-                        "out/assets/data/formation/formation.csv",
-                        text,
-                    )
-                    .unwrap(),
+                    Document::create(&root, editor, "out/data/formation/formation.csv", text)
+                        .unwrap(),
                 )
             }
             Editor::Atlas | Editor::Dictionary | Editor::ForbiddenWords => None,

@@ -174,7 +174,7 @@ def test_public_export_and_metadata_preserve_editing_sources(tmp_path):
         writer.writerow(formation_csv.HEADERS)
         writer.writerows(data)
         return buffer.getvalue().encode('utf-8-sig')
-    formation = put('out/assets/data/formation/formation.csv', formation_bytes(formation_rows))
+    formation = put('out/data/formation/formation.csv', formation_bytes(formation_rows))
     # Studio still prefixes formula-like cells; publishing must not add/remove it.
     studio_rows = list(csv.reader(io.StringIO(formation_csv.normalize_formation_csv(formation_bytes(formation_rows).decode('utf-8-sig')).decode('utf-8-sig'), newline='')))
     assert studio_rows[1][1] == formation_rows[0][1]

@@ -5,9 +5,9 @@ use tools_desktop::{Document, Editor};
 fn editor_save_validates_and_preserves_external_changes() {
     let root = std::env::temp_dir().join(format!("tools-desktop-document-{}", std::process::id()));
     fs::create_dir(&root).unwrap();
-    let folder = root.join("out/assets/data/formation");
+    let folder = root.join("out/data/formation");
     fs::create_dir_all(&folder).unwrap();
-    let file = "out/assets/data/formation/formation.csv";
+    let file = "out/data/formation/formation.csv";
     let original = format!(
         "{}\n1,Initial,,1,NONE,,,,,,,,\n",
         tools_core::formation::HEADERS.join(",")

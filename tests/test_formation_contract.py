@@ -18,7 +18,7 @@ CSV = ("ID,Name,Description,GridID1,Effect,GridID2,Effect,GridID3,Effect,GridID4
 def test_formation_has_exact_read_write_path_and_no_old_file_migration(tmp_path):
     bridge = NativeBridge(tmp_path)
     try:
-        assert (tmp_path / 'out/assets/data/formation').is_dir()
+        assert (tmp_path / 'out/data/formation').is_dir()
         old = tmp_path / 'out/formations.csv'
         old.write_text('untouched', encoding='utf-8')
         former = tmp_path / 'assets/formation/formation.csv'
@@ -211,10 +211,10 @@ def test_browser_order_arrows_drag_and_csv(tmp_path):
                 frame.locator('#searchInput').fill('')
 
                 frame.locator('#exportBtn').click()
-                assert page.locator('#modal-host').get_by_text('./out/assets/data/formation/formation.csv').is_visible()
+                assert page.locator('#modal-host').get_by_text('./out/data/formation/formation.csv').is_visible()
                 page.locator('[data-action=submit]').click()
                 page.wait_for_timeout(300)
-                output = tmp_path / 'out/assets/data/formation/formation.csv'
+                output = tmp_path / 'out/data/formation/formation.csv'
                 assert output.is_file()
                 with output.open(encoding='utf-8-sig',newline='') as file:
                     saved = list(csv.reader(file))[1:]

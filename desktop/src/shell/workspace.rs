@@ -64,7 +64,7 @@ const FIXED_FOLDERS: &[&str] = &[
     "assets",
     "out",
     "out/data",
-    "out/assets/data/formation",
+    "out/data/formation",
     "out/dict",
     "out/scene",
     "out/quest",

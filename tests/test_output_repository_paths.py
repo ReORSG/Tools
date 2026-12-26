@@ -72,10 +72,10 @@ def test_character_master_rejects_old_csv_without_touching_it(tmp_path):
 def test_formation_repository_location_is_exact(tmp_path):
     native = NativeBridge(tmp_path)
     try:
-        assert FORMATION_CSV_PATH == 'out/assets/data/formation/formation.csv'
-        assert (tmp_path / 'out/assets/data/formation').is_dir()
+        assert FORMATION_CSV_PATH == 'out/data/formation/formation.csv'
+        assert (tmp_path / 'out/data/formation').is_dir()
         sources = {}
-        for old_path in ('out/data/formation/formation.csv', 'out/assets/formation/formation.csv'):
+        for old_path in ('out/assets/data/formation/formation.csv', 'out/assets/formation/formation.csv'):
             source = tmp_path / old_path
             source.parent.mkdir(parents=True, exist_ok=True)
             source.write_text(FORMATION, encoding='utf-8')

@@ -220,8 +220,7 @@ pub fn collect(
     add(
         &mut out,
         &mut kinds,
-        path.strip_prefix("out/assets/")
-            .ok_or("Invalid Formation path")?,
+        path.strip_prefix("out/").ok_or("Invalid Formation path")?,
         csv.into_bytes(),
         Some("formation_csv"),
     )?;

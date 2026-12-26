@@ -23,7 +23,7 @@ impl Editor {
                 master::files(root, self)
             }
             Self::Quest => self.list_folder(root, "out/quest", ".json"),
-            Self::Formation => self.list_folder(root, "out/assets/data/formation", ".csv"),
+            Self::Formation => self.list_folder(root, "out/data/formation", ".csv"),
             Self::QuestRoutes => self.list_folder(root, "out/data/quest", ".json"),
             Self::Motion => self.list_folder(root, "out", ".json"),
         }

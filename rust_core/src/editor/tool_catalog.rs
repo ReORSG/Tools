@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 pub const OFFLINE_ITEM_PATH: &str = "out/data/item/offline_item_master.csv";
 pub const MASTER_ROOT: &str = "out/assets/data";
-pub const FORMATION_PATH: &str = "out/assets/data/formation/formation.csv";
+pub const FORMATION_PATH: &str = "out/data/formation/formation.csv";
 const KINDS: &[&str] = &["character", "skill", "ability", "tactics", "offline_item"];
 pub fn relative_path(p: &str) -> bool {
     !p.split('/').any(|s| s.is_empty() || s == "." || s == "..")
