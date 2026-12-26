@@ -157,7 +157,7 @@ test('Quest metadata edits preserve placement order and validate before any chan
   modal(title,html,apply){save=apply;assert.equal(html.match(/data-meta-field=/g).length,5)},
   changeDoc(change){changes++;change(data)}
  });
- for(const file of ['status','rewards']){
+ for(const file of ['status','placement/metadata']){
   vm.runInContext(fs.readFileSync(path.join(root,'web/quest/'+file+'.js'),'utf8'),editor);
  }
  editor.openQuestMetadata();

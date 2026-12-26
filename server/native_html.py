@@ -27,6 +27,7 @@ def build_html(web_root: Path = WEB_ROOT) -> str:
         'quest/rewards.js',
         'formation/host.js',
         'quest/status.js',
+        'quest/placement/metadata.js',
         'quest/generator.js',
         'quest/placement/waves.js',
         'quest/placement/sprite.js',
