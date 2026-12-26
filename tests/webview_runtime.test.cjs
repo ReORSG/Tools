@@ -196,6 +196,13 @@ test('Quest route import keeps identical existing mappings and rejects conflicti
  assert.throws(()=>merge([['missing',2]]),/参照候補がありません: missing → 2/);
  assert.throws(()=>merge([['next',4]]),/参照候補がありません: next → 4/);
  assert.equal(JSON.stringify(input.existing),'[["saved",1]]');
+ const edit=(patch)=>context.toolsPreview('quest.editor_route_row',
+  {key:'saved',text:'2',button_exists:true,existing:input.existing,edited_index:null,quest_ids:input.quest_ids,...patch});
+ assert.equal(edit({edited_index:0}),2);
+ assert.throws(()=>edit({}),/ボタンキーが登録済みです/);
+ assert.throws(()=>edit({text:'02'}),/実在するQuest/);
+ assert.throws(()=>edit({text:'1'}),/実在するQuest/);
+ assert.throws(()=>edit({button_exists:false,text:'02'}),/一意なボタン名/);
 });
 
 test('gacha text and picker share candidate rules while preserving input order',()=>{

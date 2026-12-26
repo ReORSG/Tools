@@ -65,6 +65,32 @@ pub fn encode(rows: &Value) -> Result<String> {
     serde_json::to_string(&mapping(rows)?).map_err(|error| error.to_string())
 }
 
+pub(crate) fn editor_route_row(
+    key: &str,
+    id_text: &str,
+    button_exists: bool,
+    existing: &[(String, u32)],
+    edited_index: Option<usize>,
+    quest_ids: &BTreeSet<u32>,
+) -> Result<u32> {
+    if !button_exists {
+        return Err("保存済みSceneの一意なボタン名を完全一致で指定してください。".into());
+    }
+    let id = crate::canonical(id_text, 0, u32::MAX as u64)
+        .ok()
+        .map(|id| id as u32)
+        .filter(|id| quest_ids.contains(id))
+        .ok_or("実在するQuestの正規10進IDを指定してください。")?;
+    if existing
+        .iter()
+        .enumerate()
+        .any(|(index, (existing, _))| Some(index) != edited_index && existing == key)
+    {
+        return Err("ボタンキーが登録済みです。既存対応を編集してください。".into());
+    }
+    Ok(id)
+}
+
 pub(crate) fn editor_import_additions(
     existing: Vec<(String, u32)>,
     imported: Vec<(String, u32)>,

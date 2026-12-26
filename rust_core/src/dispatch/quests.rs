@@ -93,6 +93,14 @@ pub(super) fn handle(op: &str, v: &Value) -> Result<Value> {
             )))
         }
         "quest.editor_route_id" => as_json(crate::canonical(text(v, "text")?, 0, u32::MAX as u64)?),
+        "quest.editor_route_row" => as_json(crate::quest_routes::editor_route_row(
+            text(v, "key")?,
+            text(v, "text")?,
+            boolean(v, "button_exists", false)?,
+            &typed::<Vec<_>>(&v["existing"])?,
+            typed(&v["edited_index"])?,
+            &typed(&v["quest_ids"])?,
+        )?),
         "quest.editor_skill_id" => as_json(quest::public_skill_id(&v["value"]).ok()),
         "quest.editor_open" => quest::editor_open(text(v, "content")?.as_bytes()),
         "quest.editor_json_check" => quest::editor_json_check(text(v, "content")?.as_bytes()),

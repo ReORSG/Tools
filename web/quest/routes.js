@@ -54,11 +54,11 @@ const QuestRouteStudio=(()=>{
   const row=index<0?['','']:rows[index];
   modal(index<0?'Quest対応を追加':'Quest対応を編集',`<p>保存済みの実ボタン名とQuestIDを完全一致で選択します。候補一覧は入力に応じて更新します。</p>${field('route-key','正式ボタンキー（実ボタン名と一致）',row[0],'text','list="route-key-options" autocomplete="off" autofocus')}<datalist id="route-key-options"></datalist><p class="muted" id="route-key-status"></p>${field('route-id','QuestID / sid（正規10進整数）',row[1],'text','list="route-id-options" inputmode="numeric" autocomplete="off"')}<datalist id="route-id-options"></datalist><p class="muted" id="route-id-status"></p>`,host=>{
    const key=$('#route-key',host).value,text=$('#route-id',host).value;
-   if(!buttons.has(key))throw Error('保存済みSceneの一意なボタン名を完全一致で指定してください。');
-   let questId;
-   try{questId=toolsPreview('quest.editor_route_id',{text});}catch{questId=null;}
-   if(questId===null||!quests.has(questId))throw Error('実在するQuestの正規10進IDを指定してください。');
-   if(rows.some(([existing],i)=>existing===key&&index!==i))throw Error('ボタンキーが登録済みです。既存対応を編集してください。');
+   const buttonExists=buttons.has(key);
+   const questId=toolsPreview('quest.editor_route_row',{
+    key:buttonExists?key:'',text:text.replace(/[\uD800-\uDFFF]/gu,'\uFFFD'),
+    button_exists:buttonExists,existing:rows,edited_index:index<0?null:index,quest_ids:[...quests.keys()]
+   });
    const next=[key,questId];if(index<0)rows.push(next);else rows[index]=next;
    dirty();drawRows();return true;
   },'対応を反映');
