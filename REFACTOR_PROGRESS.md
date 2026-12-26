@@ -1,5 +1,11 @@
 # リファクタリング作業記録
 
+- T38 COMPLETED、依存T37、優先度高。bf4c367 で tools-storage の hash・hash_batch のみプロセスを再利用。合成ファイル10回の照合は単発起動1.023秒、再利用0.055秒。内容変更・欠落・並列実行・終了後の再起動・タイムアウトを確認。別ルート同名ファイルを含むストレージ回帰2件成功。Edgeを含むRelease統合32件が63.384秒で全件成功。platformはGPU・フォント込み20件、Clippy、fmt成功。破損した開発用キャッシュを再生成し、検証後にdesktop・platform・PublicAPIの開発用成果物を整理。今後も検証の区切りで容量を確認して整理する。
+
+- T37 COMPLETED、依存T36、優先度高。e31a705 で読み取り専用のScene CLIを再利用。20要求で単発起動1.029秒から0.055秒。異常系・並列160要求・終了後の復帰を照合。Scene単独変更でEdgeの初回シートから後続要求まで3.78秒から2.78秒。統合時の5秒超過はT38で解消し、制限を維持して要求順を検証。
+
+- T36 COMPLETED、依存T31、優先度高。b0bf9cc で現行辞書の索引とハッシュを検証し、7aa0eb4 で内部Scene診断の入力を解決済みパスに統一。保存形式の検証は変更なし。外部・内蔵アトラスと公開ZIPの既存試験、Rustブリッジ2件、Clippy、fmt成功。
+
 - T35 COMPLETED、依存T34、優先度中。web/quest/rewards.js の報酬一覧をDocumentFragmentで一括配置。合成DOMで100明細を表示したときのID参照は5,150回から100回に減少。初期表示・手動追加・検索結果追加・全消去・再配置のHTML、表示名、フォーカス、変更通知が変更前と一致。Node全4スイート85件とJS構文確認成功。実ブラウザーの描画時間は未測定。コミット f8d244c。
 
 - T34 COMPLETED、依存T33、優先度中。報酬画面から配置分類を web/quest/placement/metadata.js へ分離。server/native_html.py の出力に全33スクリプトがHTML宣言順で含まれ、分類画面が一度だけ定義されることを確認。実WASMのWebView 14件成功。コミット 8989afa。
@@ -78,4 +84,4 @@
 
 - T30 COMPLETED、依存T08・T29。素材変換CLIは寸法確認と同じ解決済み編集ビューを受け取り、保存用の識別子の検証と分離。既存コードの不整合で失敗していた種別変換とスライス変換が既存の試験データ・アサーションのまま復旧。Node 18で4スイート全84件、SceneブリッジRust 2件、Clippy、fmtが成功。保存処理の参照検証は従来どおり。コミット a375be0。
 
-- T31 BLOCKED（ネイティブ統合試験のみ）。desktop documentテストとPythonホスト統合13件／Scene起動19件を実行。desktopとtools-storageのfreetype-sys 0.23.0ビルドでPermissionDenied（build.rs:32）が発生。tools-core単体のReleaseビルドと、ネイティブ保存を使わない編成相互運用・モーション統合テストは成功。Scene起動は3 failures・11 errors・1 skipped。ストレージのエラーを期待するテストにもビルドエラーが伝播した。実行許可に依存しないRustとWebViewの検証を継続。
+- T31 COMPLETED（ネイティブ統合試験）。24411c8 時点の freetype-sys のアクセス拒否は許可されたオフラインビルドで解消。desktop通常54件、個別のGPUと合成WAV再生2件成功。Pythonホスト13件・Scene起動19件の問題はT36〜T38で対処し、Edgeを含め全件成功。
