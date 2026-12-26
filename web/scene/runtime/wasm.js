@@ -4,7 +4,7 @@ const ScenePreviewRuntime=(()=>{
  let previewClock;
  function clock(){
   if(!previewClock){
-   const bytes=Uint8Array.from(atob(window.__SCENE_PREVIEW_WASM_B64__),char=>char.charCodeAt(0));
+   const bytes=decodeEmbeddedBytes(window.__SCENE_PREVIEW_WASM_B64__);
    previewClock=new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports;
   }
   return previewClock;

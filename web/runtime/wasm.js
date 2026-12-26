@@ -2,9 +2,15 @@
 const toolsEncoder=new TextEncoder();
 const toolsDecoder=new TextDecoder();
 let toolsPreviewCore=null;
+function decodeEmbeddedBytes(base64){
+ // atob yields one code unit per byte. Avoid an intermediate array of boxed characters.
+ const binary=atob(base64),bytes=new Uint8Array(binary.length);
+ for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+ return bytes;
+}
 function toolsCore(){
  if(!toolsPreviewCore){
-  const bytes=Uint8Array.from(atob(window.__TOOLS_PREVIEW_WASM_B64__),c=>c.charCodeAt(0));
+  const bytes=decodeEmbeddedBytes(window.__TOOLS_PREVIEW_WASM_B64__);
   toolsPreviewCore=new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports;
  }
  return toolsPreviewCore;

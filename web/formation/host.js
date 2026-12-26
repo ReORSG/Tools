@@ -2,7 +2,7 @@
 function renderFormation(){view.innerHTML='<section class="editor-screen formation-screen">'+titleBar('編成編集','',button('CSVを読み込む','formation-load','secondary'))+`<iframe id="formation-iframe" title="編成編集" class="workspace-iframe" src="about:blank"></iframe></section>`;
  const frame=$('#formation-iframe');
  const loadButton=$('[data-action=formation-load]');loadButton.disabled=true;
- frame.srcdoc=new TextDecoder('utf-8').decode(Uint8Array.from(atob(window.__FORMATION_HTML_B64__),x=>x.charCodeAt(0)));
+ frame.srcdoc=new TextDecoder('utf-8').decode(decodeEmbeddedBytes(window.__FORMATION_HTML_B64__));
  let importTicket=0;
  const loadCsv=async()=>{
   const ticket=++importTicket;const files=await readFiles('formation');if(!frame.isConnected||ticket!==importTicket)return;

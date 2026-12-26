@@ -10,6 +10,8 @@ const artifacts=execFileSync('cargo',['build','--offline','--locked','--release'
  '--target','wasm32-unknown-unknown','--bin','scene-preview-clock','--message-format=json'],
  {cwd:path.join(__dirname,'..'),encoding:'utf8'}).trim().split(/\r?\n/).map(line=>JSON.parse(line));
 const wasm=fs.readFileSync(artifacts.find(entry=>entry.executable).executable).toString('base64');
+const runtimeSource=['runtime/wasm.js','scene/runtime/wasm.js']
+ .map(name=>fs.readFileSync(path.join(__dirname,'../web',name),'utf8')).join('\n');
 const source=require('./scene_runtime.cjs');
 const marker='return {render,reset,readEntries,';
 assert.ok(source.includes(marker));
@@ -39,7 +41,7 @@ const setup=(doc,globals={})=>{
 
 test('Scene candidates preserve order across packets and discard interrupted requests',()=>{
  const context=vm.createContext({TextEncoder,TextDecoder,atob,window:{__SCENE_PREVIEW_WASM_B64__:wasm}});
- vm.runInContext(fs.readFileSync(path.join(__dirname,'../web/scene/runtime/wasm.js'),'utf8'),context);
+ vm.runInContext(runtimeSource,context);
  const pick=vm.runInContext('ScenePreviewRuntime.sceneCandidates',context);
  const files=Array(4096).fill({path:'out/scene/z.json'});
  files.push({path:'out/scene/a.json'},{path:'out/scene/aux.json'},{path:'out/scene/\uD800.json'});
@@ -464,7 +466,7 @@ test('embedded preview animation advances and each placement starts at its first
 
 test('native sheet pages and WASM crops agree within the padded pixel budget',()=>{
  const context=vm.createContext({TextEncoder,TextDecoder,atob,window:{__SCENE_PREVIEW_WASM_B64__:wasm}});
- vm.runInContext(fs.readFileSync(path.join(__dirname,'../web/scene/runtime/wasm.js'),'utf8'),context);
+ vm.runInContext(runtimeSource,context);
  const runtime=vm.runInContext('ScenePreviewRuntime',context),core=runtime.clock();
  for(const duration of [NaN,0,1,2,12,13,25.5,Infinity]){
   for(const frame of [0,1,11,12,23,0xffffffff]){
