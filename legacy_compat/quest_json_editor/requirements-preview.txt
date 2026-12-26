@@ -1,0 +1,3 @@
+# Quest editing itself uses only Python's standard library.
+# Pillow is required to decode Cocos Studio sprites and display their preview.
+Pillow>=9.1

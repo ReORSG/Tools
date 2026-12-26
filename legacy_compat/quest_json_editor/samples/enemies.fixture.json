@@ -1,0 +1,16 @@
+{
+  "enemies": {
+    "9001": {
+      "character_id": 99001
+    },
+    "9002": {
+      "character_id": 99002
+    },
+    "9003": {
+      "character_id": 99003
+    },
+    "9004": {
+      "character_id": 99004
+    }
+  }
+}

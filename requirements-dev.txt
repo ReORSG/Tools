@@ -1,0 +1,4 @@
+# Development/test dependencies only; not required for the application at runtime.
+-r requirements.txt
+pytest>=8,<10
+playwright>=1.48,<2

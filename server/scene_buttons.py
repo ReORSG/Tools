@@ -1,0 +1,147 @@
+"""Scene v2 additive normal-button appearance contract.
+
+A single cap is mirrored, two caps are cropped from one resolved image,
+or each cap is resolved independently.
+The central strip is tiled at native resolution and cropped at the right. The press scale is a transient
+render transform, not a change to the stored layout or hit area.
+"""
+from __future__ import annotations
+
+import math
+from functools import lru_cache
+from PIL import Image
+
+from . import scene_logic, raster_bridge
+
+MIN_PRESS_SCALE = 0.02
+DEFAULT_PRESS_SCALE = 0.9
+MAX_WIDTH = 8192
+STATE_KEYS = ('idle', 'on push')
+EDGE_MODES = ('left', 'right', 'both', 'separate')
+
+def valid_part(part):
+    return isinstance(part, dict) and set(part) in ({'file'}, {'file', 'uv'}, {'source'})
+
+
+def valid_press_scale(value):
+    return (type(value) in (int, float) and MIN_PRESS_SCALE <= value <= 1
+            and math.isfinite(value))
+
+
+def valid_width(value):
+    return type(value) is int and 1 <= value <= MAX_WIDTH
+
+
+def valid_edge_layout(layout):
+    if not isinstance(layout, dict):
+        return False
+    mode = layout.get('mode')
+    if mode in ('left', 'right'):
+        return set(layout) == {'mode'}
+    if mode == 'separate':
+        return set(layout) == {'mode', 'right'} and valid_part(layout['right'])
+    return (mode == 'both' and set(layout) == {'mode', 'left', 'right'}
+            and valid_width(layout['left']) and valid_width(layout['right']))
+
+
+def appearance_errors(record):
+    """Validate extensions without making legacy states stricter."""
+    errors = []
+    if 'press_scale' in record and not valid_press_scale(record['press_scale']):
+        errors.append('press_scaleは0.02〜1の有限数で指定してください。')
+    states = record.get('state')
+    if not isinstance(states, dict):
+        if 'repeat_width' in record or 'press_scale' in record:
+            errors.append('状態別画像が不足しています。')
+        return errors
+    if 'repeat_width' in record and not valid_width(record['repeat_width']):
+        errors.append('repeat_widthは1〜8192の整数で指定してください。')
+    for key in STATE_KEYS:
+        part = states.get(key)
+        if not isinstance(part, dict):
+            if 'repeat_width' in record or 'press_scale' in record:
+                errors.append(f'{key}: 状態別画像が不足しています。')
+            continue
+        if 'repeat_width' in record:
+            if not isinstance(part.get('repeat'), dict):
+                errors.append(f'{key}: 反復素材repeatが必要です。')
+            elif not valid_part(part['repeat']):
+                errors.append(f'{key}: 反復素材はfile/uvまたはsourceで指定してください。')
+            if 'edge_layout' in part and not valid_edge_layout(part['edge_layout']):
+                errors.append(f'{key}: edge_layoutの方式または左右の幅が不正です。')
+        elif 'repeat' in part or 'edge_layout' in part:
+            errors.append(f'{key}: repeat/edge_layoutにはrepeat_widthが必要です。')
+    return errors
+
+
+def state_key(record, active):
+    return _shared_state_key(active, record.get('press_scale'))
+
+
+@lru_cache(maxsize=16)
+def _shared_state_key(active, scale):
+    return scene_logic.call('button-state-key', [active, scale])
+
+
+@lru_cache(maxsize=128)
+def _shared_patches(edge_size, tile_size, width, mode, left, right, right_size, uvs):
+    try:
+        return scene_logic.call('button-geometry', {
+            'edge': edge_size, 'repeat': tile_size, 'width': width,
+            'mode': mode, 'left': left, 'right': right, 'right_texture': right_size,
+            'uvs': uvs,
+        })
+    except ValueError as error:
+        labels = {
+            'Crop': '端画像または反復画像の描画サイズが不正です。',
+            'HeightMismatch': '端画像と反復画像の高さを一致させてください。',
+            'SizeLimit': '可変長ボタンの描画サイズが上限を超えています。',
+            'Edges': '端画像の左右の幅が不正です。',
+            'EmptyMiddle': '可変長ボタンには左右の端に加えて中央1px以上が必要です。',
+            'MissingRight': '右端画像が必要です。',
+        }
+        message = labels.get(str(error))
+        if message is None:
+            raise
+        raise ValueError(message) from error
+
+
+def _repeat_patches(edge_size, tile_size, width, layout, right_size, uvs=(None, None, None)):
+    if not valid_width(width):
+        raise ValueError('可変長ボタンの幅は1〜8192の整数で指定してください。')
+    if layout is not None and not valid_edge_layout(layout):
+        raise ValueError('端画像の方式または左右の幅が不正です。')
+    if all(uv is None for uv in uvs) and right_size is not None and right_size[1] != edge_size[1]:
+        raise ValueError('左端・右端・反復画像の高さを一致させてください。')
+    layout = layout or {}
+    mode = layout.get('mode', 'left')
+    left, right = (layout['left'], layout['right']) if mode == 'both' else (None, None)
+    return _shared_patches(tuple(edge_size), tuple(tile_size), width,
+                           mode, left, right,
+                           tuple(right_size) if right_size is not None else None, uvs)
+
+
+def repeat_geometry(edge_size, tile_size, width, layout=None, right_size=None, *, uvs=(None, None, None)):
+    return _repeat_patches(edge_size, tile_size, width, layout, right_size, uvs)[1][2]
+
+
+def compose_repeat(edge: Image.Image, tile: Image.Image, width: int, layout=None,
+                   right_edge: Image.Image | None = None, *, uvs=(None, None, None)) -> Image.Image:
+    patches = _repeat_patches(edge.size, tile.size, width, layout, right_edge.size if right_edge is not None else None, uvs)
+    _, top, _, bottom = patches[0][3]
+    sources = [edge, tile]
+    if right_edge is not None:
+        sources.append(right_edge)
+    return raster_bridge.compose((width, bottom - top), sources, [
+        (role, (x, 0), (span, bottom - top), crop, flip)
+        for role, x, span, crop, flip in patches
+    ])
+
+
+def iter_buttons(document):
+    """Yield normal buttons in authored order, including embedded ones."""
+    from .scene_features import iter_scene_widgets
+
+    for label, group, record, _ in iter_scene_widgets(document, reverse_siblings=False):
+        if group == 'button':
+            yield label, record

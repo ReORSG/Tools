@@ -1,0 +1,660 @@
+{
+  "formation": {
+    "input": "ID,Name,Description,GridID1,Effect,GridID2,Effect,GridID3,Effect,GridID4,Effect,GridID5,Effect\n1,=攻撃,説明,1,BATTLE_ALL_DEFDOWN2|ATKUP10,5,NONE,,,,,,\n",
+    "expected": "﻿ID,Name,Description,GridID1,Effect,GridID2,Effect,GridID3,Effect,GridID4,Effect,GridID5,Effect\r\n1,'=攻撃,説明,1,BATTLE_ALL_ATKUP10|DEFDOWN2,5,NONE,,,,,,\r\n"
+  },
+  "gacha": {
+    "table": {
+      "R": [
+        1000
+      ],
+      "SR": [
+        1001
+      ],
+      "SSR": [
+        1002
+      ],
+      "UR": [
+        1003
+      ]
+    },
+    "valid_ids": [
+      1000,
+      1001,
+      1002,
+      1003
+    ],
+    "expected": {
+      "valid": true,
+      "total": 4,
+      "rarities": {
+        "R": {
+          "count": 1,
+          "normal_percent_per_character": 81.0,
+          "rare_tenth_percent_per_character": 0.0
+        },
+        "SR": {
+          "count": 1,
+          "normal_percent_per_character": 13.0,
+          "rare_tenth_percent_per_character": 88.0
+        },
+        "SSR": {
+          "count": 1,
+          "normal_percent_per_character": 4.0,
+          "rare_tenth_percent_per_character": 8.0
+        },
+        "UR": {
+          "count": 1,
+          "normal_percent_per_character": 2.0,
+          "rare_tenth_percent_per_character": 4.0
+        }
+      },
+      "normal_weights": {
+        "R": 81,
+        "SR": 13,
+        "SSR": 4,
+        "UR": 2
+      },
+      "rare_tenth_weights": {
+        "R": 0,
+        "SR": 88,
+        "SSR": 8,
+        "UR": 4
+      }
+    }
+  },
+  "skill": {
+    "rows": [
+      [
+        "1",
+        "攻撃",
+        "説明",
+        "ENEMY_ONE_ATTACK",
+        "",
+        "2",
+        "0",
+        "0",
+        "42"
+      ]
+    ],
+    "expected": {
+      "rows": [
+        [
+          "1",
+          "攻撃",
+          "説明",
+          "ENEMY_ONE_ATTACK",
+          "",
+          "2",
+          "0",
+          "0",
+        "42"
+        ]
+      ],
+      "count": 1,
+      "warnings": [],
+      "schema_status": "confirmed_source",
+      "runtime_ready": false
+    }
+  },
+  "effect_dictionary": {
+    "rules": [
+      {
+        "phrase": "攻撃力{power}上昇",
+        "values": {
+          "Effect": "SELF_BUFF_ATK",
+          "Condition": "ALWAYS",
+          "EffectLevel": "{power}"
+        },
+        "level_kind": "strength"
+      }
+    ]
+  },
+  "quest_random": {
+    "config": {
+      "wave_count": 2,
+      "quest_count": 2,
+      "mode": "fixed",
+      "min_count": 1,
+      "max_count": 3,
+      "enemy_ids": [
+        1000,
+        2000,
+        3000
+      ],
+      "ranges": {
+        "hp": [
+          100,
+          200
+        ],
+        "attack": [
+          10,
+          30
+        ],
+        "defense": [
+          5,
+          20
+        ],
+        "speed": [
+          12,
+          20
+        ],
+        "gold": [
+          0,
+          20
+        ],
+        "skill1": [
+          0,
+          0
+        ],
+        "skill2": [
+          0,
+          0
+        ]
+      },
+      "attributes": [
+        0,
+        2
+      ],
+      "seed": 12345678,
+      "slots": [
+        1,
+        3,
+        5,
+        7,
+        9
+      ],
+      "drop_rules": [
+        {
+          "item_id": 2,
+          "probability_percent": [
+            10,
+            30.25
+          ],
+          "count": [
+            1,
+            3
+          ]
+        }
+      ],
+      "drop_count": [
+        1,
+        2
+      ],
+      "objecttype": 0,
+      "animationeffect": 0,
+      "bosstype": 0,
+      "clear_rewards": [
+        {
+          "item_id": 2,
+          "count": 5
+        }
+      ]
+    },
+    "enemy_ids": [
+      1000,
+      2000,
+      3000
+    ],
+    "skill_ids": [],
+    "item_ids": [
+      2
+    ],
+    "expected": [
+      {
+        "clear_rewards": [
+          {
+            "item_id": 2,
+            "count": 5
+          }
+        ],
+        "enemy_status": {
+          "1000": {
+            "hp": 123,
+            "attack": 22,
+            "defense": 5,
+            "speed": 19,
+            "gold": 19,
+            "skill1": 0,
+            "skill2": 0,
+            "attribute": 0,
+            "objecttype": 0,
+            "animationeffect": 0
+          },
+          "2000": {
+            "hp": 112,
+            "attack": 26,
+            "defense": 14,
+            "speed": 18,
+            "gold": 9,
+            "skill1": 0,
+            "skill2": 0,
+            "attribute": 2,
+            "objecttype": 0,
+            "animationeffect": 0
+          }
+        },
+        "wave1": {
+          "placement": {
+            "mode": "fixed",
+            "slots": {
+              "1": {
+                "id": 1000,
+                "multi": [],
+                "drop": {},
+                "bosstype": 0
+              }
+            }
+          }
+        },
+        "wave2": {
+          "placement": {
+            "mode": "fixed",
+            "slots": {
+              "1": {
+                "id": 1000,
+                "multi": [],
+                "drop": {
+                  "2": {
+                    "probability": 0.2699,
+                    "count": 1
+                  }
+                },
+                "bosstype": 0
+              },
+              "3": {
+                "id": 1000,
+                "multi": [],
+                "drop": {},
+                "bosstype": 0
+              },
+              "7": {
+                "id": 2000,
+                "multi": [],
+                "drop": {},
+                "bosstype": 0
+              }
+            }
+          }
+        }
+      },
+      {
+        "clear_rewards": [
+          {
+            "item_id": 2,
+            "count": 5
+          }
+        ],
+        "enemy_status": {
+          "1000": {
+            "hp": 116,
+            "attack": 29,
+            "defense": 19,
+            "speed": 18,
+            "gold": 20,
+            "skill1": 0,
+            "skill2": 0,
+            "attribute": 2,
+            "objecttype": 0,
+            "animationeffect": 0
+          },
+          "3000": {
+            "hp": 114,
+            "attack": 27,
+            "defense": 15,
+            "speed": 13,
+            "gold": 5,
+            "skill1": 0,
+            "skill2": 0,
+            "attribute": 0,
+            "objecttype": 0,
+            "animationeffect": 0
+          }
+        },
+        "wave1": {
+          "placement": {
+            "mode": "fixed",
+            "slots": {
+              "5": {
+                "id": 1000,
+                "multi": [],
+                "drop": {
+                  "2": {
+                    "probability": 0.2106,
+                    "count": 1
+                  }
+                },
+                "bosstype": 0
+              }
+            }
+          }
+        },
+        "wave2": {
+          "placement": {
+            "mode": "fixed",
+            "slots": {
+              "1": {
+                "id": 3000,
+                "multi": [],
+                "drop": {
+                  "2": {
+                    "probability": 0.3014,
+                    "count": 1
+                  }
+                },
+                "bosstype": 0
+              }
+            }
+          }
+        }
+      }
+    ]
+  },
+  "motion": {
+    "project": {
+      "assets": {
+        "a": {
+          "armatures": {
+            "hero": {
+              "attack": {
+                "duration": 10,
+                "loop": false
+              },
+              "wait": {
+                "duration": 4,
+                "loop": true
+              }
+            }
+          }
+        }
+      },
+      "actors": [
+        {
+          "id": "actor",
+          "source_ref": "a",
+          "armature_name": "hero",
+          "team": "ally",
+          "formation_slot": 5,
+          "offset": [
+            0,
+            0
+          ]
+        }
+      ],
+      "stage_layout": {
+        "parameters": {
+          "ally_origin": [
+            525.0,
+            325.0
+          ],
+          "enemy_origin": [
+            275.0,
+            155.0
+          ],
+          "basis_x": [
+            57.0,
+            19.0
+          ],
+          "basis_y": [
+            -57.0,
+            19.0
+          ],
+          "foot_anchor": [
+            0.5,
+            1.0
+          ],
+          "global_scale": 1.0,
+          "viewport_size": [
+            800,
+            500
+          ]
+        }
+      },
+      "sequences": [
+        {
+          "id": "s",
+          "actor_id": "actor",
+          "start_tick": 2,
+          "stages": [
+            "attack",
+            "wait"
+          ],
+          "stage_ids": [
+            "st1",
+            "st2"
+          ],
+          "wait_after_ticks": [
+            3,
+            0
+          ],
+          "movement_after": [
+            {
+              "target": [
+                545,
+                325
+              ],
+              "speed_px_per_tick": 2,
+              "start_on": "motion_start"
+            },
+            null
+          ],
+          "loop_ends": {
+            "1": 7
+          }
+        }
+      ],
+      "markers": [
+        {
+          "id": "marker",
+          "when": {
+            "anchor": "stage_end",
+            "sequence_id": "s",
+            "stage_id": "st1",
+            "stage_index": 0,
+            "offset_ticks": -2
+          }
+        }
+      ]
+    },
+    "expected": {
+      "intervals": [
+        {
+          "sequence_id": "s",
+          "actor_id": "actor",
+          "stage_index": 0,
+          "stage_id": "st1",
+          "motion": "attack",
+          "start_tick": 2,
+          "end_tick": 12,
+          "move_start_tick": 2,
+          "move_end_tick": 12,
+          "movement_start": [
+            525.0,
+            325.0
+          ],
+          "movement_target": [
+            545,
+            325
+          ],
+          "movement_ticks": 10,
+          "wait_after_ticks": 3,
+          "next_start_tick": 15
+        },
+        {
+          "sequence_id": "s",
+          "actor_id": "actor",
+          "stage_index": 1,
+          "stage_id": "st2",
+          "motion": "wait",
+          "start_tick": 15,
+          "end_tick": 22,
+          "move_start_tick": 22,
+          "move_end_tick": 22,
+          "movement_start": [
+            545,
+            325
+          ],
+          "movement_target": null,
+          "movement_ticks": 0,
+          "wait_after_ticks": 0,
+          "next_start_tick": 22
+        }
+      ],
+      "resolved": [
+        {
+          "id": "marker",
+          "tick": 10,
+          "marker": {
+            "id": "marker",
+            "when": {
+              "anchor": "stage_end",
+              "sequence_id": "s",
+              "stage_id": "st1",
+              "stage_index": 0,
+              "offset_ticks": -2
+            }
+          }
+        }
+      ],
+      "issues": []
+    },
+    "position_at_tick_7": [
+      535.0,
+      325.0
+    ]
+  },
+  "speed": [
+    {
+      "label": "SS9",
+      "value": 0
+    },
+    {
+      "label": "SS8",
+      "value": 1
+    },
+    {
+      "label": "SS7",
+      "value": 2
+    },
+    {
+      "label": "SS6",
+      "value": 3
+    },
+    {
+      "label": "SS5",
+      "value": 4
+    },
+    {
+      "label": "SS4",
+      "value": 5
+    },
+    {
+      "label": "SS3",
+      "value": 6
+    },
+    {
+      "label": "SS2",
+      "value": 7
+    },
+    {
+      "label": "SS1",
+      "value": 8
+    },
+    {
+      "label": "SS+",
+      "value": 9
+    },
+    {
+      "label": "SS",
+      "value": 10
+    },
+    {
+      "label": "SS-",
+      "value": 11
+    },
+    {
+      "label": "S+",
+      "value": 12
+    },
+    {
+      "label": "S",
+      "value": 13
+    },
+    {
+      "label": "S-",
+      "value": 14
+    },
+    {
+      "label": "A+",
+      "value": 15
+    },
+    {
+      "label": "A",
+      "value": 16
+    },
+    {
+      "label": "A-",
+      "value": 17
+    },
+    {
+      "label": "B+",
+      "value": 18
+    },
+    {
+      "label": "B",
+      "value": 19
+    },
+    {
+      "label": "B-",
+      "value": 20
+    },
+    {
+      "label": "C+",
+      "value": 21
+    },
+    {
+      "label": "C",
+      "value": 22
+    },
+    {
+      "label": "C-",
+      "value": 23
+    },
+    {
+      "label": "D+",
+      "value": 24
+    },
+    {
+      "label": "D",
+      "value": 25
+    },
+    {
+      "label": "D-",
+      "value": 26
+    },
+    {
+      "label": "E+",
+      "value": 27
+    },
+    {
+      "label": "E",
+      "value": 28
+    },
+    {
+      "label": "E-",
+      "value": 29
+    },
+    {
+      "label": "F+",
+      "value": 30
+    },
+    {
+      "label": "F",
+      "value": 31
+    },
+    {
+      "label": "F-",
+      "value": 32
+    }
+  ]
+}

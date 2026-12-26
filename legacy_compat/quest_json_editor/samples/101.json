@@ -1,0 +1,56 @@
+{
+  "wave1": {
+    "placement": {
+      "mode": "fixed",
+      "slots": {
+        "1": {
+          "id": 9001,
+          "multi": [],
+          "drop": {
+            "301": {
+              "probability": 0.5,
+              "count": 1
+            }
+          }
+        }
+      }
+    }
+  },
+  "wave2": {
+    "placement": {
+      "mode": "fixed",
+      "slots": {
+        "2": {
+          "id": 9002,
+          "multi": [
+            3,
+            4
+          ],
+          "drop": {}
+        }
+      }
+    }
+  },
+  "wave3": {
+    "placement": {
+      "mode": "auto",
+      "min_count": 2,
+      "max_count": 4,
+      "candidates": [
+        {
+          "id": 9003,
+          "drop": {}
+        },
+        {
+          "id": 9004,
+          "drop": {
+            "302": {
+              "probability": 0.25,
+              "count": 2
+            }
+          }
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,547 @@
+{
+  "version": "0.3.0.0",
+  "armature_data": [
+    {
+      "name": "SyntheticActor",
+      "bone_data": [
+        {
+          "name": "root",
+          "x": 0,
+          "y": 0,
+          "display_data": [
+            {
+              "name": "synthetic_body.png",
+              "displayType": 0
+            }
+          ]
+        },
+        {
+          "name": "head",
+          "parent": "root",
+          "x": 0,
+          "y": 34,
+          "display_data": [
+            {
+              "name": "synthetic_head.png",
+              "displayType": 0
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "texture_data": [
+    {
+      "name": "synthetic_body.png",
+      "width": 40,
+      "height": 39,
+      "pX": 0.5,
+      "pY": 0.5
+    },
+    {
+      "name": "synthetic_head.png",
+      "width": 42,
+      "height": 43,
+      "pX": 0.5,
+      "pY": 0.5
+    }
+  ],
+  "animation_data": [
+    {
+      "name": "SyntheticActor",
+      "mov_data": [
+        {
+          "name": "attack_in",
+          "dr": 18,
+          "lp": 0,
+          "mov_bone_data": [
+            {
+              "name": "root",
+              "frame_data": [
+                {
+                  "fi": 0,
+                  "dr": 1,
+                  "x": 0,
+                  "y": 0,
+                  "tweenFrame": true
+                },
+                {
+                  "fi": 9,
+                  "dr": 1,
+                  "x": -14,
+                  "y": 0,
+                  "tweenFrame": true
+                },
+                {
+                  "fi": 17,
+                  "dr": 1,
+                  "x": -10,
+                  "y": 0,
+                  "tweenFrame": true
+                }
+              ]
+            },
+            {
+              "name": "head",
+              "frame_data": [
+                {
+                  "fi": 0,
+                  "dr": 1,
+                  "kX": 0,
+                  "kY": 0,
+                  "tweenFrame": true
+                },
+                {
+                  "fi": 9,
+                  "dr": 1,
+                  "kX": -0.12,
+                  "kY": 0.12,
+                  "tweenFrame": true
+                },
+                {
+                  "fi": 17,
+                  "dr": 1,
+                  "kX": 0,
+                  "kY": 0
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "attack",
+          "dr": 24,
+          "lp": 0,
+          "mov_bone_data": [
+            {
+              "name": "root",
+              "frame_data": [
+                {
+                  "fi": 0,
+                  "dr": 1,
+                  "x": -10,
+                  "y": 0,
+                  "tweenFrame": true
+                },
+                {
+                  "fi": 8,
+                  "dr": 1,
+                  "x": 25,
+                  "y": 6,
+                  "tweenFrame": true
+                },
+                {
+                  "fi": 16,
+                  "dr": 1,
+                  "x": 42,
+                  "y": 8,
+                  "tweenFrame": true
+                },
+                {
+                  "fi": 23,
+                  "dr": 1,
+                  "x": 0,
+                  "y": 0,
+                  "tweenFrame": true
+                }
+              ]
+            },
+            {
+              "name": "head",
+              "frame_data": [
+                {
+                  "fi": 0,
+                  "dr": 1,
+                  "kX": 0,
+                  "kY": 0,
+                  "tweenFrame": true
+                },
+                {
+                  "fi": 12,
+                  "dr": 1,
+                  "kX": -0.12,
+                  "kY": 0.12,
+                  "tweenFrame": true
+                },
+                {
+                  "fi": 23,
+                  "dr": 1,
+                  "kX": 0,
+                  "kY": 0
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "attack2",
+          "dr": 31,
+          "lp": 0,
+          "mov_bone_data": [
+            {
+              "name": "root",
+              "frame_data": [
+                {
+                  "fi": 0,
+                  "dr": 1,
+                  "x": -12,
+                  "y": 0,
+                  "tweenFrame": true
+                },
+                {
+                  "fi": 10,
+                  "dr": 1,
+                  "x": 25,
+                  "y": 7,
+                  "tweenFrame": true
+                },
+                {
+                  "fi": 19,
+                  "dr": 1,
+                  "x": 50,
+                  "y": 13,
+                  "tweenFrame": true
+                },
+                {
+                  "fi": 30,
+                  "dr": 1,
+                  "x": 0,
+                  "y": 0,
+                  "tweenFrame": true
+                }
+              ]
+            },
+            {
+              "name": "head",
+              "frame_data": [
+                {
+                  "fi": 0,
+                  "dr": 1,
+                  "kX": 0,
+                  "kY": 0,
+                  "tweenFrame": true
+                },
+                {
+                  "fi": 15,
+                  "dr": 1,
+                  "kX": -0.12,
+                  "kY": 0.12,
+                  "tweenFrame": true
+                },
+                {
+                  "fi": 30,
+                  "dr": 1,
+                  "kX": 0,
+                  "kY": 0
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "attack_out",
+          "dr": 15,
+          "lp": 0,
+          "mov_bone_data": [
+            {
+              "name": "root",
+              "frame_data": [
+                {
+                  "fi": 0,
+                  "dr": 1,
+                  "x": 25,
+                  "y": 5,
+                  "tweenFrame": true
+                },
+                {
+                  "fi": 7,
+                  "dr": 1,
+                  "x": 10,
+                  "y": 0,
+                  "tweenFrame": true
+                },
+                {
+                  "fi": 14,
+                  "dr": 1,
+                  "x": 0,
+                  "y": 0,
+                  "tweenFrame": true
+                }
+              ]
+            },
+            {
+              "name": "head",
+              "frame_data": [
+                {
+                  "fi": 0,
+                  "dr": 1,
+                  "kX": 0,
+                  "kY": 0,
+                  "tweenFrame": true
+                },
+                {
+                  "fi": 7,
+                  "dr": 1,
+                  "kX": -0.12,
+                  "kY": 0.12,
+                  "tweenFrame": true
+                },
+                {
+                  "fi": 14,
+                  "dr": 1,
+                  "kX": 0,
+                  "kY": 0
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "damage",
+          "dr": 20,
+          "lp": 0,
+          "mov_bone_data": [
+            {
+              "name": "root",
+              "frame_data": [
+                {
+                  "fi": 0,
+                  "dr": 1,
+                  "x": 0,
+                  "y": 0,
+                  "tweenFrame": true
+                },
+                {
+                  "fi": 7,
+                  "dr": 1,
+                  "x": -18,
+                  "y": -6,
+                  "tweenFrame": true
+                },
+                {
+                  "fi": 19,
+                  "dr": 1,
+                  "x": 0,
+                  "y": 0,
+                  "tweenFrame": true
+                }
+              ]
+            },
+            {
+              "name": "head",
+              "frame_data": [
+                {
+                  "fi": 0,
+                  "dr": 1,
+                  "kX": 0,
+                  "kY": 0,
+                  "tweenFrame": true
+                },
+                {
+                  "fi": 10,
+                  "dr": 1,
+                  "kX": -0.12,
+                  "kY": 0.12,
+                  "tweenFrame": true
+                },
+                {
+                  "fi": 19,
+                  "dr": 1,
+                  "kX": 0,
+                  "kY": 0
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "wait",
+          "dr": 48,
+          "lp": 0,
+          "mov_bone_data": [
+            {
+              "name": "root",
+              "frame_data": [
+                {
+                  "fi": 0,
+                  "dr": 1,
+                  "x": 0,
+                  "y": 0,
+                  "tweenFrame": true
+                },
+                {
+                  "fi": 16,
+                  "dr": 1,
+                  "x": 0,
+                  "y": 2,
+                  "tweenFrame": true
+                },
+                {
+                  "fi": 32,
+                  "dr": 1,
+                  "x": 0,
+                  "y": 0,
+                  "tweenFrame": true
+                },
+                {
+                  "fi": 47,
+                  "dr": 1,
+                  "x": 0,
+                  "y": 0,
+                  "tweenFrame": true
+                }
+              ]
+            },
+            {
+              "name": "head",
+              "frame_data": [
+                {
+                  "fi": 0,
+                  "dr": 1,
+                  "kX": 0,
+                  "kY": 0,
+                  "tweenFrame": true
+                },
+                {
+                  "fi": 24,
+                  "dr": 1,
+                  "kX": -0.12,
+                  "kY": 0.12,
+                  "tweenFrame": true
+                },
+                {
+                  "fi": 47,
+                  "dr": 1,
+                  "kX": 0,
+                  "kY": 0
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "dead",
+          "dr": 28,
+          "lp": 0,
+          "mov_bone_data": [
+            {
+              "name": "root",
+              "frame_data": [
+                {
+                  "fi": 0,
+                  "dr": 1,
+                  "x": 0,
+                  "y": 0,
+                  "tweenFrame": true
+                },
+                {
+                  "fi": 14,
+                  "dr": 1,
+                  "x": -3,
+                  "y": -14,
+                  "tweenFrame": true
+                },
+                {
+                  "fi": 27,
+                  "dr": 1,
+                  "x": -4,
+                  "y": -18,
+                  "tweenFrame": true
+                }
+              ]
+            },
+            {
+              "name": "head",
+              "frame_data": [
+                {
+                  "fi": 0,
+                  "dr": 1,
+                  "kX": 0,
+                  "kY": 0,
+                  "tweenFrame": true
+                },
+                {
+                  "fi": 14,
+                  "dr": 1,
+                  "kX": -0.12,
+                  "kY": 0.12,
+                  "tweenFrame": true
+                },
+                {
+                  "fi": 27,
+                  "dr": 1,
+                  "kX": 0,
+                  "kY": 0
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "escape",
+          "dr": 20,
+          "lp": 0,
+          "mov_bone_data": [
+            {
+              "name": "root",
+              "frame_data": [
+                {
+                  "fi": 0,
+                  "dr": 1,
+                  "x": 0,
+                  "y": 0,
+                  "tweenFrame": true
+                },
+                {
+                  "fi": 10,
+                  "dr": 1,
+                  "x": 25,
+                  "y": 0,
+                  "tweenFrame": true
+                },
+                {
+                  "fi": 19,
+                  "dr": 1,
+                  "x": 47,
+                  "y": 0,
+                  "tweenFrame": true
+                }
+              ]
+            },
+            {
+              "name": "head",
+              "frame_data": [
+                {
+                  "fi": 0,
+                  "dr": 1,
+                  "kX": 0,
+                  "kY": 0,
+                  "tweenFrame": true
+                },
+                {
+                  "fi": 10,
+                  "dr": 1,
+                  "kX": -0.12,
+                  "kY": 0.12,
+                  "tweenFrame": true
+                },
+                {
+                  "fi": 19,
+                  "dr": 1,
+                  "kX": 0,
+                  "kY": 0
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "config_file_path": [
+    "synthetic.plist"
+  ],
+  "config_png_path": [
+    "synthetic.png"
+  ]
+}

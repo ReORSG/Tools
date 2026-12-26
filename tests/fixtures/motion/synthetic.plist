@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>frames</key>
+	<dict>
+		<key>synthetic_body.png</key>
+		<dict>
+			<key>frame</key>
+			<string>{{52,5},{40,39}}</string>
+			<key>offset</key>
+			<string>{0,0}</string>
+			<key>rotated</key>
+			<false/>
+			<key>sourceSize</key>
+			<string>{40,39}</string>
+		</dict>
+		<key>synthetic_head.png</key>
+		<dict>
+			<key>frame</key>
+			<string>{{2,3},{42,43}}</string>
+			<key>offset</key>
+			<string>{0,0}</string>
+			<key>rotated</key>
+			<false/>
+			<key>sourceSize</key>
+			<string>{42,43}</string>
+		</dict>
+	</dict>
+	<key>metadata</key>
+	<dict>
+		<key>format</key>
+		<integer>3</integer>
+		<key>size</key>
+		<string>{96,64}</string>
+		<key>textureFileName</key>
+		<string>synthetic.png</string>
+	</dict>
+</dict>
+</plist>
