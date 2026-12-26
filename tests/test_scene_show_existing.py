@@ -6,11 +6,11 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import shutil
-import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 
 from PIL import Image
+from scene_node import run_scene_suite
 from server.bridge import validate_scene
 from server.native_bridge import NativeBridge
 from server.quest_routes import scene_buttons
@@ -112,5 +112,4 @@ class TestExistingAssetEvents(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which('node'), 'Node.js not available')
     def test_editor_logic(self):
-        script = Path(__file__).with_name('scene_show_existing.test.cjs')
-        subprocess.run(['node', '--test', str(script)], check=True, timeout=20)
+        run_scene_suite('scene_show_existing.test.cjs')

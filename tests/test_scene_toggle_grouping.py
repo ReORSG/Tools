@@ -3,13 +3,12 @@ from __future__ import annotations
 
 from copy import deepcopy
 import json
-from pathlib import Path
 import shutil
-import subprocess
 
 import pytest
 
 from server.bridge import validate_scene
+from scene_node import run_scene_suite
 from support import CHROME, canvas_xy, create_scene, open_browser
 
 
@@ -17,8 +16,7 @@ from support import CHROME, canvas_xy, create_scene, open_browser
 @pytest.mark.unit
 @pytest.mark.skipif(not shutil.which('node'), reason='Node.jsがありません')
 def test_toggle_grouping_logic():
-    script = Path(__file__).with_name('scene_toggle_grouping.test.cjs')
-    subprocess.run(['node', '--test', str(script)], check=True, timeout=20)
+    run_scene_suite('scene_toggle_grouping.test.cjs')
 
 
 @pytest.mark.browser

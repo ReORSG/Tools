@@ -13,8 +13,9 @@ function binary(name,flags=[]){
  return artifact.executable;
 }
 
-const wasm=fs.readFileSync(binary('scene-preview-clock',
- ['--release','--target','wasm32-unknown-unknown'])).toString('base64');
+const wasmPath=process.env.SCENE_PREVIEW_TEST_WASM || binary('scene-preview-clock',
+ ['--release','--target','wasm32-unknown-unknown']);
+const wasm=fs.readFileSync(wasmPath).toString('base64');
 // Use the same bridge as the hosting Python test. Standalone Node tests still build dev.
 let bridge;
 function sceneCommand(operation,input){

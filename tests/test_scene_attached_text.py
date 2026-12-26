@@ -8,11 +8,11 @@ import io
 import json
 from pathlib import Path
 import shutil
-import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 
 from PIL import Image
+from scene_node import run_scene_suite
 
 from server.bridge import validate_scene
 from server.native_bridge import NativeBridge
@@ -139,8 +139,7 @@ class TestAssetText(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which('node'), 'Node.js is not available')
     def test_js_geometry(self):
-        subprocess.run(['node', '--test', str(Path(__file__).with_name('scene_attached_text.test.cjs'))],
-                       check=True, timeout=20)
+        run_scene_suite('scene_attached_text.test.cjs')
 
 
 # Register pytest categories when installed, while retaining standalone unittest.
