@@ -1,0 +1,139 @@
+use super::character_id;
+use eframe::egui;
+use serde_json::Value;
+use std::collections::{BTreeMap, BTreeSet};
+use tools_core::gacha::CandidateAction;
+
+#[derive(Default)]
+pub(super) struct Assigned {
+    search: String,
+    selected: BTreeSet<u32>,
+    reset_scroll: bool,
+}
+
+impl Assigned {
+    pub(super) fn reset_selection(&mut self) {
+        self.selected.clear();
+        self.reset_scroll = true;
+    }
+
+    pub(super) fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        rows: &mut Vec<Value>,
+        labels: &BTreeMap<u32, String>,
+        autofocus: bool,
+    ) -> bool {
+        if !self.selected.is_empty() {
+            let present: BTreeSet<_> = rows.iter().filter_map(character_id).collect();
+            self.selected.retain(|id| present.contains(id));
+        }
+        let search = crate::list_ui::search(
+            ui,
+            "gacha-assigned-search",
+            &mut self.search,
+            "登録済みのID・名前を検索",
+            autofocus,
+            false,
+        );
+        let query = crate::list_ui::SearchQuery::new(&self.search);
+        let filtered: Vec<_> = rows
+            .iter()
+            .enumerate()
+            .filter(|(_, row)| {
+                let label = character_id(row).and_then(|id| labels.get(&id));
+                label.map_or_else(
+                    || query.matches(&row.to_string()),
+                    |label| query.matches(label),
+                )
+            })
+            .collect();
+        let mut remove_selected = false;
+        ui.horizontal_wrapped(|ui| {
+            ui.label(format!("表示 {} / {}件", filtered.len(), rows.len()));
+            if ui
+                .add_enabled(!filtered.is_empty(), egui::Button::new("表示中を選択"))
+                .clicked()
+            {
+                self.selected
+                    .extend(filtered.iter().filter_map(|(_, row)| character_id(row)));
+            }
+            if ui
+                .add_enabled(!self.selected.is_empty(), egui::Button::new("選択解除"))
+                .clicked()
+            {
+                self.selected.clear();
+            }
+            remove_selected = ui
+                .add_enabled(
+                    !self.selected.is_empty(),
+                    egui::Button::new(format!("{}件を削除", self.selected.len())),
+                )
+                .clicked();
+        });
+        if remove_selected {
+            rows.retain(|row| character_id(row).is_none_or(|id| !self.selected.contains(&id)));
+            self.selected.clear();
+            return true;
+        }
+        if filtered.is_empty() {
+            ui.label(if rows.is_empty() {
+                "候補がありません。"
+            } else {
+                "検索に一致する候補がありません。"
+            });
+        }
+        let mut scroll = egui::ScrollArea::vertical()
+            .id_salt("gacha-assigned")
+            .auto_shrink([false, false]);
+        if search.changed || std::mem::take(&mut self.reset_scroll) {
+            scroll = scroll.vertical_scroll_offset(0.0);
+        }
+        let mut action = None;
+        scroll.show_rows(ui, 28.0, filtered.len(), |ui, range| {
+            for &(index, row) in &filtered[range] {
+                ui.push_id(index, |ui| {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.set_min_height(28.0);
+                        for (action_kind, label, enabled, help) in [
+                            (CandidateAction::Remove, "削除", true, "この候補を削除"),
+                            (
+                                CandidateAction::Down,
+                                "↓",
+                                index + 1 < rows.len(),
+                                "排出一覧の順序を下へ移動",
+                            ),
+                            (
+                                CandidateAction::Up,
+                                "↑",
+                                index > 0,
+                                "排出一覧の順序を上へ移動",
+                            ),
+                        ] {
+                            if ui
+                                .add_enabled(enabled, egui::Button::new(label))
+                                .on_hover_text(help)
+                                .clicked()
+                            {
+                                action = Some((action_kind, index));
+                            }
+                        }
+                        let id = character_id(row);
+                        let label = id
+                            .and_then(|id| labels.get(&id))
+                            .cloned()
+                            .unwrap_or_else(|| row.to_string());
+                        let selected = id.is_some_and(|id| self.selected.contains(&id));
+                        if crate::list_ui::navigation_row(ui, &label, selected, &label).clicked()
+                            && let Some(id) = id
+                            && !self.selected.insert(id)
+                        {
+                            self.selected.remove(&id);
+                        }
+                    });
+                });
+            }
+        });
+        action.is_some_and(|(action, index)| action.apply(rows, index))
+    }
+}

@@ -52,6 +52,7 @@ impl App {
                     || self.generator_open
                     || self.quest_catalog_open
                     || self.effects_open
+                    || document.editor == Editor::Gacha && self.gacha.modal_open()
                     || document.editor == Editor::Scene
                         && (self.scene.modal_open() || self.scene_files.modal_open());
                 let text_focused = ctx.wants_keyboard_input()

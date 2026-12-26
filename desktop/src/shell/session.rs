@@ -99,6 +99,9 @@ impl App {
     }
 
     pub(super) fn adopt_document(&mut self, document: Document) {
+        if document.editor == Editor::Gacha {
+            self.gacha = Default::default();
+        }
         self.document = Some(document);
         self.effects = Default::default();
         self.source_open = false;
