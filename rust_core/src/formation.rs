@@ -427,10 +427,20 @@ pub fn editor_effect_amount(raw: &str, direction: &str) -> Result<i32> {
     if !(0.0..=10.0).contains(&amount) || amount.fract() != 0.0 {
         return Err("Effect amount must be between 0 and 10".into());
     }
-    let amount = amount as i32;
     match direction {
-        "UP" => Ok(amount),
-        "DOWN" => Ok(-amount),
+        "UP" | "DOWN" => editor_redirect_amount(amount as i32, direction),
         _ => Err("Invalid effect direction".into()),
     }
+}
+
+pub(crate) fn editor_redirect_amount(amount: i32, direction: &str) -> Result<i32> {
+    if amount.unsigned_abs() > 10 {
+        return Err("Effect amount must be between 0 and 10".into());
+    }
+    let magnitude = amount.abs();
+    Ok(if direction == "DOWN" {
+        -magnitude
+    } else {
+        magnitude
+    })
 }

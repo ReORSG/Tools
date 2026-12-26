@@ -31,6 +31,10 @@ pub(super) fn handle(op: &str, v: &Value) -> Result<Value> {
             text(v, "raw")?,
             text(v, "direction")?,
         )?),
+        "formation.editor_redirect_amount" => as_json(formation::editor_redirect_amount(
+            typed(&v["amount"])?,
+            text(v, "direction")?,
+        )?),
         "formation.editor_effect" => {
             as_json(typed::<formation::EditorEffect>(&v["position"])?.encode()?)
         }

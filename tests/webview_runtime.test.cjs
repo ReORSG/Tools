@@ -159,6 +159,11 @@ test('formation grid selection wins over capacity and removal selects the first 
  assert.equal(results[1].effectless,true);
  assert.equal(results[2].effectless,true);
  assert.throws(()=>board([{...active,enabled:false}]));
+ const redirect=(amount,direction)=>context.toolsPreview('formation.editor_redirect_amount',{amount,direction});
+ assert.equal(redirect(-3,'UP'),3);
+ assert.equal(redirect(3,'DOWN'),-3);
+ assert.equal(redirect(0,'DOWN'),0);
+ assert.throws(()=>redirect(11,'UP'));
 });
 
 test('decimal IDs preserve field-specific ranges and reject malformed browser input',()=>{

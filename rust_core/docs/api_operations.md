@@ -97,6 +97,7 @@
 - character.editor_id
 - character.id_parts
 - formation.editor_amount
+- formation.editor_redirect_amount
 - formation.editor_csv
 - formation.editor_effect
 - formation.editor_board

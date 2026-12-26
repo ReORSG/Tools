@@ -238,14 +238,6 @@ input:focus-visible,select:focus-visible,button:focus-visible,textarea:focus-vis
   const SCOPE_LABELS = Object.freeze({
     BATTLE: '戦闘中のみ', CB: 'CB時のみ', BOTH: '戦闘中・CB時',
   });
-  const CONDITION_CODES = Object.freeze(['ALL', 'SLASH', 'PIERCE', 'STRIKE', 'RANGED']);
-  const STAT_CODES = Object.freeze([
-    Object.freeze({ key: 'attack_correction', code: 'ATK', allowDown: true }),
-    Object.freeze({ key: 'defense_correction', code: 'DEF', allowDown: true }),
-    Object.freeze({ key: 'speed_correction', code: 'SPD', allowDown: true }),
-    Object.freeze({ key: 'skill_activation_correction', code: 'SKILLRATE', allowDown: true }),
-    Object.freeze({ key: 'skill_power_correction', code: 'SKILLPOWER', allowDown: true }),
-  ]);
   const CSV_HEADERS = Object.freeze([
     'ID', 'Name', 'Description',
     ...Array.from({ length: CONFIG.MAX_POSITIONS }, (_, index) => [
@@ -757,8 +749,7 @@ input:focus-visible,select:focus-visible,button:focus-visible,textarea:focus-vis
   function applyEffectChange(key, input, finalCommit) {
     const position = getActive()?.positions.find((entry) => entry.grid === selectedGrid);
     if (!position || !position.enabled || !NUMERIC_EFFECT_KEYS.includes(key)) return;
-    const stat=STAT_CODES.find(entry=>entry.key===key);
-    const direction=stat.allowDown?$('inspector').querySelector(`[data-direction="${key}"]`)?.value:'UP';
+    const direction=$('inspector').querySelector(`[data-direction="${key}"]`)?.value;
     let signedAmount;
     try{signedAmount=window.parent.toolsPreview('formation.editor_amount',{raw:input.value,direction});}
     catch(error){if(finalCommit){input.value=String(Math.abs(position[key]));notify(error.message,true);}return;}
@@ -1053,10 +1044,11 @@ input:focus-visible,select:focus-visible,button:focus-visible,textarea:focus-vis
         commit(() => { position.condition_id = Number(event.target.value); });
       } else if (event.target.dataset.direction && position.enabled) {
         const key = event.target.dataset.direction;
-        if (!STAT_CODES.some((entry) => entry.key === key && entry.allowDown)) return;
-        const amount = Math.abs(position[key]);
-        if (amount > 0) {
-          commit(() => { position[key] = event.target.value === 'DOWN' ? -amount : amount; });
+        if (!NUMERIC_EFFECT_KEYS.includes(key)) return;
+        const amount = window.parent.toolsPreview('formation.editor_redirect_amount',
+          {amount: position[key], direction: event.target.value});
+        if (amount !== 0) {
+          commit(() => { position[key] = amount; });
         }
       } else if (event.target.dataset.effect) {
         applyEffectChange(event.target.dataset.effect, event.target, true);
