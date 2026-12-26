@@ -1,5 +1,9 @@
 # リファクタリング作業記録
 
+- T42 IN_PROGRESS、優先度中、依存T41。web/scene/editor.js からプレビュー時計と配置別の再生管理を分離し、描画の要否を rust/preview/playback/clock.rs で判定。停止・再開、初回表示、非ループ最終フレーム、画面の離脱を実WASMとブラウザーで検証する。
+
+- T41 COMPLETED、優先度高、依存T40。4e01d37 で rust/preview/playback/sheet.rs と web/scene/runtime/wasm.js の範囲・先読みとページ別の切り抜きを一括化。準備済み11フレームのシート処理は1ページで88→11回、11ページで143→11回。合成Node試験11,000フレーム7回の中央値は順に69.744→54.834 ms、58.250→46.003 ms。時計・DOM・GPUは計測外。Release WASMは1,028,135→1,028,866バイト。Node 86件、既存APIとの照合、メモリ拡張、Edge初回描画、wasm32 Clippy、fmt成功。
+
 - T40 COMPLETED、依存T37、優先度中。1867c62 で web/scene/animation/sheets.js に取得・画像寿命を分離し、先読みの停止条件を rust/preview/playback/sheet.rs へ集約。実WASMで1・2・12・13フレームの境界と複数ページを確認。Node全86件、Edge初回要求順、リセット時の遅延応答と再取得、HTML組み込み順、wasm32 Clippyとfmt成功。検証後はTools本体とrust_coreの開発用成果物を整理しReleaseを維持。
 
 - T39 COMPLETED、優先度高、依存T33。53b8a25 で web/quest/generator.js の確認・確定時の編集件数制限、未保存文書の競合、保存後に開く条件を rust_core の Generation に集約。JSはフォームのスナップショット照合と確認ダイアログを担当。失効優先・破棄確認・保存終了時に編集済みの場合の保持を実WASMで検証。Rust 32件、WebView 15件、Release WASMビルド、Clippy、fmt、JS構文成功。
