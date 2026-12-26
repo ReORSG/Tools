@@ -103,6 +103,15 @@ fn motion_edits_oracle() {
 }
 #[test]
 fn exact_quest_decimal() {
+    let nested = tools_core::json::parse(
+        br#"{"a":[-0,1.2300e-3,{"b":"a\nb","c":null}], "d":[]}"#,
+        256,
+    )
+    .unwrap();
+    assert_eq!(
+        decimal::emit(&nested).unwrap(),
+        r#"{"a":[0,0.00123,{"b":"a\nb","c":null}],"d":[]}"#
+    );
     let f = fixture();
     let d = &f["decimal"];
     let doc = quest::parse(d["document"].as_str().unwrap().as_bytes()).unwrap();

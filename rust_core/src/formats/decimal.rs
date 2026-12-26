@@ -68,17 +68,23 @@ impl Decimal {
                 || self.digits == "1" && self.exponent == 0)
     }
     pub fn plain(&self) -> Result<String> {
+        let mut out = String::new();
+        self.append_plain(&mut out)?;
+        Ok(out)
+    }
+
+    fn append_plain(&self, out: &mut String) -> Result<()> {
         if self.is_zero() {
-            return Ok("0".into());
+            out.push('0');
+            return Ok(());
         }
         let pos = self.digits.len() as i128 + self.exponent as i128;
-        let mut out = String::new();
-        if self.negative {
-            out.push('-');
-        }
         let max = 4096_i128;
         if pos > max || pos < -max || self.digits.len() as i128 + (-pos).max(0) > max {
             return Err("十進展開サイズ上限超過".into());
+        }
+        if self.negative {
+            out.push('-');
         }
         if pos <= 0 {
             out.push_str("0.");
@@ -93,7 +99,7 @@ impl Decimal {
             out.push('.');
             out.push_str(&self.digits[p..]);
         }
-        Ok(out)
+        Ok(())
     }
     pub fn number(&self) -> Result<Number> {
         self.plain()?.parse::<Number>().map_err(|e| e.to_string())
@@ -112,23 +118,37 @@ impl Decimal {
     }
 }
 pub fn emit(v: &Value) -> Result<String> {
+    let mut output = String::new();
+    append_json(&mut output, v)?;
+    Ok(output)
+}
+
+pub(crate) fn append_json(output: &mut String, v: &Value) -> Result<()> {
     match v {
-        Value::Number(_) => Decimal::from_value(v)?.plain(),
-        Value::Array(a) => Ok(format!(
-            "[{}]",
-            a.iter().map(emit).collect::<Result<Vec<_>>>()?.join(",")
-        )),
-        Value::Object(o) => {
-            let mut fields = vec![];
-            for (k, v) in o {
-                fields.push(format!(
-                    "{}:{}",
-                    serde_json::to_string(k).map_err(|e| e.to_string())?,
-                    emit(v)?
-                ));
+        Value::Number(_) => return Decimal::from_value(v)?.append_plain(output),
+        Value::Array(a) => {
+            output.push('[');
+            for (index, value) in a.iter().enumerate() {
+                if index != 0 {
+                    output.push(',');
+                }
+                append_json(output, value)?;
             }
-            Ok(format!("{{{}}}", fields.join(",")))
+            output.push(']');
         }
-        _ => serde_json::to_string(v).map_err(|e| e.to_string()),
+        Value::Object(o) => {
+            output.push('{');
+            for (index, (key, value)) in o.iter().enumerate() {
+                if index != 0 {
+                    output.push(',');
+                }
+                output.push_str(&serde_json::to_string(key).map_err(|e| e.to_string())?);
+                output.push(':');
+                append_json(output, value)?;
+            }
+            output.push('}');
+        }
+        _ => output.push_str(&serde_json::to_string(v).map_err(|e| e.to_string())?),
     }
+    Ok(())
 }

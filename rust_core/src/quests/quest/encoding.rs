@@ -71,10 +71,7 @@ impl Object<'_> {
     }
 
     fn value(&mut self, key: &str, value: &Value) -> Result<()> {
-        self.field(key, |output| {
-            output.push_str(&crate::decimal::emit(value)?);
-            Ok(())
-        })
+        self.field(key, |output| crate::decimal::append_json(output, value))
     }
 }
 
