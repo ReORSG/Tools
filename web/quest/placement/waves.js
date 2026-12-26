@@ -24,36 +24,3 @@ function renderQuest(){const d=state.doc?.data;if(!d)return;const waves=toolsPre
   $('[data-action=quest-add-candidate]').onclick=()=>openQuestEnemySelection('auto',null,true)}
  $('#quest-enemy-list').querySelectorAll('[data-enemy]').forEach(b=>b.onclick=()=>{state.questEnemyKey=b.dataset.enemy;renderQuest()});
  renderQuestEnemy(mode,enemies[state.questEnemyKey]);}
-function questEnemySpritePath(enemyId){
- const entry=(state.questEnemies.entries||[]).find(item=>item.id===Number(enemyId));
- return entry?.path||'';
-}
-async function updateQuestSprite(enemyId){
- const image=$('#quest-sprite-preview'),path=questEnemySpritePath(enemyId);
- if(!image)return;
- if(!path){image.removeAttribute('src');image.hidden=true;return}
- try{
-  const uri=await bridgeImage(`/api/quest/sprite?path=${encodeURIComponent(path)}&frame=0`);
-  if(image.isConnected&&image.dataset.enemyId===String(enemyId)){
-   image.src=uri;image.hidden=false;
-  }
- }catch(error){
-  if(image.isConnected&&image.dataset.enemyId===String(enemyId))image.hidden=true;
-  notice('スプライトを表示できません: '+error.message,true);
- }
-}
-async function openQuestCatalogs(){
- const catalogue=await api('/api/quest/item-master-files');
- const paths=catalogue.files||[];
- if(!paths.length){notice('assets/ または out/ 内にCSVがありません。',true);return;}
- const selected=state.questItemMaster?.found?state.questItemMaster.path:'';
- modal('アイテムマスタ（CSV）を読み込む',`<div class="field"><label for="quest-master-file">CSVファイル</label><select id="quest-master-file">${paths.map(f=>`<option value="${esc(f.path)}" ${f.path===selected?'selected':''}>${esc(f.path)}</option>`).join('')}</select></div>`,async host=>{
-  const path=host.querySelector('#quest-master-file').value;
-  const result=await api('/api/quest/item-master'+(path?'?path='+encodeURIComponent(path):''));
-  state.questItemMaster=result;
-  const referenced=await api('/api/quest/references',{document:state.doc.data,path:state.doc.path,item_master_path:result.path});
-  const errors=referenced.findings.filter(f=>f.severity==='reference_error');
-  notice(`アイテムCSV ${Object.keys(result.items).length}件を読み込みました。参照エラー ${errors.length}件。`);
-  renderQuest();return true;
- },'読み込み');
-}
