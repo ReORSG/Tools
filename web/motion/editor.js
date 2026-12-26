@@ -74,7 +74,7 @@ function showMotionTick(tick,total){
   const label=$('#motion-preview-label');
   if(label)label.textContent=`${interval.motion} / ${tick-interval.start}f ${events.length?' \u2014 '+events.join(', '):''}`;
  }
- MotionStage.draw(frame);
+ MotionStage.draw(frame,motionTimeline?.intervals);
  const playhead=$('#timeline-playhead');
  if(playhead)playhead.style.left=`${tick/total*100}%`;
 }

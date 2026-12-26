@@ -6,7 +6,7 @@ mod preview;
 mod stage;
 mod timeline;
 
-pub use playback::{seek_tick, track_tick, Playback, PlaybackStep};
+pub use playback::{reaction_frame, seek_tick, track_tick, Playback, PlaybackStep};
 pub use preset::{effective_preset, merge_patch};
 pub use preview::{preview_intervals, preview_marker_tick, preview_position, PreviewInterval};
 pub use stage::{

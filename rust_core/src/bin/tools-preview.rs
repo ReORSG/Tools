@@ -37,6 +37,11 @@ mod browser {
         motion::track_tick(x, left, width, end)
     }
 
+    #[unsafe(no_mangle)]
+    pub extern "C" fn tools_motion_reaction(elapsed: f64, duration: f64) -> f64 {
+        motion::reaction_frame(elapsed, duration)
+    }
+
     /// One packed [x, y, width, height] per sprite, in the order shown by the viewer.
     #[unsafe(no_mangle)]
     pub extern "C" fn tools_atlas_frames(count: usize) -> *mut f64 {

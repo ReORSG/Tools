@@ -116,6 +116,24 @@ test('motion clock matches fractional callbacks, seek limits and inclusive playb
  assert.equal(editor.state.motionPlaying,false);
 });
 
+test('motion stage resolves defender duration after the reaction marker chooses its motion',()=>{
+ const state={motion:{preview_source:'a/b'},motionArmature:'A'};
+ const stage=vm.createContext({state,toolsCore:context.toolsCore});
+ const source=fs.readFileSync(path.join(root,'web/motion/stage.js'),'utf8');
+ vm.runInContext(source.replace('return {draw,mount,sample};','return {frameRequest};'),stage);
+ const request=vm.runInContext('MotionStage.frameRequest',stage);
+ const frame={attacker:{motion:'swing',frame:8},reaction:{motion:'hit 2',frame:9}};
+ assert.equal(request('attacker',frame),'/api/motion/preview?path=a%2Fb&armature=A&motion=swing&frame=8&width=480&height=360');
+ assert.equal(request('defender',frame),null);
+ state.motionDefenderSource='c/d';state.motionDefenderArmature='D';
+ for(const duration of [undefined,0,1,5,10,30]){
+  state.motionDefenderAsset={armatures:{D:{'hit 2':{duration}}}};
+  const expected=Math.min((duration||1)-1,9);
+  assert.equal(request('defender',frame),
+   `/api/motion/preview?path=c%2Fd&armature=D&motion=hit%202&frame=${expected}&width=480&height=360`);
+ }
+});
+
 test('generator accepts padded enemy IDs and rejects syntax before overflow or duplicates',()=>{
  const ids=(text,toggle)=>Array.from(context.toolsPreview('quest.editor_enemy_ids',{text,toggle}));
  assert.deepEqual(ids('0001\uFEFF, 0,4294967295'),[1,0,4294967295]);

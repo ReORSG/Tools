@@ -1,5 +1,5 @@
 'use strict';
-/* Shared 60-tick Scene preview; all sprite pixels come from Python parsers. */
+/* The WebView owns the decoded images and Canvas. Rust samples the motion timeline. */
 const MotionStage=(()=>{
  const IMAGE_CACHE_LIMIT=64;
  const cache=new Map();
@@ -22,20 +22,23 @@ const MotionStage=(()=>{
   return toolsPreview('motion.preview_frame',{origin:layout().ally_origin,intervals,tick,markers});
  }
  function frameRequest(role,frame){
-  if(role==='attacker'){
-   if(!state.motion?.preview_source||!state.motionArmature)return null;
-   const current=frame.attacker;if(!current)return null;
-   return `/api/motion/preview?path=${encodeURIComponent(state.motion.preview_source)}&armature=${encodeURIComponent(state.motionArmature)}&motion=${encodeURIComponent(current.motion)}&frame=${current.frame}&width=480&height=360`;
+  const attacker=role==='attacker';
+  const source=attacker?state.motion?.preview_source:state.motionDefenderSource;
+  const armature=attacker?state.motionArmature:state.motionDefenderArmature;
+  const current=attacker?frame.attacker:frame.reaction;
+  if(!source||!armature||!current)return null;
+  let index=current.frame;
+  if(!attacker){
+   const duration=state.motionDefenderAsset?.armatures?.[armature]?.[current.motion]?.duration;
+   index=toolsCore().tools_motion_reaction(index,duration);
   }
-  if(!state.motionDefenderSource||!state.motionDefenderArmature)return null;
-  const reaction=frame.reaction,length=state.motionDefenderAsset?.armatures?.[state.motionDefenderArmature]?.[reaction.motion]?.duration||1;
-  return `/api/motion/preview?path=${encodeURIComponent(state.motionDefenderSource)}&armature=${encodeURIComponent(state.motionDefenderArmature)}&motion=${encodeURIComponent(reaction.motion)}&frame=${Math.min(length-1,reaction.frame)}&width=480&height=360`;
+  return `/api/motion/preview?path=${encodeURIComponent(source)}&armature=${encodeURIComponent(armature)}&motion=${encodeURIComponent(current.motion)}&frame=${index}&width=480&height=360`;
  }
- function worldToCanvas(canvas,coord){return [coord[0],coord[1]]}
- function draw(sampled){
+ function draw(sampled,intervals){
   if(state.route!=='motion')return;
   const canvas=document.getElementById('motion-stage');if(!canvas||!state.motion)return;
-  const frame=sampled??sample(state.motionTick);
+  const sequences=intervals??calcMotionIntervals();
+  const frame=sampled??sample(state.motionTick,sequences);
   const p=layout();const [width,height]=p.viewport_size||[800,500];
   if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height}
   const ctx=canvas.getContext('2d');ctx.fillStyle='#202b37';ctx.fillRect(0,0,width,height);
@@ -50,12 +53,12 @@ const MotionStage=(()=>{
   ctx.save();ctx.strokeStyle='#60758b70';ctx.lineWidth=1;
   for(let x=0;x<=width;x+=Math.max(50,Math.round(width/10))){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,height);ctx.stroke()}
   for(let y=0;y<=height;y+=Math.max(50,Math.round(height/8))){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(width,y);ctx.stroke()}
-  const sequences=calcMotionIntervals();let from=p.ally_origin;for(const stage of sequences){const movement=state.motion.sequence.movement_after?.[stage.index];if(!movement)continue;
+  let from=p.ally_origin;for(const stage of sequences){const movement=state.motion.sequence.movement_after?.[stage.index];if(!movement)continue;
    ctx.strokeStyle='#88bfacaa';ctx.lineWidth=2;ctx.setLineDash([7,7]);ctx.beginPath();ctx.moveTo(...from);ctx.lineTo(...movement.target);ctx.stroke();ctx.setLineDash([]);if(movement.target)from=movement.target;
   }
   const actors=[{role:'defender',pos:p.enemy_origin||[275,155],label:'被弾側',color:'#e7b77b'},
                 {role:'attacker',pos:frame.position,label:'攻撃側',color:'#8ed8b1'}];
-  for(const actor of actors){const [x,y]=worldToCanvas(canvas,actor.pos);
+  for(const actor of actors){const [x,y]=actor.pos;
    const path=frameRequest(actor.role,frame),image=path?imageFor(path):null;
    if(image?.status==='ready'){
     const natural=image.image;

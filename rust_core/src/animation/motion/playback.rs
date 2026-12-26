@@ -50,6 +50,17 @@ pub fn track_tick(x: f64, left: f64, width: f64, end: f64) -> f64 {
     (((x - left) / width).clamp(0.0, 1.0) * end).round()
 }
 
+pub fn reaction_frame(elapsed: f64, duration: f64) -> f64 {
+    // Missing or zero duration represents a single still. The final frame is inclusive.
+    let length = if duration.is_nan() || duration == 0.0 {
+        1.0
+    } else {
+        duration
+    };
+    // Reaction frame = min(ticks since the last marker, length - 1).
+    elapsed.min(length - 1.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
