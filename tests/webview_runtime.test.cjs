@@ -144,6 +144,43 @@ test('Quest status batches preserve missing-field order and browser whitespace',
  assert.equal(editor.readQuestStatusEdit(host,{skill2:'\ud800'},{skill2:'\ud800'}).updated.skill2,12);
 });
 
+test('Quest metadata edits preserve placement order and validate before any changes',()=>{
+ const data={enemy_status:{1:{}},
+  wave2:{placement:{mode:'fixed',slots:{3:{id:1}}}},
+  wave01:{placement:{mode:'auto',candidates:[{id:2}]}},
+  wave1:{placement:{mode:'auto',candidates:[{id:3}]}},
+  wave3:{placement:{mode:'draft',candidates:[{id:4}]}}};
+ const calls=[];
+ let save,focused,changes=0;
+ const editor=vm.createContext({state:{doc:{data}},esc:String,renderQuest(){},
+  toolsPreview(op,input){calls.push(op);return context.toolsPreview(op,input)},
+  modal(title,html,apply){save=apply;assert.equal(html.match(/data-meta-field=/g).length,5)},
+  changeDoc(change){changes++;change(data)}
+ });
+ for(const file of ['status','rewards']){
+  vm.runInContext(fs.readFileSync(path.join(root,'web/quest/'+file+'.js'),'utf8'),editor);
+ }
+ editor.openQuestMetadata();
+ const nodes=['1','-2','2','3',''].map((value,i)=>({value,dataset:{metaField:String(i)},focus(){focused=i}}));
+ const host={querySelectorAll:()=>nodes};
+ assert.equal(save(host),true);
+ assert.deepEqual(calls,['quest.editor_metadata_placements','quest.editor_metadata_values']);
+ assert.deepEqual(data.enemy_status[1],{objecttype:1,animationeffect:-2});
+ assert.equal(data.wave2.placement.slots[3].bosstype,2);
+ assert.equal(data.wave1.placement.candidates[0].bosstype,3);
+ assert.equal(data.wave3.placement.candidates[0].bosstype,0);
+ assert.equal(data.wave01.placement.candidates[0].bosstype,undefined);
+ nodes[0].value='0';
+ nodes[2].value='4';
+ assert.throws(()=>save(host),/bosstype: Integer value out of range/);
+ assert.equal(focused,2);
+ assert.equal(changes,1);
+ assert.equal(data.enemy_status[1].objecttype,1);
+ editor.state.doc={data};
+ assert.throws(()=>save(host),/Questが切り替わりました/);
+ assert.equal(changes,1);
+});
+
 test('Atlas selection keeps the first smallest frame and refreshes after a sheet switch',()=>{
  const frame=(x,size)=>({x,y:0,packed_width:size,packed_height:size});
  const sheet={frames:[frame(0,100),frame(10,20),frame(10,20)],image_size:[100,100]};

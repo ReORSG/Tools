@@ -1,6 +1,7 @@
 use super::{as_json, boolean, optional_ids, text, typed};
 use crate::quests::{generator_input, slots};
 use crate::{quest, quest_index, quest_random, Result};
+use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 
@@ -86,6 +87,12 @@ pub(super) fn handle(op: &str, v: &Value) -> Result<Value> {
         }
         "quest.editor_percent" => quest::editor_percent(text(v, "raw")?),
         "quest.editor_drop_tsv" => quest::editor_drop_tsv(text(v, "text")?),
+        "quest.editor_metadata_placements" => as_json(quest::metadata_placements(
+            Vec::deserialize(&v["headers"]).map_err(|error| error.to_string())?,
+        )),
+        "quest.editor_metadata_values" => Ok(quest::metadata_values(
+            Vec::deserialize(&v["fields"]).map_err(|error| error.to_string())?,
+        )),
         "quest.editor_status_edit" => Ok(quest::status_edit(typed(&v["fields"])?)),
         "quest.editor_duplicate_skills" => {
             as_json(quest::duplicate_skills(&v["first"], &v["second"]))

@@ -20,6 +20,17 @@ pub(crate) fn duplicate_skills(first: &Value, second: &Value) -> bool {
     public_skill_id(first).is_ok_and(|id| id != 0 && public_skill_id(second) == Ok(id))
 }
 
+pub(crate) fn metadata_values(fields: Vec<(&str, &str)>) -> Value {
+    let mut values = Vec::with_capacity(fields.len());
+    for (index, (kind, raw)) in fields.into_iter().enumerate() {
+        match editor_status_value(kind, raw) {
+            Ok(value) => values.push(value),
+            Err(error) => return json!({"index":index,"error":error}),
+        }
+    }
+    Value::Array(values)
+}
+
 pub(crate) fn status_edit(fields: Vec<StatusInput>) -> Value {
     let mut updated = Value::Object(Default::default());
     for (index, field) in fields.into_iter().enumerate() {

@@ -2,6 +2,25 @@ use super::super::waves::{empty_wave, enemies, fixed_occupied_slots, wave_mode};
 use crate::Result;
 use serde_json::{json, Map, Value};
 
+/// Metadata preserves document order and lets draft modes edit their candidates.
+pub(crate) fn metadata_placements(
+    headers: Vec<(&str, Option<&str>)>,
+) -> Vec<(usize, &'static str)> {
+    headers
+        .into_iter()
+        .enumerate()
+        .filter_map(|(index, (name, mode))| {
+            super::super::waves::wave_digits(name)?;
+            let collection = if mode == Some("fixed") {
+                "slots"
+            } else {
+                "candidates"
+            };
+            Some((index, collection))
+        })
+        .collect()
+}
+
 /// Wave keys shown by the editor include invalid numeric names so they can be repaired.
 pub fn editor_wave_keys(doc: &Value) -> Vec<String> {
     let mut names = doc
