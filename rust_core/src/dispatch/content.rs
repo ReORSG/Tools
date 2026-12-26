@@ -34,6 +34,11 @@ pub(super) fn handle(op: &str, v: &Value) -> Result<Value> {
         "formation.editor_effect" => {
             as_json(typed::<formation::EditorEffect>(&v["position"])?.encode()?)
         }
+        "formation.editor_board" => typed::<Vec<formation::EditorEffect>>(&v["positions"])?
+            .iter()
+            .map(formation::EditorEffect::board_summary)
+            .collect::<Result<Vec<_>>>()
+            .map(Value::Array),
         "formation.editor_normalize" => as_json(formation::normalize_editor(
             typed(&v["formations"])?,
             boolean(v, "required", false)?,

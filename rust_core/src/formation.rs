@@ -114,6 +114,25 @@ pub struct EditorEffect {
     skill_power_correction: i32,
 }
 impl EditorEffect {
+    pub(crate) fn board_summary(&self) -> Result<serde_json::Value> {
+        self.validate()?;
+        let mut labels = ["攻", "防", "速", "発動", "威力"]
+            .into_iter()
+            .zip(self.amounts())
+            .filter(|(_, amount)| *amount != 0)
+            .take(2)
+            .map(|(label, amount)| {
+                let direction = if amount < 0 { "DOWN" } else { "UP" };
+                format!("{label}{direction}{}", amount.unsigned_abs())
+            });
+        let summary = match (labels.next(), labels.next()) {
+            (Some(first), Some(second)) => format!("{first}  {second}"),
+            (Some(first), None) => first,
+            _ => return Ok(serde_json::json!({"effectless": true, "label": "効果なし"})),
+        };
+        Ok(serde_json::json!({"effectless": false, "label": summary}))
+    }
+
     fn amounts(&self) -> [i32; 5] {
         [
             self.attack_correction,

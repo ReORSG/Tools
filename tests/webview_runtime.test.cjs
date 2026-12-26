@@ -149,6 +149,16 @@ test('formation grid selection wins over capacity and removal selects the first 
  assert.equal(edit(full,1,'remove').next,3);
  assert.equal(edit([8],8,'remove').next,null);
  assert.throws(()=>edit([3,1],2));
+ const empty={enabled:false,scope:'BATTLE',condition_id:0,attack_correction:0,defense_correction:0,speed_correction:0,skill_activation_correction:0,skill_power_correction:0};
+ const board=(positions)=>context.toolsPreview('formation.editor_board',{positions});
+ const active={...empty,enabled:true,attack_correction:-1,speed_correction:2,skill_power_correction:3};
+ const results=board([active,empty,{...empty,enabled:true}]);
+ assert.equal(results[0].label,'攻DOWN1  速UP2');
+ assert.equal(results[0].effectless,false);
+ assert.equal(results[1].label,'効果なし');
+ assert.equal(results[1].effectless,true);
+ assert.equal(results[2].effectless,true);
+ assert.throws(()=>board([{...active,enabled:false}]));
 });
 
 test('decimal IDs preserve field-specific ranges and reject malformed browser input',()=>{

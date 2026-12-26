@@ -494,22 +494,12 @@ input:focus-visible,select:focus-visible,button:focus-visible,textarea:focus-vis
     }
     return '';
   }
-  function summarizeEffect(position) {
-    const summaries = [];
-    const names = { attack_correction: '攻', defense_correction: '防', speed_correction: '速', skill_activation_correction: '発動', skill_power_correction: '威力' };
-    for (const key of NUMERIC_EFFECT_KEYS) {
-      const amount = position[key];
-      if (amount !== 0) {
-        summaries.push(`${names[key]}${amount > 0 ? 'UP' : 'DOWN'}${Math.abs(amount)}`);
-      }
-    }
-    return summaries.slice(0, 2).join('  ') || '効果なし';
-  }
   function renderBoard() {
     const board = $('board');
     board.replaceChildren();
     const formation = getActive();
     if (!formation) return;
+    const summaries = window.parent.toolsPreview('formation.editor_board', {positions: formation.positions});
     const columns = makeElement('div', 'grid-columns');
     columns.append(makeElement('div'));
     for (const column of GRID_COLUMNS) columns.append(makeElement('div', '', `${column}列`));
@@ -520,20 +510,22 @@ input:focus-visible,select:focus-visible,button:focus-visible,textarea:focus-vis
 
       line.append(label);
       for (const grid of GRID_ROWS[row]) {
-        const position = formation.positions.find((entry) => entry.grid === grid);
+        const index = formation.positions.findIndex((entry) => entry.grid === grid);
+        const position = formation.positions[index];
+        const summary = summaries[index];
         const occupied = Boolean(position);
         const chosen = grid === selectedGrid;
-        const cell = makeElement('button', `grid-cell${occupied ? ' occupied' : ''}${occupied && encodeEffect(position) === 'NONE' ? ' effectless' : ''}${chosen ? ' chosen' : ''}${!occupied && formation.positions.length >= CONFIG.MAX_POSITIONS ? ' no-space' : ''}`);
+        const cell = makeElement('button', `grid-cell${occupied ? ' occupied' : ''}${occupied && summary.effectless ? ' effectless' : ''}${chosen ? ' chosen' : ''}${!occupied && formation.positions.length >= CONFIG.MAX_POSITIONS ? ' no-space' : ''}`);
         cell.type = 'button';
         cell.dataset.grid = String(grid);
         cell.draggable = occupied;
         cell.setAttribute('aria-pressed', chosen ? 'true' : 'false');
-        cell.setAttribute('aria-label', `マス${grid} ${gridPositionLabel(grid)}、${occupied ? (encodeEffect(position) === 'NONE' ? '配置済み、効果なし' : `${SCOPE_LABELS[position.scope]}、${CONDITION_LABELS[position.condition_id]}、${summarizeEffect(position)}`) : '未配置。追加する'}`);
+        cell.setAttribute('aria-label', `マス${grid} ${gridPositionLabel(grid)}、${occupied ? (summary.effectless ? '配置済み、効果なし' : `${SCOPE_LABELS[position.scope]}、${CONDITION_LABELS[position.condition_id]}、${summary.label}`) : '未配置。追加する'}`);
         const attribute = occupied && position.enabled
           ? BOARD_ATTRIBUTE_LABELS[position.condition_id] : 'なし';
         cell.append(makeElement('span', 'grid-num', String(grid)));
         cell.append(makeElement('span', 'grid-attribute', `属性：${attribute}`));
-        cell.append(makeElement('span', occupied ? 'grid-tag' : 'grid-empty', occupied ? summarizeEffect(position) : '＋ 配置'));
+        cell.append(makeElement('span', occupied ? 'grid-tag' : 'grid-empty', occupied ? summary.label : '＋ 配置'));
         line.append(cell);
       }
       board.append(line);
