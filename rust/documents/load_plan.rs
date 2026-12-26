@@ -184,7 +184,8 @@ fn prepare_plan<'a>(
 
 pub fn inspection_results(input: &str, limit: usize) -> Result<String, String> {
     let request = scene_logic::json::parse_value_with_limit(input, limit)?;
-    let document = SceneDocument::from_value(request["document"].clone(), None)?;
+    // The host reports inspections against the same resolved paths used by diagnostics.
+    let document = SceneDocument::from_resolved_value(request["document"].clone(), None)?;
     let layout = document.layout().map_err(|error| format!("{error:?}"))?;
     let (ticket, mut plan) = prepare_plan(&document, &layout)?;
     let inspected = request["files"]
