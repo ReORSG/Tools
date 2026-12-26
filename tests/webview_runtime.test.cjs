@@ -112,6 +112,36 @@ test('Quest status batches preserve missing-field order and browser whitespace',
  assert.deepEqual(Array.from(index.references),['3']);
  assert.equal(index.missing['1'],expected[2].length);
  assert.equal(index.missing['2'],fields.length);
+
+ const calls=[];
+ const editor=vm.createContext({toolsPreview(op,input){
+  calls.push(op);
+  return context.toolsPreview(op,input);
+ }});
+ vm.runInContext(fs.readFileSync(path.join(root,'web/quest/status.js'),'utf8'),editor);
+ let focused;
+ const nodes=Object.fromEntries(fields.map(key=>['#quest-status-'+key,{value:'0',focus(){focused=key}}]));
+ const host={querySelector:selector=>nodes[selector]};
+ const read=()=>editor.readQuestStatusEdit(host,{skill1:'42',skill2:'17'},{skill1:'42',skill2:'17'});
+ nodes['#quest-status-skill1'].value='42';
+ nodes['#quest-status-skill2'].value='42';
+ const result=read();
+ assert.deepEqual(calls,['quest.editor_status_edit']);
+ assert.equal(result.updated.skill1,'42');
+ assert.equal(result.updated.skill2,42);
+ assert.equal(result.duplicate,true);
+ nodes['#quest-status-skill1'].value='0';
+ nodes['#quest-status-skill2'].value='0';
+ assert.equal(read().duplicate,false);
+ nodes['#quest-status-hp'].value='';
+ nodes['#quest-status-skill2'].value='\ud800';
+ assert.throws(read,/HP: Required value missing/);
+ assert.equal(focused,'hp');
+ nodes['#quest-status-hp'].value='1';
+ assert.throws(read);
+ assert.equal(focused,'skill2');
+ nodes['#quest-status-skill2'].value='12';
+ assert.equal(editor.readQuestStatusEdit(host,{skill2:'\ud800'},{skill2:'\ud800'}).updated.skill2,12);
 });
 
 test('Atlas selection keeps the first smallest frame and refreshes after a sheet switch',()=>{

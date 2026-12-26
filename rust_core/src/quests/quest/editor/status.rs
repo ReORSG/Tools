@@ -7,6 +7,41 @@ use crate::{canonical, Result};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 
+#[derive(serde::Deserialize)]
+pub(crate) struct StatusInput {
+    key: String,
+    kind: String,
+    raw: String,
+    initial: Option<String>,
+    original: Option<String>,
+}
+
+pub(crate) fn duplicate_skills(first: &Value, second: &Value) -> bool {
+    public_skill_id(first).is_ok_and(|id| id != 0 && public_skill_id(second) == Ok(id))
+}
+
+pub(crate) fn status_edit(fields: Vec<StatusInput>) -> Value {
+    let mut updated = Value::Object(Default::default());
+    for (index, field) in fields.into_iter().enumerate() {
+        let mut value = match editor_status_value(&field.kind, &field.raw) {
+            Ok(value) => value,
+            Err(error) => return json!({"index":index,"error":error}),
+        };
+        // The browser can normalize line breaks when initializing a text control.
+        if field.kind == "identifier" && field.initial.as_ref() == Some(&field.raw) {
+            if let Some(original) = field
+                .original
+                .filter(|s| !s.chars().all(crate::editor::browser_text::is_whitespace))
+            {
+                value = Value::String(original);
+            }
+        }
+        updated[field.key] = value;
+    }
+    let duplicate = duplicate_skills(&updated["skill1"], &updated["skill2"]);
+    json!({"updated":updated,"duplicate":duplicate})
+}
+
 pub fn editor_status_references(document: &Value) -> BTreeSet<String> {
     editor_wave_keys(document)
         .iter()

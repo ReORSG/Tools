@@ -91,6 +91,38 @@ function parseQuestStatusValue(key,kind,raw){
 function duplicateQuestSkillIds(first,second){
  return toolsPreview('quest.editor_duplicate_skills',{first:String(first),second:String(second)});
 }
+function readQuestStatusEdit(host,status,initialValues){
+ const controls=QUEST_STATUS_FIELDS.map(([key])=>host.querySelector('#quest-status-'+key));
+ const fields=QUEST_STATUS_FIELDS.map(([key,,kind],i)=>{
+  const raw=controls[i].value;
+  const field={key,kind,raw};
+  if(raw===initialValues[key]&&typeof status[key]==='string'){
+   field.initial=initialValues[key];
+   field.original=status[key];
+  }
+  return field;
+ });
+ function invalid(index,message){
+  controls[index].focus();
+  throw Error(QUEST_STATUS_FIELDS[index][1]+': '+message);
+ }
+ let result;
+ try{result=toolsPreview('quest.editor_status_edit',{fields})}
+ catch{
+  // Isolate transport errors (e.g. an unpaired surrogate) to the offending control.
+  const updated={};
+  fields.forEach((field,i)=>{
+   let item;
+   try{item=toolsPreview('quest.editor_status_edit',{fields:[field]})}
+   catch(error){invalid(i,error.message)}
+   if(item.error)invalid(i,item.error);
+   Object.assign(updated,item.updated);
+  });
+  return {updated,duplicate:duplicateQuestSkillIds(updated.skill1,updated.skill2)};
+ }
+ if(result.error)invalid(result.index,result.error);
+ return result;
+}
 function openQuestStatusEditor(enemyId){
  const doc=state.doc?.data;if(!doc)return;
  const current=doc.enemy_status?.[enemyId];
@@ -102,12 +134,8 @@ function openQuestStatusEditor(enemyId){
  ).join('');
  const content=`<div class="field-row">${field('quest-status-enemy-id','敵ID',enemyId,'text','readonly')}</div>${missing.length?`<div class="notice" role="status">必須項目が${missing.length}件未入力です。すべて入力すると保存できます。</div>`:''}<div class="quest-status-fixed-fields">${fields}</div><p class="muted">Skill IDは0（未所持）または1～4294967294。編集用文字列は保持し、公開時は正規10進IDのみ解決します。</p>`;
  modal(`敵 ${enemyId} のステータス`,content,host=>{
-  const updated={};
-  for(const [key,label,kind] of QUEST_STATUS_FIELDS){
-   const node=host.querySelector(`#quest-status-${key}`);
-   try{const parsed=parseQuestStatusValue(label,kind,node.value);updated[key]=kind==='identifier'&&typeof status[key]==='string'&&status[key].trim()&&initialValues[key]===node.value?status[key]:parsed}catch(error){node.focus();throw error;}
-  }
-  if(duplicateQuestSkillIds(updated.skill1,updated.skill2))throw Error('Skill1とSkill2に同一の非ゼロIDを指定できません。');
+  const {updated,duplicate}=readQuestStatusEdit(host,status,initialValues);
+  if(duplicate)throw Error('Skill1とSkill2に同一の非ゼロIDを指定できません。');
   changeDoc(data=>{if(!data.enemy_status)data.enemy_status={};data.enemy_status[enemyId]=updated});
   renderQuest();return true;
  },'設定を反映');
