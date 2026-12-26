@@ -12,6 +12,6 @@
 | TOOL-GACHA-01 | Character MasterのBP=0をガチャ候補から除外し、保存・公開出力を拒否する。 | `desktop/tests/document.rs` の `gacha_save_checks_character_master_revision`、`rust_core/tests/phase2b.rs` の `public_gacha_rejects_initial_distribution_characters` | pass |
 | TOOL-SCENE-FORMAT-01 | 旧版Sceneを上書きせず読込拒否し、現行v2を読込可能にする。旧生成PNGの辞書収録を拒否する。 | `desktop/src/shell/editor_tests.rs` の `retired_scene_version_is_rejected_without_rewriting_the_file` | pass |
 | TOOL-OVERLAY-03 | 正式素材を用いたToolsとClientの同一Sceneの描画・入力比較。 | 正式素材・Client新規結線の検証待ち。 | not_run |
-| TOOL-FORMAL-01 | 背景ボタンの保存・実画像SHA-256・プレビュー遷移を確認し、付属テキストは正式保存を拒否して下書きから復元する。 | `background_button_activates_preview_scene_transition`、`scene_material_validation_and_save_use_the_same_resource_geometry` | pass |
+| TOOL-FORMAL-01 | 背景ボタンの保存・画像SHA-256・プレビュー遷移を確認する。付属テキストは正式保存と下書き復元を確認し、フォントサイズ0を拒否する。 | `background_button_activates_preview_scene_transition`、`attached_text_round_trips_and_rejects_invalid_font_size` | pass |
 
 Rust試験はオフラインで実施する。SceneLogicの固定参照更新前は検証用に同一ワークスペース内のSceneLogicをCargoのローカルパスで指定した。実素材・外部Release・実端末での受入は未実施。
