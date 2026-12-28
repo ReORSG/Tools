@@ -1,3 +1,4 @@
+use super::quest_routes::{QuestAction, quest_button};
 use eframe::egui;
 use serde_json::{Map, Value, json};
 use std::{
@@ -55,7 +56,7 @@ impl StoryEditor {
         root: &Path,
         quests: &[u32],
         rows: &mut Map<String, Value>,
-    ) -> (bool, Option<u32>) {
+    ) -> (bool, Option<QuestAction>) {
         if self.root != root || ui.button("ストーリー一覧を更新").clicked() {
             self.refresh(root);
         }
@@ -105,7 +106,7 @@ impl StoryEditor {
         quests: &[u32],
         rows: &mut Map<String, Value>,
         focused_sid: Option<u32>,
-    ) -> (bool, Option<u32>) {
+    ) -> (bool, Option<QuestAction>) {
         let chapters = &self.catalogue.parts[self.part].chapters;
         self.chapter = self.chapter.min(chapters.len().saturating_sub(1));
         let mut changed = false;
@@ -145,6 +146,11 @@ impl StoryEditor {
                             continue;
                         }
                         let exists = quests.contains(&sid);
+                        let target = rows
+                            .get(&key)
+                            .and_then(Value::as_u64)
+                            .and_then(|id| u32::try_from(id).ok())
+                            .unwrap_or(sid);
                         let row = ui.push_id(sid, |ui| {
                             ui.horizontal_wrapped(|ui| {
                                 ui.label(format!(
@@ -173,11 +179,8 @@ impl StoryEditor {
                                         changed = true;
                                     }
                                 }
-                                if ui
-                                    .add_enabled(exists, egui::Button::new("Questを編集"))
-                                    .clicked()
-                                {
-                                    open = Some(sid);
+                                if let Some(action) = quest_button(ui, quests, target) {
+                                    open = Some(action);
                                 }
                             })
                         });

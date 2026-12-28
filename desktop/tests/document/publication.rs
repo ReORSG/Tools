@@ -115,9 +115,12 @@ fn story_routes_require_a_mapping_and_invalid_routes_leave_no_archive() {
     fs::create_dir_all(root.join("out/scene/quest")).unwrap();
     fs::write(
         root.join("out/scene/quest/quest_select.json"),
-        br#"{"version":2,"scene":"quest/quest_select","assets":{"ui":{"button":{"start":{}}}}}"#,
+        br#"{"version":2,"scene":"quest/quest_select","assets":{"ui":{"button":{"start":{}},"toggle button":{"tab":{"events":[{"type":"show","asset":{"group":"button","name":"weekly","data":{}}}]}}}},"scroll_groups":{"weekly_list":{"members":["ui.button.weekly"]}}}"#,
     )
     .unwrap();
+    let candidates = tools_desktop::other_documents::route_candidates(&root).unwrap();
+    assert_eq!(candidates["weekly"], ["weekly_list"]);
+    assert!(candidates["start"].is_empty());
     fs::write(&routes, br#"{"start":1}"#).unwrap();
     let planned = tools_desktop::publication::plan(&root, &options).unwrap();
     assert_eq!(

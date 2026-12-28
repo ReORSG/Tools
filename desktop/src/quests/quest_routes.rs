@@ -2,18 +2,36 @@ use crate::json_form::set_text;
 use eframe::egui;
 use serde_json::json;
 use tools_desktop::Document;
+
+#[derive(Clone, Copy)]
+pub(crate) enum QuestAction {
+    Open(u32),
+    Create(u32),
+}
+
+pub(super) fn quest_button(ui: &mut egui::Ui, quests: &[u32], id: u32) -> Option<QuestAction> {
+    let (label, action) = if quests.contains(&id) {
+        ("Questを編集", QuestAction::Open(id))
+    } else {
+        ("Questを新規作成", QuestAction::Create(id))
+    };
+    ui.button(label)
+        .on_hover_text(format!("Quest ID {id}"))
+        .clicked()
+        .then_some(action)
+}
 #[derive(Default)]
 pub struct RouteEditor {
     key: String,
-    id: u32,
+    quest_id: String,
     identity: Option<(std::path::PathBuf, Option<(String, String)>)>,
-    names: Vec<String>,
+    names: std::collections::BTreeMap<String, Vec<String>>,
     quests: Vec<u32>,
     query: String,
     registered_query: String,
     candidate_error: String,
     stories: super::story_routes::StoryEditor,
-    open_quest: Option<u32>,
+    open_quest: Option<QuestAction>,
 }
 impl RouteEditor {
     pub fn show(&mut self, ui: &mut egui::Ui, doc: &mut Document, status: &mut String) {
@@ -76,28 +94,32 @@ impl RouteEditor {
         let registered: Vec<_> = rows
             .iter()
             .filter(|(key, id)| {
-                !self.stories.contains_route(key) && query.matches(&format!("{key} {id}"))
+                !self.stories.contains_route(key)
+                    && query.matches(&format!("{} {id}", route_label(key, self.names.get(*key))))
             })
             .collect();
         ui.label(format!("登録済み {} / {}件", registered.len(), rows.len()));
-        egui::ScrollArea::vertical().max_height(180.0).show_rows(
-            ui,
-            26.0,
-            registered.len(),
-            |ui, range| {
+        egui::ScrollArea::vertical()
+            .id_salt("registered-route-rows")
+            .max_height(180.0)
+            .show_rows(ui, 26.0, registered.len(), |ui, range| {
                 for (key, id) in &registered[range] {
                     ui.horizontal(|ui| {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if ui.button("削除").clicked() {
                                 remove = Some((*key).clone());
                             }
+                            if let Some(id) = id.as_u64().and_then(|id| u32::try_from(id).ok())
+                                && let Some(action) = quest_button(ui, &self.quests, id)
+                            {
+                                self.open_quest = Some(action);
+                            }
                             ui.label(id.to_string());
-                            crate::list_ui::path_label(ui, key);
+                            crate::list_ui::path_label(ui, &route_label(key, self.names.get(*key)));
                         });
                     });
                 }
-            },
-        );
+            });
         let mut changed = story_change;
         if let Some(key) = remove {
             rows.shift_remove(&key);
@@ -115,20 +137,24 @@ impl RouteEditor {
         let names = self
             .names
             .iter()
-            .filter(|name| query.matches(name) && !rows.contains_key(*name))
+            .filter(|(name, groups)| {
+                query.matches(&route_label(name, Some(groups))) && !rows.contains_key(*name)
+            })
             .collect::<Vec<_>>();
         egui::ScrollArea::vertical()
             .id_salt("route-name-candidates")
             .max_height(160.0)
             .show_rows(ui, 22.0, names.len(), |ui, range| {
-                for name in &names[range] {
-                    if crate::list_ui::navigation_row(ui, name, self.key == **name, name).clicked()
+                for (name, groups) in &names[range] {
+                    let label = route_label(name, Some(groups));
+                    if crate::list_ui::navigation_row(ui, &label, self.key == **name, &label)
+                        .clicked()
                     {
                         self.key = (*name).clone();
                     }
                 }
             });
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             let keys: Vec<_> = self.quests.iter().map(u32::to_string).collect();
             let items: Vec<_> = keys
                 .iter()
@@ -138,37 +164,36 @@ impl RouteEditor {
                     tooltip: key,
                 })
                 .collect();
-            let selected = self.id.to_string();
             let width = ui.available_width().min(180.0);
             if let Some(id) = crate::widgets::choice_picker::choose(
                 ui,
                 "route-quest-id",
-                if self.id == 0 {
-                    "Questを選択"
-                } else {
-                    &selected
-                },
-                Some(&selected),
+                "既存のQuestを選択",
+                Some(&self.quest_id),
                 &items,
                 width,
-            ) && let Ok(id) = id.parse()
-            {
-                self.id = id;
+            ) {
+                self.quest_id = id;
             }
-            if ui
-                .add_enabled(
-                    self.names.contains(&self.key)
-                        && !self.key.starts_with("story/")
-                        && self.quests.contains(&self.id),
-                    egui::Button::new("ルートを追加"),
-                )
-                .clicked()
+            ui.add(
+                egui::TextEdit::singleline(&mut self.quest_id)
+                    .hint_text("Quest ID")
+                    .desired_width(100.0),
+            );
+            let id =
+                tools_core::quest_index::parse_file_name(&format!("{}.json", self.quest_id.trim()));
+            if self.names.contains_key(&self.key)
+                && !self.key.starts_with("story/")
+                && !rows.contains_key(&self.key)
+                && let Some(id) = id
             {
-                if rows.contains_key(&self.key) {
-                    *status = "Duplicate route key".into();
-                } else {
-                    rows.insert(self.key.clone(), json!(self.id));
-                    changed = true;
+                if self.quests.contains(&id) {
+                    if ui.button("ルートを追加").clicked() {
+                        rows.insert(self.key.clone(), json!(id));
+                        changed = true;
+                    }
+                } else if let Some(action) = quest_button(ui, &self.quests, id) {
+                    self.open_quest = Some(action);
                 }
             }
             crate::list_ui::path_label(ui, &self.key);
@@ -178,11 +203,22 @@ impl RouteEditor {
         }
     }
 
-    pub(crate) fn take_open_quest(&mut self) -> Option<u32> {
-        self.open_quest.take()
+    pub(crate) fn take_open_quest(&mut self) -> Option<QuestAction> {
+        let action = self.open_quest.take();
+        if action.is_some() {
+            self.identity = None;
+        }
+        action
     }
 
     pub(crate) fn focus_story(&mut self, sid: u32) {
         self.stories.focus(sid);
+    }
+}
+
+fn route_label(name: &str, groups: Option<&Vec<String>>) -> String {
+    match groups.filter(|groups| !groups.is_empty()) {
+        Some(groups) => format!("{name} [{}]", groups.join("、")),
+        None => name.to_owned(),
     }
 }

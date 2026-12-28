@@ -277,18 +277,27 @@ impl App {
             if self.editor == Editor::QuestRoutes {
                 self.routes.focus_story(sid);
             }
-        } else if let Some(id) = open_quest {
-            self.change_editor(Editor::Quest);
-            if self.editor == Editor::Quest
-                && let Some(root) = &self.root
-            {
-                match Document::open(root, Editor::Quest, &format!("out/quest/{id}.json")) {
-                    Ok(document) => {
+        } else if let Some(action) = open_quest
+            && let Some(root) = &self.root
+        {
+            use crate::quests::quest_routes::QuestAction;
+            let result = match action {
+                QuestAction::Open(id) => {
+                    Document::open(root, Editor::Quest, &format!("out/quest/{id}.json"))
+                }
+                QuestAction::Create(id) => {
+                    Document::new_document(root, Editor::Quest, &id.to_string())
+                }
+            };
+            match result {
+                Ok(document) => {
+                    self.change_editor(Editor::Quest);
+                    if self.editor == Editor::Quest {
                         self.adopt_document(document);
                         self.reveal_file = true;
                     }
-                    Err(error) => self.status = error,
                 }
+                Err(error) => self.status = error,
             }
         }
     }
