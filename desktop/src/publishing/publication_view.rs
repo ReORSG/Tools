@@ -66,6 +66,16 @@ impl PublicationPanel {
         egui::CollapsingHeader::new("出力対象")
             .default_open(true)
             .show(ui, |ui| {
+                if self.pending.is_some() {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label("配布ファイルを検証・作成中です…");
+                    });
+                } else if root.is_none() {
+                    ui.label("作業フォルダーを選択すると出力できます。");
+                } else if !clean {
+                    ui.label("編集中の内容を保存してから出力してください。");
+                }
                 ui.add_enabled_ui(self.pending.is_none(), |ui| {
                     ui.checkbox(&mut self.options.include_quests, "Quest・遷移辞書を含める");
                     ui.checkbox(&mut self.options.include_gacha, "常設ガチャを含める");
@@ -75,7 +85,10 @@ impl PublicationPanel {
                     );
                     ui.horizontal(|ui| {
                         ui.label("exports/");
-                        ui.text_edit_singleline(&mut self.filename);
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.filename)
+                                .hint_text("ZIPファイル名"),
+                        );
                     });
                     if ui
                         .add_enabled(root.is_some() && clean, egui::Button::new("新規ZIPへ出力"))

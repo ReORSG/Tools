@@ -33,8 +33,10 @@ pub(crate) fn run() -> eframe::Result<()> {
                     }
                     let (send, receive) = std::sync::mpsc::channel();
                     let dictionary_root = root.clone();
+                    let ctx = creation.egui_ctx.clone();
                     std::thread::spawn(move || {
                         let _ = send.send(tools_desktop::dictionary::initialize(&dictionary_root));
+                        ctx.request_repaint();
                     });
                     app.root = Some(root);
                     app.startup_dictionary = Some(receive);

@@ -58,7 +58,12 @@ impl DictionaryView {
             });
         }
         if self.pending.is_some() {
-            ui.spinner();
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label("素材と辞書を処理しています…");
+            });
+        } else if self.preview.is_none() {
+            ui.weak("素材を走査すると、出力前にファイル数と重複数を確認できます。");
         }
         if let Some(preview) = &self.preview {
             ui.label(format!("ファイル数: {}", preview.summary["files"]));
