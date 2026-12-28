@@ -96,8 +96,17 @@ fn attached_text_round_trips_and_rejects_invalid_font_size() {
 }
 
 #[test]
-fn validation_rejects_a_uv_crop_smaller_than_one_pixel() {
+fn uv_drawing_and_preview_share_the_validated_pixel_rectangle() {
     let (root, mut document, mut next) = open_scene("uv");
+    let image = &mut next["assets"]["ui"]["image"]["test"];
+    image["uv"] = json!({"u0":0.125,"v0":0,"u1":0.625,"v1":1});
+    let resolved =
+        tools_desktop::scene::resolve_visual(&root, scene_logic::edit::Kind::Image, image, 0)
+            .unwrap()
+            .unwrap();
+    assert_eq!(resolved.bounds.size, [2.0, 4.0]);
+    assert_eq!(resolved.patches[0].uv.edges(), [0.0, 0.0, 0.5, 1.0]);
+    assert_eq!(resolved.preview_pixels().unwrap().size, [2, 4]);
     next["assets"]["ui"]["image"]["test"]["uv"] = json!({"u0":0.01,"v0":0,"u1":0.02,"v1":1});
     document.text = serde_json::to_string(&next).unwrap();
     assert!(document.validate().is_err());

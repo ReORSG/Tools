@@ -466,6 +466,24 @@ pub struct AssetImage {
     pub patches: Vec<DrawPatch>,
 }
 
+impl AssetImage {
+    pub fn preview_pixels(&self) -> Result<Pixels, String> {
+        let [patch] = self.patches.as_slice() else {
+            return Err("Expected a single preview image patch".into());
+        };
+        let [width, height] = self.pixels.size;
+        let texture = TextureSize::new(width, height).ok_or("Invalid preview texture")?;
+        let rect = patch.uv.pixels(texture).ok_or("Invalid preview UV")?;
+        if rect.origin() == [0, 0] && rect.size() == self.pixels.size {
+            return Ok(self.pixels.clone());
+        }
+        Ok(Pixels::new(
+            rect.size(),
+            crop_pixels(&self.pixels, rect.origin(), rect.size()),
+        ))
+    }
+}
+
 pub fn resolve_visual(
     root: &Path,
     kind: Kind,
@@ -555,12 +573,9 @@ pub fn resolve_visual(
             scene_logic::geometry::SCENE_HEIGHT,
         ])
     } else {
-        centered(
-            uv.pixels(size)
-                .ok_or("Empty UV crop")?
-                .size()
-                .map(f64::from),
-        )
+        let crop = uv.pixels(size).ok_or("Empty UV crop")?;
+        uv = crop.normalized(size).ok_or("Invalid UV crop")?;
+        centered(crop.size().map(f64::from))
     };
     Ok(Some(AssetImage {
         pixels,
@@ -769,12 +784,9 @@ fn button_image(
     }
     let (pixels, uv) = images.pop().ok_or("Missing button image")?;
     let size = TextureSize::new(pixels.size[0], pixels.size[1]).ok_or("Invalid button texture")?;
-    let bounds = centered(
-        uv.pixels(size)
-            .ok_or("Empty button UV")?
-            .size()
-            .map(f64::from),
-    );
+    let crop = uv.pixels(size).ok_or("Empty button UV")?;
+    let uv = crop.normalized(size).ok_or("Invalid button UV")?;
+    let bounds = centered(crop.size().map(f64::from));
     Ok(AssetImage {
         pixels,
         bounds,

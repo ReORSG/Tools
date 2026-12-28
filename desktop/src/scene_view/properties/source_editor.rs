@@ -648,13 +648,16 @@ impl Draft {
         let result = (|| {
             let primary =
                 scene::resolve_visual(root, kind, &candidate, 0)?.ok_or("Missing image")?;
+            let primary = primary.preview_pixels()?;
             let alternate = if candidate.get("press_scale").is_some() && kind == Kind::Button {
-                Some(primary.pixels.clone())
+                Some(primary.clone())
             } else {
-                scene::alternate_visual(root, kind, &candidate, 0)?.map(|image| image.pixels)
+                scene::alternate_visual(root, kind, &candidate, 0)?
+                    .map(|image| image.preview_pixels())
+                    .transpose()?
             };
             Ok::<_, String>(
-                std::iter::once(primary.pixels)
+                std::iter::once(primary)
                     .chain(alternate)
                     .collect::<Vec<_>>(),
             )
