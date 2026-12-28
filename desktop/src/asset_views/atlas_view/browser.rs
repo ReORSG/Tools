@@ -116,6 +116,13 @@ impl Browser {
             "{directories}フォルダー / {}素材",
             entries.len() - directories
         ));
+        if entries.len() == directories {
+            if self.filter.is_empty() {
+                ui.weak("このフォルダーに表示できる素材はありません。");
+            } else {
+                ui.weak("検索に一致する素材はありません。");
+            }
+        }
         let labels = entries
             .iter()
             .map(|(name, directory)| {

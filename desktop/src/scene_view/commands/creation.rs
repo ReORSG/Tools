@@ -27,6 +27,17 @@ pub(in crate::scene_view) const KINDS: [(&str, Kind); 8] = [
     ("SE", Kind::Se),
 ];
 
+const KIND_LABELS: [&str; 8] = [
+    "画像",
+    "ボタン",
+    "トグルボタン",
+    "ウィンドウ",
+    "アニメーション",
+    "背景",
+    "BGM",
+    "SE",
+];
+
 impl SceneEditor {
     pub(in crate::scene_view) fn insert_panel(
         &mut self,
@@ -42,9 +53,9 @@ impl SceneEditor {
             .show(ui, |ui| {
                 let previous_kind = self.editing.create_kind;
                 egui::ComboBox::from_id_salt("new-kind")
-                    .selected_text(KINDS[self.editing.create_kind].0)
+                    .selected_text(KIND_LABELS[self.editing.create_kind])
                     .show_ui(ui, |ui| {
-                        for (index, (label, _)) in KINDS.iter().enumerate() {
+                        for (index, label) in KIND_LABELS.iter().enumerate() {
                             ui.selectable_value(&mut self.editing.create_kind, index, *label);
                         }
                     });
@@ -68,7 +79,7 @@ impl SceneEditor {
                 }
                 if kind != Kind::Background && self.editing.create_mode != Mode::Exclusive {
                     ui.horizontal(|ui| {
-                        ui.label("Name");
+                        ui.label("名前");
                         ui.text_edit_singleline(&mut self.editing.create_name);
                     });
                 }
@@ -80,7 +91,11 @@ impl SceneEditor {
                             &self.editing.create_path,
                         );
                     }
-                    ui.label(&self.editing.create_path);
+                    if self.editing.create_path.is_empty() {
+                        ui.weak("未選択");
+                    } else {
+                        crate::list_ui::path_label(ui, &self.editing.create_path);
+                    }
                 });
                 if let Some(choice) = self.editing.create_picker.show(ui, doc.root()) {
                     self.editing.create_path = choice.path;
@@ -88,21 +103,21 @@ impl SceneEditor {
                     self.editing.create_sprite = choice.variant;
                 }
                 if kind == Kind::Animation {
-                    ui.label("Motion key");
-                    ui.label(&self.editing.create_key);
+                    ui.label("モーション");
+                    crate::list_ui::path_label(ui, &self.editing.create_key);
                 } else if self
                     .editing
                     .create_path
                     .to_ascii_lowercase()
                     .ends_with(".plist")
                 {
-                    ui.label("Sprite name");
-                    ui.label(&self.editing.create_sprite);
+                    ui.label("スプライト名");
+                    crate::list_ui::path_label(ui, &self.editing.create_sprite);
                 }
                 if ui
                     .add_enabled(
                         !self.editing.create_path.is_empty(),
-                        egui::Button::new("Register"),
+                        egui::Button::new("登録"),
                     )
                     .clicked()
                 {

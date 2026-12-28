@@ -262,15 +262,15 @@ impl AudioPanel {
             .default_open(true)
             .show(ui, |ui| {
                 if ui
-                    .checkbox(&mut self.allow_hca, "Allow HCA preview (external decoder)")
+                    .checkbox(&mut self.allow_hca, "外部デコーダーでのHCA試聴を許可")
                     .changed()
                     && !self.allow_hca
                 {
                     self.stop();
                 }
                 for (label, volume) in [
-                    ("BGM volume", &mut self.bgm_volume),
-                    ("SE volume", &mut self.se_volume),
+                    ("BGM音量", &mut self.bgm_volume),
+                    ("SE音量", &mut self.se_volume),
                 ] {
                     ui.horizontal(|ui| {
                         ui.add(egui::Slider::new(volume, 0..=100).show_value(false));
@@ -292,17 +292,38 @@ impl AudioPanel {
                         _ => continue,
                     };
                     if let Some(registration) = registration
-                        && ui.button(format!("Play {}", reference.as_str())).clicked()
+                        && ui
+                            .add_enabled(
+                                self.allow_hca || !registration.path.is_one_of(&["hca"]),
+                                egui::Button::new(format!("{name} を再生")),
+                            )
+                            .on_disabled_hover_text(
+                                "HCAを試聴するには外部デコーダーの使用を許可してください。",
+                            )
+                            .clicked()
                     {
                         self.request(root, registration.path.relative(), kind == Kind::Bgm);
                     }
                 }
                 ui.horizontal(|ui| {
-                    if ui.button("Stop BGM").clicked() {
+                    if ui
+                        .add_enabled(
+                            self.bgm.is_some() || self.pending.iter().any(|request| request.bgm),
+                            egui::Button::new("BGMを停止"),
+                        )
+                        .clicked()
+                    {
                         self.bgm = None;
                         self.pending.retain(|request| !request.bgm);
                     }
-                    if ui.button("Stop SE").clicked() {
+                    if ui
+                        .add_enabled(
+                            !self.effects.is_empty()
+                                || self.pending.iter().any(|request| !request.bgm),
+                            egui::Button::new("SEを停止"),
+                        )
+                        .clicked()
+                    {
                         self.effects.clear();
                         self.pending.retain(|request| request.bgm);
                     }
