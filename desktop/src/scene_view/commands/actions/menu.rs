@@ -177,6 +177,30 @@ impl Actions<'_, '_> {
                 && let Some(node) = self.prepared.layout.nodes.get(reference)
             {
                 Self::material_info(ui, node.data);
+                let mut slots = Vec::new();
+                material_picker::source_slots(node.data, "", &mut slots);
+                let uv: serde_json::Map<String, Value> = slots
+                    .into_iter()
+                    .filter_map(|slot| {
+                        let value = node.data.pointer(&slot)?.get("uv")?.clone();
+                        Some((if slot.is_empty() { "uv".into() } else { slot }, value))
+                    })
+                    .collect();
+                if ui
+                    .add_enabled(!uv.is_empty(), egui::Button::new("UV情報"))
+                    .clicked()
+                {
+                    let value = if uv.len() == 1 {
+                        uv.into_iter()
+                            .next()
+                            .map(|(_, value)| value)
+                            .unwrap_or_default()
+                    } else {
+                        Value::Object(uv)
+                    };
+                    ui.ctx().copy_text(value.to_string());
+                    ui.close_menu();
+                }
             }
         });
         ui.separator();
