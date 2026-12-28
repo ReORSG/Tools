@@ -207,8 +207,8 @@ fn quest_route_and_draft() {
     );
     assert_eq!(result, json!([["button-a", 110001]]));
     assert_eq!(
-        call("quest.route_classify", json!({"id":110001})),
-        json!({"kind":"ゼロ","part":1,"incremental":"00","episode":1})
+        call("quest.route_classify", json!({"id":11000102})),
+        json!({"kind":"ゼロ","part":1,"incremental":"00","episode":1,"section":2})
     );
     let draft = call(
         "draft.create",

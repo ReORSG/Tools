@@ -1,4 +1,4 @@
-use super::story_coordinate;
+use super::coordinates::episode_coordinate;
 use crate::Result;
 
 #[derive(Clone, Copy)]
@@ -56,6 +56,8 @@ pub struct StoryEpisode {
     pub sid: u32,
     pub number: u32,
     pub title: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub sections: Vec<u32>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, serde::Serialize)]
@@ -88,7 +90,7 @@ pub fn parse_story_page(page: StoryPage, html: &str) -> Result<Vec<StoryChapter>
                 continue;
             }
             let coordinate =
-                story_coordinate(sid).ok_or_else(|| format!("SID {sid}: 採用対象外です。"))?;
+                episode_coordinate(sid).ok_or_else(|| format!("SID {sid}: 採用対象外です。"))?;
             if coordinate.kind != page.kind || coordinate.part != page.part {
                 return Err(format!("SID {sid}: 一覧の部と採番規則が一致しません。"));
             }
@@ -96,6 +98,7 @@ pub fn parse_story_page(page: StoryPage, html: &str) -> Result<Vec<StoryChapter>
                 sid,
                 number: coordinate.episode,
                 title: title_text(row, EPISODE_TITLE, false)?,
+                sections: Vec::new(),
             });
         }
         chapters.push(StoryChapter { title, episodes });

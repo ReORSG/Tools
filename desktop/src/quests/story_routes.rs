@@ -76,7 +76,7 @@ impl StoryEditor {
             .count();
         let count = self.catalogue.locations.len();
         ui.horizontal_wrapped(|ui| {
-            ui.label(format!("割当済み {assigned} / {count}話"));
+            ui.label(format!("割当済み {assigned} / {count}節"));
             ui.checkbox(&mut self.unassigned_only, "未割当のみ表示");
         });
         let focused_sid = self.focus.take();
@@ -139,8 +139,11 @@ impl StoryEditor {
                 .id_salt(("story-episodes", &self.chapter))
                 .max_height(320.0)
                 .show(&mut columns[1], |ui| {
-                    for episode in &chapter.episodes {
-                        let sid = episode.sid;
+                    for (episode, &sid) in chapter
+                        .episodes
+                        .iter()
+                        .flat_map(|episode| episode.sections.iter().map(move |sid| (episode, sid)))
+                    {
                         let key = format!("story/{sid}");
                         if self.unassigned_only && rows.contains_key(&key) {
                             continue;
@@ -154,8 +157,10 @@ impl StoryEditor {
                         let row = ui.push_id(sid, |ui| {
                             ui.horizontal_wrapped(|ui| {
                                 ui.label(format!(
-                                    "第{}話 {} (SID {sid})",
-                                    episode.number, episode.title
+                                    "第{}話・第{}節 {} (SID {sid})",
+                                    episode.number,
+                                    sid % 100,
+                                    episode.title
                                 ));
                                 if let Some(id) = rows.get(&key) {
                                     ui.label(format!("Quest {id}"));
@@ -211,7 +216,9 @@ impl StoryCatalogue {
         for (part_index, part) in parts.iter().enumerate() {
             for (chapter_index, chapter) in part.chapters.iter().enumerate() {
                 for (episode_index, episode) in chapter.episodes.iter().enumerate() {
-                    locations.insert(episode.sid, (part_index, chapter_index, episode_index));
+                    for &sid in &episode.sections {
+                        locations.insert(sid, (part_index, chapter_index, episode_index));
+                    }
                 }
             }
         }
@@ -224,11 +231,12 @@ impl StoryCatalogue {
         let chapter = &part.chapters[chapter];
         let episode = &chapter.episodes[episode];
         Some(format!(
-            "{} › {} › 第{}話 {}",
+            "{} › {} › 第{}話 {} › 第{}節",
             part_name(part.page),
             chapter.title,
             episode.number,
-            episode.title
+            episode.title,
+            sid % 100
         ))
     }
 }

@@ -61,10 +61,14 @@ fn quest_routes_and_skills_keep_distinct_id_limits() {
     }
     let mapping = |key, id| tools_core::quest_routes::mapping(&json!([[key, id]]));
     assert_eq!(
-        mapping("story/11101", 11101).unwrap(),
-        json!({"story/11101":11101})
+        mapping("story/1110102", 1110102).unwrap(),
+        json!({"story/1110102":1110102})
     );
-    assert!(mapping("story/11101", 11102).is_err());
+    assert!(mapping("story/1110102", 1110103).is_err());
+    assert!(mapping("story/11101", 11101).is_err());
+    let candidate = tools_core::quest_routes::classify(1110102).unwrap();
+    assert_eq!(candidate["episode"], 1);
+    assert_eq!(candidate["section"], 2);
     assert!(mapping("story/011101", 11101).is_err());
     assert!(mapping("story/15101", 15101).is_err());
     for (id, duplicate) in [

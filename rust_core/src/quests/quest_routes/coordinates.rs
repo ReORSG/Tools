@@ -19,9 +19,16 @@ pub struct StoryCoordinate {
     pub part: u64,
     pub incremental: String,
     pub episode: u32,
+    pub section: u32,
 }
 
 pub fn story_coordinate(id: u32) -> Option<StoryCoordinate> {
+    let mut coordinate = episode_coordinate(id / 100)?;
+    coordinate.section = id % 100;
+    Some(coordinate)
+}
+
+pub(super) fn episode_coordinate(id: u32) -> Option<StoryCoordinate> {
     for (kind, part, low, high, offset) in STORY_RANGES {
         let n = id as i64 - offset;
         let inc = n.div_euclid(100);
@@ -36,6 +43,7 @@ pub fn story_coordinate(id: u32) -> Option<StoryCoordinate> {
                     format!("{inc:02}")
                 },
                 episode: ep as u32,
+                section: 0,
             });
         }
     }
@@ -44,7 +52,7 @@ pub fn story_coordinate(id: u32) -> Option<StoryCoordinate> {
 pub fn classify(id: u32) -> Option<Value> {
     let story = story_coordinate(id)?;
     Some(
-        json!({"kind":story.kind,"part":story.part,"incremental":story.incremental,"episode":story.episode}),
+        json!({"kind":story.kind,"part":story.part,"incremental":story.incremental,"episode":story.episode,"section":story.section}),
     )
 }
 pub fn classify_batch(ids: &[u32]) -> Result<Value> {

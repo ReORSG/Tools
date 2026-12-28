@@ -138,17 +138,24 @@ fn story_routes_require_a_mapping_and_invalid_routes_leave_no_archive() {
         fs::write(story_directory.join(page.file), format!(r#"<div class="intervalMainArea"><div class="toggleTitle"><p>Example chapter</p></div>{row}</div><!--intervalMainArea-->"#)).unwrap();
     }
     fs::write(story_directory.join("AdvPlayPage11101-1.html"), b"").unwrap();
+    fs::write(story_directory.join("AdvPlayPage11101-3.html"), b"").unwrap();
+    assert_eq!(
+        tools_desktop::other_documents::story_ids(&root).unwrap(),
+        [1110101, 1110103].into()
+    );
     fs::copy(
         root.join("out/quest/1.json"),
-        root.join("out/quest/11101.json"),
+        root.join("out/quest/1110101.json"),
     )
     .unwrap();
     assert!(tools_desktop::publication::plan(&root, &options).is_err());
-    fs::write(&routes, br#"{"start":1,"story/11101":11101}"#).unwrap();
+    fs::write(&routes, br#"{"start":1,"story/1110102":1110102}"#).unwrap();
+    assert!(tools_desktop::publication::plan(&root, &options).is_err());
+    fs::write(&routes, br#"{"start":1,"story/1110101":1110101}"#).unwrap();
     let planned = tools_desktop::publication::plan(&root, &options).unwrap();
     assert_eq!(
         planned.outputs["data/quest/quest_routes.json"],
-        br#"{"start":1,"story/11101":11101}"#
+        br#"{"start":1,"story/1110101":1110101}"#
     );
     assert!(
         !planned

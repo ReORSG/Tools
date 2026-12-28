@@ -78,7 +78,7 @@ pub(crate) fn validate_route_scene(
                     ));
                 }
                 if !stories.contains(&sid) {
-                    return Err(format!("{key}: 実在する話がありません。"));
+                    return Err(format!("{key}: 実在する節がありません。"));
                 }
                 continue;
             }
@@ -104,6 +104,21 @@ pub(crate) fn story_references(
     if !has_story_routes && !has_story_quests {
         return Ok(BTreeSet::new());
     }
+    let fixed_ids: BTreeSet<_> = entries
+        .iter()
+        .filter(|(key, _)| !key.starts_with("story/"))
+        .filter_map(|(_, id)| id.as_u64().and_then(|id| u32::try_from(id).ok()))
+        .collect();
+    if !has_story_routes
+        && !root.join(story_catalog::DIRECTORY).is_dir()
+        && published_quests.is_some_and(|ids| {
+            ids.iter()
+                .filter(|id| quest_routes::story_coordinate(**id).is_some())
+                .all(|id| (1_000_000..=9_999_999).contains(id) && fixed_ids.contains(id))
+        })
+    {
+        return Ok(BTreeSet::new());
+    }
     let stories = story_catalog::story_ids(root)?;
     if let Some(published) = published_quests {
         for sid in published
@@ -111,13 +126,16 @@ pub(crate) fn story_references(
             .filter(|id| quest_routes::story_coordinate(**id).is_some())
         {
             if !stories.contains(sid) {
+                if (1_000_000..=9_999_999).contains(sid) && fixed_ids.contains(sid) {
+                    continue;
+                }
                 return Err(format!(
-                    "story/{sid}: 公開対象Questに対応する話が存在しません。"
+                    "story/{sid}: 公開対象Questに対応する節が存在しません。"
                 ));
             }
             if entries.get(&format!("story/{sid}")).and_then(Value::as_u64) != Some(u64::from(*sid))
             {
-                return Err(format!("story/{sid}: 公開対象の話が未割当です。"));
+                return Err(format!("story/{sid}: 公開対象の節が未割当です。"));
             }
         }
     }
