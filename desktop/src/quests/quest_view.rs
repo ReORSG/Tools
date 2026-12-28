@@ -83,6 +83,21 @@ impl WaveEditor {
         }
         let mut changed = false;
         ui.horizontal(|ui| {
+            if let Some(cost) = value["ap_cost"]
+                .as_u64()
+                .filter(|cost| u32::try_from(*cost).is_ok())
+            {
+                ui.label(format!("消費AP {cost}"));
+            } else if ui
+                .button(format!("消費APを{}に設定", quest::DEFAULT_AP_COST))
+                .clicked()
+                && let Some(fields) = value.as_object_mut()
+            {
+                fields.insert("ap_cost".into(), serde_json::json!(quest::DEFAULT_AP_COST));
+                changed = true;
+            }
+        });
+        ui.horizontal(|ui| {
             for (index, label) in ["敵配置・ステータス", "初回クリア報酬", "Drop一括編集"]
                 .into_iter()
                 .enumerate()
