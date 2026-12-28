@@ -6,7 +6,9 @@ use std::{collections::BTreeMap, path::Path};
 #[derive(Default)]
 pub(super) struct Form {
     loaded: bool,
-    enemies: Vec<(u32, String)>,
+    enemies: Vec<(u32, String, String)>,
+    preview: Option<(String, Result<crate::atlas_view::AtlasView, String>)>,
+    range_step: Option<u32>,
     query: String,
     picker: ItemPicker,
     reward: bool,
@@ -58,12 +60,18 @@ pub(super) fn editable(value: &Value) -> bool {
 }
 
 fn number(ui: &mut egui::Ui, value: &mut Value, min: u64, max: u64) -> bool {
+    stepped_number(ui, value, min, max, 1)
+}
+
+fn stepped_number(ui: &mut egui::Ui, value: &mut Value, min: u64, max: u64, step: u32) -> bool {
     let Some(mut number) = value.as_u64() else {
         ui.label("不正な値");
         return false;
     };
-    if crate::widgets::numeric_input::drag(ui, &mut number, |field| field.range(min..=max))
-        .changed()
+    if crate::widgets::numeric_input::drag(ui, &mut number, |field| {
+        field.range(min..=max).speed(f64::from(step))
+    })
+    .changed()
     {
         *value = json!(number);
         true
@@ -118,6 +126,7 @@ impl Form {
         root: &Path,
         config: &mut Value,
         status: &mut String,
+        preset: bool,
     ) -> bool {
         let mut changed = false;
         ui.heading("基本条件");
@@ -134,6 +143,9 @@ impl Form {
                 .into_iter()
                 .enumerate()
                 {
+                    if preset && matches!(key, "quest_count" | "seed") {
+                        continue;
+                    }
                     ui.label(label);
                     changed |= number(ui, &mut config[key], min, max);
                     if index % 2 == 1 {
@@ -179,7 +191,7 @@ impl Form {
                 );
         });
         ui.separator();
-        changed |= self.enemy_choices(ui, root, config, status);
+        changed |= self.enemy_choices(ui, root, config, status, preset);
         ui.separator();
         ui.heading("配置・属性");
         if config["mode"] == "fixed" {
@@ -206,6 +218,12 @@ impl Form {
         });
         ui.separator();
         ui.heading("ステータスの範囲");
+        let step = self.range_step.get_or_insert(1);
+        ui.horizontal(|ui| {
+            ui.label("入力の刻み幅");
+            crate::widgets::numeric_input::drag(ui, step, |field| field.range(1..=u32::MAX));
+        });
+        let step = *step;
         egui::Grid::new("generation-ranges").show(ui, |ui| {
             ui.strong("項目");
             ui.strong("最小");
@@ -230,7 +248,13 @@ impl Form {
                             &tools_core::quest::SPEED_LABELS,
                         );
                     } else {
-                        changed |= number(ui, &mut config["ranges"][key][end], 0, u32::MAX as u64);
+                        changed |= stepped_number(
+                            ui,
+                            &mut config["ranges"][key][end],
+                            0,
+                            u32::MAX as u64,
+                            step,
+                        );
                     }
                 }
                 ui.end_row();
@@ -246,6 +270,7 @@ impl Form {
         root: &Path,
         config: &mut Value,
         status: &mut String,
+        preset: bool,
     ) -> bool {
         ui.heading("敵候補");
         if ui.button("素材一覧を再取得").clicked() || !self.loaded {
@@ -260,6 +285,7 @@ impl Form {
                             Some((
                                 u32::try_from(row["id"].as_u64()?).ok()?,
                                 row["name"].as_str().unwrap_or_default().to_owned(),
+                                row["path"].as_str()?.to_owned(),
                             ))
                         })
                         .collect()
@@ -284,18 +310,40 @@ impl Form {
         let entries = self
             .enemies
             .iter()
-            .filter(|(id, name)| {
+            .filter(|(id, name, _)| {
                 id.to_string().contains(&query) || name.to_lowercase().contains(&query)
             })
             .collect::<Vec<_>>();
+        let mut preview_path = None;
         egui::ScrollArea::vertical()
             .id_salt("generation-enemy-list")
             .max_height(160.0)
             .show_rows(ui, 25.0, entries.len(), |ui, range| {
-                for (id, name) in &entries[range] {
-                    changed |= toggle(ui, &mut config["enemy_ids"], *id, &format!("{id} {name}"));
+                for (id, name, path) in &entries[range] {
+                    ui.horizontal(|ui| {
+                        if preset && ui.small_button("画像").clicked() {
+                            preview_path = Some(path.clone());
+                        }
+                        changed |=
+                            toggle(ui, &mut config["enemy_ids"], *id, &format!("{id} {name}"));
+                    });
                 }
             });
+        if let Some(path) = preview_path {
+            let mut viewer = crate::atlas_view::AtlasView::default();
+            let result = viewer.open(root, &path).map(|()| viewer);
+            self.preview = Some((path, result));
+        }
+        if preset && let Some((path, preview)) = &mut self.preview {
+            crate::list_ui::path_label(ui, path);
+            let error = match preview {
+                Ok(viewer) => viewer.show_first_frame(ui, root).err(),
+                Err(error) => Some(error.clone()),
+            };
+            if let Some(error) = error {
+                ui.label(error);
+            }
+        }
         changed
     }
 

@@ -47,7 +47,7 @@ impl Generator {
                     tools_core::quest_presets::MAX_BYTES,
                 ) {
                     if form::editable(&value) {
-                        if self.form.show(ui, root, &mut value, status) {
+                        if self.form.show(ui, root, &mut value, status, false) {
                             self.config = serde_json::to_string_pretty(&value)
                                 .unwrap_or_else(|_| self.config.clone());
                             self.preview = None;

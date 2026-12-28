@@ -48,6 +48,23 @@ impl AtlasView {
         }
     }
 
+    pub(crate) fn show_first_frame(
+        &mut self,
+        ui: &mut egui::Ui,
+        root: &Path,
+    ) -> Result<(), String> {
+        let (owner, key) = self
+            .motions
+            .first()
+            .ok_or("表示できるモーションがありません。")?;
+        let source = serde_json::json!({
+            "file": format!("./{}", self.file),
+            "key": key,
+            "armature_name": (!owner.is_empty()).then_some(owner),
+        });
+        self.animation.show_first_frame(ui, root, source)
+    }
+
     pub fn open(&mut self, root: &Path, file: &str) -> Result<(), String> {
         let source = format!("./{file}");
         AssetPath::new(&source, PathUse::Authoring).map_err(|e| format!("{e:?}"))?;

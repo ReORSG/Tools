@@ -73,6 +73,15 @@ impl MotionPreview {
         self.show_asset_at(ui, root, source, None)
     }
 
+    pub(crate) fn show_first_frame(
+        &mut self,
+        ui: &mut egui::Ui,
+        root: &std::path::Path,
+        source: Value,
+    ) -> Result<(), String> {
+        self.show_asset_at(ui, root, source, Some(0.0))
+    }
+
     fn show_asset_at(
         &mut self,
         ui: &mut egui::Ui,

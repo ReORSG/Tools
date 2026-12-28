@@ -1,3 +1,4 @@
+use super::form;
 use eframe::egui;
 use serde_json::{Value, json};
 use std::path::Path;
@@ -12,6 +13,14 @@ pub(super) struct Presets {
     selected: String,
     name: String,
     feedback: Option<Result<String, String>>,
+    draft: Option<CreatePreset>,
+}
+
+struct CreatePreset {
+    config: Value,
+    form: form::Form,
+    name: String,
+    error: String,
 }
 
 fn content(root: &Path) -> Result<Option<Vec<u8>>, String> {
@@ -86,6 +95,21 @@ impl Presets {
         config: &mut String,
         status: &mut String,
     ) {
+        if ui.button("プリセット作成").clicked() {
+            match tools_core::json::parse(config.as_bytes(), quest_presets::MAX_BYTES) {
+                Ok(config) if form::editable(&config) => {
+                    self.draft = Some(CreatePreset {
+                        config,
+                        form: form::Form::default(),
+                        name: String::new(),
+                        error: String::new(),
+                    });
+                }
+                Ok(_) => *status = "生成条件の構造を確認してください。".into(),
+                Err(error) => *status = error,
+            }
+        }
+        self.show_create(ui, root);
         egui::CollapsingHeader::new("生成プリセット")
             .default_open(true)
             .show(ui, |ui| {
@@ -114,6 +138,62 @@ impl Presets {
                     None => {}
                 }
             });
+    }
+
+    fn show_create(&mut self, ui: &egui::Ui, root: &Path) {
+        let Some(draft) = &mut self.draft else {
+            return;
+        };
+        let modal = egui::Modal::new(egui::Id::new("quest-create-preset")).show(ui.ctx(), |ui| {
+            let screen = ui.ctx().screen_rect();
+            ui.set_width((screen.width() - 48.0).clamp(1.0, 760.0));
+            ui.heading("プリセット作成");
+            ui.add(egui::TextEdit::singleline(&mut draft.name).hint_text("プリセット名"));
+            egui::ScrollArea::vertical()
+                .max_height((screen.height() - 220.0).max(1.0))
+                .show(ui, |ui| {
+                    draft
+                        .form
+                        .show(ui, root, &mut draft.config, &mut draft.error, true);
+                });
+            if !draft.error.is_empty() {
+                ui.colored_label(ui.visuals().error_fg_color, &draft.error);
+            }
+            ui.horizontal(|ui| {
+                (
+                    ui.add_enabled(!draft.name.trim().is_empty(), egui::Button::new("保存"))
+                        .clicked(),
+                    ui.button("キャンセル").clicked(),
+                )
+            })
+            .inner
+        });
+        let (submit, cancel) = modal.inner;
+        if submit {
+            let result = (|| {
+                let library = load(root)?;
+                let conditions = extract_conditions(draft.config.clone())?;
+                save(
+                    root,
+                    &json!({
+                        "action":"add", "name":draft.name.trim(),
+                        "expected_sha256":library["sha256"], "conditions":conditions
+                    }),
+                )
+            })();
+            match result {
+                Ok(library) => {
+                    self.selected = draft.name.trim().to_owned();
+                    self.name = self.selected.clone();
+                    self.feedback = Some(Ok(format!("「{}」を保存しました。", self.selected)));
+                    self.library = Some(library);
+                    self.draft = None;
+                }
+                Err(error) => draft.error = format!("プリセットを保存できませんでした。{error}"),
+            }
+        } else if cancel || modal.should_close() {
+            self.draft = None;
+        }
     }
 
     fn show_controls(
@@ -265,7 +345,13 @@ impl Presets {
 }
 
 fn conditions_from_config(config: &str) -> Result<Value, String> {
-    let mut conditions = tools_core::json::parse(config.as_bytes(), quest_presets::MAX_BYTES)?;
+    extract_conditions(tools_core::json::parse(
+        config.as_bytes(),
+        quest_presets::MAX_BYTES,
+    )?)
+}
+
+fn extract_conditions(mut conditions: Value) -> Result<Value, String> {
     let fields = conditions
         .as_object_mut()
         .ok_or("生成条件はJSONオブジェクトで入力してください。")?;
