@@ -16,6 +16,7 @@ impl Actions<'_, '_> {
                 ("排他トグルを配置（個数指定）", 2, Mode::Exclusive),
                 ("BGMを登録", 6, Mode::Normal),
                 ("SEを登録", 7, Mode::Normal),
+                ("循環ボタンを配置", 8, Mode::Normal),
             ] {
                 if ui.button(label).clicked() {
                     self.editor.create_kind = index;
@@ -252,8 +253,14 @@ impl Actions<'_, '_> {
                     .menu_button("素材・見た目", |ui| {
                         if matches!(
                             kind,
-                            Kind::Image | Kind::Button | Kind::Toggle | Kind::Window
-                        ) && ui.button("素材・UVを編集").clicked()
+                            Kind::Image | Kind::Button | Kind::Toggle | Kind::Cycle | Kind::Window
+                        ) && ui
+                            .button(if kind == Kind::Cycle {
+                                "循環ボタンの状態を編集"
+                            } else {
+                                "素材・UVを編集"
+                            })
+                            .clicked()
                         {
                             self.editor.source_editor.request_open();
                             ui.close_menu();

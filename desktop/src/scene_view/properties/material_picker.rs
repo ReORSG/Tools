@@ -33,7 +33,7 @@ pub(in crate::scene_view) struct Choice {
 
 fn extensions(kind: Kind) -> &'static [&'static str] {
     match kind {
-        Kind::Image | Kind::Button | Kind::Toggle => &["png", "jpg", "plist"],
+        Kind::Image | Kind::Button | Kind::Toggle | Kind::Cycle => &["png", "jpg", "plist"],
         Kind::Window | Kind::Background => &["png", "jpg"],
         Kind::Animation => &["exportjson"],
         Kind::Bgm | Kind::Se => &["hca"],
@@ -543,6 +543,15 @@ pub(in crate::scene_view) fn source_slots(value: &Value, prefix: &str, output: &
     if value.get("file").is_some() || value.get("source").is_some() {
         output.push(prefix.to_owned());
     }
+    if let Some(states) = value["states"].as_array() {
+        for (index, state) in states.iter().enumerate() {
+            source_slots(
+                &state["image"],
+                &format!("{prefix}/states/{index}/image"),
+                output,
+            );
+        }
+    }
     for key in [
         "state",
         "idle",
@@ -581,7 +590,10 @@ pub(in crate::scene_view) fn replace_slot(
         let fields = source.as_object_mut().ok_or("Invalid source")?;
         fields.shift_remove("source");
         fields.insert("file".into(), serde_json::json!(choice.path));
-        if matches!(kind, Kind::Image | Kind::Button | Kind::Toggle) {
+        if matches!(
+            kind,
+            Kind::Image | Kind::Button | Kind::Toggle | Kind::Cycle
+        ) {
             fields.insert(
                 "uv".into(),
                 serde_json::json!({"u0":0,"v0":0,"u1":1,"v1":1}),

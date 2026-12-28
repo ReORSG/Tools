@@ -8,7 +8,15 @@ fn ready(label: &str) -> (SceneHarness, egui::FullOutput) {
 }
 
 fn toggle_bounds(h: &SceneHarness, output: &egui::FullOutput) -> [egui::Rect; 2] {
-    let texture = h.editor.visuals.assets[&toggle_ref()].texture.id();
+    control_bounds(h, output, &toggle_ref())
+}
+
+fn control_bounds(
+    h: &SceneHarness,
+    output: &egui::FullOutput,
+    reference: &AssetRef,
+) -> [egui::Rect; 2] {
+    let texture = h.editor.visuals.assets[reference].texture.id();
     let mut bounds: Vec<_> = output
         .shapes
         .iter()
@@ -23,6 +31,55 @@ fn toggle_bounds(h: &SceneHarness, output: &egui::FullOutput) -> [egui::Rect; 2]
         .collect();
     bounds.sort_by(|a, b| a.center().x.total_cmp(&b.center().x));
     bounds.try_into().expect("one toggle per canvas")
+}
+
+#[test]
+fn preview_cycle_wraps_and_a_cancelled_press_keeps_its_state() {
+    let mut value = sample();
+    let mut asset = value["assets"]["ui"]["toggle button"]
+        .as_object_mut()
+        .unwrap()
+        .remove("switch")
+        .unwrap();
+    let fields = asset.as_object_mut().unwrap();
+    let images = fields.remove("state").unwrap();
+    fields.remove("default");
+    fields.insert(
+        "states".into(),
+        json!([{"name":"first","image":images["off"]},{"name":"second","image":images["on"]}]),
+    );
+    value["assets"]["ui"]["cycle button"] = json!({"switch": asset});
+    for reference in value["asset_order"].as_array_mut().unwrap() {
+        if *reference == "ui.toggle button.switch" {
+            *reference = json!("ui.cycle button.switch");
+        }
+    }
+    let reference = AssetRef::parse("ui.cycle button.switch").unwrap();
+    let mut h = SceneHarness::open("cycle", value, "test.png");
+    let original = h.document.text.clone();
+    let output = h.frame(vec![]);
+    let point = control_bounds(&h, &output, &reference)[1].center();
+    for expected in ["second", "first", "second"] {
+        h.click(point);
+        assert_eq!(h.editor.preview_cycles[reference.as_str()], expected);
+        assert!(h.status.ends_with(expected));
+    }
+    h.pointer(point, egui::PointerButton::Primary, Some(true));
+    h.pointer(
+        egui::pos2(-10.0, -10.0),
+        egui::PointerButton::Primary,
+        Some(false),
+    );
+    assert_eq!(h.editor.preview_cycles[reference.as_str()], "second");
+    assert_eq!(h.document.text, original);
+    let mut broken: Value = serde_json::from_str(&original).unwrap();
+    broken["assets"]["ui"]["cycle button"]["switch"]["states"][0]["image"]["file"] =
+        json!("./assets/ui/missing.png");
+    h.document.text = broken.to_string();
+    h.frame(vec![]);
+    h.click(point);
+    assert_eq!(h.editor.preview_cycles[reference.as_str()], "second");
+    assert!(!h.status.ends_with("first"));
 }
 
 fn selected(label: &str) -> SceneHarness {

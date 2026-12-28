@@ -46,6 +46,7 @@ fn kind_label(kind: scene_logic::edit::Kind) -> &'static str {
         Kind::Background => "背景",
         Kind::Bgm => "BGM",
         Kind::Se => "SE",
+        Kind::Cycle => "循環ボタン",
     }
 }
 struct Ready {
@@ -86,6 +87,7 @@ pub struct SceneEditor {
     preview_condition: String,
     entering_preview_scene: bool,
     preview_on: std::collections::BTreeSet<String>,
+    preview_cycles: BTreeMap<String, String>,
     preview_groups: BTreeMap<String, bool>,
     preview_known: std::collections::BTreeSet<String>,
     pointer: scene_logic::input::Input<AssetRef>,
@@ -300,7 +302,9 @@ impl SceneEditor {
         let Some(prepared) = self.prepare_view(ui, document, status, &scene, update) else {
             return;
         };
-        let graph = scene.visibility_graph(&prepared.layout).ok();
+        let graph = scene
+            .visibility_graph_with_cycles(&prepared.layout, &self.preview_cycles)
+            .ok();
         let active_on = if self.preview || self.sync_preview_visibility {
             self.preview_on.iter().map(String::as_str).collect()
         } else {
@@ -566,6 +570,13 @@ impl SceneEditor {
                         && release.activate
                     {
                         match release.press.target {
+                            scene_logic::input::Target::Toggle(reference)
+                                if reference.parts().0 == scene_logic::edit::Kind::Cycle =>
+                            {
+                                *status = self
+                                    .advance_cycle(ui, document, &scene, &prepared, &reference)
+                                    .unwrap_or_else(|error| error);
+                            }
                             scene_logic::input::Target::Toggle(reference) => match graph
                                 .propose_toggle(reference.as_str(), true, &active_on, visibility)
                             {

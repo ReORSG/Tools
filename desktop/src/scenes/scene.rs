@@ -604,6 +604,16 @@ fn validate_resources(root: &Path, scene: &SceneDocument) -> Result<(), String> 
     let dependencies = scene_logic::document::asset_dependencies(&prepared.layout)
         .map_err(|e| format!("{e:?}"))?;
     for (reference, node) in &prepared.layout.nodes {
+        if reference.parts().0 == Kind::Cycle {
+            for state in scene_logic::document::cycle_states(node.data, PathUse::Runtime)
+                .map_err(|error| format!("{}: {error:?}", reference.as_str()))?
+            {
+                let (pixels, uv) = image(root, state.image)?;
+                let size =
+                    TextureSize::new(pixels.size[0], pixels.size[1]).ok_or("Invalid texture")?;
+                uv.pixels(size).ok_or("Invalid cycle button UV")?;
+            }
+        }
         if reference.parts().0 == Kind::Button {
             let appearance = scene_logic::document::button_appearance(node.data, PathUse::Runtime)
                 .map_err(|e| format!("{e:?}"))?;
@@ -642,6 +652,7 @@ pub fn root_record<'a>(value: &'a mut Value, reference: &AssetRef) -> Option<&'a
         Kind::Image => assets.get_mut("ui")?.get_mut("image")?,
         Kind::Button => assets.get_mut("ui")?.get_mut("button")?,
         Kind::Toggle => assets.get_mut("ui")?.get_mut("toggle button")?,
+        Kind::Cycle => assets.get_mut("ui")?.get_mut("cycle button")?,
         Kind::Window => assets.get_mut("ui")?.get_mut("window")?,
         Kind::Animation => assets.get_mut("animation")?,
         Kind::Background => assets.get_mut("background")?,
@@ -810,14 +821,28 @@ pub fn record<'a>(
             Kind::Image => "image",
             Kind::Button => "button",
             Kind::Toggle => "toggle button",
+            Kind::Cycle => "cycle button",
             Kind::Window => "window",
             Kind::Animation => "animation",
             _ => return None,
         };
-        return parent
-            .get_mut("events")?
-            .as_array_mut()?
-            .iter_mut()
+        let events = if owner.parts().0 == Kind::Cycle {
+            parent
+                .get_mut("states")?
+                .as_array_mut()?
+                .iter_mut()
+                .filter_map(|state| state.get_mut("events")?.as_array_mut())
+                .flatten()
+                .collect::<Vec<_>>()
+        } else {
+            parent
+                .get_mut("events")?
+                .as_array_mut()?
+                .iter_mut()
+                .collect()
+        };
+        return events
+            .into_iter()
             .find(|event| {
                 event["type"] == "show"
                     && event["asset"]["group"] == group

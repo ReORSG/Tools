@@ -63,6 +63,15 @@ impl SceneEditor {
         textures.extend(Self::texture_pool(&self.visuals.assets));
         for (index, (reference, node)) in layout.nodes.iter().enumerate() {
             let mut key = node.data.clone();
+            let mut primary = node.data.clone();
+            if reference.parts().0 == scene_logic::edit::Kind::Cycle
+                && let Some(name) = self.preview_cycles.get(reference.as_str())
+                && let Some(states) = primary["states"].as_array_mut()
+                && let Some(index) = states.iter().position(|state| state["name"] == *name)
+            {
+                states.swap(0, index);
+                key["states"] = primary["states"].clone();
+            }
             if let Some(fields) = key.as_object_mut() {
                 for field in ["px", "py", "rotate", "flip_x", "flip_y"] {
                     fields.shift_remove(field);
@@ -114,7 +123,6 @@ impl SceneEditor {
                 continue;
             }
             self.visuals.assets.remove(reference);
-            let mut primary = node.data.clone();
             if reference.parts().0 == scene_logic::edit::Kind::Toggle {
                 primary["default"] = serde_json::json!("off");
             }

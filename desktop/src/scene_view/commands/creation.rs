@@ -16,7 +16,7 @@ pub(in crate::scene_view) enum Mode {
     Exclusive,
 }
 
-pub(in crate::scene_view) const KINDS: [(&str, Kind); 8] = [
+pub(in crate::scene_view) const KINDS: [(&str, Kind); 9] = [
     ("Image", Kind::Image),
     ("Button", Kind::Button),
     ("Toggle", Kind::Toggle),
@@ -25,9 +25,10 @@ pub(in crate::scene_view) const KINDS: [(&str, Kind); 8] = [
     ("Background", Kind::Background),
     ("BGM", Kind::Bgm),
     ("SE", Kind::Se),
+    ("Cycle", Kind::Cycle),
 ];
 
-const KIND_LABELS: [&str; 8] = [
+const KIND_LABELS: [&str; 9] = [
     "画像",
     "ボタン",
     "トグルボタン",
@@ -36,6 +37,7 @@ const KIND_LABELS: [&str; 8] = [
     "背景",
     "BGM",
     "SE",
+    "循環ボタン",
 ];
 
 impl SceneEditor {
@@ -227,6 +229,10 @@ impl SceneEditor {
             Kind::Toggle => {
                 record["state"] = json!({"off":source,"on":source});
                 record["default"] = json!("off");
+            }
+            Kind::Cycle => {
+                record["states"] =
+                    json!([{"name":"state1","image":source},{"name":"state2","image":source}]);
             }
             Kind::Animation => {
                 record["file"] = json!(self.editing.create_path);

@@ -98,7 +98,13 @@ impl SceneEditor {
             refresh,
         } = update;
         let scene_changed = self.file != document.file || self.root != document.root();
-        let reload = self.source != document.text || scene_changed || refresh;
+        let reset_cycle =
+            (scene_changed || preview_changed || self.entering_preview_scene || refresh)
+                && !self.preview_cycles.is_empty();
+        if reset_cycle {
+            self.preview_cycles.clear();
+        }
+        let reload = self.source != document.text || scene_changed || refresh || reset_cycle;
         if refresh {
             tools_desktop::clear_asset_reference_cache();
             self.overlays = Default::default();
@@ -151,7 +157,7 @@ impl SceneEditor {
                 .layout
                 .nodes
                 .keys()
-                .filter(|reference| reference.parts().0 == Kind::Toggle)
+                .filter(|reference| matches!(reference.parts().0, Kind::Toggle | Kind::Cycle))
                 .map(|reference| reference.as_str().to_owned())
                 .collect::<std::collections::BTreeSet<_>>();
             if scene_changed || preview_changed || entering_scene || refresh {
