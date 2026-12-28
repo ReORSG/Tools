@@ -128,7 +128,7 @@ fn quest_generation_python() {
 }
 #[test]
 fn quest_drop_plan_and_overlap() {
-    let mut doc = json!({"clear_rewards":[],"enemy_status":{"1000":{"attribute":0,"hp":100,"attack":10,"defense":5,"speed":12,"skill1":0,"skill2":0,"gold":1,"objecttype":0,"animationeffect":0}},"wave1":{"placement":{"mode":"fixed","slots":{"1":{"id":1000,"multi":[2],"drop":{"2":{"probability":0.5,"count":3}},"bosstype":0}}}}});
+    let mut doc = json!({"ap_cost":10,"clear_rewards":[],"enemy_status":{"1000":{"attribute":0,"hp":100,"attack":10,"defense":5,"speed":12,"skill1":0,"skill2":0,"gold":1,"objecttype":0,"animationeffect":0}},"wave1":{"placement":{"mode":"fixed","slots":{"1":{"id":1000,"multi":[2],"drop":{"2":{"probability":0.5,"count":3}},"bosstype":0}}}}});
     assert!(quest::validate(&doc).is_empty());
     let plan = quest::plan_drop_rates(&doc, "quest", "", "2", "25", false, "1").unwrap();
     assert_eq!(plan.changes.len(), 1);

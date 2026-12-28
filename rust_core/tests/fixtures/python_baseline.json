@@ -202,6 +202,7 @@
     ],
     "expected": [
       {
+        "ap_cost": 10,
         "clear_rewards": [
           {
             "item_id": 2,
@@ -279,6 +280,7 @@
         }
       },
       {
+        "ap_cost": 10,
         "clear_rewards": [
           {
             "item_id": 2,

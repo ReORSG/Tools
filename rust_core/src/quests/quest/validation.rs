@@ -25,12 +25,23 @@ pub fn validate(doc: &Value) -> Vec<Finding> {
         );
         return out;
     };
+    if doc["ap_cost"]
+        .as_u64()
+        .is_none_or(|cost| u32::try_from(cost).is_err())
+    {
+        finding(
+            &mut out,
+            "QUEST_AP_COST",
+            "/ap_cost",
+            "消費APは必須のu32整数です",
+        );
+    }
     let status = &doc["enemy_status"];
     validate_status(status, &mut out);
     validate_rewards(&doc["clear_rewards"], &mut out);
     let waves = sorted_waves(doc);
     for key in o.keys() {
-        if ["enemy_status", "clear_rewards"].contains(&key.as_str()) {
+        if ["ap_cost", "enemy_status", "clear_rewards"].contains(&key.as_str()) {
             continue;
         }
         match wave_digits(key) {

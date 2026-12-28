@@ -29,3 +29,4 @@ pub use waves::{
     empty_quest, empty_wave, occupied_slots, reindex_waves, reorder_wave_keys, sorted_waves,
     wave_enemies, wave_mode,
 };
+pub const DEFAULT_AP_COST: u32 = 10;

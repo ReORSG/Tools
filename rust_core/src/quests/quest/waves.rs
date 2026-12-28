@@ -46,7 +46,7 @@ pub(super) fn enemies(wave: &Value) -> Vec<(String, &Value)> {
 }
 
 pub fn empty_quest() -> Value {
-    json!({"clear_rewards":[],"enemy_status":{},"wave1":{"placement":{"mode":"fixed","slots":{}}}})
+    json!({"ap_cost":super::DEFAULT_AP_COST,"clear_rewards":[],"enemy_status":{},"wave1":{"placement":{"mode":"fixed","slots":{}}}})
 }
 
 pub fn reorder_wave_keys(

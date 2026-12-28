@@ -17,6 +17,7 @@ pub fn serialize(doc: &Value) -> Result<String> {
     }
     let mut output = String::new();
     object(&mut output, |root| {
+        root.value("ap_cost", &doc["ap_cost"])?;
         root.value("clear_rewards", &doc["clear_rewards"])?;
         root.field("enemy_status", |output| {
             object(output, |statuses| {

@@ -10,6 +10,7 @@ pub fn generate(config: &Config, index: u32) -> Result<Value> {
     }
     let mut rng = PythonRandom::new(((config.seed as u64) << 32) | index as u64);
     let mut doc = Map::new();
+    doc.insert("ap_cost".into(), json!(crate::quest::DEFAULT_AP_COST));
     doc.insert("clear_rewards".into(), config.clear_rewards.clone());
     let mut used = BTreeSet::new();
     let mut placements = Vec::<(String, String)>::new();
