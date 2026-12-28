@@ -206,10 +206,11 @@ fn right_click_switches_from_canvas_add_menu_to_toggle_actions() {
     let layer_output = h.frame(vec![]);
     assert_eq!(h.editor.editing.layers.selected.as_ref(), Some(&toggle));
     for label in [
-        "素材・UVを編集",
+        "素材・見た目",
         "排他トグル設定",
-        "名前をコピー（文字列）",
-        "左右反転",
+        "情報をコピー",
+        "レイヤー・配置",
+        "動作・遷移",
     ] {
         assert!(layer_output.shapes.iter().any(|shape| matches!(&shape.shape,egui::Shape::Text(text) if text.galley.text() == label)), "layer menu missing {label}");
     }
