@@ -12,11 +12,15 @@ impl eframe::App for App {
         }
         self.menu(ctx);
         self.files_panel(ctx);
+        self.quest_windows(ctx);
         egui::TopBottomPanel::bottom("status")
             .exact_height(28.0)
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    if !self.status.is_empty() && ui.button("閉じる").clicked() {
+                    if ui.button("通知履歴").clicked() {
+                        self.notices.open = true;
+                    }
+                    if !self.status.is_empty() && ui.small_button("消去").clicked() {
                         self.status.clear();
                     }
                     let response = ui

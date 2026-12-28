@@ -12,6 +12,7 @@ impl App {
         );
         let mut chosen = None;
         egui::ScrollArea::vertical().show(ui, |ui| {
+            let mut matched = false;
             for (heading, editors) in [
                 ("制作", &[Editor::Scene, Editor::Motion, Editor::Atlas][..]),
                 (
@@ -56,6 +57,7 @@ impl App {
                 if visible.is_empty() {
                     continue;
                 }
+                matched = true;
                 ui.add_space(8.0);
                 ui.strong(heading);
                 for editor in visible {
@@ -68,6 +70,13 @@ impl App {
                         }
                         ui.label(editor_description(editor));
                     });
+                }
+            }
+            if !matched {
+                ui.label("検索に一致するツールがありません。");
+                if ui.button("検索をクリア").clicked() {
+                    self.home_query.clear();
+                    self.focus_home_search = true;
                 }
             }
         });

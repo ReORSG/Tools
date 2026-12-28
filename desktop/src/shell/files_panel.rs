@@ -19,7 +19,6 @@ impl App {
                     }
                     return;
                 }
-                let clean = !self.dirty();
                 if self.editor == Editor::Quest {
                     if ui.button("ランダム生成").clicked() {
                         self.generator_open = true;
@@ -27,42 +26,6 @@ impl App {
                     if ui.button("Quest一覧管理").clicked() {
                         self.quest_catalog_open = true;
                     }
-                }
-                let mut refresh = false;
-                if self.generator_open
-                    && let Some(root) = &self.root
-                {
-                    egui::Window::new("Questランダム生成")
-                        .open(&mut self.generator_open)
-                        .default_width(720.0)
-                        .vscroll(true)
-                        .show(ctx, |ui| {
-                            refresh = self.generator.show(ui, root, &mut self.status, clean);
-                        });
-                }
-                if let Some(document) = self.generator.take_document() {
-                    self.document = Some(document);
-                    self.draft_due = None;
-                    self.generator_open = false;
-                }
-                if self.quest_catalog_open
-                    && let Some(root) = &self.root
-                {
-                    let mut changed = false;
-                    egui::Window::new("Quest一覧管理")
-                        .open(&mut self.quest_catalog_open)
-                        .default_width(620.0)
-                        .vscroll(true)
-                        .show(ctx, |ui| {
-                            changed = self.quest_catalog.show(ui, root, &mut self.status, clean);
-                        });
-                    if changed {
-                        self.document = None;
-                        refresh = true;
-                    }
-                }
-                if refresh {
-                    self.refresh();
                 }
                 if self.editor == Editor::Scene {
                     if self.scene_files.refresh_due(ctx) {
@@ -234,5 +197,48 @@ impl App {
                     }
                 }
             });
+    }
+
+    pub(super) fn quest_windows(&mut self, ctx: &egui::Context) {
+        if self.home || self.editor != Editor::Quest {
+            return;
+        }
+        let clean = !self.dirty();
+        let mut refresh = false;
+        if self.generator_open
+            && let Some(root) = &self.root
+        {
+            egui::Window::new("Questランダム生成")
+                .open(&mut self.generator_open)
+                .default_width(720.0)
+                .vscroll(true)
+                .show(ctx, |ui| {
+                    refresh = self.generator.show(ui, root, &mut self.status, clean);
+                });
+        }
+        if let Some(document) = self.generator.take_document() {
+            self.adopt_document(document);
+            self.reveal_file = true;
+            self.generator_open = false;
+        }
+        if self.quest_catalog_open
+            && let Some(root) = &self.root
+        {
+            let mut changed = false;
+            egui::Window::new("Quest一覧管理")
+                .open(&mut self.quest_catalog_open)
+                .default_width(620.0)
+                .vscroll(true)
+                .show(ctx, |ui| {
+                    changed = self.quest_catalog.show(ui, root, &mut self.status, clean);
+                });
+            if changed {
+                self.document = None;
+                refresh = true;
+            }
+        }
+        if refresh {
+            self.refresh();
+        }
     }
 }

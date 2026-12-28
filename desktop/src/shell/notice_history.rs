@@ -46,7 +46,7 @@ impl NoticeHistory {
                                 ctx.copy_text(message.clone());
                             }
                         });
-                        ui.label(message);
+                        ui.add(egui::Label::new(message).selectable(true));
                         ui.separator();
                     }
                 });

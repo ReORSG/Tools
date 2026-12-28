@@ -101,6 +101,12 @@ impl QuestCatalog {
                 if !unfiltered {
                     ui.label("並び替えは検索を解除してから行えます。");
                 }
+                if self.index["reorder_locked"] == true {
+                    ui.weak("現在のクエスト一覧は再採番できません。");
+                }
+                if !editable {
+                    ui.weak("開いているクエストの編集内容を保存すると、タイトルや並び順を確定できます。");
+                }
                 let file = &self.order[self.selected];
                 crate::list_ui::path_label(ui, self.label(file).unwrap_or(file));
                 ui.horizontal(|ui| {
