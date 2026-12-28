@@ -54,6 +54,41 @@ impl Default for AudioPanel {
 }
 
 impl AudioPanel {
+    pub(in crate::scene_view) fn audition(&mut self, ui: &mut egui::Ui, root: &Path, path: &str) {
+        self.poll(ui);
+        if ui
+            .checkbox(&mut self.allow_hca, "外部デコーダーでのHCA試聴を許可")
+            .changed()
+            && !self.allow_hca
+        {
+            self.stop();
+        }
+        let preparing = !self.pending.is_empty();
+        let playing = !self.effects.is_empty();
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(self.allow_hca && !preparing, egui::Button::new("試聴"))
+                .clicked()
+            {
+                self.stop();
+                self.request(root, path, false);
+            }
+            if ui
+                .add_enabled(preparing || playing, egui::Button::new("停止"))
+                .clicked()
+            {
+                self.stop();
+            }
+        });
+        if !self.pending.is_empty() {
+            ui.label("音声を準備中…");
+        } else if !self.effects.is_empty() {
+            ui.label("試聴中");
+        } else if self.message.starts_with("Audio playback failed:") {
+            ui.label(format!("試聴に失敗しました。{}", self.message));
+        }
+    }
+
     pub(in crate::scene_view) fn stop(&mut self) {
         self.pending.clear();
         self.bgm = None;

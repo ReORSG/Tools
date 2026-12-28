@@ -23,6 +23,7 @@ pub(in crate::scene_view) struct MaterialPicker {
     preview_texture: Option<egui::TextureHandle>,
     preview_error: String,
     motion_preview: crate::asset_views::MotionPreview,
+    audio_preview: crate::scene_view::preview::audio::AudioPanel,
 }
 
 pub(in crate::scene_view) struct Choice {
@@ -100,6 +101,7 @@ impl MaterialPicker {
 
     pub(in crate::scene_view) fn close(&mut self) {
         self.open = false;
+        self.audio_preview.stop();
     }
 
     pub(in crate::scene_view) fn begin(&mut self, root: &Path, kind: Kind, current: &str) {
@@ -113,6 +115,7 @@ impl MaterialPicker {
         current: &str,
     ) {
         self.allowed = allowed;
+        self.audio_preview.stop();
         self.open = true;
         self.search.clear();
         self.file_list = Default::default();
@@ -148,6 +151,7 @@ impl MaterialPicker {
     fn navigate(&mut self, root: &Path, folder: String) {
         match list_folder(root, &folder, self.allowed) {
             Ok(entries) => {
+                self.audio_preview.stop();
                 self.folder = folder;
                 self.entries = entries;
                 self.error.clear();
@@ -414,14 +418,14 @@ impl MaterialPicker {
             });
         let (apply, cancel) = response.inner;
         if apply {
-            self.open = false;
+            self.close();
             return Some(Choice {
                 path: self.selected.clone(),
                 variant: self.variant.clone(),
             });
         }
         if cancel || response.should_close() {
-            self.open = false;
+            self.close();
         }
         None
     }
@@ -432,6 +436,9 @@ impl MaterialPicker {
             if directory {
                 self.navigate(root, path);
             } else {
+                if self.selected.strip_prefix("./") != Some(path.as_str()) {
+                    self.audio_preview.stop();
+                }
                 self.selected = format!("./{path}");
                 self.variant.clear();
                 self.variants.clear();
@@ -474,6 +481,10 @@ impl MaterialPicker {
         let Ok(path) = AssetPath::new(&self.selected, PathUse::Runtime) else {
             return;
         };
+        if path.is_one_of(&["hca"]) {
+            self.audio_preview.audition(ui, root, path.relative());
+            return;
+        }
         if path.is_one_of(&["exportjson"]) {
             if !self.variant.is_empty()
                 && let Err(error) = self.motion_preview.show_asset(
