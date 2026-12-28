@@ -94,10 +94,27 @@ impl Document {
         }
         let (file, value) = match editor {
             Editor::Scene => unreachable!(),
-            Editor::Quest => (
-                format!("out/quest/{name}.json"),
-                tools_core::quest::empty_quest(),
-            ),
+            Editor::Quest => {
+                let name = name.trim();
+                let id = if name.is_empty() {
+                    let (index, _) = tools_platform::invoke(
+                        &serde_json::json!({"root":root,"operation":"quest_index"}),
+                        std::io::empty(),
+                    )
+                    .map_err(|error| error.to_string())?;
+                    index["next_id"]
+                        .as_u64()
+                        .ok_or("空いているクエストIDがありません。")?
+                } else {
+                    tools_core::quest_index::parse_file_name(&format!("{name}.json"))
+                        .ok_or("クエストIDは半角数字で入力してください。")?
+                        .into()
+                };
+                (
+                    format!("out/quest/{id}.json"),
+                    tools_core::quest::empty_quest(),
+                )
+            }
             Editor::Gacha => (
                 tools_core::tool_catalog::gacha_path(name, 0)?,
                 serde_json::json!({"R":[],"SR":[],"SSR":[],"UR":[]}),

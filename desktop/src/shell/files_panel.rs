@@ -76,7 +76,14 @@ impl App {
                             "先頭は英字、拡張子は不要です。フォルダー/名前も指定できます。",
                         );
                     }
-                    ui.text_edit_singleline(&mut self.new_name);
+                    if self.editor == Editor::Quest {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.new_name)
+                                .hint_text("クエストID（空欄で自動採番）"),
+                        );
+                    } else {
+                        ui.text_edit_singleline(&mut self.new_name);
+                    }
                     if ui
                         .button(if self.editor == Editor::Scene {
                             "新規シーン"
