@@ -305,7 +305,7 @@ impl Animation {
                 })
             }));
             document
-                .armature_movement(owner.as_deref(), &key)
+                .armature_movement_for_preview(owner.as_deref(), &key)
                 .map_err(|error| format!("{error:?}"))?
                 .dynamic_slots(
                     source,
@@ -443,7 +443,7 @@ impl Animation {
         if self.document.kind() == Kind::Armature {
             let movement = self
                 .document
-                .armature_movement(self.owner.as_deref(), &self.key)
+                .armature_movement_for_preview(self.owner.as_deref(), &self.key)
                 .map_err(|e| format!("{e:?}"))?;
             let pose = movement
                 .render_pose(elapsed)
