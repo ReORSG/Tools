@@ -48,6 +48,10 @@ impl Assigned {
                 )
             })
             .collect();
+        let visible_ids: BTreeSet<_> = filtered
+            .iter()
+            .filter_map(|(_, row)| character_id(row))
+            .collect();
         let mut remove_selected = false;
         ui.horizontal_wrapped(|ui| {
             ui.label(format!("表示 {} / {}件", filtered.len(), rows.len()));
@@ -64,16 +68,24 @@ impl Assigned {
             {
                 self.selected.clear();
             }
+            let selected_visible = self.selected.intersection(&visible_ids).count();
+            let hidden = self.selected.len() - selected_visible;
+            if hidden != 0 {
+                ui.weak(format!("検索対象外の選択 {hidden}件"));
+            }
             remove_selected = ui
                 .add_enabled(
-                    !self.selected.is_empty(),
-                    egui::Button::new(format!("{}件を削除", self.selected.len())),
+                    selected_visible != 0,
+                    egui::Button::new(format!("表示中の選択 {selected_visible}件を削除")),
                 )
                 .clicked();
         });
         if remove_selected {
-            rows.retain(|row| character_id(row).is_none_or(|id| !self.selected.contains(&id)));
-            self.selected.clear();
+            rows.retain(|row| {
+                character_id(row)
+                    .is_none_or(|id| !visible_ids.contains(&id) || !self.selected.contains(&id))
+            });
+            self.selected.retain(|id| !visible_ids.contains(id));
             return true;
         }
         if filtered.is_empty() {

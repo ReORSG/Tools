@@ -362,6 +362,7 @@ impl MasterEditor {
         {
             self.selected = index;
             self.row_list = Default::default();
+            reveal = true;
         }
         ui.label(format!("表示 {} / {}件", filtered.len(), cache.rows.len()));
         if let Some(key) = self.row_list.show_indexed(
@@ -437,7 +438,7 @@ impl MasterEditor {
             ui.label("一覧から行を選択するか、新しい行を追加してください。");
             return false;
         };
-        ui.heading(format!("ID: {}", row[0]));
+        ui.heading(format!("{} {}", row[0], row.get(1).map_or("", String::as_str)).trim_end());
         let mut changed = false;
         self.show_row_icon(ui, document, columns, row);
         let choices = &self.selections["choices"];

@@ -29,11 +29,15 @@ pub struct RouteEditor {
     quests: Vec<u32>,
     query: String,
     registered_query: String,
+    focus_search: bool,
     candidate_error: String,
     stories: super::story_routes::StoryEditor,
     open_quest: Option<QuestAction>,
 }
 impl RouteEditor {
+    pub(crate) fn focus_search(&mut self) {
+        self.focus_search = true;
+    }
     pub fn show(&mut self, ui: &mut egui::Ui, doc: &mut Document, status: &mut String) {
         let identity = (doc.root().to_owned(), doc.reference.clone());
         if self.identity.as_ref() != Some(&identity)
@@ -87,7 +91,7 @@ impl RouteEditor {
             "registered-routes",
             &mut self.registered_query,
             "登録済みのボタン名・QuestIDを検索",
-            false,
+            std::mem::take(&mut self.focus_search),
             false,
         );
         let query = crate::list_ui::SearchQuery::new(&self.registered_query);
