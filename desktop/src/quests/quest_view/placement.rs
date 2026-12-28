@@ -7,6 +7,7 @@ use tools_core::quest;
 
 #[derive(Default)]
 pub(super) struct PlacementEditor {
+    enemy_band: Option<u64>,
     wave: String,
     selected: String,
     enemy_id: Option<u64>,
@@ -321,29 +322,54 @@ impl PlacementEditor {
                 Err(error) => *status = error,
             }
         }
-        ui.add(egui::TextEdit::singleline(&mut self.search).hint_text("敵ID・素材名"));
+        let band_changed = crate::quests::enemy_filter::show(
+            ui,
+            &mut self.enemy_band,
+            self.catalog.iter().map(|entry| entry.id),
+        );
+        let search_changed = ui
+            .add(egui::TextEdit::singleline(&mut self.search).hint_text("敵ID・素材名"))
+            .changed();
+        let query = crate::list_ui::SearchQuery::new(&self.search);
         let matches = self
             .catalog
             .iter()
-            .filter(|entry| format!("{} {}", entry.id, entry.name).contains(&self.search))
+            .filter(|entry| {
+                crate::quests::enemy_filter::matches(self.enemy_band, entry.id)
+                    && query.matches(&format!("{} {}", entry.id, entry.name))
+            })
             .collect::<Vec<_>>();
-        egui::ScrollArea::vertical()
+        if (band_changed || search_changed)
+            && self
+                .enemy_id
+                .is_some_and(|id| !matches.iter().any(|entry| entry.id == id))
+        {
+            self.enemy_id = None;
+            self.preview_candidate = false;
+        }
+        if matches.is_empty() {
+            ui.weak("条件に一致する敵素材がありません。");
+        }
+        let mut list = egui::ScrollArea::vertical()
             .id_salt("quest-enemy-catalog")
-            .max_height((ui.available_height() - 50.0).max(70.0))
-            .show_rows(ui, 20.0, matches.len(), |ui, range| {
-                for entry in &matches[range] {
-                    if ui
-                        .selectable_value(
-                            &mut self.enemy_id,
-                            Some(entry.id),
-                            format!("{} {}", entry.id, entry.name),
-                        )
-                        .clicked()
-                    {
-                        self.preview_candidate = true;
-                    }
+            .max_height((ui.available_height() - 50.0).max(70.0));
+        if band_changed || search_changed {
+            list = list.vertical_scroll_offset(0.0);
+        }
+        list.show_rows(ui, 20.0, matches.len(), |ui, range| {
+            for entry in &matches[range] {
+                if ui
+                    .selectable_value(
+                        &mut self.enemy_id,
+                        Some(entry.id),
+                        format!("{} {}", entry.id, entry.name),
+                    )
+                    .clicked()
+                {
+                    self.preview_candidate = true;
                 }
-            });
+            }
+        });
     }
 
     fn place(

@@ -10,6 +10,7 @@ pub(super) struct Form {
     preview: Option<(String, Result<crate::atlas_view::AtlasView, String>)>,
     range_step: Option<u32>,
     query: String,
+    enemy_band: Option<u64>,
     picker: ItemPicker,
     reward: bool,
     drafts: BTreeMap<String, FieldDraft>,
@@ -301,34 +302,47 @@ impl Form {
                 changed = true;
             }
         });
-        ui.add(
-            egui::TextEdit::singleline(&mut self.query)
-                .hint_text("敵ID・名前で検索")
-                .desired_width(280.0),
+        let band_changed = crate::quests::enemy_filter::show(
+            ui,
+            &mut self.enemy_band,
+            self.enemies.iter().map(|(id, _, _)| u64::from(*id)),
         );
+        let search_changed = ui
+            .add(
+                egui::TextEdit::singleline(&mut self.query)
+                    .hint_text("敵ID・名前で検索")
+                    .desired_width(280.0),
+            )
+            .changed();
         let query = self.query.to_lowercase();
         let entries = self
             .enemies
             .iter()
             .filter(|(id, name, _)| {
-                id.to_string().contains(&query) || name.to_lowercase().contains(&query)
+                crate::quests::enemy_filter::matches(self.enemy_band, u64::from(*id))
+                    && (id.to_string().contains(&query) || name.to_lowercase().contains(&query))
             })
             .collect::<Vec<_>>();
         let mut preview_path = None;
-        egui::ScrollArea::vertical()
+        if entries.is_empty() {
+            ui.weak("条件に一致する敵素材がありません。");
+        }
+        let mut list = egui::ScrollArea::vertical()
             .id_salt("generation-enemy-list")
-            .max_height(160.0)
-            .show_rows(ui, 25.0, entries.len(), |ui, range| {
-                for (id, name, path) in &entries[range] {
-                    ui.horizontal(|ui| {
-                        if preset && ui.small_button("画像").clicked() {
-                            preview_path = Some(path.clone());
-                        }
-                        changed |=
-                            toggle(ui, &mut config["enemy_ids"], *id, &format!("{id} {name}"));
-                    });
-                }
-            });
+            .max_height(160.0);
+        if band_changed || search_changed {
+            list = list.vertical_scroll_offset(0.0);
+        }
+        list.show_rows(ui, 25.0, entries.len(), |ui, range| {
+            for (id, name, path) in &entries[range] {
+                ui.horizontal(|ui| {
+                    if preset && ui.small_button("画像").clicked() {
+                        preview_path = Some(path.clone());
+                    }
+                    changed |= toggle(ui, &mut config["enemy_ids"], *id, &format!("{id} {name}"));
+                });
+            }
+        });
         if let Some(path) = preview_path {
             let mut viewer = crate::atlas_view::AtlasView::default();
             let result = viewer.open(root, &path).map(|()| viewer);
