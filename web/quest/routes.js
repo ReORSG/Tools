@@ -3,7 +3,7 @@
 const QuestRouteStudio=(()=>{
  const PAGE_SIZE=50,SUGGESTION_LIMIT=100,MAX_IMPORT_BYTES=5*1024*1024;
  let model=null,rows=[],page=0,filter='',kind='',buttons=new Set(),quests=new Map();
- const storyLabel=ident=>{const s=quests.get(ident)?.story;return s?`${s.kind} 第${s.part}部 / ID ${s.incremental} / 話数 ${s.episode}`:'採番範囲外・分類未確定';};
+ const storyLabel=ident=>{const s=quests.get(ident)?.story;return s?`${s.kind} 第${s.part}部 / ID ${s.incremental} / 第${s.episode}話・第${s.section}節`:'採番範囲外・分類未確定';};
  const ISSUE_LABELS={missing_button:'ボタン未確認',missing_quest:'Questなし',resolved:'参照候補あり'};
  let routeStatus=null;
  const dirty=()=>{routeStatus=null;state.dirty=true;};

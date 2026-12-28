@@ -5,7 +5,6 @@ from collections.abc import Sequence
 import re
 from pathlib import Path
 
-from engines.quest.quest_core import QuestError, parse_json_bytes, serialize_quest
 from . import scene_logic, tools_core
 from .storage import MAX_READ, StorageError, atomic_write, read_bytes, safe_relative, sha256
 
@@ -76,28 +75,35 @@ def _story_ids(root: Path) -> set[int]:
     folder = safe_relative(root, directory + '/.anchor').parent
     if not folder.is_dir():
         raise StorageError('ストーリー一覧がありません。')
-    playback = set()
+    playback: dict[int, list[int]] = {}
     for entry in folder.iterdir():
-        match = re.fullmatch(r'AdvPlayPage([0-9]+)-[0-9]+\.html', entry.name)
+        match = re.fullmatch(r'AdvPlayPage(0|[1-9][0-9]*)-([0-9]+)\.html', entry.name)
         if match is None:
             continue
         if entry.is_symlink():
             raise StorageError('ストーリー一覧にリンクが含まれています。')
         if entry.is_file():
-            playback.add(int(match[1]))
+            playback.setdefault(int(match[1]), []).append(int(match[2]))
     pages = ('EpisodeMainPage1.html', 'EpisodeMainPage2.html', 'EpisodeMainPage3.html',
              'EpisodeSubPage1.html', 'EpisodeSubPage2.html', 'EpisodeSubPage3.html',
              'EpisodeZeroPage.html', 'EpisodeReloadedPage.html')
     ids = set()
+    seen_episodes = set()
     for page in pages:
         content = read_bytes(root, f'{directory}/{page}', 1024 * 1024).decode('utf-8')
         chapters = tools_core.call('quest.route_story_page', {'file': page, 'content': content})
         for chapter in chapters:
             for episode in chapter['episodes']:
-                sid = episode['sid']
-                if sid in ids or sid not in playback:
-                    raise StorageError(f'SID {sid}: 一覧の重複または再生HTMLの不足。')
-                ids.add(sid)
+                episode_sid = episode['sid']
+                if episode_sid in seen_episodes or episode_sid not in playback:
+                    raise StorageError(f'話SID {episode_sid}: 一覧の重複または再生HTMLの不足。')
+                seen_episodes.add(episode_sid)
+                for section in playback[episode_sid]:
+                    # An internal SID appends two decimal digits to the episode SID.
+                    sid = episode_sid * 100 + section
+                    if section > 99 or sid > MAX_ID or sid in ids:
+                        raise StorageError(f'話SID {episode_sid}: 節番号 {section} が範囲外または重複しています。')
+                    ids.add(sid)
     return ids
 
 
@@ -123,7 +129,7 @@ def check_references(routes: dict[str, int], buttons: list[str], quest_ids: set[
             if key in buttons or key in ambiguous:
                 raise StorageError(f'{key}: 固定ボタンとストーリーキーが衝突しています。')
             if key != f'story/{ident}' or story_ids is None or ident not in story_ids or ident not in quest_ids:
-                raise StorageError(f'{key}: 実在する話とQuestIDを確認できません。')
+                raise StorageError(f'{key}: 実在する節とQuestIDを確認できません。')
         else:
             rows.append((key, ident))
     if not rows:
@@ -161,8 +167,9 @@ def validate(root: Path, rows: object, scene_sha256: object) -> dict:
     for ident in sorted(set(routes.values())):
         path = f'out/quest/{ident}.json'
         try:
-            serialize_quest(parse_json_bytes(read_bytes(root, path, MAX_BYTES)))
-        except (ValueError, OSError, QuestError) as exc:
+            content = read_bytes(root, path, MAX_BYTES).decode('utf-8')
+            tools_core.call('quest.serialize_text', {'content': content})
+        except (ValueError, OSError) as exc:
             raise StorageError(f'{path}: {exc}') from exc
     if current_hash is not None and sha256(read_bytes(root, SCENE_PATH, MAX_READ)) != current_hash:
         raise StorageError('検証中にScene原本が変更されました。再読込してください。')

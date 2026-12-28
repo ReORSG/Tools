@@ -240,22 +240,22 @@ class QuestRoutesIntegration(unittest.TestCase):
                                          'assets': {'ui': {'button': {'route': {}}}}}), encoding='utf-8')
             folder = root / 'out/quest'
             folder.mkdir(parents=True)
-            quest = {'clear_rewards': [], 'enemy_status': {'5': {'objecttype': 0, 'animationeffect': 0,
+            quest = {'ap_cost': 10, 'clear_rewards': [], 'enemy_status': {'5': {'objecttype': 0, 'animationeffect': 0,
                      'attribute': 0, 'hp': 10, 'attack': 1, 'defense': 1, 'speed': 0, 'skill1': 0,
                      'skill2': 0, 'gold': 0}}, 'wave1': {'placement': {'mode': 'fixed', 'slots': {
                      '1': {'bosstype': 0, 'id': 5, 'multi': [], 'drop': {}}}}}}
-            (folder / '11101.json').write_text(json.dumps(quest), encoding='utf-8')
+            (folder / '1110102.json').write_text(json.dumps(quest), encoding='utf-8')
             catalog = quest_routes.open_editor(root)
-            self.assertEqual(catalog['quests'], [{'id': 11101, 'story': {'kind': 'オルタンシア伝', 'part': 1,
-                                                                      'incremental': '111', 'episode': 1}}])
-            rows = quest_routes.import_rows('button_key,quest_id\nroute,11101\n', 'csv')
+            self.assertEqual(catalog['quests'], [{'id': 1110102, 'story': {'kind': 'オルタンシア伝', 'part': 1,
+                                                                        'incremental': '111', 'episode': 1, 'section': 2}}])
+            rows = quest_routes.import_rows('button_key,quest_id\nroute,1110102\n', 'csv')
             request = {'rows': rows, 'expected_sha256': None, 'scene_sha256': catalog['scene_sha256'], 'confirmed': True}
             saved = quest_routes.save(root, request)
-            self.assertEqual((root / saved['path']).read_bytes(), b'{"route":11101}')
+            self.assertEqual((root / saved['path']).read_bytes(), b'{"route":1110102}')
             self.assertEqual(quest_routes.open_editor(root)['rows'], rows)
             with self.assertRaises(ValueError):
-                quest_routes.save(root, {**request, 'expected_sha256': saved['sha256'], 'rows': [['missing', 11101]]})
-            self.assertEqual((root / saved['path']).read_bytes(), b'{"route":11101}')
+                quest_routes.save(root, {**request, 'expected_sha256': saved['sha256'], 'rows': [['missing', 1110102]]})
+            self.assertEqual((root / saved['path']).read_bytes(), b'{"route":1110102}')
 
 
 class Phase3HostIntegration(unittest.TestCase):
