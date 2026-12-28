@@ -69,12 +69,27 @@ impl RouteEditor {
         if !self.candidate_error.is_empty() {
             ui.label(&self.candidate_error);
         }
-        let Ok(mut routes) = tools_core::quest_routes::parse(doc.text.as_bytes()) else {
-            return;
+        // Keep invalid rows visible for repair. Save and publication validate them separately.
+        let mut routes = match tools_core::quest::parse(doc.text.as_bytes()) {
+            Ok(routes) => routes,
+            Err(error) => {
+                ui.colored_label(ui.visuals().error_fg_color, format!("遷移辞書のJSONを読み込めません。ソース表示・編集で修正してください。{error}"));
+                return;
+            }
         };
         let Some(rows) = routes.as_object_mut() else {
+            ui.colored_label(
+                ui.visuals().error_fg_color,
+                "遷移辞書のルートはJSONオブジェクトで入力してください。",
+            );
             return;
         };
+        if rows
+            .keys()
+            .any(|key| tools_core::quest_routes::story_sid(key).is_err())
+        {
+            ui.colored_label(ui.visuals().error_fg_color, "節付きSIDに対応しないストーリー行があります。実在する節へ割り当て直し、無効な行を削除してください。");
+        }
         let mut story_change = false;
         egui::CollapsingHeader::new("ストーリーの章・話")
             .default_open(true)
@@ -113,7 +128,10 @@ impl RouteEditor {
                             if ui.button("削除").clicked() {
                                 remove = Some((*key).clone());
                             }
-                            if let Some(id) = id.as_u64().and_then(|id| u32::try_from(id).ok())
+                            if tools_core::quest_routes::story_sid(key).is_err() {
+                                ui.weak("節SIDが不正");
+                            } else if let Some(id) =
+                                id.as_u64().and_then(|id| u32::try_from(id).ok())
                                 && let Some(action) = quest_button(ui, &self.quests, id)
                             {
                                 self.open_quest = Some(action);
