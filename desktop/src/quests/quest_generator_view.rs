@@ -28,6 +28,7 @@ impl Generator {
     ) -> bool {
         if self.root != root {
             self.root = root.into();
+            self.config.clear();
             self.preview = None;
             self.presets = Default::default();
             self.generated_document = None;
@@ -81,6 +82,13 @@ impl Generator {
                         }
                     }
                 });
+                if self
+                    .preview
+                    .as_ref()
+                    .is_some_and(|(input, _)| input != &self.config)
+                {
+                    self.preview = None;
+                }
                 let config = tools_core::json::parse(
                     self.config.as_bytes(),
                     tools_core::quest_presets::MAX_BYTES,
