@@ -552,17 +552,13 @@ impl PlacementEditor {
                 let previous = boss;
                 egui::ComboBox::from_id_salt("boss-type")
                     .selected_text(
-                        ["通常 (0)", "通常 (1)", "人型ボス (2)", "大型ボス (3)"]
+                        crate::quests::BOSS_LABELS
                             .get(boss as usize)
                             .copied()
                             .unwrap_or("不正値"),
                     )
                     .show_ui(ui, |ui| {
-                        for (index, label) in
-                            ["通常 (0)", "通常 (1)", "人型ボス (2)", "大型ボス (3)"]
-                                .into_iter()
-                                .enumerate()
-                        {
+                        for (index, label) in crate::quests::BOSS_LABELS.into_iter().enumerate() {
                             ui.selectable_value(&mut boss, index as u64, label);
                         }
                     });

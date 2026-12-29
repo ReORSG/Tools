@@ -176,7 +176,7 @@ impl Form {
                 ui,
                 "generation-boss",
                 &mut config["bosstype"],
-                &["通常 (0)", "通常 (1)", "人型ボス (2)", "大型ボス (3)"],
+                &crate::quests::BOSS_LABELS,
             );
             ui.label("攻撃演出番号");
             changed |= self
