@@ -2,11 +2,18 @@ use super::font;
 use serde_json::json;
 
 #[test]
-fn font_rejects_invalid_bytes_and_out_of_range_size() {
+fn font_rejects_invalid_bytes() {
     let request = json!({"text":"test","face":0,"font_size":20,"spacing":4});
     assert!(font::render(&request, b"invalid font".as_slice()).is_err());
-    let request = json!({"text":"test","face":0,"font_size":513,"spacing":4});
-    assert!(font::render(&request, b"invalid font".as_slice()).is_err());
+}
+
+#[test]
+fn font_rejects_out_of_range_size_before_parsing_bytes() {
+    for size in [0, 513] {
+        let request = json!({"text":"test","face":0,"font_size":size,"spacing":4});
+        let error = font::render(&request, b"invalid font".as_slice()).unwrap_err();
+        assert_eq!(error.to_string(), "Invalid font size", "size = {size}");
+    }
 }
 
 #[test]
