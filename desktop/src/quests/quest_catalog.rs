@@ -14,6 +14,7 @@ pub struct QuestCatalog {
     selected: usize,
     title: String,
     labels: BTreeMap<String, String>,
+    pub(crate) label_revision: u64,
     search: String,
     list: crate::list_ui::ListState,
 }
@@ -55,6 +56,7 @@ impl QuestCatalog {
                 ))
             })
             .collect();
+        self.label_revision = self.label_revision.wrapping_add(1);
         self.selected = previous
             .and_then(|file| self.order.iter().position(|item| item == &file))
             .unwrap_or_default();

@@ -7,6 +7,7 @@ pub(super) struct FileMatches {
     folder: Option<String>,
     indices: Vec<usize>,
     total: usize,
+    label_revision: u64,
 }
 
 impl App {
@@ -161,6 +162,7 @@ impl App {
                 let matches = &mut self.file_matches;
                 if !matches.valid
                     || matches.query != self.file_search
+                    || matches.label_revision != self.quest_catalog.label_revision
                     || matches.folder != self.scene_files.folder
                 {
                     let query = list_ui::SearchQuery::new(&self.file_search);
@@ -183,6 +185,7 @@ impl App {
                     }
                     matches.query.clone_from(&self.file_search);
                     matches.folder.clone_from(&self.scene_files.folder);
+                    matches.label_revision = self.quest_catalog.label_revision;
                     matches.valid = true;
                 }
                 ui.label(format!(
@@ -254,9 +257,6 @@ impl App {
             self.adopt_document(document);
             self.reveal_file = true;
             self.generator_open = false;
-        }
-        if self.quest_catalog_open {
-            self.file_matches.valid = false;
         }
         if self.quest_catalog_open
             && let Some(root) = &self.root

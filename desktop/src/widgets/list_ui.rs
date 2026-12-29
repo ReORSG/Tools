@@ -127,6 +127,7 @@ pub fn search(
     }
 }
 
+#[derive(Clone, Copy)]
 pub struct Item<'a> {
     pub key: &'a str,
     pub label: &'a str,

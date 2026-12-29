@@ -2,6 +2,9 @@ use super::{App, Document, Editor};
 
 impl App {
     pub(super) fn refresh(&mut self) {
+        if self.editor == Editor::QuestRoutes {
+            self.routes.invalidate_candidates();
+        }
         self.files.clear();
         self.file_matches.valid = false;
         if let Some(root) = &self.root {

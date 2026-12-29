@@ -16,6 +16,17 @@ pub(crate) fn choose(
     items: &[Item<'_>],
     width: f32,
 ) -> Option<String> {
+    choose_iter(ui, id, label, selected, items.iter().copied(), width)
+}
+
+pub(crate) fn choose_iter<'a>(
+    ui: &mut egui::Ui,
+    id: &str,
+    label: &str,
+    selected: Option<&str>,
+    items: impl Iterator<Item = Item<'a>>,
+    width: f32,
+) -> Option<String> {
     let state_id = ui.make_persistent_id(("choice-picker", id));
     let response = egui::ComboBox::from_id_salt(id)
         .selected_text(label)
@@ -37,21 +48,13 @@ pub(crate) fn choose(
             );
             let query = SearchQuery::new(&state.query);
             let filtered: Vec<_> = items
-                .iter()
                 .filter(|item| query.matches(item.label) || query.matches(item.key))
                 .collect();
             ui.label(format!("{}件", filtered.len()));
             let result = state.list.show_indexed(
                 ui,
                 filtered.len(),
-                |index| {
-                    let item = filtered[index];
-                    Item {
-                        key: item.key,
-                        label: item.label,
-                        tooltip: item.tooltip,
-                    }
-                },
+                |index| filtered[index],
                 selected,
                 &search,
                 Options {

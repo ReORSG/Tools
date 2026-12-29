@@ -43,6 +43,9 @@ pub struct RouteEditor {
     open_quest: Option<QuestAction>,
 }
 impl RouteEditor {
+    pub(crate) fn invalidate_candidates(&mut self) {
+        self.identity = None;
+    }
     pub(crate) fn focus_search(&mut self) {
         self.focus_search = true;
     }
@@ -254,22 +257,18 @@ impl RouteEditor {
             }
         }
         ui.horizontal_wrapped(|ui| {
-            let items: Vec<_> = self
-                .quest_labels
-                .iter()
-                .map(|key| crate::list_ui::Item {
-                    key,
-                    label: key,
-                    tooltip: key,
-                })
-                .collect();
+            let items = self.quest_labels.iter().map(|key| crate::list_ui::Item {
+                key,
+                label: key,
+                tooltip: key,
+            });
             let width = ui.available_width().min(180.0);
-            if let Some(id) = crate::widgets::choice_picker::choose(
+            if let Some(id) = crate::widgets::choice_picker::choose_iter(
                 ui,
                 "route-quest-id",
                 "既存のQuestを選択",
                 Some(&self.quest_id),
-                &items,
+                items,
                 width,
             ) {
                 self.quest_id = id;
