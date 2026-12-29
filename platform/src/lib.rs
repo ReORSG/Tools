@@ -83,9 +83,10 @@ pub fn invoke(request: &Value, input: impl Read) -> io::Result<(Value, Vec<u8>)>
         "hash_batch" => {
             let paths: Vec<String> =
                 serde_json::from_value(request["paths"].clone()).map_err(io::Error::other)?;
+            let mut reader = read::HashReader::default();
             let hashes = paths
                 .iter()
-                .map(|path| read::hash_at(root, path))
+                .map(|path| reader.hash_at(root, path))
                 .collect::<io::Result<Vec<_>>>()?;
             json!(hashes)
         }

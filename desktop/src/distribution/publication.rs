@@ -132,13 +132,16 @@ pub fn plan(root: &Path, options: &Options) -> Result<Plan, String> {
         Vec::new()
     };
     let plan = public_data::collect(&input, options, &assets, true)?;
+    let mut reader = read::HashReader::default();
     let current = plan
         .sources
         .keys()
         .map(|file| {
             Ok((
                 file.clone(),
-                read::hash_at(root, file).map_err(|e| format!("{file}: {e}"))?,
+                reader
+                    .hash_at(root, file)
+                    .map_err(|e| format!("{file}: {e}"))?,
             ))
         })
         .collect::<Result<BTreeMap<_, _>, String>>()?;
@@ -221,13 +224,14 @@ pub fn export_scenes(root: &Path, destination: &Path) -> Result<usize, String> {
             content.into_bytes(),
         );
     }
+    let mut reader = read::HashReader::default();
     let current = plan
         .sources
         .keys()
         .map(|file| {
             Ok((
                 file.clone(),
-                read::hash_at(root, file).map_err(|e| e.to_string())?,
+                reader.hash_at(root, file).map_err(|e| e.to_string())?,
             ))
         })
         .collect::<Result<BTreeMap<_, _>, String>>()?;
