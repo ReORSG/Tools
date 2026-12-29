@@ -206,10 +206,9 @@ pub fn preview(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::TestDir;
 
-    #[test]
-    fn native_audio_preview_preserves_pcm_bytes_and_cache_identity() {
-        let directory = PreviewDir::new().unwrap();
+    fn pcm_wav() -> Vec<u8> {
         let mut wav = vec![];
         wav.extend_from_slice(b"RIFF");
         wav.extend_from_slice(&40u32.to_le_bytes());
@@ -225,12 +224,19 @@ mod tests {
         wav.extend_from_slice(&4u32.to_le_bytes());
         wav.extend_from_slice(&1000i16.to_le_bytes());
         wav.extend_from_slice(&(-1000i16).to_le_bytes());
-        fs::write(directory.0.join("preview.wav"), &wav).unwrap();
-        let (meta, bytes) = preview(&directory.0, "preview.wav", false, "").unwrap();
+        wav
+    }
+
+    #[test]
+    fn native_audio_preview_preserves_pcm_bytes_and_cache_identity() {
+        let directory = TestDir::new();
+        let wav = pcm_wav();
+        fs::write(directory.join("preview.wav"), &wav).unwrap();
+        let (meta, bytes) = preview(&directory, "preview.wav", false, "").unwrap();
         assert_eq!(bytes, wav);
         assert_eq!(meta["mime"], "audio/wav");
         let (cached, bytes) = preview(
-            &directory.0,
+            &directory,
             "preview.wav",
             false,
             meta["sha256"].as_str().unwrap(),
@@ -241,34 +247,41 @@ mod tests {
         assert!(cached.get("mime").is_none());
     }
 
+    fn hca_directory() -> TestDir {
+        let directory = TestDir::new();
+        fs::write(directory.join("effect.hca"), b"synthetic invalid HCA").unwrap();
+        directory
+    }
+
     #[test]
     fn hca_requires_explicit_consent_and_local_decoder() {
-        let directory = PreviewDir::new().unwrap();
-        let file = directory.0.join("effect.hca");
-        fs::write(&file, b"synthetic invalid HCA").unwrap();
-        let denied = preview(&directory.0, "effect.hca", false, "")
+        let directory = hca_directory();
+        let denied = preview(&directory, "effect.hca", false, "")
             .unwrap_err()
             .to_string();
         assert!(denied.contains("\u{8a31}\u{53ef}"));
-        let missing = preview(&directory.0, "effect.hca", true, "")
+        let missing = preview(&directory, "effect.hca", true, "")
             .unwrap_err()
             .to_string();
         assert!(missing.contains("vgmstream-cli.exe"));
-        assert!(audio_revision(&directory.0, "effect.hca", false).is_err());
-        assert!(audio_revision(&directory.0, "effect.hca", true).is_err());
-        let decoder = directory.0.join(DECODER);
+        assert!(audio_revision(&directory, "effect.hca", false).is_err());
+        assert!(audio_revision(&directory, "effect.hca", true).is_err());
+    }
+
+    #[test]
+    fn hca_revision_tracks_decoder_changes_and_removal() {
+        let directory = hca_directory();
+        let decoder = directory.join(DECODER);
         fs::create_dir(decoder.parent().unwrap()).unwrap();
         fs::write(&decoder, b"synthetic decoder identity").unwrap();
-        let revision = audio_revision(&directory.0, "effect.hca", true).unwrap();
-        let same = audio_revision(&directory.0, "effect.hca", true).unwrap();
+        let revision = audio_revision(&directory, "effect.hca", true).unwrap();
+        let same = audio_revision(&directory, "effect.hca", true).unwrap();
         assert!(revision.matches(&same).unwrap());
-        assert!(audio_revision(&directory.0, "effect.hca", false).is_err());
+        assert!(audio_revision(&directory, "effect.hca", false).is_err());
         fs::write(&decoder, b"changed decoder identity").unwrap();
-        let changed = audio_revision(&directory.0, "effect.hca", true).unwrap();
+        let changed = audio_revision(&directory, "effect.hca", true).unwrap();
         assert!(!revision.matches(&changed).unwrap());
         fs::remove_file(&decoder).unwrap();
-        fs::remove_dir(decoder.parent().unwrap()).unwrap();
-        assert!(audio_revision(&directory.0, "effect.hca", true).is_err());
-        fs::remove_file(file).unwrap();
+        assert!(audio_revision(&directory, "effect.hca", true).is_err());
     }
 }

@@ -219,16 +219,15 @@ fn visit(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::TestDir;
+
     #[test]
     fn rejects_content_changed_during_hash() {
-        let root = std::env::temp_dir().join(format!("tools-hash-test-{}", std::process::id()));
-        fs::create_dir(&root).unwrap();
+        let root = TestDir::new();
         let path = root.join("synthetic.bin");
         fs::write(&path, b"original contents").unwrap();
         let result = hash_observed(&root, "synthetic.bin", || fs::write(&path, b"changed"));
         assert!(result.is_err());
         assert_eq!(hash_at(&root, "synthetic.bin").unwrap(), digest(b"changed"));
-        fs::remove_file(path).unwrap();
-        fs::remove_dir(root).unwrap();
     }
 }

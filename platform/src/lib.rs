@@ -1,5 +1,7 @@
 mod render;
 mod storage;
+#[cfg(test)]
+mod test_support;
 use render::affine;
 mod audio;
 pub use audio::{AudioRevision, audio_revision};
