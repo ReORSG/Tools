@@ -87,10 +87,13 @@ impl GachaEditor {
             Err(error) => *status = error,
         }
         if let Some(picker) = &mut self.picker
-            && picker.show(ui, rarity, &self.labels, |candidates| {
+            && picker.show(ui, &self.labels, |target, candidates| {
+                let rarity = RARITIES[target];
                 let ids = current_master_ids(doc)?;
                 let updated = gacha::editor_add(&table, rarity, &candidates, &ids)?;
                 set_text(doc, &updated, status);
+                self.rarity = target;
+                self.assigned = assigned::Assigned::default();
                 *status = format!("{rarity} に{}件追加しました。", candidates.len());
                 Ok(())
             })
@@ -247,7 +250,7 @@ impl GachaEditor {
                     .collect();
                 let available: Vec<_> = ids.difference(&assigned).copied().collect();
                 self.load_labels(doc.root(), &available);
-                self.picker = Some(picker::Picker::new(available));
+                self.picker = Some(picker::Picker::new(available, self.rarity));
             }
             Err(error) => *status = error,
         }
