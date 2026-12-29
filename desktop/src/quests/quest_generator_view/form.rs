@@ -1,3 +1,4 @@
+mod skills;
 use crate::quest_view::items::{self, FieldDraft, ItemPicker};
 use eframe::egui;
 use serde_json::{Value, json};
@@ -6,6 +7,7 @@ use std::{collections::BTreeMap, path::Path};
 #[derive(Default)]
 pub(super) struct Form {
     loaded: bool,
+    skills: skills::Picker,
     enemies: Vec<(u32, String, String)>,
     preview: Option<(String, Result<crate::atlas_view::AtlasView, String>)>,
     query: String,
@@ -20,7 +22,7 @@ pub(super) fn initial() -> Value {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_nanos() as u32;
-    json!({"wave_count":3,"quest_count":1,"mode":"fixed","min_count":1,"max_count":3,"seed":seed,"enemy_ids":[],"slots":[1,2,3,4,5,6,7,8,9],"attributes":[0,1,2,3],"steps":{"hp":1,"attack":1,"defense":1},"ranges":{"hp":[100,200],"attack":[10,30],"defense":[5,20],"speed":[12,20],"gold":[0,20],"skill1":[0,0],"skill2":[0,0]},"objecttype":null,"animationeffect":0,"bosstype":0,"drop_rules":[],"drop_count":[0,0],"clear_rewards":[]})
+    json!({"wave_count":3,"quest_count":1,"mode":"fixed","min_count":1,"max_count":3,"seed":seed,"enemy_ids":[],"slots":[1,2,3,4,5,6,7,8,9],"attributes":[0,1,2,3],"steps":{"hp":1,"attack":1,"defense":1},"ranges":{"hp":[100,200],"attack":[10,30],"defense":[5,20],"speed":[12,20],"gold":[0,20]},"skill_choices":{"skill1":[0],"skill2":[0]},"objecttype":null,"animationeffect":0,"bosstype":0,"drop_rules":[],"drop_count":[0,0],"clear_rewards":[]})
 }
 
 pub(super) fn editable(value: &Value) -> bool {
@@ -38,15 +40,18 @@ pub(super) fn editable(value: &Value) -> bool {
         && value["drop_count"]
             .as_array()
             .is_some_and(|rows| rows.len() == 2)
-        && [
-            "hp", "attack", "defense", "speed", "gold", "skill1", "skill2",
-        ]
-        .into_iter()
-        .all(|key| {
-            value["ranges"][key]
-                .as_array()
-                .is_some_and(|rows| rows.len() == 2)
+        && value.get("skill_choices").is_none_or(|choices| {
+            ["skill1", "skill2"]
+                .iter()
+                .all(|key| choices[*key].is_array())
         })
+        && ["hp", "attack", "defense", "speed", "gold"]
+            .into_iter()
+            .all(|key| {
+                value["ranges"][key]
+                    .as_array()
+                    .is_some_and(|rows| rows.len() == 2)
+            })
         && value["drop_rules"].as_array().is_some_and(|rows| {
             rows.iter().all(|row| {
                 row.is_object()
@@ -263,17 +268,11 @@ impl Form {
             }
             ui.label("遅い → 速い");
             ui.end_row();
-            for (key, label) in [
-                ("gold", "Gold"),
-                ("skill1", "Skill1 ID"),
-                ("skill2", "UF ID"),
-            ] {
-                ui.label(label);
-                for end in 0..2 {
-                    changed |= number(ui, &mut config["ranges"][key][end], 0, u32::MAX as u64);
-                }
-                ui.end_row();
+            ui.label("Gold");
+            for end in 0..2 {
+                changed |= number(ui, &mut config["ranges"]["gold"][end], 0, u32::MAX as u64);
             }
+            ui.end_row();
         });
         ui.weak("最小値から刻み幅ごとに、最大値を超えない値を抽選します。");
         if config["ranges"]["speed"][0].as_u64() > config["ranges"]["speed"][1].as_u64() {
@@ -282,6 +281,7 @@ impl Form {
                 "最小速度は最大速度と同じか、より遅い速度にしてください。",
             );
         }
+        changed |= self.skills.show(ui, root, config);
         changed |= self.drop_rewards(ui, root, config);
         changed
     }

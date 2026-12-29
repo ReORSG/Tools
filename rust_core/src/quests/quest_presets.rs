@@ -18,6 +18,7 @@ const REQUIRED: &[&str] = &[
 ];
 const OPTIONAL: &[&str] = &[
     "steps",
+    "skill_choices",
     "item_master_path",
     "objecttype",
     "animationeffect",
