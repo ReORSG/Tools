@@ -18,6 +18,7 @@ pub(crate) fn editor_route_row(
         .map(|id| id as u32)
         .filter(|id| quest_ids.contains(id))
         .ok_or("実在するQuestの正規10進IDを指定してください。")?;
+    super::hall_label(id)?;
     if existing
         .iter()
         .enumerate()
@@ -37,6 +38,7 @@ pub(crate) fn editor_import_additions(
     let existing: BTreeMap<_, _> = existing.into_iter().collect();
     let mut additions = Vec::new();
     for (key, id) in imported {
+        super::hall_label(id)?;
         if let Some(previous) = existing.get(&key) {
             if *previous != id {
                 return Err(format!("既存の対応と競合しています: {key}"));

@@ -66,6 +66,12 @@ fn quest_routes_and_skills_keep_distinct_id_limits() {
     );
     assert!(mapping("story/1110102", 1110103).is_err());
     assert!(mapping("story/11101", 11101).is_err());
+    for id in [1100001, 1100004, 1100005, 1100008] {
+        assert!(mapping("hall", id).is_ok());
+    }
+    for id in [1100000, 1100009, 1101001] {
+        assert!(mapping("hall", id).is_err());
+    }
     let candidate = tools_core::quest_routes::classify(1110102).unwrap();
     assert_eq!(candidate["episode"], 1);
     assert_eq!(candidate["section"], 2);

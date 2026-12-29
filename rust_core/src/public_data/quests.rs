@@ -67,6 +67,7 @@ pub fn publish_quest(
     skills: &BTreeSet<u32>,
     items: &BTreeSet<u32>,
 ) -> Result<Option<String>> {
+    crate::quest_routes::hall_label(quest_id)?;
     let mut doc = quest::parse(raw).map_err(|error| format!("QUEST_STRUCTURE: {error}"))?;
     let mut changed = false;
     if let Some(statuses) = doc["enemy_status"].as_object_mut() {

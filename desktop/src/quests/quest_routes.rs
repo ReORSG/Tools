@@ -132,9 +132,20 @@ impl RouteEditor {
                                 ui.weak("節SIDが不正");
                             } else if let Some(id) =
                                 id.as_u64().and_then(|id| u32::try_from(id).ok())
-                                && let Some(action) = quest_button(ui, &self.quests, id)
                             {
-                                self.open_quest = Some(action);
+                                match tools_core::quest_routes::hall_label(id) {
+                                    Err(error) => {
+                                        ui.weak("未割当ID").on_hover_text(error);
+                                    }
+                                    Ok(label) => {
+                                        if let Some(action) = quest_button(ui, &self.quests, id) {
+                                            self.open_quest = Some(action);
+                                        }
+                                        if let Some(label) = label {
+                                            ui.label(format!("クー館 {label}"));
+                                        }
+                                    }
+                                }
                             }
                             ui.label(id.to_string());
                             crate::list_ui::path_label(ui, &route_label(key, self.names.get(*key)));
@@ -209,6 +220,16 @@ impl RouteEditor {
                 && !rows.contains_key(&self.key)
                 && let Some(id) = id
             {
+                match tools_core::quest_routes::hall_label(id) {
+                    Ok(Some(label)) => {
+                        ui.label(format!("クー館 {label}"));
+                    }
+                    Ok(None) => {}
+                    Err(error) => {
+                        ui.colored_label(ui.visuals().error_fg_color, error);
+                        return;
+                    }
+                }
                 if self.quests.contains(&id) {
                     if ui.button("ルートを追加").clicked() {
                         rows.insert(self.key.clone(), json!(id));
