@@ -101,7 +101,7 @@ class SceneNativeBridgeTests(unittest.TestCase):
 
 
 @unittest.skipIf(Image is None, 'Pillow is unavailable')
-class SceneAnimationStartupTests(unittest.TestCase):
+class SceneAnimationTestCase(unittest.TestCase):
     def setUp(self):
         directory = TemporaryDirectory()
         self.addCleanup(directory.cleanup)
@@ -117,23 +117,8 @@ class SceneAnimationStartupTests(unittest.TestCase):
         # The cache location must not change the profile directory of native child processes.
         self.patch_attribute(batch, '_cache_directory', lambda: self.tmp_path / 'cache')
 
-    def assert_vector_close(self, actual, expected):
-        self.assertEqual(len(actual), len(expected))
-        for value, target in zip(actual, expected):
-            self.assertTrue(math.isclose(value, target, rel_tol=1e-6, abs_tol=1e-12),
-                            (actual, expected))
 
-    def capture_sampling_filters(self, viewer_core):
-        draw = viewer_core._draw_affine_sprite
-        filters = []
-
-        def capture(*args, **kwargs):
-            filters.append(kwargs.get('resample'))
-            return draw(*args, **kwargs)
-
-        self.patch_attribute(viewer_core, '_draw_affine_sprite', capture)
-        return filters
-
+class SceneAnimationDiagnosticsTests(SceneAnimationTestCase):
     def test_external_atlas_diagnostics_check_texture_extent(self):
         self._check_atlas_diagnostics(embedded=False)
 
@@ -172,18 +157,18 @@ class SceneAnimationStartupTests(unittest.TestCase):
             findings, readiness = scene_load_diagnostics.planned_resource_findings(tmp_path, scene, plan)
             self.assertEqual(readiness['critical_ready'], width == 4)
             if width == 3:
-                assert len(findings) == 1
-                assert '必要範囲 4×4、画像 3×4' in findings[0]['message']
+                self.assertEqual(len(findings), 1)
+                self.assertIn('必要範囲 4×4、画像 3×4', findings[0]['message'])
             else:
-                assert findings == []
+                self.assertEqual(findings, [])
         if not embedded:
             # An existing file with the wrong encoding is still unavailable to the game.
             with Image.new('RGB', (4, 4)) as image:
                 image.save(assets / 'hero.png', format='JPEG')
             findings = resource_findings(tmp_path, scene)
-            assert len(findings) == 1
-            assert '初期表示' in findings[0]['message']
-            assert '画像の形式と拡張子が一致しません。 hero.png' in findings[0]['message']
+            self.assertEqual(len(findings), 1)
+            self.assertIn('初期表示', findings[0]['message'])
+            self.assertIn('画像の形式と拡張子が一致しません。 hero.png', findings[0]['message'])
             with Image.new('RGBA', (4, 4)) as image:
                 image.save(assets / 'hero.png')
             scene['assets']['ui']['image']['direct'] = {'file': './assets/hero.png'}
@@ -196,9 +181,8 @@ class SceneAnimationStartupTests(unittest.TestCase):
                 return read_dimensions(source)
 
             self.patch_attribute(scene_load_diagnostics, '_image_dimensions', capture_dimensions)
-            assert resource_findings(tmp_path, scene) == []
-            assert verified == [assets / 'hero.png']
-
+            self.assertEqual(resource_findings(tmp_path, scene), [])
+            self.assertEqual(verified, [assets / 'hero.png'])
 
     def test_scene_image_diagnostics_reject_header_only_jpeg(self):
         tmp_path = self.tmp_path
@@ -209,10 +193,9 @@ class SceneAnimationStartupTests(unittest.TestCase):
             image.save(path)
         path.write_bytes(path.read_bytes()[:-32])
         with Image.open(path) as image:
-            assert image.size == (128, 128)
+            self.assertEqual(image.size, (128, 128))
         with self.assertRaisesRegex(ValueError, '画像ファイルの形式を検証できません。'):
             _image_dimensions(path)
-
 
     def test_scene_particle_diagnostics_verify_embedded_image(self):
         tmp_path = self.tmp_path
@@ -222,41 +205,48 @@ class SceneAnimationStartupTests(unittest.TestCase):
         settings = {'emitterType': 0, 'maxParticles': 1, 'particleLifespan': 1.0}
         settings['textureImageData'] = b'broken image'
         plist.write_bytes(plistlib.dumps(settings))
-        assert '画像ファイルの形式を検証できません。' in _resource_check(tmp_path, plist, {}).error
+        self.assertIn('画像ファイルの形式を検証できません。', _resource_check(tmp_path, plist, {}).error)
 
         data = io.BytesIO()
         with Image.new('RGBA', (4, 4)) as image:
             image.save(data, format='PNG')
         settings['textureImageData'] = data.getvalue()
         plist.write_bytes(plistlib.dumps(settings))
-        assert _resource_check(tmp_path, plist, {}).error is None
+        self.assertIsNone(_resource_check(tmp_path, plist, {}).error)
 
 
-    def test_lossless_sheet_matches_individual_renderer(self):
-        tmp_path = self.tmp_path
+class SceneRasterTests(SceneAnimationTestCase):
+    def assert_vector_close(self, actual, expected):
+        self.assertEqual(len(actual), len(expected))
+        for value, target in zip(actual, expected):
+            self.assertTrue(math.isclose(value, target, rel_tol=1e-6, abs_tol=1e-12),
+                            (actual, expected))
+
+    def capture_sampling_filters(self, viewer_core, function):
+        draw = getattr(viewer_core, function)
+        filters = []
+
+        def capture(*args, **kwargs):
+            filters.append(kwargs.get('resample'))
+            return draw(*args, **kwargs)
+
+        self.patch_attribute(viewer_core, function, capture)
+        return filters
+
+    def test_motion_pose_tracks_interpolated_bones(self):
         from engines.motion.animation import viewer_core
 
-        # The GPU path bypasses the per-sprite CPU hook. Check the filter at both boundaries.
-        render = viewer_core.render_armature
-        armature_filters = []
-
-        def capture_armature(*args, **kwargs):
-            armature_filters.append(kwargs.get('resample'))
-            return render(*args, **kwargs)
-
-        self.patch_attribute(viewer_core, 'render_armature', capture_armature)
-        scene_sampling_filters = self.capture_sampling_filters(viewer_core)
-
-        entry = motion_asset(tmp_path)
-        prepared = prepare_animation_raster(tmp_path, entry)
+        entry = motion_asset(self.tmp_path)
+        prepared = prepare_animation_raster(self.tmp_path, entry)
         frames = animation_raster_frames(prepared, 0, 12)
-        for index in set(frames):
+        self.assertTrue(frames)
+        for index in sorted(set(frames)):
             model, movement = prepared['model'], prepared['movement']
             shared = viewer_core._compose_pose_uncached(
                 model, movement, index, bone_draws=prepared['bone_draws'][index])
-            assert [(part.bone_name, part.image_name) for part in shared] == [
+            self.assertEqual([(part.bone_name, part.image_name) for part in shared], [
                 ('root', 'synthetic_body'), ('head', 'synthetic_head'),
-            ]
+            ])
             # The fixture interpolates x and skew linearly between frames 0, 9 and 17.
             if index <= 9:
                 x, angle = -14 * index / 9, .12 * index / 9
@@ -267,31 +257,42 @@ class SceneAnimationStartupTests(unittest.TestCase):
             self.assert_vector_close(shared[0].matrix, (1, 0, 0, 1, x, 0))
             self.assert_vector_close(shared[1].matrix, (cosine, sine, -sine, cosine, x, 34))
             for part in shared:
-                assert part.tint == (255, 255, 255, 255)
-                assert part.z == 0
-                assert part.blend == (770, 771)
+                self.assertEqual(part.tint, (255, 255, 255, 255))
+                self.assertEqual(part.z, 0)
+                self.assertEqual(part.blend, (770, 771))
 
+    def test_lossless_sheet_matches_individual_renderer(self):
+        tmp_path = self.tmp_path
+        from engines.motion.animation import viewer_core
+
+        # The GPU path bypasses the per-sprite CPU hook. Check the filter at both boundaries.
+        armature_filters = self.capture_sampling_filters(viewer_core, 'render_armature')
+        scene_sampling_filters = self.capture_sampling_filters(viewer_core, '_draw_affine_sprite')
+
+        entry = motion_asset(tmp_path)
+        prepared = prepare_animation_raster(tmp_path, entry)
+        animation_raster_frames(prepared, 0, 12)
         sheet = batch._raster_sheet(tmp_path, entry, 0, 12)
         for index in range(12):
             frame = scene_image(tmp_path, 'animation', entry, frame=index)
             with decoded(frame['image']) as reference, image_for_frame(sheet, index) as actual:
-                assert reference.size == actual.size
-                assert reference.tobytes() == actual.tobytes(), f'Frame {index} changed pixels'
-        assert sheet['bounds'] == frame['bounds']
-        assert set(armature_filters) == {Image.Resampling.BILINEAR}
+                reference_size = reference.size
+                self.assertEqual(reference_size, actual.size, f'Frame {index}')
+                self.assertTrue(reference.tobytes() == actual.tobytes(), f'Frame {index} changed pixels')
+        self.assertEqual(sheet['bounds'], frame['bounds'])
+        self.assertEqual(set(armature_filters), {Image.Resampling.BILINEAR})
         # Exercise CPU sampling even on a host that rendered every frame on the GPU.
         from server import gpu_preview
         self.patch_attribute(gpu_preview, 'render', lambda *args, **kwargs: None)
         with render_animation_raster(prepared, 0) as cpu_frame:
-            assert cpu_frame.size == reference.size
-        assert set(scene_sampling_filters) == {Image.Resampling.BILINEAR}
-
+            self.assertEqual(cpu_frame.size, reference_size)
+        self.assertEqual(set(scene_sampling_filters), {Image.Resampling.BILINEAR})
 
     def test_widget_raster_uses_inherited_pose_and_stepped_visibility(self):
         tmp_path = self.tmp_path
         from engines.motion.animation import viewer_core
 
-        scene_sampling_filters = self.capture_sampling_filters(viewer_core)
+        scene_sampling_filters = self.capture_sampling_filters(viewer_core, '_draw_affine_sprite')
 
         child = {'classname': 'ImageView', 'options': {
             'name': 'sprite', 'texture': 'fixture.png', 'x': 5, 'y': 5, 'width': 4, 'height': 4,
@@ -307,17 +308,16 @@ class SceneAnimationStartupTests(unittest.TestCase):
                 tmp_path / 'widget.ExportJson', 20, 20, root, (action,), {'fixture.png': sprite})
             prepared = {'model': model, 'movement': action, 'is_ui': True,
                         'raster_width': 20, 'raster_height': 20, 'camera': (0, 0)}
-            assert animation_raster_frames(prepared, 0, 2) == [0, 1]
+            self.assertEqual(animation_raster_frames(prepared, 0, 2), [0, 1])
             index, matrix, alpha = prepared['widget_poses'][0][1]
-            assert index == 1
+            self.assertEqual(index, 1)
             self.assert_vector_close(matrix, [1, 0, 0, 1, 0, 0])
             self.assertAlmostEqual(alpha, 128 / 255)
             with render_animation_raster(prepared, 0) as first:
-                assert first.getchannel('A').getbbox()
+                self.assertTrue(first.getchannel('A').getbbox())
             with render_animation_raster(prepared, 1) as second:
-                assert second.getchannel('A').getbbox() is None
-        assert scene_sampling_filters == [Image.Resampling.BILINEAR]
-
+                self.assertIsNone(second.getchannel('A').getbbox())
+        self.assertEqual(scene_sampling_filters, [Image.Resampling.BILINEAR])
 
     def test_widget_rejects_ambiguous_atlas_sprites_and_keeps_unique_images(self):
         tmp_path = self.tmp_path
@@ -336,11 +336,10 @@ class SceneAnimationStartupTests(unittest.TestCase):
             'widgetTree': {'classname': 'Panel'},
             'textures': ['left.plist', 'left.plist', 'right.plist'],
         })
-        assert model.ambiguous_atlas_names == {'shared'}
-        assert viewer_core._ui_image(model, {'texture': 'shared.png'}) is None
-        assert viewer_core._ui_image(model, {'texture': 'unique.png'}) is not None
-        assert 'shared.png' not in {path.name for path in model.loaded_images}
-
+        self.assertEqual(model.ambiguous_atlas_names, {'shared'})
+        self.assertIsNone(viewer_core._ui_image(model, {'texture': 'shared.png'}))
+        self.assertIsNotNone(viewer_core._ui_image(model, {'texture': 'unique.png'}))
+        self.assertNotIn('shared.png', {path.name for path in model.loaded_images})
 
     def test_armature_scopes_each_display_to_its_authored_atlas(self):
         tmp_path = self.tmp_path
@@ -363,15 +362,22 @@ class SceneAnimationStartupTests(unittest.TestCase):
         }), encoding='utf-8')
         model = viewer_core.parse_exportjson(source)
         viewer_core.resolve_armature_images(model, allowed_root=tmp_path)
-        assert viewer_core._armature_image(model, 'hero', 'left.plist').getpixel((0, 0)) == (255, 0, 0, 255)
-        assert viewer_core._armature_image(model, 'hero', 'right.plist').getpixel((0, 0)) == (0, 0, 255, 255)
-        assert viewer_core._armature_image(model, 'hero', 'missing.plist') is None
+        self.assertEqual(viewer_core._armature_image(model, 'hero', 'left.plist').getpixel((0, 0)), (255, 0, 0, 255))
+        self.assertEqual(viewer_core._armature_image(model, 'hero', 'right.plist').getpixel((0, 0)), (0, 0, 255, 255))
+        self.assertIsNone(viewer_core._armature_image(model, 'hero', 'missing.plist'))
         placed = viewer_core.compose_pose(model, model.movements[0], 0)
         by_bone = {sprite.bone_name: sprite.image for sprite in placed}
-        assert by_bone['override'].getpixel((0, 0)) == (255, 0, 0, 255)
-        assert by_bone['default'].getpixel((0, 0)) == (0, 0, 255, 255)
-        assert by_bone.get('missing') is None
+        self.assertEqual(by_bone['override'].getpixel((0, 0)), (255, 0, 0, 255))
+        self.assertEqual(by_bone['default'].getpixel((0, 0)), (0, 0, 255, 255))
+        self.assertIsNone(by_bone.get('missing'))
 
+
+class SceneAnimationCacheTests(SceneAnimationTestCase):
+    def motion_sheet(self):
+        entry = motion_asset(self.tmp_path)
+        source = self.tmp_path / entry['file']
+        signature = batch.animation_source_signature(self.tmp_path, source)
+        return entry, (str(source), signature, entry['key'], 0, 1)
 
     def test_animation_dependency_rejects_a_file_changed_during_hashing(self):
         tmp_path = self.tmp_path
@@ -383,8 +389,7 @@ class SceneAnimationStartupTests(unittest.TestCase):
         with patch('server.bridge.hash_file', side_effect=StorageError('native hash conflict')):
             with self.assertRaisesRegex(ValueError, 'native hash conflict'):
                 bridge.animation_dependency_signature((texture,))
-        assert bridge.animation_dependency_signature((texture,))[0][2] == sha256(b'initial contents')
-
+        self.assertEqual(bridge.animation_dependency_signature((texture,))[0][2], sha256(b'initial contents'))
 
     def test_disk_sheet_identity_uses_content_and_relative_dependency_paths(self):
         tmp_path = self.tmp_path
@@ -401,23 +406,22 @@ class SceneAnimationStartupTests(unittest.TestCase):
         original, _ = cache_key(tmp_path / 'original')
         relocated, texture = cache_key(tmp_path / 'relocated')
         first = batch._disk_path(original)
-        assert batch._disk_path(relocated) == first
-        assert batch._disk_path((*original[:-2], 2, 2)) != first
+        self.assertEqual(batch._disk_path(relocated), first)
+        self.assertNotEqual(batch._disk_path((*original[:-2], 2, 2)), first)
         texture.write_bytes(b'changed')
-        assert batch._disk_path(relocated) == first
+        self.assertEqual(batch._disk_path(relocated), first)
         refreshed = (relocated[0], animation_dependency_signature(
             tuple(Path(name) for name, _, _ in relocated[1])), *relocated[2:])
-        assert batch._disk_path(refreshed) != first
+        self.assertNotEqual(batch._disk_path(refreshed), first)
         self.patch_attribute(batch, 'CACHE_FORMAT_VERSION', batch.CACHE_FORMAT_VERSION - 1)
-        assert batch._disk_path(original) != first
-
+        self.assertNotEqual(batch._disk_path(original), first)
 
     def test_disk_cache_reuses_frames_and_invalidates_on_png_change(self):
         tmp_path = self.tmp_path
 
-        entry = motion_asset(tmp_path)
-        file = tmp_path / 'assets/synthetic.ExportJson'
-        key = (str(file), batch.animation_source_signature(tmp_path, file), entry['key'], 0, 1)
+        entry, key = self.motion_sheet()
+
+        file = tmp_path / entry['file']
         calls = 0
         original = batch._raster_sheet
 
@@ -429,28 +433,28 @@ class SceneAnimationStartupTests(unittest.TestCase):
         self.patch_attribute(batch, '_raster_sheet', counted)
         first = batch._load_or_raster(tmp_path, entry, 0, 1, key)
         second = batch._load_or_raster(tmp_path, entry, 0, 1, key)
-        assert calls == 1 and second == first
-        assert batch._disk_path(key).exists()
+        self.assertEqual(calls, 1)
+        self.assertEqual(second, first)
+        self.assertTrue(batch._disk_path(key).exists())
         texture = tmp_path / 'assets/synthetic.png'
         stamp = texture.stat()
         os.utime(texture, ns=(stamp.st_atime_ns, stamp.st_mtime_ns + 2_000_000_000))
-        assert batch.animation_source_signature(tmp_path, file) == key[1]
-        assert batch._load_or_raster(tmp_path, entry, 0, 1, key) == first
-        assert calls == 1
+        self.assertEqual(batch.animation_source_signature(tmp_path, file), key[1])
+        self.assertEqual(batch._load_or_raster(tmp_path, entry, 0, 1, key), first)
+        self.assertEqual(calls, 1)
         Image.new('RGBA', (96, 64), (255, 0, 0, 255)).save(texture)
         changed_key = (str(file), batch.animation_source_signature(tmp_path, file), entry['key'], 0, 1)
-        assert key != changed_key
+        self.assertNotEqual(key, changed_key)
         changed = batch._load_or_raster(tmp_path, entry, 0, 1, changed_key)
-        assert calls == 2 and changed['image'] != first['image']
-
+        self.assertEqual(calls, 2)
+        self.assertNotEqual(changed['image'], first['image'])
 
     def test_raster_discards_changed_dependencies_even_with_the_same_metadata(self):
         tmp_path = self.tmp_path
 
-        entry = motion_asset(tmp_path)
-        file = tmp_path / 'assets/synthetic.ExportJson'
+        entry, key = self.motion_sheet()
         texture = tmp_path / 'assets/synthetic.png'
-        key = (str(file), batch.animation_source_signature(tmp_path, file), entry['key'], 0, 1)
+
         stamp = texture.stat()
 
         def changed(*_args):
@@ -463,8 +467,7 @@ class SceneAnimationStartupTests(unittest.TestCase):
         self.patch_attribute(batch, '_disk_write', lambda *_args: self.fail('stale sheet persisted'))
         self.patch_attribute(batch, '_raster_sheet', changed)
 
-        assert batch._load_or_raster(tmp_path, entry, 0, 1, key) is None
-
+        self.assertIsNone(batch._load_or_raster(tmp_path, entry, 0, 1, key))
 
     def test_widget_loose_image_is_in_the_signature_before_rendering(self):
         tmp_path = self.tmp_path
@@ -486,19 +489,18 @@ class SceneAnimationStartupTests(unittest.TestCase):
             image.save(sprite)
         entry = {'file': './assets/animation/widget.ExportJson', 'key': 'show'}
         before = batch.animation_source_signature(tmp_path, source)
-        assert str(sprite) in {path for path, _, _ in before}
+        self.assertIn(str(sprite), {path for path, _, _ in before})
         model = _ui_model(source, scene_assets=assets)
         stamp = source.stat()
         os.utime(source, ns=(stamp.st_atime_ns, stamp.st_mtime_ns + 2_000_000_000))
-        assert _ui_model(source, scene_assets=assets) is model
+        self.assertIs(_ui_model(source, scene_assets=assets), model)
         prepared = prepare_animation_raster(tmp_path, entry)
-        assert not prepared['model'].loaded_images
-        assert animation_raster_frames(prepared, 0, 1) == [0]
+        self.assertFalse(prepared['model'].loaded_images)
+        self.assertEqual(animation_raster_frames(prepared, 0, 1), [0])
         with render_animation_raster(prepared, 0) as frame:
-            assert frame.getbbox() is not None
-        assert sprite in prepared['model'].loaded_images
-        assert batch.animation_source_signature(tmp_path, source) == before
-
+            self.assertIsNotNone(frame.getbbox())
+        self.assertIn(sprite, prepared['model'].loaded_images)
+        self.assertEqual(batch.animation_source_signature(tmp_path, source), before)
 
     def test_disk_cache_evicts_by_age_then_path_and_keeps_exact_limit(self):
         directory = batch._cache_directory()
@@ -516,17 +518,17 @@ class SceneAnimationStartupTests(unittest.TestCase):
 
     def test_corrupt_disk_cache_is_regenerated(self):
         tmp_path = self.tmp_path
-        entry = motion_asset(tmp_path)
-        file = tmp_path / 'assets/synthetic.ExportJson'
-        key = (str(file), batch.animation_source_signature(tmp_path, file), entry['key'], 0, 1)
+        entry, key = self.motion_sheet()
+
         path = batch._disk_path(key)
         path.parent.mkdir(parents=True)
         path.write_text('{invalid', encoding='utf-8')
         sheet = batch._load_or_raster(tmp_path, entry, 0, 1, key)
-        assert sheet['image'].startswith('data:image/png;base64,')
-        assert batch._disk_read(key) == sheet
+        self.assertTrue(sheet['image'].startswith('data:image/png;base64,'))
+        self.assertEqual(batch._disk_read(key), sheet)
 
 
+class SceneAnimationStartupTests(SceneAnimationTestCase):
     def test_browser_requests_initial_frame_before_larger_sheets(self):
         tmp_path = self.tmp_path
         from browser_support import chromium_path
@@ -542,7 +544,6 @@ class SceneAnimationStartupTests(unittest.TestCase):
         from server.native_bridge import NativeBridge
         from server.native_html import build_html
         from support import fixture
-        import json
 
         doc = fixture(tmp_path)
         entry = motion_asset(tmp_path)
@@ -563,7 +564,7 @@ class SceneAnimationStartupTests(unittest.TestCase):
                     page.locator('[data-route="scene"]').click()
                     page.locator('[data-file="out/scene/sample.json"]').click()
                     page.wait_for_function('() => SceneStudio.previewState().animationFrame > 3',timeout=5000)
-                    assert page.evaluate('''() => {
+                    clock_frames = page.evaluate('''() => {
                         const bytes = Uint8Array.from(atob(window.__SCENE_PREVIEW_WASM_B64__),
                             char => char.charCodeAt(0));
                         const clock = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports;
@@ -572,12 +573,13 @@ class SceneAnimationStartupTests(unittest.TestCase):
                         const hidden = clock.preview_frame(1000);
                         clock.preview_foreground(1050, 1);
                         return [hidden, clock.preview_frame(1100)];
-                    }''') == [3, 6]
+                    }''')
+                    self.assertEqual(clock_frames, [3, 6])
                     page.wait_for_function('() => document.querySelector("#scene-render-status")?.textContent === ""', timeout=5000)
                     batches = [data for path, data in requested if path == '/api/scene/animation-sheet' and data]
-                    assert batches
-                    assert batches[0]['start'] == 0 and batches[0]['count'] == 1, batches[:2]
-                    assert any(b['start'] == 1 and b['count'] == 11 for b in batches), batches[:3]
+                    self.assertTrue(batches)
+                    self.assertEqual((batches[0]['start'], batches[0]['count']), (0, 1), batches[:2])
+                    self.assertTrue(any(b['start'] == 1 and b['count'] == 11 for b in batches), batches[:3])
                 finally:
                     browser.close()
         finally:
