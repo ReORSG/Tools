@@ -617,9 +617,10 @@ mod tests {
     fn create_batch_checks_all_files_before_publishing() {
         let root = Fixture::new();
         let revision = index(&root.0).unwrap()["revision"].clone();
-        let fixture =
+        let mut fixture =
             tools_core::quest::parse(include_bytes!("../../../tests/fixtures/quest/101.json"))
                 .unwrap();
+        fixture["ap_cost"] = json!(tools_core::quest::DEFAULT_AP_COST);
         let raw = tools_core::quest::serialize(&fixture).unwrap();
         let first = raw.as_bytes();
         let second = raw.as_bytes();
