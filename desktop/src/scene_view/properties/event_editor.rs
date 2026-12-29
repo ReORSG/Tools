@@ -98,7 +98,12 @@ impl EventEditor {
                 node.owner.is_none()
                     && matches!(
                         reference.parts().0,
-                        Kind::Image | Kind::Button | Kind::Toggle | Kind::Window | Kind::Animation
+                        Kind::Image
+                            | Kind::Button
+                            | Kind::Toggle
+                            | Kind::Cycle
+                            | Kind::Window
+                            | Kind::Animation
                     )
             })
             .map(|(reference, _)| reference.as_str().to_owned())
