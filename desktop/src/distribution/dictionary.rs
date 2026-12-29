@@ -145,6 +145,7 @@ pub fn initialize(root: &Path) -> Result<(), String> {
 pub fn preview(root: &Path) -> Result<Preview, String> {
     let assets = metadata(root)?;
     let result = resource::compile_dictionary(&assets)?;
+    let mut summary = result["summary"].clone();
     let mut outputs = BTreeMap::new();
     let mut expected = BTreeMap::new();
     for (file, value) in result["outputs"]
@@ -158,8 +159,24 @@ pub fn preview(root: &Path) -> Result<Preview, String> {
         outputs.insert(file.clone(), bytes);
         expected.insert(file.clone(), dictionary_hash(root, file)?);
     }
+    for row in summary["extensions"]
+        .as_array_mut()
+        .ok_or("辞書の集計情報がありません。")?
+    {
+        let path = row["relative_path"]
+            .as_str()
+            .ok_or("辞書の出力先がありません。")?;
+        let bytes = outputs.get(path).ok_or("辞書の出力データがありません。")?;
+        let state = match expected.get(path).and_then(Option::as_ref) {
+            None => "新規",
+            Some(hash) if hash == &read::digest(bytes) => "変更なし",
+            Some(_) => "更新",
+        };
+        row["state"] = state.into();
+        row["bytes"] = bytes.len().into();
+    }
     Ok(Preview {
-        summary: result["summary"].clone(),
+        summary,
         assets,
         outputs,
         expected,
