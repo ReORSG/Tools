@@ -89,12 +89,14 @@ impl Generator {
                 {
                     self.preview = None;
                 }
-                let config = tools_core::json::parse(
-                    self.config.as_bytes(),
-                    tools_core::quest_presets::MAX_BYTES,
-                );
+                let config = || {
+                    tools_core::json::parse(
+                        self.config.as_bytes(),
+                        tools_core::quest_presets::MAX_BYTES,
+                    )
+                };
                 if ui.button("生成結果を確認").clicked() {
-                    match config
+                    match config()
                         .as_ref()
                         .map_err(Clone::clone)
                         .and_then(|value| quest_generation::plan(root, value, None))
@@ -176,11 +178,8 @@ impl Generator {
                             let pool = preview["pool_revision"]
                                 .as_str()
                                 .ok_or("候補一覧の版情報が見つかりません。")?;
-                            let confirmed = quest_generation::plan(
-                                root,
-                                config.as_ref().map_err(Clone::clone)?,
-                                Some((revision, pool)),
-                            )?;
+                            let confirmed =
+                                quest_generation::plan(root, &config()?, Some((revision, pool)))?;
                             let file = confirmed["paths"][0]
                                 .as_str()
                                 .ok_or("生成したクエストの保存先が見つかりません。")?;
@@ -212,7 +211,7 @@ impl Generator {
                             .show()
                             == rfd::MessageDialogResult::Yes
                     {
-                        match config
+                        match config()
                             .and_then(|value| quest_generation::create(root, &value, preview))
                         {
                             Ok(result) => {

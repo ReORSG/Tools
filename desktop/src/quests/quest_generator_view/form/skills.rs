@@ -7,6 +7,7 @@ use tools_core::{masters, tool_catalog};
 pub(super) struct Picker {
     catalog: Option<Result<BTreeMap<u32, String>, String>>,
     query: String,
+    filtered: Option<Vec<(u32, String)>>,
 }
 
 fn load(root: &Path) -> Result<BTreeMap<u32, String>, String> {
@@ -45,6 +46,7 @@ impl Picker {
         }
         if ui.button("スキルマスターを再読込").clicked() {
             self.catalog = None;
+            self.filtered = None;
         }
         let catalog = self.catalog.get_or_insert_with(|| load(root));
         if let Err(error) = catalog {
@@ -84,7 +86,14 @@ impl Picker {
                 changed = true;
             }
         }
-        changed | candidate_list(ui, &mut self.query, catalog.as_ref().ok(), choices)
+        changed
+            | candidate_list(
+                ui,
+                &mut self.query,
+                catalog.as_ref().ok(),
+                choices,
+                &mut self.filtered,
+            )
     }
 }
 
@@ -93,21 +102,28 @@ fn candidate_list(
     search: &mut String,
     catalog: Option<&BTreeMap<u32, String>>,
     choices: &mut Value,
+    filtered: &mut Option<Vec<(u32, String)>>,
 ) -> bool {
     let mut changed = false;
     let reset = ui
         .add(egui::TextEdit::singleline(search).hint_text("ID・スキル名で検索"))
         .changed();
-    let query = crate::list_ui::SearchQuery::new(search);
-    let entries: Vec<_> = std::iter::once((0, "なし"))
-        .chain(
-            catalog
-                .into_iter()
-                .flatten()
-                .map(|(&id, name)| (id, name.as_str())),
-        )
-        .filter(|(id, name)| query.matches(&format!("{id} {name}")))
-        .collect();
+    if reset {
+        *filtered = None;
+    }
+    let entries = filtered.get_or_insert_with(|| {
+        let query = crate::list_ui::SearchQuery::new(search);
+        std::iter::once((0, "なし"))
+            .chain(
+                catalog
+                    .into_iter()
+                    .flatten()
+                    .map(|(&id, name)| (id, name.as_str())),
+            )
+            .map(|(id, name)| (id, format!("{id} {name}")))
+            .filter(|(_, label)| query.matches(label))
+            .collect()
+    });
     let mut list = egui::ScrollArea::vertical()
         .id_salt("skill-candidates")
         .max_height(155.0);
@@ -115,7 +131,7 @@ fn candidate_list(
         list = list.vertical_scroll_offset(0.0);
     }
     list.show_rows(ui, 24.0, entries.len(), |ui, range| {
-        for &(id, name) in &entries[range] {
+        for &(id, ref label) in &entries[range] {
             ui.push_id(id, |ui| {
                 ui.horizontal(|ui| {
                     for (key, label) in [("skill1", "Skill1"), ("skill2", "UF")] {
@@ -131,7 +147,7 @@ fn candidate_list(
                             changed = true;
                         }
                     }
-                    crate::list_ui::path_label(ui, &format!("{id} {name}"));
+                    crate::list_ui::path_label(ui, label);
                 })
             });
         }
