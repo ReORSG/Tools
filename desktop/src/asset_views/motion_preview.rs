@@ -20,11 +20,99 @@ pub struct MotionPreview {
     texture: Option<egui::TextureHandle>,
     time: f64,
     playing: bool,
+    speed: usize,
+    repeat: bool,
+    zoom: usize,
     bounds: Option<Rect>,
     pixels: Option<tools_desktop::scene::Pixels>,
     displayed: Option<(Surface, Vec<(AssetRef, DrawPlan)>)>,
 }
+const SPEEDS: [f64; 5] = [1.0, 0.25, 0.5, 1.5, 2.0];
+const ZOOMS: [f64; 4] = [1.0, 1.5, 2.0, 4.0];
+
 impl MotionPreview {
+    pub(crate) fn show_viewer(
+        &mut self,
+        ui: &mut egui::Ui,
+        root: &std::path::Path,
+        source: Value,
+    ) -> Result<(), String> {
+        self.show_asset_at(ui, root, source, None, true)
+    }
+
+    fn controls(&mut self, ui: &mut egui::Ui, viewer: bool) {
+        let mut step = 0.0;
+        let was_playing = self.playing;
+        ui.horizontal_wrapped(|ui| {
+            ui.checkbox(&mut self.playing, "再生")
+                .on_hover_text("スペースまたはプレビューをクリック");
+            if viewer {
+                if ui.button("先頭").clicked() {
+                    self.time = 0.0;
+                    self.playing = false;
+                }
+                if ui.button("−1コマ").on_hover_text("← 1/60秒戻る").clicked() {
+                    step = -1.0;
+                }
+                if ui.button("＋1コマ").on_hover_text("→ 1/60秒進む").clicked() {
+                    step = 1.0;
+                }
+            }
+            let field = crate::widgets::numeric_input::drag(ui, &mut self.time, |field| {
+                field.range(0.0..=f64::MAX).speed(1.0 / 60.0).suffix(" 秒")
+            });
+            if field.changed() || field.response.has_focus() {
+                self.playing = false;
+            }
+        });
+        if !ui.ctx().wants_keyboard_input() {
+            if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Space)) {
+                self.playing = !self.playing;
+            }
+            step = if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowLeft)) {
+                -1.0
+            } else if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowRight))
+            {
+                1.0
+            } else {
+                step
+            };
+        }
+        if step != 0.0 {
+            self.playing = false;
+            // One preview frame is 1/60 second, matching the existing time control.
+            self.time = (self.time + step / 60.0).max(0.0);
+        }
+        if self.playing {
+            if !was_playing
+                && self
+                    .animation
+                    .as_ref()
+                    .is_some_and(|animation| animation.finished())
+            {
+                self.time = 0.0;
+            }
+            // Playback time increment = frame interval × selected playback rate.
+            self.time += f64::from(ui.input(|input| input.stable_dt))
+                * if viewer { SPEEDS[self.speed] } else { 1.0 };
+        }
+
+        if viewer {
+            ui.horizontal_wrapped(|ui| {
+                ui.checkbox(&mut self.repeat, "終了後に繰り返す");
+                ui.label("速度");
+                for index in [1, 2, 0, 3, 4] {
+                    ui.selectable_value(&mut self.speed, index, format!("{}倍", SPEEDS[index]));
+                }
+                ui.separator();
+                ui.label("表示");
+                for (index, zoom) in ZOOMS.iter().enumerate() {
+                    ui.selectable_value(&mut self.zoom, index, format!("{zoom}倍"));
+                }
+            });
+        }
+    }
+
     pub fn show(
         &mut self,
         ui: &mut egui::Ui,
@@ -56,7 +144,7 @@ impl MotionPreview {
                 .as_str()
                 .ok_or("Missing stage motion")?;
             let source = json!({"file":file,"key":key,"armature_name":actor["armature_name"]});
-            self.show_asset_at(ui, doc.root(), source, Some(seconds))
+            self.show_asset_at(ui, doc.root(), source, Some(seconds), false)
         })();
         if let Err(error) = result {
             *status = error;
@@ -70,7 +158,7 @@ impl MotionPreview {
         root: &std::path::Path,
         source: Value,
     ) -> Result<(), String> {
-        self.show_asset_at(ui, root, source, None)
+        self.show_asset_at(ui, root, source, None, false)
     }
 
     pub(crate) fn show_first_frame(
@@ -79,7 +167,7 @@ impl MotionPreview {
         root: &std::path::Path,
         source: Value,
     ) -> Result<(), String> {
-        self.show_asset_at(ui, root, source, Some(0.0))
+        self.show_asset_at(ui, root, source, Some(0.0), false)
     }
 
     fn show_asset_at(
@@ -88,6 +176,7 @@ impl MotionPreview {
         root: &std::path::Path,
         source: Value,
         seconds: Option<f64>,
+        viewer: bool,
     ) -> Result<(), String> {
         if self.root != root || self.source != source {
             self.animation = None;
@@ -118,48 +207,7 @@ impl MotionPreview {
             self.time = seconds;
             self.playing = false;
         } else {
-            let was_playing = self.playing;
-            ui.horizontal(|ui| {
-                ui.checkbox(&mut self.playing, "再生");
-                let field = crate::widgets::numeric_input::drag(ui, &mut self.time, |field| {
-                    field.range(0.0..=f64::MAX).speed(1.0 / 60.0).suffix(" sec")
-                });
-                if field.changed() || field.response.has_focus() {
-                    self.playing = false;
-                }
-            });
-            if !ui.ctx().wants_keyboard_input() {
-                if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Space)) {
-                    self.playing = !self.playing;
-                }
-                let step = if ui
-                    .input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowLeft))
-                {
-                    -1.0
-                } else if ui
-                    .input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowRight))
-                {
-                    1.0
-                } else {
-                    0.0
-                };
-                if step != 0.0 {
-                    self.playing = false;
-                    // One preview frame is 1/60 second, matching the existing time control.
-                    self.time = (self.time + step / 60.0).max(0.0);
-                }
-            }
-            if self.playing {
-                if !was_playing
-                    && self
-                        .animation
-                        .as_ref()
-                        .is_some_and(|animation| animation.finished())
-                {
-                    self.time = 0.0;
-                }
-                self.time += f64::from(ui.input(|input| input.stable_dt));
-            }
+            self.controls(ui, viewer);
         }
         let animation = self.animation.as_mut().ok_or("Animation not loaded")?;
         animation.show_dynamic_controls(ui, root, &mut self.texture_id);
@@ -167,7 +215,11 @@ impl MotionPreview {
             .pose(root, ui.ctx(), self.time, &mut self.texture_id)
             .inspect_err(|_| self.playing = false)?;
         if seconds.is_none() && self.playing && animation.finished() {
-            self.playing = false;
+            if viewer && self.repeat {
+                self.time = 0.0;
+            } else {
+                self.playing = false;
+            }
             ui.ctx().request_repaint();
         }
         for warning in animation.warnings() {
@@ -198,7 +250,12 @@ impl MotionPreview {
                 pressed: None,
             },
         );
-        let size = egui::vec2(ui.available_width().max(1.0), 260.0);
+        let height = if viewer {
+            (ui.available_height() - 40.0).max(60.0)
+        } else {
+            260.0
+        };
+        let size = egui::vec2(ui.available_width().max(1.0), height);
         let (response, painter) = ui.allocate_painter(
             size,
             if seconds.is_none() {
@@ -237,7 +294,8 @@ impl MotionPreview {
             // Fit the content extent with padding and place its midpoint at the canvas center.
             let scale = ((dimensions[0] / (bounds.size[0] + 32.0))
                 .min(dimensions[1] / (bounds.size[1] + 32.0)))
-            .min(1.0);
+            .min(1.0)
+                * if viewer { ZOOMS[self.zoom] } else { 1.0 };
             let midpoint = std::array::from_fn::<_, 2, _>(|axis| {
                 bounds.origin[axis] + bounds.size[axis] / 2.0
             });

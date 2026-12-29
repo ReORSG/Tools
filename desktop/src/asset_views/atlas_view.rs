@@ -383,11 +383,20 @@ impl AtlasView {
         }
         let (owner, key) = &self.motions[self.selected_motion];
         let source = serde_json::json!({"file":format!("./{}",self.file),"key":key,"armature_name":if owner.is_empty(){None}else{Some(owner)}});
-        if let Err(error) = self.animation.show_asset(ui, root, source) {
+        let preview = if self.browser.root == root {
+            self.animation.show_viewer(ui, root, source)
+        } else {
+            self.animation.show_asset(ui, root, source)
+        };
+        if let Err(error) = preview {
             *status = format!("{}: {key}: {error}", self.file);
             return;
         }
-        if ui.button("現在のフレームをPNG保存").clicked() {
+        if ui
+            .button("現在のフレームをPNG保存")
+            .on_hover_text("表示中の範囲を out/viewer に保存")
+            .clicked()
+        {
             *status = self
                 .animation
                 .capture()
