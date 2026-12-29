@@ -50,13 +50,16 @@ impl GachaEditor {
                 return;
             }
         };
-        self.rarity_tabs(ui, &table);
+        self.rarity_tabs(ui, &table, basename(&doc.file) == "gacha_rare_0.json");
         let rarity = RARITIES[self.rarity];
         if doc.reference.is_none() {
             ui.label("候補を追加するにはキャラクターマスターを選択してください。");
         }
         if ui
-            .add_enabled(doc.reference.is_some(), egui::Button::new("候補を追加…"))
+            .add_enabled(
+                doc.reference.is_some(),
+                egui::Button::new(format!("{rarity} に候補を追加…")),
+            )
             .clicked()
         {
             self.open_picker(doc, &table, status);
@@ -96,39 +99,70 @@ impl GachaEditor {
         }
     }
 
-    fn rarity_tabs(&mut self, ui: &mut egui::Ui, table: &Value) {
+    fn rarity_tabs(&mut self, ui: &mut egui::Ui, table: &Value, rare: bool) {
         let previous = self.rarity;
-        ui.horizontal_wrapped(|ui| {
-            for (index, rarity) in RARITIES.iter().enumerate() {
-                let count = table[rarity].as_array().map_or(0, Vec::len);
-                ui.selectable_value(&mut self.rarity, index, format!("{rarity}  {count}件"));
-            }
-        });
+        let summary = gacha::editor_summary(table).ok();
+        ui.weak("レアリティごとの排出率は固定です。各枠の候補は均等に抽選されます。");
+        // Card width = (available width − gaps between columns) / column count.
+        let columns = if ui.available_width() >= 600.0 { 4 } else { 2 };
+        let gap = ui.spacing().item_spacing.x;
+        let width = (ui.available_width() - gap * (columns - 1) as f32) / columns as f32;
+        for chunk in RARITIES.chunks(columns) {
+            ui.horizontal(|ui| {
+                for &rarity in chunk {
+                    let count = table[rarity].as_array().map_or(0, Vec::len);
+                    let heading = if count == 0 {
+                        format!("{rarity}  未設定")
+                    } else {
+                        format!("{rarity}  {count}件")
+                    };
+                    let mut text = heading;
+                    if let Some(summary) = &summary {
+                        let row = &summary["rarities"][rarity];
+                        for (label, weights, key) in [
+                            ("通常", "normal_weights", "normal_percent_per_character"),
+                            (
+                                "10枠目",
+                                "rare_tenth_weights",
+                                "rare_tenth_percent_per_character",
+                            ),
+                        ]
+                        .into_iter()
+                        .take(if rare { 2 } else { 1 })
+                        {
+                            let weight = &summary[weights][rarity];
+                            text.push_str(&format!("\n{label} {weight}%"));
+                            if let Some(percent) = row[key].as_f64() {
+                                text.push_str(&format!("\n1体 {percent:.6}%"));
+                            }
+                        }
+                    }
+                    let button = egui::Button::new(text).selected(RARITIES[self.rarity] == rarity);
+                    if ui
+                        .add(button.min_size(egui::vec2(width.max(1.0), 0.0)))
+                        .clicked()
+                        && let Some(index) = RARITIES.iter().position(|key| *key == rarity)
+                    {
+                        self.rarity = index;
+                    }
+                }
+            });
+        }
         if self.rarity != previous {
             self.assigned.reset_selection();
         }
-        if let Ok(summary) = gacha::editor_summary(table) {
-            let rarity = RARITIES[self.rarity];
-            let row = &summary["rarities"][rarity];
-            ui.horizontal_wrapped(|ui| {
-                for (title, weights, per_candidate) in [
-                    ("通常枠", "normal_weights", "normal_percent_per_character"),
-                    (
-                        "レア10枠目",
-                        "rare_tenth_weights",
-                        "rare_tenth_percent_per_character",
-                    ),
-                ] {
-                    let individual = row[per_candidate]
-                        .as_f64()
-                        .map(|value| format!("{value:.6}%"))
-                        .unwrap_or_else(|| "—".into());
-                    ui.label(format!(
-                        "{title} {}%（1候補 {individual}）",
-                        summary[weights][rarity]
-                    ));
-                }
-            });
+        let empty = RARITIES
+            .into_iter()
+            .filter(|key| table[*key].as_array().is_some_and(Vec::is_empty))
+            .collect::<Vec<_>>();
+        if !empty.is_empty() {
+            ui.colored_label(
+                ui.visuals().warn_fg_color,
+                format!(
+                    "保存するには {} に各1件以上追加してください。",
+                    empty.join("・")
+                ),
+            );
         }
     }
 
