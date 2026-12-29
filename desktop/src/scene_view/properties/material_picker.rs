@@ -5,12 +5,38 @@ use scene_logic::{
 };
 use std::path::Path;
 
+struct DirectoryResults {
+    rows: Vec<(usize, Option<String>)>,
+    folders: usize,
+}
+
+impl DirectoryResults {
+    fn new(entries: &[(String, bool)], search: &str) -> Self {
+        let query = crate::list_ui::SearchQuery::new(search);
+        let mut rows = Vec::with_capacity(entries.len());
+        let mut folders = 0;
+        for (index, (name, directory)) in entries.iter().enumerate() {
+            if query.matches(name) {
+                folders += usize::from(*directory);
+                rows.push((index, directory.then(|| format!("📁 {name}/"))));
+            }
+        }
+        // list_folder returns directories first. Search results show the files first
+        // and retain each group's sort order without re-sorting the entire list.
+        if !query.is_empty() {
+            rows.rotate_left(folders);
+        }
+        Self { rows, folders }
+    }
+}
+
 #[derive(Default)]
 pub(in crate::scene_view) struct MaterialPicker {
     open: bool,
     allowed: &'static [&'static str],
     folder: String,
     entries: Vec<(String, bool)>,
+    directory_results: Option<DirectoryResults>,
     search: String,
     file_list: crate::list_ui::ListState,
     original: String,
@@ -126,6 +152,7 @@ impl MaterialPicker {
         self.error.clear();
         self.selected.clear();
         self.entries.clear();
+        self.directory_results = None;
         self.variants.clear();
         self.variant_search.clear();
         self.variant_list = Default::default();
@@ -158,6 +185,7 @@ impl MaterialPicker {
                 self.audio_preview.stop();
                 self.folder = folder;
                 self.entries = entries;
+                self.directory_results = None;
                 self.error.clear();
                 self.search.clear();
                 self.file_list = Default::default();
@@ -291,30 +319,18 @@ impl MaterialPicker {
             false,
             true,
         );
-        let query = crate::list_ui::SearchQuery::new(&self.search);
-        let mut entries = self
-            .entries
-            .iter()
-            .filter(|(name, _)| query.matches(name))
-            .collect::<Vec<_>>();
-        if !query.is_empty() {
-            entries.sort_by_key(|(_, directory)| *directory);
+        if search.changed {
+            self.directory_results = None;
         }
-        let folders = entries.iter().filter(|(_, directory)| *directory).count();
+        let entries = &self.entries;
+        let results: &DirectoryResults = self
+            .directory_results
+            .get_or_insert_with(|| DirectoryResults::new(entries, &self.search));
         ui.label(format!(
-            "{folders}フォルダー / {}素材",
-            entries.len() - folders
+            "{}フォルダー / {}素材",
+            results.folders,
+            results.rows.len() - results.folders
         ));
-        let labels: Vec<_> = entries
-            .iter()
-            .map(|(name, directory)| {
-                if *directory {
-                    format!("📁 {name}/")
-                } else {
-                    name.clone()
-                }
-            })
-            .collect();
         let current = if self.selected.is_empty() {
             &self.original
         } else {
@@ -323,12 +339,13 @@ impl MaterialPicker {
         let selected = current.strip_prefix(&format!("./{}/", self.folder));
         let result = self.file_list.show_indexed(
             ui,
-            entries.len(),
+            results.rows.len(),
             |index| {
-                let (name, _) = entries[index];
+                let (row, label) = &results.rows[index];
+                let name = &entries[*row].0;
                 crate::list_ui::Item {
                     key: name,
-                    label: &labels[index],
+                    label: label.as_deref().unwrap_or(name),
                     tooltip: name,
                 }
             },
@@ -342,10 +359,7 @@ impl MaterialPicker {
                 reveal: std::mem::take(&mut self.reveal_file),
             },
         )?;
-        entries
-            .into_iter()
-            .find(|(name, _)| *name == result)
-            .cloned()
+        entries.iter().find(|(name, _)| *name == result).cloned()
     }
 
     fn source_browser_sprites(&mut self, ui: &mut egui::Ui) -> bool {
