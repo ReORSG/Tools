@@ -11,6 +11,7 @@ pub(super) struct Form {
     enemies: Vec<(u32, String, String)>,
     preview: Option<(String, Result<crate::atlas_view::AtlasView, String>)>,
     query: String,
+    selected_only: bool,
     enemy_band: Option<u64>,
     picker: ItemPicker,
     reward: bool,
@@ -244,7 +245,7 @@ impl Form {
                 );
         });
         ui.separator();
-        changed |= self.enemy_choices(ui, root, config, status, preset);
+        changed |= self.enemy_choices(ui, root, config, status);
         ui.separator();
         ui.heading("配置・属性");
         if config["mode"] == "fixed" {
@@ -340,7 +341,6 @@ impl Form {
         root: &Path,
         config: &mut Value,
         status: &mut String,
-        preset: bool,
     ) -> bool {
         ui.heading("敵候補");
         if ui.button("素材一覧を再取得").clicked() || !self.loaded {
@@ -364,9 +364,34 @@ impl Form {
             }
         }
         let mut changed = false;
-        ui.horizontal(|ui| {
-            ui.label("未選択なら全素材を使用");
-            if ui.button("選択解除").clicked() {
+        let selected: std::collections::BTreeSet<u64> = config["enemy_ids"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_u64)
+            .collect();
+        if selected.is_empty() {
+            self.selected_only = false;
+        }
+        let mut reset = false;
+        ui.horizontal_wrapped(|ui| {
+            if selected.is_empty() {
+                ui.label(format!(
+                    "全素材 {}件を抽選対象にしています",
+                    self.enemies.len()
+                ));
+            } else {
+                ui.label(format!("抽選対象 {}件", selected.len()));
+                reset = ui
+                    .checkbox(&mut self.selected_only, "選択済みのみ")
+                    .changed();
+            }
+            if ui
+                .add_enabled(!selected.is_empty(), egui::Button::new("全選択解除"))
+                .on_hover_text("属性の固定も解除し、全素材から抽選します")
+                .clicked()
+            {
+                self.selected_only = false;
                 config["enemy_ids"] = json!([]);
                 config["enemy_attributes"] = json!({});
                 changed = true;
@@ -377,22 +402,49 @@ impl Form {
             &mut self.enemy_band,
             self.enemies.iter().map(|(id, _, _)| u64::from(*id)),
         );
-        let search_changed = ui
-            .add(
-                egui::TextEdit::singleline(&mut self.query)
-                    .hint_text("敵ID・名前で検索")
-                    .desired_width(280.0),
-            )
-            .changed();
-        let query = self.query.to_lowercase();
+        let search_changed = crate::list_ui::search(
+            ui,
+            "generation-enemy-search",
+            &mut self.query,
+            "敵ID・名前で検索",
+            false,
+            false,
+        )
+        .changed;
+        let query = crate::list_ui::SearchQuery::new(&self.query);
         let entries = self
             .enemies
             .iter()
             .filter(|(id, name, _)| {
                 crate::quests::enemy_filter::matches(self.enemy_band, u64::from(*id))
-                    && (id.to_string().contains(&query) || name.to_lowercase().contains(&query))
+                    && (!self.selected_only || selected.contains(&u64::from(*id)))
+                    && query.matches(&format!("{id} {name}"))
             })
             .collect::<Vec<_>>();
+        ui.horizontal_wrapped(|ui| {
+            ui.label(format!("表示 {}件", entries.len()));
+            if ui
+                .add_enabled(
+                    !entries.is_empty() && !self.selected_only,
+                    egui::Button::new("表示中を選択に追加"),
+                )
+                .clicked()
+                && let Some(ids) = config["enemy_ids"].as_array_mut()
+            {
+                for (id, _, _) in &entries {
+                    if !selected.contains(&u64::from(*id)) {
+                        ids.push(json!(id));
+                        changed = true;
+                    }
+                }
+            }
+            if ui.small_button("絞り込み解除").clicked() {
+                self.query.clear();
+                self.enemy_band = None;
+                self.selected_only = false;
+                reset = true;
+            }
+        });
         let mut preview_path = None;
         if entries.is_empty() {
             ui.weak("条件に一致する敵素材がありません。");
@@ -400,13 +452,13 @@ impl Form {
         let mut list = egui::ScrollArea::vertical()
             .id_salt("generation-enemy-list")
             .max_height(160.0);
-        if band_changed || search_changed {
+        if reset || band_changed || search_changed {
             list = list.vertical_scroll_offset(0.0);
         }
         list.show_rows(ui, 25.0, entries.len(), |ui, range| {
             for (id, name, path) in &entries[range] {
                 ui.horizontal(|ui| {
-                    if preset && ui.small_button("画像").clicked() {
+                    if ui.small_button("画像").clicked() {
                         preview_path = Some(path.clone());
                     }
                     changed |= enemy_row(ui, config, *id, name);
@@ -418,7 +470,10 @@ impl Form {
             let result = viewer.open(root, &path).map(|()| viewer);
             self.preview = Some((path, result));
         }
-        if preset && let Some((path, preview)) = &mut self.preview {
+        if self.preview.is_some() && ui.small_button("画像を閉じる").clicked() {
+            self.preview = None;
+        }
+        if let Some((path, preview)) = &mut self.preview {
             crate::list_ui::path_label(ui, path);
             let error = match preview {
                 Ok(viewer) => viewer.show_first_frame(ui, root).err(),
