@@ -79,13 +79,35 @@ fn hash_observed(
     path: &str,
     after_read: impl FnOnce() -> io::Result<()>,
 ) -> io::Result<String> {
+    hash_with_buffer(root, path, after_read, &mut vec![0; HASH_BUFFER_SIZE])
+}
+
+const HASH_BUFFER_SIZE: usize = 1024 * 1024;
+
+#[derive(Default)]
+pub struct HashReader {
+    buffer: Vec<u8>,
+}
+
+impl HashReader {
+    pub fn hash_at(&mut self, root: &Path, path: &str) -> io::Result<String> {
+        self.buffer.resize(HASH_BUFFER_SIZE, 0);
+        hash_with_buffer(root, path, || Ok(()), &mut self.buffer)
+    }
+}
+
+fn hash_with_buffer(
+    root: &Path,
+    path: &str,
+    after_read: impl FnOnce() -> io::Result<()>,
+    buffer: &mut [u8],
+) -> io::Result<String> {
     let target = resolve(root, path, true)?;
     let mut file = File::open(&target)?;
     let before = file.metadata()?;
     let mut hasher = Sha256::new();
-    let mut buffer = vec![0; 1024 * 1024];
     loop {
-        let length = file.read(&mut buffer)?;
+        let length = file.read(buffer)?;
         if length == 0 {
             break;
         }

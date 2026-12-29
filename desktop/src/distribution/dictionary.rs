@@ -70,26 +70,27 @@ fn scan(root: &Path) -> Result<Vec<String>, String> {
 
 pub(crate) fn metadata(root: &Path) -> Result<Vec<resource::AssetMetadata>, String> {
     let files = scan(root)?;
-    let mut counts = BTreeMap::new();
-    for file in &files {
-        *counts
-            .entry(
-                file.rsplit('/')
-                    .next()
-                    .unwrap_or_default()
-                    .to_ascii_lowercase(),
-            )
-            .or_insert(0usize) += 1;
-    }
-    let mut records = Vec::new();
-    for file in files {
+    let mut last_index = std::collections::HashMap::with_capacity(files.len());
+    let mut duplicates = vec![false; files.len()];
+    for (index, file) in files.iter().enumerate() {
         let name = file
             .rsplit('/')
             .next()
             .unwrap_or_default()
             .to_ascii_lowercase();
-        let digest = if counts[&name] > 1 {
-            read::hash_at(root, &format!("assets/{file}")).map_err(|e| e.to_string())?
+        if let Some(previous) = last_index.insert(name, index) {
+            duplicates[previous] = true;
+            duplicates[index] = true;
+        }
+    }
+    drop(last_index);
+    let mut reader = read::HashReader::default();
+    let mut records = Vec::with_capacity(files.len());
+    for (file, duplicate) in files.into_iter().zip(duplicates) {
+        let digest = if duplicate {
+            reader
+                .hash_at(root, &format!("assets/{file}"))
+                .map_err(|e| e.to_string())?
         } else {
             // Unique filenames do not require a content hash in the dictionary contract.
             "0".repeat(64)
