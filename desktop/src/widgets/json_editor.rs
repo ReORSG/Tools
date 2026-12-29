@@ -10,7 +10,7 @@ pub fn show(ui: &mut egui::Ui, value: &mut Value, id: egui::Id) -> bool {
             for (name, child) in fields.iter_mut() {
                 ui.push_id(name, |ui| {
                     ui.horizontal(|ui| {
-                        if ui.small_button("Remove").clicked() {
+                        if ui.small_button("削除").clicked() {
                             removed = Some(name.clone());
                         }
                         ui.label(name);
@@ -36,7 +36,7 @@ pub fn show(ui: &mut egui::Ui, value: &mut Value, id: egui::Id) -> bool {
             for (index, child) in values.iter_mut().enumerate() {
                 ui.push_id(index, |ui| {
                     ui.horizontal(|ui| {
-                        if ui.small_button("Remove").clicked() {
+                        if ui.small_button("削除").clicked() {
                             removed = Some(index);
                         }
                         ui.label(index.to_string());
@@ -78,7 +78,11 @@ pub fn show(ui: &mut egui::Ui, value: &mut Value, id: egui::Id) -> bool {
 fn node(ui: &mut egui::Ui, value: &mut Value, id: egui::Id) -> bool {
     if value.is_object() || value.is_array() {
         let mut changed = false;
-        let label = if value.is_object() { "Object" } else { "Array" };
+        let label = if value.is_object() {
+            "オブジェクト"
+        } else {
+            "配列"
+        };
         egui::CollapsingHeader::new(label)
             .id_salt(id)
             .show(ui, |ui| {
@@ -97,15 +101,15 @@ fn add_field(ui: &mut egui::Ui, id: egui::Id, object: bool) -> Option<(String, V
     let mut result = None;
     ui.horizontal(|ui| {
         if object {
-            ui.add(egui::TextEdit::singleline(&mut key).hint_text("Key"));
+            ui.add(egui::TextEdit::singleline(&mut key).hint_text("キー"));
         }
         crate::widgets::numeric_input::edit_text(
             ui,
             &mut text,
             crate::widgets::numeric_input::Step::Unit,
-            |field| field.hint_text("JSON value"),
+            |field| field.hint_text("値（JSON形式）"),
         );
-        if ui.button("Add").clicked() && (!object || !key.is_empty()) {
+        if ui.button("追加").clicked() && (!object || !key.is_empty()) {
             match tools_core::json::parse(text.as_bytes(), tools_core::csv::MAX_BYTES) {
                 Ok(value) => {
                     result = Some((std::mem::take(&mut key), value));

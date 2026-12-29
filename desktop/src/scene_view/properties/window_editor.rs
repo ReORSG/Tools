@@ -251,8 +251,11 @@ impl Draft {
             image_source(&self.value, PathUse::Runtime, false).map_err(|e| format!("{e:?}"))?,
         )?;
         let size =
-            TextureSize::new(pixels.size[0], pixels.size[1]).ok_or("Invalid texture size")?;
-        self.extent = uv.pixels(size).ok_or("Invalid window crop")?.size();
+            TextureSize::new(pixels.size[0], pixels.size[1]).ok_or("画像サイズが不正です。")?;
+        self.extent = uv
+            .pixels(size)
+            .ok_or("ウィンドウ画像の切り出し範囲が不正です。")?
+            .size();
         let [u0, v0, u1, v1] = uv.edges().map(|v| v as f32);
         self.uv = egui::Rect::from_min_max(egui::pos2(u0, v0), egui::pos2(u1, v1));
         self.source = Some(ctx.load_texture(
@@ -469,13 +472,13 @@ impl Draft {
         )
         .map_err(|e| format!("{e:?}"))?;
         let (pixels, _) = scene::image(root, binding.image_parts()[0])?;
-        let texture =
-            TextureSize::new(pixels.size[0], pixels.size[1]).ok_or("Invalid window texture")?;
+        let texture = TextureSize::new(pixels.size[0], pixels.size[1])
+            .ok_or("ウィンドウ画像のサイズが不正です。")?;
         let geometry = binding
             .geometry(texture, scene::LIMITS)
             .map_err(|e| format!("{e:?}"))?;
         let [near, center, far] = geometry.patches.as_slice() else {
-            return Err("Invalid three slice".into());
+            return Err("3スライスの設定が不正です。".into());
         };
         let part = |patch: &scene_logic::window::Patch| {
             let [u0, v0, u1, v1] = patch.uv.edges();

@@ -77,16 +77,16 @@ fn variants(root: &Path, file: &str) -> Result<Vec<String>, String> {
     let mut names = std::collections::BTreeSet::new();
     for animation in document.raw()["animation_data"]
         .as_array()
-        .ok_or("Missing animations")?
+        .ok_or("アニメーション一覧が見つかりません。")?
     {
         for movement in animation["mov_data"]
             .as_array()
-            .ok_or("Missing movements")?
+            .ok_or("モーション一覧が見つかりません。")?
         {
             names.insert(
                 movement["name"]
                     .as_str()
-                    .ok_or("Missing movement name")?
+                    .ok_or("モーション名が見つかりません。")?
                     .to_owned(),
             );
         }
@@ -579,7 +579,7 @@ pub(in crate::scene_view) fn replace_slot(
     choice: &Choice,
 ) -> Result<(), String> {
     if choice.path.to_ascii_lowercase().ends_with(".plist") {
-        let fields = source.as_object_mut().ok_or("Invalid source")?;
+        let fields = source.as_object_mut().ok_or("素材の参照形式が不正です。")?;
         fields.shift_remove("file");
         fields.shift_remove("uv");
         fields.insert(
@@ -587,7 +587,7 @@ pub(in crate::scene_view) fn replace_slot(
             serde_json::json!({"type":"plist_sprite","plist":choice.path,"sprite":choice.variant}),
         );
     } else {
-        let fields = source.as_object_mut().ok_or("Invalid source")?;
+        let fields = source.as_object_mut().ok_or("素材の参照形式が不正です。")?;
         fields.shift_remove("source");
         fields.insert("file".into(), serde_json::json!(choice.path));
         if matches!(
@@ -646,12 +646,16 @@ impl SceneEditor {
         };
         let result = (|| {
             let mut next = record.clone();
-            let source = next.pointer_mut(&target).ok_or("Missing material slot")?;
+            let source = next
+                .pointer_mut(&target)
+                .ok_or("素材の設定先が見つかりません。")?;
             replace_slot(source, kind, &choice)?;
             if kind == Kind::Animation {
                 crate::asset_views::animation_view::Animation::load(root, &next)?;
             } else if matches!(kind, Kind::Image | Kind::Button | Kind::Toggle) {
-                let source = next.pointer(&target).ok_or("Missing material slot")?;
+                let source = next
+                    .pointer(&target)
+                    .ok_or("素材の設定先が見つかりません。")?;
                 let image = scene_logic::document::image_source(source, PathUse::Runtime, true)
                     .map_err(|e| format!("{e:?}"))?;
                 scene::image(root, image)?;

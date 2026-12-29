@@ -42,7 +42,7 @@ pub(in crate::scene_view) fn show(
                     (|| -> Result<SceneDocument, String> {
                         let source = image_source(node.data, PathUse::Runtime, false).map_err(|error| format!("{error:?}"))?;
                         let (pixels, _) = scene::image(root, source)?;
-                        let texture = TextureSize::new(pixels.size[0], pixels.size[1]).ok_or("Invalid image dimensions")?;
+                        let texture = TextureSize::new(pixels.size[0], pixels.size[1]).ok_or("画像の幅または高さが不正です。")?;
                         let settings = window_conversion_defaults(node.data, texture).map_err(|error| format!("{error:?}"))?;
                         scene.convert_image_to_window(reference, texture, settings, scene::LIMITS).map_err(|error| format!("{error:?}"))
                     })()

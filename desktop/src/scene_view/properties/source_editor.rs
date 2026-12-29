@@ -678,8 +678,8 @@ impl Draft {
         }
         self.rendered = Some(candidate.clone());
         let result = (|| {
-            let primary =
-                scene::resolve_visual(root, kind, &candidate, 0)?.ok_or("Missing image")?;
+            let primary = scene::resolve_visual(root, kind, &candidate, 0)?
+                .ok_or("画像が見つかりません。")?;
             let primary = primary.preview_pixels()?;
             let alternate = if candidate.get("press_scale").is_some() && kind == Kind::Button {
                 Some(primary.clone())

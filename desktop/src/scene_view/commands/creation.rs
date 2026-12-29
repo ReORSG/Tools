@@ -191,7 +191,7 @@ impl SceneEditor {
         } else {
             &self.editing.create_name
         };
-        let reference = AssetRef::new(kind, name).ok_or("Invalid asset name")?;
+        let reference = AssetRef::new(kind, name).ok_or("アセット名が不正です。")?;
         let position = self.editing.create_position.unwrap_or([0.0; 2]);
         let [x, y] = if self.editing.create_mode == Mode::Exclusive {
             position
@@ -260,7 +260,7 @@ impl SceneEditor {
             }
             Kind::Bgm | Kind::Se => {
                 if !path.is_one_of(&["hca"]) {
-                    return Err("Scene audio requires HCA".into());
+                    return Err("シーンの音声にはHCAファイルを指定してください。".into());
                 }
                 record = json!({"file":self.editing.create_path});
             }

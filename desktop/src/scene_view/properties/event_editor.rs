@@ -377,7 +377,11 @@ impl Draft {
 
     fn apply(&self, scene: &SceneDocument, value: &Value) -> Result<Value, String> {
         let layout = scene.layout().map_err(|e| format!("{e:?}"))?;
-        let original = layout.nodes.get(&self.owner).ok_or("Missing owner")?.data;
+        let original = layout
+            .nodes
+            .get(&self.owner)
+            .ok_or("イベントの設定先が見つかりません。")?
+            .data;
         let previous = original["events"]
             .as_array()
             .into_iter()
@@ -419,12 +423,15 @@ impl Draft {
                     order
                         .iter()
                         .position(|layer| *layer == reference)
-                        .ok_or("Missing embedded layer")?
+                        .ok_or("イベントで追加する要素のレイヤーが見つかりません。")?
                 );
             }
         }
-        let owner = scene::record(&mut next, &self.owner, &base_layout).ok_or("Missing owner")?;
-        let fields = owner.as_object_mut().ok_or("Invalid owner")?;
+        let owner = scene::record(&mut next, &self.owner, &base_layout)
+            .ok_or("イベントの設定先が見つかりません。")?;
+        let fields = owner
+            .as_object_mut()
+            .ok_or("イベントの設定先の形式が不正です。")?;
         if events.is_empty() {
             fields.shift_remove("events");
         } else {
