@@ -118,9 +118,10 @@ impl MasterEditor {
     ) {
         ui.separator();
         ui.strong("キャラクター素材プレビュー");
-        let identity = (document.root().to_owned(), id.to_owned());
         let refresh = ui.button("素材を再読込").clicked();
-        if let Some(id) = character_name_id(id) {
+        let reload = refresh
+            || !matches!(&self.preview_identity, Some((root, previous)) if root == document.root() && previous == id);
+        if reload && let Some(id) = character_name_id(id) {
             if refresh
                 && let Ok((_, _, base)) = tools_core::character::character_id(id, None)
                 && let Some(records) = self.collections.as_object_mut()
@@ -130,10 +131,10 @@ impl MasterEditor {
             master::load_character_records(document.root(), &[id], &mut self.collections);
         }
         ui.label(format!("charaNo: {}", self.chara_no_label(id)));
-        if refresh || self.preview_identity.as_ref() != Some(&identity) {
+        if reload {
             self.character_preview = Default::default();
             self.preview_error.clear();
-            self.preview_identity = Some(identity);
+            self.preview_identity = Some((document.root().to_owned(), id.to_owned()));
             let result = (|| -> Result<(), String> {
                 let id = character_name_id(id).ok_or("CharacterIDが不正です。")?;
                 let (_, _, base) = tools_core::character::character_id(id, None)?;
