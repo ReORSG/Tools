@@ -47,7 +47,10 @@ impl AtlasView {
         }
         if let Some(file) = self.browser.show(ui, root, &self.file, status) {
             match self.open(root, &file) {
-                Ok(()) => status.clear(),
+                Ok(()) => {
+                    self.browser.record(&file);
+                    status.clear();
+                }
                 Err(error) => {
                     *self = Self {
                         browser: std::mem::take(&mut self.browser),

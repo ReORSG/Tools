@@ -12,11 +12,68 @@ pub(super) struct Browser {
     entries: Vec<(String, bool)>,
     filter: String,
     kind: usize,
+    recent: Vec<String>,
+    reveal: bool,
     pub(super) focus_search: bool,
     navigation: crate::list_ui::ListState,
 }
 
 impl Browser {
+    pub(super) fn record(&mut self, path: &str) {
+        self.recent.retain(|previous| previous != path);
+        self.recent.insert(0, path.to_owned());
+        self.recent.truncate(16);
+    }
+
+    fn recent_menu(
+        &mut self,
+        ui: &mut egui::Ui,
+        root: &Path,
+        status: &mut String,
+    ) -> Option<String> {
+        let mut chosen = None;
+        ui.menu_button("最近開いた素材", |ui| {
+            ui.set_max_width((ui.ctx().screen_rect().width() * 0.65).clamp(180.0, 560.0));
+            egui::ScrollArea::vertical()
+                .max_height(340.0)
+                .show(ui, |ui| {
+                    for path in &self.recent {
+                        let label = path.rsplit('/').next().unwrap_or(path);
+                        if ui
+                            .add(egui::Button::new(label).truncate())
+                            .on_hover_text(path)
+                            .clicked()
+                        {
+                            chosen = Some(path.clone());
+                            ui.close_menu();
+                        }
+                    }
+                });
+        });
+        let file = chosen?;
+        let (folder, name) = file.rsplit_once('/')?;
+        let previous = self.kind;
+        self.kind = match name.rsplit('.').next() {
+            Some(ext)
+                if ext.eq_ignore_ascii_case("plist") || ext.eq_ignore_ascii_case("exportjson") =>
+            {
+                0
+            }
+            _ => 1,
+        };
+        if let Err(error) = self.navigate(root, folder.to_owned()) {
+            self.kind = previous;
+            *status = error;
+            return None;
+        }
+        self.filter.clear();
+        self.reveal = true;
+        if let Err(error) = self.remember_folder(root) {
+            *status = error;
+        }
+        Some(file)
+    }
+
     pub(super) fn refresh(&mut self, root: &Path) -> Result<(), String> {
         if self.root != root || self.folder.is_empty() {
             self.root = root.to_owned();
@@ -77,6 +134,11 @@ impl Browser {
         selected: &str,
         status: &mut String,
     ) -> Option<String> {
+        if !self.recent.is_empty()
+            && let Some(file) = self.recent_menu(ui, root, status)
+        {
+            return Some(file);
+        }
         let mut folder = crate::list_ui::folder_path(ui, &self.folder, "assets");
         ui.horizontal(|ui| {
             if ui
@@ -191,7 +253,7 @@ impl Browser {
                 row_height: 28.0,
                 max_height: None,
                 select_on_move: false,
-                reveal: jump.is_some(),
+                reveal: jump.is_some() || std::mem::take(&mut self.reveal),
             },
         );
         chosen = jump.or(chosen);
