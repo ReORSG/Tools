@@ -20,17 +20,12 @@ fn with_route_controls<T>(
     let ui = scene["assets"]["ui"]
         .as_object_mut()
         .ok_or("Invalid Scene controls")?;
-    let buttons: BTreeMap<String, Value> =
-        serde_json::from_value(ui.remove("button").ok_or("Invalid Scene buttons")?)
-            .map_err(|e| e.to_string())?;
-    let toggles = ui
-        .remove("toggle button")
-        .map(serde_json::from_value)
-        .transpose()
-        .map_err(|e| e.to_string())?
-        .unwrap_or_default();
-    let controls = scene_logic::document::wire_control_index(&buttons, &toggles)
-        .map_err(|e| format!("{e:?}"))?;
+    if !ui.contains_key("button") {
+        return Err("Invalid Scene buttons".into());
+    }
+    let registry: scene_logic::document::WireControls =
+        serde_json::from_value(Value::Object(std::mem::take(ui))).map_err(|e| e.to_string())?;
+    let controls = registry.control_index().map_err(|e| format!("{e:?}"))?;
     inspect(&controls, &scene["scroll_groups"])
 }
 
