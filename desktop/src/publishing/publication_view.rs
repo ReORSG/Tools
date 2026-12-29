@@ -33,8 +33,12 @@ fn export_destination(root: &Path, name: &str) -> Result<std::path::PathBuf, Str
     }
     let destination = tools_platform::path::resolve(root, &format!("exports/{name}"), false)
         .map_err(|error| error.to_string())?;
-    std::fs::create_dir_all(destination.parent().ok_or("Missing export directory")?)
-        .map_err(|error| error.to_string())?;
+    std::fs::create_dir_all(
+        destination
+            .parent()
+            .ok_or("出力先フォルダーが見つかりません。")?,
+    )
+    .map_err(|error| error.to_string())?;
     Ok(destination)
 }
 

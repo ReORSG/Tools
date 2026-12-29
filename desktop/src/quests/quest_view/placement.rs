@@ -148,7 +148,7 @@ impl PlacementEditor {
             if next != mode
                 && rfd::MessageDialog::new()
                     .set_title("配置方法の変更")
-                    .set_description("配置方法を変更すると、このWaveの敵配置が初期化されます。")
+                    .set_description("配置方法を変更すると、このウェーブの敵配置が初期化されます。変更しますか？")
                     .set_buttons(rfd::MessageButtons::YesNo)
                     .show()
                     == rfd::MessageDialogResult::Yes
@@ -604,7 +604,7 @@ impl PlacementEditor {
         if ui.button("配置から削除").clicked()
             && rfd::MessageDialog::new()
                 .set_title("敵を削除")
-                .set_description("選択した敵をWaveから削除します。")
+                .set_description("選択した敵をウェーブから削除しますか？")
                 .set_buttons(rfd::MessageButtons::YesNo)
                 .show()
                 == rfd::MessageDialogResult::Yes

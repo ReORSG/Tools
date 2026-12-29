@@ -108,7 +108,7 @@ impl Generator {
                 }
                 if let Some((input, preview)) = &self.preview {
                     ui.label(format!(
-                        "{}件のQuestを生成",
+                        "クエストを{}件生成",
                         preview["paths"].as_array().map_or(0, Vec::len)
                     ));
                     if let Some(paths) = preview["paths"].as_array() {
@@ -136,10 +136,10 @@ impl Generator {
                         let result = (|| -> Result<Document, String> {
                             let revision = preview["revision"]
                                 .as_str()
-                                .ok_or("Missing preview revision")?;
+                                .ok_or("プレビューの版情報が見つかりません。")?;
                             let pool = preview["pool_revision"]
                                 .as_str()
-                                .ok_or("Missing pool revision")?;
+                                .ok_or("候補一覧の版情報が見つかりません。")?;
                             let confirmed = quest_generation::plan(
                                 root,
                                 config.as_ref().map_err(Clone::clone)?,
@@ -147,10 +147,10 @@ impl Generator {
                             )?;
                             let file = confirmed["paths"][0]
                                 .as_str()
-                                .ok_or("Missing generated Quest path")?;
+                                .ok_or("生成したクエストの保存先が見つかりません。")?;
                             let content = confirmed["outputs"][file]
                                 .as_str()
-                                .ok_or("Missing generated Quest content")?;
+                                .ok_or("生成したクエストの内容が見つかりません。")?;
                             Document::create(root, Editor::Quest, file, content.to_owned())
                         })();
                         match result {
@@ -168,8 +168,10 @@ impl Generator {
                         )
                         .clicked()
                         && rfd::MessageDialog::new()
-                            .set_title("Create Quest files")
-                            .set_description("Create the previewed Quest batch?")
+                            .set_title("クエストの一括作成")
+                            .set_description(
+                                "プレビューに表示されているクエストをまとめて作成しますか？",
+                            )
                             .set_buttons(rfd::MessageButtons::YesNo)
                             .show()
                             == rfd::MessageDialogResult::Yes
@@ -178,7 +180,7 @@ impl Generator {
                             .and_then(|value| quest_generation::create(root, &value, preview))
                         {
                             Ok(result) => {
-                                *status = format!("Created {} Quest files", result["count"]);
+                                *status = format!("クエストを{}件作成しました。", result["count"]);
                                 created = true;
                                 self.preview = None;
                             }

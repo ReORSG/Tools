@@ -23,7 +23,7 @@ impl App {
                     if ui.button("ランダム生成").clicked() {
                         self.generator_open = true;
                     }
-                    if ui.button("Quest一覧管理").clicked() {
+                    if ui.button("クエスト一覧管理").clicked() {
                         self.quest_catalog_open = true;
                     }
                 }
@@ -208,7 +208,7 @@ impl App {
         if self.generator_open
             && let Some(root) = &self.root
         {
-            egui::Window::new("Questランダム生成")
+            egui::Window::new("クエストのランダム生成")
                 .open(&mut self.generator_open)
                 .default_width(720.0)
                 .vscroll(true)
@@ -225,7 +225,7 @@ impl App {
             && let Some(root) = &self.root
         {
             let mut changed = false;
-            egui::Window::new("Quest一覧管理")
+            egui::Window::new("クエスト一覧管理")
                 .open(&mut self.quest_catalog_open)
                 .default_width(620.0)
                 .vscroll(true)

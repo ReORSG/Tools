@@ -36,7 +36,7 @@ fn content(root: &Path) -> Result<Option<Vec<u8>>, String> {
 fn validate_paths(root: &Path, library: &Value) -> Result<(), String> {
     for row in library["presets"]
         .as_array()
-        .ok_or("Invalid preset library")?
+        .ok_or("プリセット一覧の形式が不正です。")?
     {
         let conditions = &row["conditions"];
         let path = conditions["item_master_path"]
@@ -76,7 +76,7 @@ fn save(root: &Path, request: &Value) -> Result<Value, String> {
         FILE,
         plan["content"]
             .as_str()
-            .ok_or("Invalid preset output")?
+            .ok_or("プリセットの出力形式が不正です。")?
             .as_bytes(),
         write::WritePolicy::Authored {
             expected,
@@ -371,7 +371,7 @@ fn apply(config: &str, conditions: &Value, keys: Option<&[&str]>) -> Result<Stri
     };
     let fields = value
         .as_object_mut()
-        .ok_or("Invalid generation configuration")?;
+        .ok_or("クエストの生成設定が不正です。")?;
     if let Some(keys) = keys {
         for key in keys {
             if let Some(value) = conditions.get(*key) {
@@ -384,8 +384,11 @@ fn apply(config: &str, conditions: &Value, keys: Option<&[&str]>) -> Result<Stri
         let count = fields
             .get("quest_count")
             .cloned()
-            .ok_or("Missing quest_count")?;
-        let seed = fields.get("seed").cloned().ok_or("Missing seed")?;
+            .ok_or("生成するクエストの件数が未設定です。")?;
+        let seed = fields
+            .get("seed")
+            .cloned()
+            .ok_or("乱数シードが未設定です。")?;
         value = conditions.clone();
         value["quest_count"] = count;
         value["seed"] = seed;

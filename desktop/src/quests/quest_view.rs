@@ -55,8 +55,8 @@ impl WaveEditor {
                 if ui.add_enabled(enabled, egui::Button::new(label)).clicked() {
                     if action == "delete"
                         && rfd::MessageDialog::new()
-                            .set_title("Delete Wave")
-                            .set_description("Delete the selected Wave?")
+                            .set_title("ウェーブの削除")
+                            .set_description("選択中のウェーブを削除しますか？")
                             .set_buttons(rfd::MessageButtons::YesNo)
                             .show()
                             != rfd::MessageDialogResult::Yes
