@@ -2,13 +2,14 @@ use super::character_id;
 use eframe::egui;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
-use tools_core::gacha::CandidateAction;
+use tools_core::gacha::{CandidateAction, RARITIES};
 
 #[derive(Default)]
 pub(super) struct Assigned {
     search: String,
     selected: BTreeSet<u32>,
     reset_scroll: bool,
+    transfer: Option<(&'static str, BTreeSet<u32>)>,
 }
 
 impl Assigned {
@@ -17,9 +18,42 @@ impl Assigned {
         self.reset_scroll = true;
     }
 
+    pub(super) fn apply_transfer(
+        &mut self,
+        table: &mut Value,
+        from: &str,
+    ) -> Result<Option<String>, String> {
+        let Some((to, ids)) = self.transfer.take() else {
+            return Ok(None);
+        };
+        let source = table[from].as_array().ok_or("移動元が不正です。")?;
+        let destination = table[to].as_array().ok_or("移動先が不正です。")?;
+        let matches = |row: &Value| character_id(row).is_some_and(|id| ids.contains(&id));
+        if destination.iter().any(matches) {
+            return Err(format!("{to} に同じIDが登録されています。"));
+        }
+        let moved: Vec<_> = source.iter().filter(|row| matches(row)).cloned().collect();
+        if moved.len() != ids.len() {
+            return Err("移動する候補のIDが重複しています。".into());
+        }
+        let mut updated = destination.clone();
+        updated.extend(moved);
+        table[from]
+            .as_array_mut()
+            .ok_or("移動元が不正です。")?
+            .retain(|row| !matches(row));
+        table[to] = Value::Array(updated);
+        self.selected.retain(|id| !ids.contains(id));
+        Ok(Some(format!(
+            "{from} から {to} に{}件移動しました。",
+            ids.len()
+        )))
+    }
+
     pub(super) fn show(
         &mut self,
         ui: &mut egui::Ui,
+        rarity: &str,
         rows: &mut Vec<Value>,
         labels: &BTreeMap<u32, String>,
         autofocus: bool,
@@ -72,6 +106,25 @@ impl Assigned {
             let hidden = self.selected.len() - selected_visible;
             if hidden != 0 {
                 ui.weak(format!("検索対象外の選択 {hidden}件"));
+            }
+            if selected_visible > 0 {
+                ui.menu_button(
+                    format!("表示中の選択 {selected_visible}件を移動"),
+                    |ui| {
+                        for target in RARITIES {
+                            if target != rarity && ui.button(format!("{target} へ移動")).clicked()
+                            {
+                                self.transfer = Some((
+                                    target,
+                                    self.selected.intersection(&visible_ids).copied().collect(),
+                                ));
+                                ui.close_menu();
+                            }
+                        }
+                    },
+                );
+            } else {
+                ui.weak("行を選択して一括移動・削除");
             }
             remove_selected = ui
                 .add_enabled(

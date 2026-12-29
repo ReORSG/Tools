@@ -69,12 +69,19 @@ impl GachaEditor {
         self.load_labels(doc.root(), &ids);
         let changed = self.assigned.show(
             ui,
+            rarity,
             rows,
             &self.labels,
             self.picker.is_none() && std::mem::take(&mut self.focus_search),
         );
-        if changed {
-            set_text(doc, &table, status);
+        match self.assigned.apply_transfer(&mut table, rarity) {
+            Ok(Some(message)) => {
+                set_text(doc, &table, status);
+                *status = message;
+            }
+            Ok(None) if changed => set_text(doc, &table, status),
+            Ok(None) => {}
+            Err(error) => *status = error,
         }
         if let Some(picker) = &mut self.picker
             && picker.show(ui, rarity, &self.labels, |candidates| {
