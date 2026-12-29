@@ -201,22 +201,36 @@ fn offline_item_icon_column_is_exact_and_rejects_paths() {
 }
 
 #[test]
-fn boss_waves_cannot_produce_multiple_boss_instances() {
-    let mut document = fixture()["quest_random"]["expected"][0].clone();
-    let boss =
-        json!({"id":1000,"multi":[],"drop":{"2":{"probability":1.0,"count":1}},"bosstype":1});
-    document["wave1"]["placement"]["slots"]["1"] = boss.clone();
-    assert!(quest::validate(&document).is_empty());
-    document["wave1"]["placement"]["slots"]["2"] = boss;
-    assert!(quest::validate(&document)
-        .iter()
-        .any(|finding| finding.code == "QUEST_BOSS_COUNT"));
-    document["wave1"]["placement"] = json!({"mode":"auto","min_count":1,"max_count":2,"candidates":[{"id":1000,"drop":{"2":{"probability":1.0,"count":1}},"bosstype":1}]});
-    assert!(quest::validate(&document)
-        .iter()
-        .any(|finding| finding.code == "QUEST_BOSS_COUNT"));
-    document["wave1"]["placement"]["max_count"] = json!(1);
-    assert!(quest::validate(&document).is_empty());
+fn boss_limit_uses_worst_case_across_all_waves() {
+    let mut doc = fixture()["quest_random"]["expected"][0].clone();
+    let boss = json!({"id":1000,"multi":[],"drop":{},"bosstype":1});
+    doc["wave1"]["placement"] = json!({"mode":"fixed","slots":{"1":boss,"2":boss}});
+    doc["wave1"]["placement"]["slots"]["1"]["multi"] = json!([3]);
+    doc["wave2"] = json!({"placement":{"mode":"fixed","slots":{"1":boss,"2":boss}}});
+    let exceeds_limit = |doc: &serde_json::Value| {
+        quest::validate(doc)
+            .iter()
+            .any(|finding| finding.code == "QUEST_BOSS_COUNT")
+    };
+    assert!(
+        quest::validate(&doc).is_empty(),
+        "{:?}",
+        quest::validate(&doc)
+    );
+    doc["wave2"]["placement"]["slots"]["3"] = boss;
+    assert!(exceeds_limit(&doc));
+    doc["wave2"]["placement"] = json!({"mode":"auto","min_count":1,"max_count":2,
+        "candidates":[{"id":1000,"drop":{"2":{"probability":0,"count":1}},"bosstype":3}]});
+    assert!(quest::validate(&doc).is_empty());
+    doc["wave2"]["placement"]["max_count"] = json!(3);
+    assert!(exceeds_limit(&doc));
+    doc["wave2"]["placement"]["candidates"][0]["bosstype"] = json!(0);
+    assert!(quest::validate(&doc).is_empty());
+    doc["ap_cost"] = json!(1);
+    doc["clear_rewards"] = json!([{"item_id":3,"count":9007199254740991u64}]);
+    assert!(quest::reward_capacity(&doc).is_err());
+    doc["ap_cost"] = json!(0);
+    assert!(quest::reward_capacity(&doc).is_ok());
 }
 #[test]
 fn dictionary_grouping() {

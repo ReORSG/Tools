@@ -48,7 +48,12 @@ pub(super) fn validate_rewards(v: &Value, out: &mut Vec<Finding>) {
 /// Static upper bound; gold counted by primary enemy; each item has global max-drop * 4.
 pub fn reward_capacity(doc: &Value) -> Result<BTreeMap<u32, u128>> {
     let mut totals: BTreeMap<u32, u128> = BTreeMap::new();
-    let mut max_drop: BTreeMap<u32, u64> = BTreeMap::new();
+    let ap = integer(&doc["ap_cost"], 0, u32::MAX as u64).ok_or("消費AP不正")?;
+    // 共通候補の数量は聖王石1、Gold = AP × 100、騎士ポイント = AP × 10。
+    let mut max_drop = BTreeMap::from([(1, 1)]);
+    if ap > 0 {
+        max_drop.extend([(2, ap * 100), (3, ap * 10)]);
+    }
     let rows = doc["clear_rewards"]
         .as_array()
         .ok_or("clear_rewards形式不正")?;

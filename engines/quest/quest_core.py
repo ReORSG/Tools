@@ -190,13 +190,11 @@ def _finding(code: str, path: str, message: str, severity: str = "error",
 
 
 def _validate_drops(drops: Any, base: str, wave: str, slot: str,
-                    findings: list[Finding]) -> bool:
-    """Validate each candidate and return whether a positive f32 weight exists."""
+                    findings: list[Finding]) -> None:
     add = findings.append
     if not isinstance(drops, dict):
         add(_finding("QUEST_DROP_TYPE", base + "/drop", "dropはオブジェクトで指定します。", wave=wave, slot=slot))
-        return False
-    positive = False
+        return
     for item_key, entry in drops.items():
         ipath = base + "/drop/" + str(item_key)
         if not isinstance(item_key, str) or not CANON_U32_RE.fullmatch(item_key) or len(item_key) > 10 or not 1 <= int(item_key) <= MAX_U32:
@@ -213,14 +211,12 @@ def _validate_drops(drops: Any, base: str, wave: str, slot: str,
             add(_finding("QUEST_PROB_TYPE", ipath + "/probability", "重みはJSON数値です。", wave=wave, slot=slot, item=str(item_key)))
         else:
             try:
-                value = ensure_f32(prob)
-                positive = positive or value > 0
+                ensure_f32(prob)
             except QuestError as exc:
                 add(_finding("QUEST_PROB_RANGE", ipath + "/probability", str(exc), wave=wave, slot=slot, item=str(item_key)))
         count = entry.get("count")
         if not is_int(count) or not 1 <= count <= MAX_AMOUNT:
             add(_finding("QUEST_DROP_COUNT", ipath + "/count", f"個数は1～{MAX_AMOUNT}の整数です。", wave=wave, slot=slot, item=str(item_key)))
-    return positive
 
 
 def _validate_fixed(placement: dict[str, Any], wave: str, findings: list[Finding]) -> None:
@@ -272,9 +268,7 @@ def _validate_fixed(placement: dict[str, Any], wave: str, findings: list[Finding
                 add(_finding("QUEST_SLOT_OCCUPIED", base + "/multi", f"配置{n}は配置{occupied[n]}の敵と競合します。", wave=wave, slot=slot))
             else:
                 occupied[n] = slot
-        positive = _validate_drops(enemy.get("drop"), base, wave, slot, findings)
-        if is_int(enemy.get("bosstype")) and enemy["bosstype"] >= 1 and not positive:
-            add(_finding("QUEST_BOSS_DROP_REQUIRED", base + "/drop", "bosstype>=1は正の重みを持つDrop候補が1件以上必要です。", wave=wave, slot=slot))
+        _validate_drops(enemy.get("drop"), base, wave, slot, findings)
 
 
 def _validate_auto(placement: dict[str, Any], wave: str, findings: list[Finding]) -> None:
@@ -303,9 +297,7 @@ def _validate_auto(placement: dict[str, Any], wave: str, findings: list[Finding]
         eid = enemy.get("id")
         if not valid_quest_id(eid):
             add(_finding("QUEST_ENEMY_ID", base + "/id", "EnemyIDは0～4294967295のJSON整数です。", wave=wave, slot=str(idx)))
-        positive = _validate_drops(enemy.get("drop"), base, wave, str(idx), findings)
-        if is_int(enemy.get("bosstype")) and enemy["bosstype"] >= 1 and not positive:
-            add(_finding("QUEST_BOSS_DROP_REQUIRED", base + "/drop", "bosstype>=1は正の重みを持つDrop候補が1件以上必要です。", wave=wave, slot=str(idx)))
+        _validate_drops(enemy.get("drop"), base, wave, str(idx), findings)
 
 
 def _validate_waves(document: Any) -> list[Finding]:
@@ -475,6 +467,10 @@ def validate_quest(document: Any) -> list[Finding]:
     findings: list[Finding] = _validate_enemy_status(document)
     findings.extend(validate_clear_rewards(document.get("clear_rewards")))
     for key in document:
+        if key == "ap_cost":
+            if not is_int(document[key]) or not 0 <= document[key] <= MAX_U32:
+                findings.append(_finding("QUEST_AP_COST", "/ap_cost", "消費APはu32整数です。"))
+            continue
         if key in ("enemy_status", "clear_rewards"):
             continue
         if not isinstance(key, str) or not WAVE_RE.fullmatch(key):
@@ -492,15 +488,18 @@ def validate_quest(document: Any) -> list[Finding]:
     # Count primary placements, not occupied cells. Never modify candidates.
     if not any(f.severity == "error" for f in findings):
         statuses = document['enemy_status']
+        total_bosses = 0
         for wave in waves:
             p = document[wave]['placement']
             enemies = p['slots'].values() if p['mode'] == 'fixed' else p['candidates']
             bosses = sum(e['bosstype'] > 0 for e in enemies)
-            if (p['mode'] == 'fixed' and bosses > 1) or (p['mode'] == 'auto' and bosses and p['max_count'] > 1):
-                findings.append(_finding("QUEST_BOSS_COUNT", f"/{wave}/placement", "Boss count must be at most one per Wave", wave=wave))
+            # 固定は主配置の和、自動は復元抽出の最大回数を合算する。
+            total_bosses += p['max_count'] if p['mode'] == 'auto' and bosses else bosses
             chests = sum(statuses[str(e['id'])]['objecttype'] in (1, 2) for e in enemies)
             if (p['mode'] == 'fixed' and chests > 1) or (p['mode'] == 'auto' and chests and p['max_count'] > 1):
                 findings.append(_finding("QUEST_CHEST_COUNT", f"/{wave}/placement", "宝箱は固定配置で主配置1体以下、自動配置で宝箱候補がある場合はmax_count=1です。", wave=wave))
+        if total_bosses > 4:
+            findings.append(_finding("QUEST_BOSS_COUNT", "/", f"全Waveで最大{total_bosses}体のボスが出現します。4体以下にしてください。"))
     if not any(f.severity == "error" for f in findings):
         try:
             validate_reward_capacity(document)
@@ -515,7 +514,10 @@ def validate_reward_capacity(document: Mapping[str, Any]) -> None:
     Call after structure and reward row validation. Multi-cell enemies count once.
     """
     totals: dict[int, int] = {}
-    max_drop: dict[int, int] = {}
+    max_drop: dict[int, int] = {1: 1}
+    # Gold = AP × 100、騎士ポイント = AP × 10。
+    if ap := document.get("ap_cost"):
+        max_drop.update({2: ap * 100, 3: ap * 10})
     def add(item, count):
         totals[item] = totals.get(item, 0) + count
     for row in document["clear_rewards"]:
@@ -634,6 +636,8 @@ def serialize_quest(document: dict[str, Any], validate: bool = True) -> bytes:
     if validate:
         statuses = document.get("enemy_status")
         result: dict[str, Any] = {"clear_rewards": document["clear_rewards"]}
+        if "ap_cost" in document:
+            result["ap_cost"] = document["ap_cost"]
         # Even when validating an incomplete document for display, do not silently
         # migrate the old root format or fabricate missing EnemyID definitions.
         if isinstance(statuses, dict):

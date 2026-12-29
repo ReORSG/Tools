@@ -167,23 +167,13 @@ fn automatic(p: &Value, base: &str, status: &Value, out: &mut Vec<Finding>) {
     }
 }
 
-pub(super) fn validate_counts(w: &str, doc: &Value, status: &Value, out: &mut Vec<Finding>) {
+pub(super) fn validate_counts(w: &str, doc: &Value, status: &Value, out: &mut Vec<Finding>) -> u64 {
     let p = &doc[w]["placement"];
     let entries = enemies(&doc[w]);
     let bosses = entries
         .iter()
         .filter(|(_, enemy)| enemy["bosstype"].as_u64().is_some_and(|kind| kind > 0))
         .count();
-    if (p["mode"] == "fixed" && bosses > 1)
-        || (p["mode"] == "auto" && bosses > 0 && p["max_count"].as_u64().unwrap_or(0) > 1)
-    {
-        finding(
-            out,
-            "QUEST_BOSS_COUNT",
-            format!("/{w}/placement"),
-            "Boss count must be at most one per Wave",
-        );
-    }
     let chests = entries
         .iter()
         .filter(|(_, e)| {
@@ -201,5 +191,11 @@ pub(super) fn validate_counts(w: &str, doc: &Value, status: &Value, out: &mut Ve
             format!("/{w}/placement"),
             "宝箱の配置数が上限を超えています",
         );
+    }
+    // 復元抽出の最大数 = ボス候補があれば全抽選回数。固定は主配置だけを数える。
+    if p["mode"] == "auto" && bosses > 0 {
+        p["max_count"].as_u64().unwrap_or_default()
+    } else {
+        bosses as u64
     }
 }

@@ -77,8 +77,18 @@ pub fn validate(doc: &Value) -> Vec<Finding> {
         placement::validate_wave(w, doc, status, &mut out);
     }
     if out.is_empty() {
-        for w in &waves {
-            placement::validate_counts(w, doc, status, &mut out);
+        // Quest最大ボス数 = 各Waveの最大出現数の和。
+        let bosses: u64 = waves
+            .iter()
+            .map(|w| placement::validate_counts(w, doc, status, &mut out))
+            .sum();
+        if bosses > 4 {
+            finding(
+                &mut out,
+                "QUEST_BOSS_COUNT",
+                "/",
+                format!("全Waveで最大{bosses}体のボスが出現します。4体以下にしてください。"),
+            );
         }
     }
     if out.is_empty() {

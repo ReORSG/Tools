@@ -5,12 +5,11 @@ use super::finding::{finding, keys, Finding};
 use crate::canonical;
 use serde_json::Value;
 
-fn validate_drops(drops: &Value, path: &str, out: &mut Vec<Finding>) -> bool {
+fn validate_drops(drops: &Value, path: &str, out: &mut Vec<Finding>) {
     let Some(o) = drops.as_object() else {
         finding(out, "QUEST_DROP_TYPE", path, "dropはオブジェクトです");
-        return false;
+        return;
     };
-    let mut positive = false;
     for (k, v) in o {
         let p = format!("{path}/{k}");
         if canonical(k, 1, u32::MAX as u64).is_err() {
@@ -35,11 +34,8 @@ fn validate_drops(drops: &Value, path: &str, out: &mut Vec<Finding>) -> bool {
                 format!("{p}/probability"),
                 "重みはJSON数値です",
             );
-        } else {
-            match ensure_probability(&v["probability"]) {
-                Ok(n) => positive |= n > 0.0,
-                Err(e) => finding(out, "QUEST_PROB_RANGE", format!("{p}/probability"), e),
-            }
+        } else if let Err(e) = ensure_probability(&v["probability"]) {
+            finding(out, "QUEST_PROB_RANGE", format!("{p}/probability"), e);
         }
         if positive_count(&v["count"]).is_none() {
             finding(
@@ -50,7 +46,6 @@ fn validate_drops(drops: &Value, path: &str, out: &mut Vec<Finding>) -> bool {
             );
         }
     }
-    positive
 }
 
 pub(super) fn validate_enemy(
@@ -110,15 +105,7 @@ pub(super) fn validate_enemy(
             "bosstypeは0～3です",
         );
     }
-    let positive = validate_drops(&v["drop"], &format!("{base}/drop"), out);
-    if v["bosstype"].as_i64().is_some_and(|n| n >= 1) && !positive {
-        finding(
-            out,
-            "QUEST_BOSS_DROP_REQUIRED",
-            format!("{base}/drop"),
-            "ボスには正の重みを持つDropが必要です",
-        );
-    }
+    validate_drops(&v["drop"], &format!("{base}/drop"), out);
 }
 
 pub(super) fn validate_status(status: &Value, out: &mut Vec<Finding>) {
