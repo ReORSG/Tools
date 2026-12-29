@@ -182,10 +182,12 @@ impl Browser {
             {
                 folder = Some("assets".into());
             }
-            if ui.button("更新").clicked()
-                && let Err(error) = self.refresh(root)
-            {
-                *status = error;
+            if ui.button("更新").clicked() {
+                crate::animation_view::clear_asset_names();
+                match self.refresh(root) {
+                    Ok(()) => status.clear(),
+                    Err(error) => *status = error,
+                }
             }
         });
         let previous_kind = self.kind;
