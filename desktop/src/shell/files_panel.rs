@@ -1,4 +1,14 @@
 use super::*;
+
+#[derive(Default)]
+pub(super) struct FileMatches {
+    pub(super) valid: bool,
+    query: String,
+    folder: Option<String>,
+    indices: Vec<usize>,
+    total: usize,
+}
+
 impl App {
     pub(super) fn files_panel(&mut self, ctx: &egui::Context) {
         if self.home
@@ -148,44 +158,56 @@ impl App {
                     std::mem::take(&mut self.focus_file_search),
                     true,
                 );
-                let query = list_ui::SearchQuery::new(&self.file_search);
-                let files = self
-                    .files
-                    .iter()
-                    .filter(|file| self.editor != Editor::Scene || self.scene_files.includes(file))
-                    .filter(|file| {
-                        query.matches(file)
+                let matches = &mut self.file_matches;
+                if !matches.valid
+                    || matches.query != self.file_search
+                    || matches.folder != self.scene_files.folder
+                {
+                    let query = list_ui::SearchQuery::new(&self.file_search);
+                    matches.indices.clear();
+                    matches.total = 0;
+                    for (index, file) in self.files.iter().enumerate() {
+                        if self.editor == Editor::Scene && !self.scene_files.includes(file) {
+                            continue;
+                        }
+                        matches.total += 1;
+                        if query.matches(file)
                             || self.editor == Editor::Quest
                                 && self
                                     .quest_catalog
                                     .label(file)
                                     .is_some_and(|label| query.matches(label))
-                    })
-                    .map(|file| list_ui::Item {
-                        key: file,
-                        label: if self.editor == Editor::Gacha {
-                            file
-                        } else if self.editor == Editor::Quest {
-                            self.quest_catalog.label(file).unwrap_or(file)
-                        } else {
-                            file.rsplit('/').next().unwrap_or(file)
-                        },
-                        tooltip: file,
-                    })
-                    .collect::<Vec<_>>();
-                let total = if self.editor == Editor::Scene {
-                    self.files
-                        .iter()
-                        .filter(|file| self.scene_files.includes(file))
-                        .count()
-                } else {
-                    self.files.len()
-                };
-                ui.label(format!("表示 {} / {}件", files.len(), total));
+                        {
+                            matches.indices.push(index);
+                        }
+                    }
+                    matches.query.clone_from(&self.file_search);
+                    matches.folder.clone_from(&self.scene_files.folder);
+                    matches.valid = true;
+                }
+                ui.label(format!(
+                    "表示 {} / {}件",
+                    matches.indices.len(),
+                    matches.total
+                ));
                 let selected = self.document.as_ref().map(|doc| doc.file.as_str());
-                let chosen = self.file_list.show(
+                let chosen = self.file_list.show_indexed(
                     ui,
-                    &files,
+                    matches.indices.len(),
+                    |row| {
+                        let file = &self.files[matches.indices[row]];
+                        list_ui::Item {
+                            key: file,
+                            label: if self.editor == Editor::Gacha {
+                                file
+                            } else if self.editor == Editor::Quest {
+                                self.quest_catalog.label(file).unwrap_or(file)
+                            } else {
+                                file.rsplit('/').next().unwrap_or(file)
+                            },
+                            tooltip: file,
+                        }
+                    },
                     selected,
                     &search,
                     list_ui::Options {
@@ -232,6 +254,9 @@ impl App {
             self.adopt_document(document);
             self.reveal_file = true;
             self.generator_open = false;
+        }
+        if self.quest_catalog_open {
+            self.file_matches.valid = false;
         }
         if self.quest_catalog_open
             && let Some(root) = &self.root

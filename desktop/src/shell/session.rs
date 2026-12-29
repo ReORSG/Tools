@@ -3,6 +3,7 @@ use super::{App, Document, Editor};
 impl App {
     pub(super) fn refresh(&mut self) {
         self.files.clear();
+        self.file_matches.valid = false;
         if let Some(root) = &self.root {
             if self.editor == Editor::Scene {
                 match self.scene_files.refresh(root) {

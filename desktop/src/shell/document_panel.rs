@@ -147,7 +147,13 @@ impl App {
                     }
                 });
                 ui.separator();
-                let previous = document.text.clone();
+                // Reuse the snapshot only if undo, recovery or a document switch left the exact same text.
+                let previous =
+                    if document.editor != Editor::Motion && self.before_edit == document.text {
+                        std::mem::take(&mut self.before_edit)
+                    } else {
+                        document.text.clone()
+                    };
                 if document.editor == Editor::Scene {
                     self.scene.show(ui, document, &mut self.status);
                 } else if tools_desktop::master::name(document.editor).is_some() {
@@ -255,12 +261,17 @@ impl App {
                         std::time::Instant::now() + std::time::Duration::from_millis(500),
                     ));
                 }
-                if document.editor == Editor::Scene {
-                    if let Some(previous) = self.scene.history_previous(previous) {
+                let previous = if document.editor == Editor::Scene {
+                    self.scene.history_previous(previous)
+                } else {
+                    Some(previous)
+                };
+                if let Some(previous) = previous {
+                    if document.editor != Editor::Motion && previous == document.text {
+                        self.before_edit = previous;
+                    } else {
                         document.remember(previous);
                     }
-                } else {
-                    document.remember(previous);
                 }
             } else {
                 ui.heading("ファイルを選択してください");
