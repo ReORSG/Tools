@@ -12,6 +12,7 @@ pub(super) struct PlacementEditor {
     selected: String,
     enemy_id: Option<u64>,
     catalog: Vec<EnemyAsset>,
+    index: crate::quests::enemy_filter::Index,
     preview: SpritePreview,
     preview_candidate: bool,
     search: String,
@@ -356,6 +357,8 @@ impl PlacementEditor {
                         .flatten()
                         .filter_map(EnemyAsset::from_catalog)
                         .collect();
+                    self.index
+                        .refresh(self.catalog.iter().map(|entry| entry.id));
                     self.enemy_id = None;
                     self.preview_candidate = false;
                     self.preview = Default::default();
@@ -363,11 +366,7 @@ impl PlacementEditor {
                 Err(error) => *status = error,
             }
         }
-        let band_changed = crate::quests::enemy_filter::show(
-            ui,
-            &mut self.enemy_band,
-            self.catalog.iter().map(|entry| entry.id),
-        );
+        let band_changed = self.index.show(ui, &mut self.enemy_band);
         let search_changed = crate::list_ui::search(
             ui,
             "placement-enemies",
@@ -377,19 +376,17 @@ impl PlacementEditor {
             false,
         )
         .changed;
-        let query = crate::list_ui::SearchQuery::new(&self.search);
-        let matches = self
-            .catalog
-            .iter()
-            .filter(|entry| {
-                crate::quests::enemy_filter::matches(self.enemy_band, entry.id)
-                    && query.matches(&format!("{} {}", entry.id, entry.name))
-            })
-            .collect::<Vec<_>>();
+        let matches = self.index.rows(
+            self.enemy_band,
+            &self.search,
+            self.catalog
+                .iter()
+                .map(|entry| (entry.id, entry.name.as_str())),
+        );
         if (band_changed || search_changed)
             && self
                 .enemy_id
-                .is_some_and(|id| !matches.iter().any(|entry| entry.id == id))
+                .is_some_and(|id| !matches.iter().any(|&index| self.catalog[index].id == id))
         {
             self.enemy_id = None;
             self.preview_candidate = false;
@@ -404,7 +401,8 @@ impl PlacementEditor {
             list = list.vertical_scroll_offset(0.0);
         }
         list.show_rows(ui, 20.0, matches.len(), |ui, range| {
-            for entry in &matches[range] {
+            for &index in &matches[range] {
+                let entry = &self.catalog[index];
                 if ui
                     .selectable_value(
                         &mut self.enemy_id,

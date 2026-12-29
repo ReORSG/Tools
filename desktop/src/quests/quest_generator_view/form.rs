@@ -13,6 +13,7 @@ pub(super) struct Form {
     query: String,
     selected_only: bool,
     enemy_band: Option<u64>,
+    index: crate::quests::enemy_filter::Index,
     picker: ItemPicker,
     reward: bool,
     drafts: BTreeMap<String, FieldDraft>,
@@ -358,7 +359,9 @@ impl Form {
                                 row["path"].as_str()?.to_owned(),
                             ))
                         })
-                        .collect()
+                        .collect();
+                    self.index
+                        .refresh(self.enemies.iter().map(|(id, _, _)| u64::from(*id)));
                 }
                 Err(error) => *status = error,
             }
@@ -397,11 +400,7 @@ impl Form {
                 changed = true;
             }
         });
-        let band_changed = crate::quests::enemy_filter::show(
-            ui,
-            &mut self.enemy_band,
-            self.enemies.iter().map(|(id, _, _)| u64::from(*id)),
-        );
+        let band_changed = self.index.show(ui, &mut self.enemy_band);
         let search_changed = crate::list_ui::search(
             ui,
             "generation-enemy-search",
@@ -411,16 +410,24 @@ impl Form {
             false,
         )
         .changed;
-        let query = crate::list_ui::SearchQuery::new(&self.query);
-        let entries = self
-            .enemies
-            .iter()
-            .filter(|(id, name, _)| {
-                crate::quests::enemy_filter::matches(self.enemy_band, u64::from(*id))
-                    && (!self.selected_only || selected.contains(&u64::from(*id)))
-                    && query.matches(&format!("{id} {name}"))
-            })
-            .collect::<Vec<_>>();
+        let matches = self.index.rows(
+            self.enemy_band,
+            &self.query,
+            self.enemies
+                .iter()
+                .map(|(id, name, _)| (u64::from(*id), name.as_str())),
+        );
+        let selected_rows;
+        let entries = if self.selected_only {
+            selected_rows = matches
+                .iter()
+                .copied()
+                .filter(|&i| selected.contains(&u64::from(self.enemies[i].0)))
+                .collect::<Vec<_>>();
+            selected_rows.as_slice()
+        } else {
+            matches
+        };
         ui.horizontal_wrapped(|ui| {
             ui.label(format!("表示 {}件", entries.len()));
             if ui
@@ -431,7 +438,8 @@ impl Form {
                 .clicked()
                 && let Some(ids) = config["enemy_ids"].as_array_mut()
             {
-                for (id, _, _) in &entries {
+                for &index in entries {
+                    let id = &self.enemies[index].0;
                     if !selected.contains(&u64::from(*id)) {
                         ids.push(json!(id));
                         changed = true;
@@ -456,7 +464,8 @@ impl Form {
             list = list.vertical_scroll_offset(0.0);
         }
         list.show_rows(ui, 25.0, entries.len(), |ui, range| {
-            for (id, name, path) in &entries[range] {
+            for &index in &entries[range] {
+                let (id, name, path) = &self.enemies[index];
                 ui.horizontal(|ui| {
                     if ui.small_button("画像").clicked() {
                         preview_path = Some(path.clone());
