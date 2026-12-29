@@ -204,7 +204,9 @@ impl Draft {
             valid = uv.show_inline(ui, root, &self.slot, slot, kind == Kind::Button)
                 && picker.source_selection_matches(slot);
         }
-        if matches!(kind, Kind::Button | Kind::Toggle)
+        if kind == Kind::Cycle {
+            self.show_cycle_uv_copy(ui, valid);
+        } else if matches!(kind, Kind::Button | Kind::Toggle)
             && self.value.get("press_scale").is_none()
             && ui
                 .add_enabled(valid, egui::Button::new("現在のUV範囲を他の状態へコピー"))
@@ -600,6 +602,36 @@ impl Draft {
                     ui.selectable_value(&mut self.slot, slot, label);
                 }
             });
+        }
+    }
+
+    fn show_cycle_uv_copy(&mut self, ui: &mut egui::Ui, valid: bool) {
+        let selected = self.cycle_index();
+        let Some(states) = self.value["states"].as_array_mut() else {
+            return;
+        };
+        let Some(source) = states.get(selected).map(|state| &state["image"]) else {
+            return;
+        };
+        let targets = states
+            .iter()
+            .enumerate()
+            .filter(|(index, state)| *index != selected && state["image"]["file"].is_string())
+            .count();
+        let enabled =
+            valid && source["file"].is_string() && source["uv"].is_object() && targets > 0;
+        if ui
+            .add_enabled(enabled, egui::Button::new("現在のUV範囲を他の状態へコピー"))
+            .on_hover_text(format!("他の画像ファイル指定の状態（{targets}件）に適用します。plistのフレームは変更しません。"))
+            .on_disabled_hover_text("コピー元と他の状態に画像ファイルを指定してください。plistのフレームは対象外です。")
+            .clicked()
+        {
+            let uv = source["uv"].clone();
+            for (index, state) in states.iter_mut().enumerate() {
+                if index != selected && state["image"]["file"].is_string() {
+                    state["image"]["uv"] = uv.clone();
+                }
+            }
         }
     }
 
