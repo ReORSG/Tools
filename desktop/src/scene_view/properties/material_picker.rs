@@ -13,6 +13,8 @@ pub(in crate::scene_view) struct MaterialPicker {
     entries: Vec<(String, bool)>,
     search: String,
     file_list: crate::list_ui::ListState,
+    original: String,
+    reveal_file: bool,
     selected: String,
     variants: Vec<String>,
     variant_search: String,
@@ -115,6 +117,8 @@ impl MaterialPicker {
         current: &str,
     ) {
         self.allowed = allowed;
+        self.original = current.to_owned();
+        self.reveal_file = !current.is_empty();
         self.audio_preview.stop();
         self.open = true;
         self.search.clear();
@@ -247,6 +251,19 @@ impl MaterialPicker {
             if ui.button("更新").clicked() {
                 folder = Some(self.folder.clone());
             }
+            let current = if self.selected.is_empty() {
+                &self.original
+            } else {
+                &self.selected
+            };
+            if let Some((parent, _)) = current
+                .strip_prefix("./")
+                .and_then(|file| file.rsplit_once('/'))
+                && ui.button("素材の場所へ").on_hover_text(current).clicked()
+            {
+                folder = Some(parent.to_owned());
+                self.reveal_file = true;
+            }
         });
         if let Some(folder) = folder {
             self.navigate(root, folder);
@@ -270,7 +287,7 @@ impl MaterialPicker {
             ui,
             "material-file-search",
             &mut self.search,
-            "ファイル名を検索",
+            "フォルダー・素材名で検索",
             false,
             true,
         );
@@ -278,7 +295,7 @@ impl MaterialPicker {
         let mut entries = self
             .entries
             .iter()
-            .filter(|(name, directory)| *directory || query.matches(name))
+            .filter(|(name, _)| query.matches(name))
             .collect::<Vec<_>>();
         if !query.is_empty() {
             entries.sort_by_key(|(_, directory)| *directory);
@@ -298,7 +315,12 @@ impl MaterialPicker {
                 }
             })
             .collect();
-        let selected = self.selected.strip_prefix(&format!("./{}/", self.folder));
+        let current = if self.selected.is_empty() {
+            &self.original
+        } else {
+            &self.selected
+        };
+        let selected = current.strip_prefix(&format!("./{}/", self.folder));
         let result = self.file_list.show_indexed(
             ui,
             entries.len(),
@@ -317,7 +339,7 @@ impl MaterialPicker {
                 row_height: 26.0,
                 max_height: Some(height),
                 select_on_move: false,
-                reveal: false,
+                reveal: std::mem::take(&mut self.reveal_file),
             },
         )?;
         entries
