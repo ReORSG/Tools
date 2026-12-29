@@ -64,7 +64,7 @@ pub struct SceneEditor {
     editing: actions::Editing,
     workspace_id: Option<egui::Id>,
     audio: audio::AudioPanel,
-    source: String,
+    source: std::sync::Arc<str>,
     parsed_draft: Option<std::sync::Arc<session::ParsedDraft>>,
     file: String,
     root: std::path::PathBuf,
@@ -125,7 +125,7 @@ impl SceneEditor {
         self.editing.layers.clear_focus();
         self.audio.stop();
         self.visuals = Default::default();
-        self.source.clear();
+        self.source = Default::default();
         self.parsed_draft = None;
         self.gpu = None;
         self.gpu_texture = Default::default();

@@ -442,7 +442,7 @@ impl OverlayPreview {
         if !self
             .layers
             .iter()
-            .any(|layer| layer.opened && layer.editor.source != layer.document.text)
+            .any(|layer| layer.opened && layer.editor.source.as_ref() != layer.document.text)
         {
             return;
         }
@@ -453,7 +453,7 @@ impl OverlayPreview {
             }
         }
         for layer in &mut self.layers {
-            if !layer.opened || layer.editor.source == layer.document.text {
+            if !layer.opened || layer.editor.source.as_ref() == layer.document.text {
                 continue;
             }
             let result = (|| -> Result<(), String> {

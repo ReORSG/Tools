@@ -48,7 +48,12 @@ impl SceneEditor {
             self.playback.restart(ctx.input(|input| input.time));
         }
         self.error.clear();
-        self.source.clone_from(&doc.text);
+        // Resource refresh and draft parsing may occur on different frames.
+        self.source = self
+            .parsed_draft
+            .as_ref()
+            .filter(|draft| draft.source.as_ref() == doc.text)
+            .map_or_else(|| doc.text.as_str().into(), |draft| draft.source.clone());
         self.file.clone_from(&doc.file);
         self.root = doc.root().into();
         let Ok(layout) = scene.layout() else {
@@ -365,7 +370,7 @@ impl SceneEditor {
         self.editing.layers.drag_origins.clear();
         self.gestures.drag_start = None;
         self.gestures.marquee_start = None;
-        self.source.clone_from(&loaded.document.text);
+        self.source = loaded.document.text.as_str().into();
         self.file.clone_from(&loaded.document.file);
         self.root = loaded.document.root().into();
         self.gpu_texture = Default::default();

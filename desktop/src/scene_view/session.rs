@@ -4,7 +4,7 @@ use scene_logic::document::PreparedDocument;
 use scene_logic::document::{DocumentLoadError, DocumentPrepareError};
 
 pub(super) struct ParsedDraft {
-    source: String,
+    pub(super) source: std::sync::Arc<str>,
     pub(super) value: Value,
     pub(super) scene: SceneDocument,
 }
@@ -28,7 +28,7 @@ impl SceneEditor {
         // A preview can render the same draft twice in one frame. Key the parse
         // independently of the resource cache because toolbar edits can return early.
         if let Some(parsed) = &self.parsed_draft
-            && parsed.source == document.text
+            && parsed.source.as_ref() == document.text
         {
             return Some(parsed.clone());
         }
@@ -42,7 +42,11 @@ impl SceneEditor {
         match parsed {
             Ok((value, scene)) => {
                 let parsed = std::sync::Arc::new(ParsedDraft {
-                    source: document.text.clone(),
+                    source: if self.source.as_ref() == document.text {
+                        self.source.clone()
+                    } else {
+                        document.text.as_str().into()
+                    },
                     value,
                     scene,
                 });
@@ -126,7 +130,8 @@ impl SceneEditor {
         if reset_cycle {
             self.preview_cycles.clear();
         }
-        let reload = self.source != document.text || scene_changed || refresh || reset_cycle;
+        let reload =
+            self.source.as_ref() != document.text || scene_changed || refresh || reset_cycle;
         if refresh {
             tools_desktop::clear_asset_reference_cache();
             self.overlays = Default::default();
