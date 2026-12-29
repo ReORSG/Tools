@@ -6,13 +6,13 @@
 
 | 種別 | 既定のパス | 列数 |
 |---|---|---:|
-| Character | `out/assets/data/character/character_master.csv` | 14 |
-| Skill | `out/assets/data/skill/skill_master.csv` | 8 |
-| Ability | `out/assets/data/ability/ability_master.csv` | 7 |
-| Tactics | `out/assets/data/tactics/tactics_master.csv` | 10 |
+| Character | `out/data/character/character_master.csv` | 14 |
+| Skill | `out/data/skill/skill_master.csv` | 8 |
+| Ability | `out/data/ability/ability_master.csv` | 7 |
+| Tactics | `out/data/tactics/tactics_master.csv` | 10 |
 | Offline Item | `out/data/item/offline_item_master.csv`（固定） | 3 |
 
-Offline Item以外の各マスターの読み書き先は `out/assets/data/<種別>/` です。外部変更との競合検出は各編集APIで実施します。効果辞書は別ファイル `out/config/master_effect_dictionary.json` に保存します。
+Offline Item以外の各マスターの読み書き先は `out/data/<種別>/` です。外部変更との競合検出は各編集APIで実施します。効果辞書は別ファイル `out/config/master_effect_dictionary.json` に保存します。
 
 ## レコード一覧
 
@@ -89,7 +89,7 @@ Studioは既存どおり1始まりの連番を生成します。公開前検証�
 
 ## 保存先の正本
 
-Character・Skill・Ability・Tacticsの編集CSVは `./out/assets/data/<種別>/` に配置します。QuestのItem参照先とOffline Itemの読み書き先は `out/data/item/offline_item_master.csv` です。
+Character・Skill・Ability・Tacticsの編集CSVは `./out/data/<種別>/` に配置します。QuestのItem参照先とOffline Itemの読み書き先は `out/data/item/offline_item_master.csv` です。
 
 ## フォーメーションCSVの保存先
 
