@@ -29,6 +29,7 @@ pub struct RouteEditor {
     quests: Vec<u32>,
     query: String,
     registered_query: String,
+    missing_only: bool,
     focus_search: bool,
     candidate_error: String,
     stories: super::story_routes::StoryEditor,
@@ -101,6 +102,11 @@ impl RouteEditor {
             });
         ui.separator();
         let mut remove = None;
+        let mut reassign = false;
+        ui.horizontal_wrapped(|ui| {
+            ui.strong("登録済みのボタン");
+            ui.checkbox(&mut self.missing_only, "クエスト未作成・ID不正のみ");
+        });
         crate::list_ui::search(
             ui,
             "registered-routes",
@@ -114,10 +120,22 @@ impl RouteEditor {
             .iter()
             .filter(|(key, id)| {
                 !self.stories.contains_route(key)
+                    && (!self.missing_only
+                        || id
+                            .as_u64()
+                            .and_then(|id| u32::try_from(id).ok())
+                            .is_none_or(|id| {
+                                !self.quests.contains(&id)
+                                    || tools_core::quest_routes::hall_label(id).is_err()
+                            }))
                     && query.matches(&format!("{} {id}", route_label(key, self.names.get(*key))))
             })
             .collect();
-        ui.label(format!("登録済み {} / {}件", registered.len(), rows.len()));
+        ui.label(format!(
+            "表示 {}件（ストーリーを含む登録総数 {}件）",
+            registered.len(),
+            rows.len()
+        ));
         egui::ScrollArea::vertical()
             .id_salt("registered-route-rows")
             .max_height(180.0)
@@ -127,6 +145,14 @@ impl RouteEditor {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if ui.button("削除").clicked() {
                                 remove = Some((*key).clone());
+                            }
+                            if self.names.contains_key(*key)
+                                && !key.starts_with("story/")
+                                && ui.button("割当変更").clicked()
+                            {
+                                self.key.clone_from(key);
+                                self.quest_id = id.to_string();
+                                reassign = true;
                             }
                             if tools_core::quest_routes::story_sid(key).is_err() {
                                 ui.weak("節SIDが不正");
@@ -156,8 +182,14 @@ impl RouteEditor {
         let mut changed = story_change;
         if let Some(key) = remove {
             rows.shift_remove(&key);
+            if self.key == key {
+                self.key.clear();
+                self.quest_id.clear();
+            }
             changed = true;
         }
+        ui.separator();
+        ui.strong("未登録のボタン");
         crate::list_ui::search(
             ui,
             "route-candidates",
@@ -184,9 +216,25 @@ impl RouteEditor {
                         .clicked()
                     {
                         self.key = (*name).clone();
+                        self.quest_id.clear();
                     }
                 }
             });
+        ui.separator();
+        if self.key.is_empty() {
+            ui.weak("未登録のボタンを選ぶか、登録済みの「割当変更」を押してください。");
+        } else {
+            let target = if let Some(id) = rows.get(&self.key) {
+                format!("{} の割当変更（現在のID {id}）", self.key)
+            } else {
+                format!("{} の新規割当", self.key)
+            };
+            ui.strong(target);
+            if ui.small_button("選択を解除").clicked() {
+                self.key.clear();
+                self.quest_id.clear();
+            }
+        }
         ui.horizontal_wrapped(|ui| {
             let keys: Vec<_> = self.quests.iter().map(u32::to_string).collect();
             let items: Vec<_> = keys
@@ -217,7 +265,6 @@ impl RouteEditor {
                 tools_core::quest_index::parse_file_name(&format!("{}.json", self.quest_id.trim()));
             if self.names.contains_key(&self.key)
                 && !self.key.starts_with("story/")
-                && !rows.contains_key(&self.key)
                 && let Some(id) = id
             {
                 match tools_core::quest_routes::hall_label(id) {
@@ -231,16 +278,37 @@ impl RouteEditor {
                     }
                 }
                 if self.quests.contains(&id) {
-                    if ui.button("ルートを追加").clicked() {
-                        rows.insert(self.key.clone(), json!(id));
+                    let current = rows.get(&self.key);
+                    let action = if current.is_some() {
+                        "割当を変更"
+                    } else {
+                        "ルートを追加"
+                    };
+                    if ui
+                        .add_enabled(
+                            current.and_then(|value| value.as_u64()) != Some(u64::from(id)),
+                            egui::Button::new(action),
+                        )
+                        .clicked()
+                    {
+                        rows.insert(std::mem::take(&mut self.key), json!(id));
+                        self.quest_id.clear();
                         changed = true;
                     }
                 } else if let Some(action) = quest_button(ui, &self.quests, id) {
                     self.open_quest = Some(action);
                 }
+            } else if id.is_none() && !self.quest_id.trim().is_empty() {
+                ui.colored_label(
+                    ui.visuals().error_fg_color,
+                    "クエストIDを確認してください。",
+                );
             }
-            crate::list_ui::path_label(ui, &self.key);
+            if reassign {
+                ui.scroll_to_cursor(Some(egui::Align::Max));
+            }
         });
+
         if changed {
             set_text(doc, &routes, status);
         }
