@@ -1,5 +1,6 @@
 mod browser;
 mod canvas;
+mod thumbnails;
 use eframe::egui;
 use scene_logic::asset::{AssetPath, ImageSource, PathUse};
 use std::path::{Path, PathBuf};
@@ -14,6 +15,7 @@ pub struct AtlasView {
     particle: bool,
     standalone: bool,
     canvas: canvas::Canvas,
+    thumbnails: thumbnails::Grid,
     frames: Vec<String>,
     filter: String,
     frame_list: crate::list_ui::ListState,
@@ -164,6 +166,7 @@ impl AtlasView {
         self.animation = Default::default();
         self.standalone = false;
         self.canvas = Default::default();
+        self.thumbnails.clear();
         self.particle = particle.is_some();
         self.root = root.into();
         self.file = file.into();
@@ -263,9 +266,17 @@ impl AtlasView {
             })
             .collect::<Vec<_>>();
         left.label(format!("表示 {} / {}件", items.len(), self.frames.len()));
-        chosen = self
-            .frame_list
-            .show(
+        left.horizontal_wrapped(|ui| {
+            ui.selectable_value(&mut self.thumbnails.enabled, false, "名前");
+            ui.selectable_value(&mut self.thumbnails.enabled, true, "サムネイル");
+        });
+        chosen = if self.thumbnails.enabled {
+            self.thumbnails
+                .show(&mut left, &items, &self.selected, search.changed, |frame| {
+                    sprite(root, &self.file, frame)
+                })
+        } else {
+            self.frame_list.show(
                 &mut left,
                 &items,
                 Some(&self.selected),
@@ -278,23 +289,11 @@ impl AtlasView {
                     reveal: false,
                 },
             )
-            .or(chosen);
+        }
+        .or(chosen);
         if let Some(frame) = chosen {
-            let source = format!("./{}", self.file);
-            let result = AssetPath::new(&source, PathUse::Authoring)
-                .map_err(|e| format!("{e:?}"))
-                .and_then(|path| {
-                    scene::image(
-                        root,
-                        ImageSource::PlistSprite {
-                            path,
-                            sprite: &frame,
-                            texture: None,
-                        },
-                    )
-                });
-            match result {
-                Ok((pixels, _)) => {
+            match sprite(root, &self.file, &frame) {
+                Ok(pixels) => {
                     self.texture = Some(right.ctx().load_texture(
                         &frame,
                         egui::ColorImage::from_rgba_unmultiplied(
@@ -405,6 +404,20 @@ impl AtlasView {
         }
     }
 }
+fn sprite(root: &Path, file: &str, frame: &str) -> Result<scene::Pixels, String> {
+    let source = format!("./{file}");
+    let path = AssetPath::new(&source, PathUse::Authoring).map_err(|e| format!("{e:?}"))?;
+    scene::image(
+        root,
+        ImageSource::PlistSprite {
+            path,
+            sprite: frame,
+            texture: None,
+        },
+    )
+    .map(|pair| pair.0)
+}
+
 fn export(root: &Path, label: &str, pixels: &scene::Pixels) -> Result<String, String> {
     let (_, bytes) = invoke(
         &serde_json::json!({"root":root,"operation":"image_encode","dimensions":pixels.size}),
