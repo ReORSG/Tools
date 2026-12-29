@@ -49,7 +49,6 @@ impl AtlasView {
             match self.open(root, &file) {
                 Ok(()) => {
                     self.browser.record(&file);
-                    status.clear();
                 }
                 Err(error) => {
                     *self = Self {
@@ -257,6 +256,7 @@ impl AtlasView {
             false,
         );
         let mut chosen = self.pending_frame.take();
+        let first_frame = chosen.is_some();
         let query = crate::list_ui::SearchQuery::new(&self.filter);
         let items = self
             .frames
@@ -311,7 +311,9 @@ impl AtlasView {
                     self.canvas.reset();
                     self.selected = frame;
                     self.pixels = Some(pixels);
-                    status.clear();
+                    if !first_frame {
+                        status.clear();
+                    }
                 }
                 Err(error) => {
                     self.pixels = None;

@@ -68,6 +68,7 @@ impl Browser {
         }
         self.filter.clear();
         self.reveal = true;
+        status.clear();
         if let Err(error) = self.remember_folder(root) {
             *status = error;
         }
@@ -273,6 +274,9 @@ impl Browser {
                 }
                 Err(error) => *status = error,
             }
+        }
+        if chosen.is_some() {
+            status.clear();
         }
         chosen
     }
