@@ -40,7 +40,7 @@ pub(super) fn collect_masters(
         };
         ids.insert(name, master_ids);
         outputs.add(
-            path.strip_prefix("out/assets/").unwrap_or(&path[4..]),
+            path.strip_prefix("out/").ok_or("Invalid Master path")?,
             csv.into_bytes(),
             Some(&format!("{name}_csv")),
         )?;
@@ -80,7 +80,7 @@ pub(super) fn collect_masters(
         .map(|record| record.id)
         .collect();
     outputs.add(
-        path.strip_prefix("out/assets/").unwrap_or(&path[4..]),
+        path.strip_prefix("out/").ok_or("Invalid Master path")?,
         csv.into_bytes(),
         Some("character_csv"),
     )?;

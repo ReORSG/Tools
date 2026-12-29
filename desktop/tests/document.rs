@@ -135,8 +135,8 @@ fn gacha_save_checks_character_master_revision() {
     use serde_json::json;
     let root = std::env::temp_dir().join(format!("tools-desktop-gacha-{}", std::process::id()));
     fs::create_dir(&root).unwrap();
-    fs::create_dir_all(root.join("out/assets/data/character")).unwrap();
-    let master = "out/assets/data/character/character_master.csv";
+    fs::create_dir_all(root.join("out/data/character")).unwrap();
+    let master = "out/data/character/character_master.csv";
     let rows = json!([
         [1000, 0, 10, 100, 20, 30, 32, 0, 0, 0, 0, 0, 0, 0],
         [1001, 0, 10, 100, 20, 30, 32, 0, 0, 0, 0, 0, 0, 0],
