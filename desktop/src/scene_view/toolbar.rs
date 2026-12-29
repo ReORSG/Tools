@@ -78,7 +78,7 @@ impl SceneEditor {
                 && !self.preview
                 && self
                     .overlays
-                    .edit(ui, document.root(), scene, value.to_mut(), status)
+                    .edit(ui, document.root(), scene, value, status)
             {
                 match serde_json::to_string_pretty(value) {
                     Ok(text) => document.text = text,

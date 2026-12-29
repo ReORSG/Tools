@@ -158,7 +158,7 @@ impl FrameDrag {
         &mut self,
         canvas: &Canvas<'_>,
         enabled: bool,
-        value: &mut Value,
+        value: &mut std::borrow::Cow<'_, Value>,
     ) -> (bool, bool) {
         let Canvas {
             response,
@@ -209,7 +209,7 @@ impl FrameDrag {
             && drag.origin != drag.next
             && prepared.scroll_groups.contains_key(drag.name.as_str())
         {
-            let group = &mut value["scroll_groups"][&drag.name];
+            let group = &mut value.to_mut()["scroll_groups"][&drag.name];
             group["px"] = serde_json::json!(drag.next[0]);
             group["py"] = serde_json::json!(drag.next[1]);
             response.ctx.request_repaint();

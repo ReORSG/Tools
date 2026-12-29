@@ -263,7 +263,7 @@ impl Actions<'_, '_> {
                     {
                         match next {
                             Ok(next) => {
-                                self.draft.value = next;
+                                self.draft.value = std::borrow::Cow::Owned(next);
                                 self.draft.changed = true;
                             }
                             Err(error) => *self.status = error,
@@ -303,7 +303,7 @@ impl Actions<'_, '_> {
                             &self.draft.value,
                             self.status,
                         ) {
-                            self.draft.value = next;
+                            self.draft.value = std::borrow::Cow::Owned(next);
                             self.editor.layers.selected_roots =
                                 std::collections::BTreeSet::from([selected.clone()]);
                             self.editor.layers.selected = Some(selected);
@@ -316,7 +316,7 @@ impl Actions<'_, '_> {
                             {
                                 if ui.button(label).clicked()
                                     && let Some(record) = scene::record(
-                                        &mut self.draft.value,
+                                        self.draft.value.to_mut(),
                                         reference,
                                         &self.prepared.layout,
                                     )

@@ -43,7 +43,7 @@ impl SceneEditor {
                     if !changed
                         && effect_editor::supported(reference.parts().0)
                         && let Some(record) =
-                            scene::record(&mut value, &reference, &prepared.layout)
+                            scene::record(value.to_mut(), &reference, &prepared.layout)
                     {
                         changed = effect_editor::show(
                             ui,
@@ -62,7 +62,7 @@ impl SceneEditor {
                     {
                         match result {
                             Ok(next) => {
-                                value = next;
+                                value = std::borrow::Cow::Owned(next);
                                 changed = true;
                             }
                             Err(error) => *status = error,
@@ -72,7 +72,7 @@ impl SceneEditor {
                         && let Some((next, selected)) =
                             conversion::show(ui, document.root(), scene, &reference, &value, status)
                     {
-                        value = next;
+                        value = std::borrow::Cow::Owned(next);
                         self.editing.layers.selected_roots =
                             std::collections::BTreeSet::from([selected.clone()]);
                         self.editing.layers.selected = Some(selected);
@@ -89,7 +89,7 @@ impl SceneEditor {
                             status,
                         )
                     {
-                        value = next;
+                        value = std::borrow::Cow::Owned(next);
                         changed = true;
                         return;
                     }
@@ -106,7 +106,9 @@ impl SceneEditor {
                         &mut self.visuals.next_animation_texture,
                     );
                 }
-                changed |= self.edit_record(ui, document, prepared, &mut value, status);
+                if self.editing.layers.selected.is_some() {
+                    changed |= self.edit_record(ui, document, prepared, value.to_mut(), status);
+                }
                 if !self.error.is_empty() {
                     ui.collapsing("素材の読み込みエラー", |ui| {
                         ui.label(&self.error);

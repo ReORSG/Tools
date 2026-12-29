@@ -100,7 +100,7 @@ impl Gestures {
         canvas: &Canvas<'_>,
         root: &std::path::Path,
         layers: &mut Layers,
-        value: &mut Value,
+        value: &mut std::borrow::Cow<'_, Value>,
         status: &mut String,
     ) -> (bool, bool) {
         let Canvas {
@@ -128,7 +128,7 @@ impl Gestures {
                 }
                 let asset = assets.get(reference)?;
                 let transform = *prepared.matrices.get(reference)?;
-                let record = scene::record(value, reference, &prepared.layout)?;
+                let record = scene::record(value.to_mut(), reference, &prepared.layout)?;
                 Some(self.handles.show(
                     ui,
                     handles::Frame {
@@ -163,7 +163,7 @@ impl Gestures {
         ui: &egui::Ui,
         canvas: &Canvas<'_>,
         layers: &mut Layers,
-        value: &mut Value,
+        value: &mut std::borrow::Cow<'_, Value>,
         frame: &SceneFrame<'_>,
     ) {
         let Canvas {
@@ -236,8 +236,10 @@ impl Gestures {
                 for reference in targets.into_iter().filter(|reference| {
                     visible.contains(reference.as_str()) && !layers.locked.contains(reference)
                 }) {
-                    if let Some(position) = scene::record(value, &reference, &prepared.layout)
-                        .and_then(|record| Some([record["px"].as_f64()?, record["py"].as_f64()?]))
+                    if let Some(position) =
+                        scene::record(value.to_mut(), &reference, &prepared.layout).and_then(
+                            |record| Some([record["px"].as_f64()?, record["py"].as_f64()?]),
+                        )
                     {
                         layers.drag_origins.insert(reference, position);
                     }
@@ -386,7 +388,7 @@ impl Gestures {
                 delta = [x - origin[0], y - origin[1]];
                 canvas.draw_guides([guide_x, guide_y]);
             }
-            let mut moved = draft.value.clone();
+            let mut moved = draft.value.as_ref().clone();
             let result = (|| -> Result<(), String> {
                 for (reference, origin) in &layers.drag_origins {
                     let record = scene::record(&mut moved, reference, &prepared.layout)
@@ -398,7 +400,7 @@ impl Gestures {
             })();
             match result {
                 Ok(()) => {
-                    draft.value = moved;
+                    draft.value = std::borrow::Cow::Owned(moved);
                     draft.changed = true;
                 }
                 Err(error) => *status = error,

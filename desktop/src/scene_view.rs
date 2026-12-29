@@ -29,8 +29,8 @@ use tools_desktop::{
     scene::{self, AssetImage},
 };
 
-struct Draft {
-    value: Value,
+struct Draft<'a> {
+    value: std::borrow::Cow<'a, Value>,
     changed: bool,
 }
 
@@ -671,7 +671,6 @@ impl SceneEditor {
             return;
         }
 
-        let mut value = value.into_owned();
         let canvas = gestures::Canvas {
             prepared: &prepared,
             assets: &assets,
@@ -706,7 +705,7 @@ impl SceneEditor {
         if let Some(result) = layer_edit {
             match result {
                 Ok(next) => {
-                    value = next;
+                    value = std::borrow::Cow::Owned(next);
                     changed = true;
                     ui.ctx().request_repaint();
                 }
@@ -721,7 +720,7 @@ impl SceneEditor {
         {
             match groups::reorder_layer(scene, &value, &from, &to) {
                 Ok(next) => {
-                    value = next;
+                    value = std::borrow::Cow::Owned(next);
                     changed = true;
                     self.editing.layers.selected = Some(from.clone());
                     self.editing.layers.selected_roots = std::collections::BTreeSet::from([from]);

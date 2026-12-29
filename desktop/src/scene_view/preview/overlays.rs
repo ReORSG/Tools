@@ -137,7 +137,7 @@ impl OverlayPreview {
         ui: &mut egui::Ui,
         root: &Path,
         scene: &SceneDocument,
-        value: &mut Value,
+        value: &mut std::borrow::Cow<'_, Value>,
         status: &mut String,
     ) -> bool {
         let mut names = scene.overlays.clone();
@@ -276,6 +276,7 @@ impl OverlayPreview {
         if names == scene.overlays && options == scene.overlay_options {
             return false;
         }
+        let value = value.to_mut();
         value["overlays"] = serde_json::json!(names);
         if let Some(options) = options {
             value["overlay_options"] = serde_json::json!(options);
