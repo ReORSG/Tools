@@ -6,7 +6,7 @@ use tools_core::gacha::{CandidateAction, RARITIES};
 
 #[derive(Default)]
 pub(super) struct Assigned {
-    search: String,
+    pub(super) search: String,
     selected: BTreeSet<u32>,
     reset_scroll: bool,
     transfer: Option<(&'static str, BTreeSet<u32>)>,
@@ -66,7 +66,7 @@ impl Assigned {
             ui,
             "gacha-assigned-search",
             &mut self.search,
-            "登録済みのID・名前を検索",
+            "登録済みのID・名前を全レアリティから検索",
             autofocus,
             false,
         );

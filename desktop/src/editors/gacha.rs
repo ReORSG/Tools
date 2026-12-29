@@ -50,6 +50,18 @@ impl GachaEditor {
                 return;
             }
         };
+        let searching = !self.assigned.search.trim().is_empty();
+        if searching {
+            let ids: Vec<_> = RARITIES
+                .iter()
+                .flat_map(|r| table[*r].as_array().into_iter().flatten())
+                .filter_map(character_id)
+                .filter(|id| !self.labels.contains_key(id))
+                .collect();
+            if !ids.is_empty() {
+                self.load_labels(doc.root(), &ids);
+            }
+        }
         self.rarity_tabs(ui, &table, basename(&doc.file) == "gacha_rare_0.json");
         let rarity = RARITIES[self.rarity];
         if doc.reference.is_none() {
@@ -68,8 +80,10 @@ impl GachaEditor {
             ui.label(format!("{rarity} の候補一覧が不正です。"));
             return;
         };
-        let ids: Vec<_> = rows.iter().filter_map(character_id).collect();
-        self.load_labels(doc.root(), &ids);
+        if !searching {
+            let ids: Vec<_> = rows.iter().filter_map(character_id).collect();
+            self.load_labels(doc.root(), &ids);
+        }
         let changed = self.assigned.show(
             ui,
             rarity,
@@ -104,6 +118,8 @@ impl GachaEditor {
 
     fn rarity_tabs(&mut self, ui: &mut egui::Ui, table: &Value, rare: bool) {
         let previous = self.rarity;
+        let query = (!self.assigned.search.trim().is_empty())
+            .then(|| crate::list_ui::SearchQuery::new(&self.assigned.search));
         let summary = gacha::editor_summary(table).ok();
         ui.weak("レアリティごとの排出率は固定です。各枠の候補は均等に抽選されます。");
         // Card width = (available width − gaps between columns) / column count.
@@ -120,6 +136,18 @@ impl GachaEditor {
                         format!("{rarity}  {count}件")
                     };
                     let mut text = heading;
+                    if let Some(query) = &query {
+                        let hits = table[rarity]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter_map(character_id)
+                            .filter(|id| {
+                                self.labels.get(id).is_some_and(|name| query.matches(name))
+                            })
+                            .count();
+                        text.push_str(&format!("\n検索一致 {hits}件"));
+                    }
                     if let Some(summary) = &summary {
                         let row = &summary["rarities"][rarity];
                         for (label, weights, key) in [
