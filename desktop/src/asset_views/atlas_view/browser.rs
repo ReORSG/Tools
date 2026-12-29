@@ -56,12 +56,14 @@ impl Browser {
     }
 
     fn navigate(&mut self, root: &Path, folder: String) -> Result<(), String> {
-        let entries = crate::asset_browser::list_folder(
-            root,
-            &folder,
-            &["plist", "exportjson", "png", "jpg", "jpeg"],
-            PathUse::Authoring,
-        )?;
+        let extensions: &[&str] = match self.kind {
+            1 => &["png", "jpg", "jpeg"],
+            2 => &["plist"],
+            3 => &["exportjson"],
+            _ => &["plist", "exportjson"],
+        };
+        let entries =
+            crate::asset_browser::list_folder(root, &folder, extensions, PathUse::Authoring)?;
         self.folder = folder;
         self.entries = entries;
         self.navigation = Default::default();
@@ -100,12 +102,16 @@ impl Browser {
         });
         let previous_kind = self.kind;
         ui.horizontal_wrapped(|ui| {
-            for (index, label) in ["全て", "画像", "plist", "動作"].iter().enumerate() {
+            for (index, label) in ["plist＋動作", "画像", "plist", "動作"].iter().enumerate()
+            {
                 ui.selectable_value(&mut self.kind, index, *label);
             }
         });
-        if previous_kind != self.kind {
-            self.navigation = Default::default();
+        if previous_kind != self.kind
+            && let Err(error) = self.navigate(root, self.folder.clone())
+        {
+            self.kind = previous_kind;
+            *status = error;
         }
         let search = crate::list_ui::search(
             ui,
@@ -119,17 +125,7 @@ impl Browser {
         let entries: Vec<_> = self
             .entries
             .iter()
-            .filter(|(name, directory)| {
-                query.matches(name)
-                    && (*directory
-                        || self.kind == 0
-                        || self.kind
-                            == match name.rsplit('.').next() {
-                                Some(ext) if ext.eq_ignore_ascii_case("plist") => 2,
-                                Some(ext) if ext.eq_ignore_ascii_case("exportjson") => 3,
-                                _ => 1,
-                            })
-            })
+            .filter(|(name, _)| query.matches(name))
             .collect();
         let directories = entries.iter().filter(|(_, directory)| *directory).count();
         ui.label(format!(
