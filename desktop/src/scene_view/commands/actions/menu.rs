@@ -235,6 +235,12 @@ impl Actions<'_, '_> {
                 ui.label("ロック中（レイヤー一覧で解除）");
                 return false;
             }
+            if effect_editor::supported(kind) && ui.button("SEを設定").clicked() {
+                self.editor.effect_editor =
+                    Some(effect_editor::EffectEditor::new(reference, node.data));
+                ui.close_menu();
+                return true;
+            }
             let layout_changed = ui
                 .menu_button("レイヤー・配置", |ui| {
                     let shown = self.visible.contains(reference.as_str());

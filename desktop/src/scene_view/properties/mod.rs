@@ -1,5 +1,6 @@
 pub(super) mod background_editor;
 pub(super) mod details;
+pub(super) mod effect_editor;
 pub(super) mod event_editor;
 pub(super) mod inspector;
 pub(super) mod material_picker;

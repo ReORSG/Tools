@@ -162,6 +162,7 @@ impl SceneEditor {
             || self.editing.transition_editor.active()
             || self.editing.text_editor.active()
             || self.editing.event_editor.active()
+            || self.editing.effect_editor.is_some()
             || self.import_scene.active()
             || self.editing.layers.rename_open
             || self.editing.create_picker.active()
@@ -190,6 +191,7 @@ impl SceneEditor {
             self.editing.transition_editor = Default::default();
             self.editing.text_editor = Default::default();
             self.editing.event_editor = Default::default();
+            self.editing.effect_editor = None;
             self.editing.create_picker.close();
             self.replace_picker.close();
             self.replace_target = None;

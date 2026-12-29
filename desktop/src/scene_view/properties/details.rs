@@ -2,7 +2,7 @@ use crate::scene_view::{
     Document, Draft, SceneDocument, SceneEditor, Value,
     commands::{conversion, groups},
     egui,
-    properties::inspector,
+    properties::{effect_editor, inspector},
     scene,
 };
 use scene_logic::document::PreparedDocument;
@@ -21,6 +21,13 @@ impl SceneEditor {
             mut value,
             mut changed,
         } = draft;
+        if self.editing.effect_editor.as_ref().is_some_and(|editor| {
+            self.editing.layers.selected.as_ref() != Some(&editor.owner)
+                || self.editing.layers.locked.contains(&editor.owner)
+                || !prepared.layout.nodes.contains_key(&editor.owner)
+        }) {
+            self.editing.effect_editor = None;
+        }
         self.embedded_preview(right, document, status);
         right.separator();
         right.strong("詳細設定");
@@ -32,6 +39,23 @@ impl SceneEditor {
                     if self.editing.layers.locked.contains(&reference) {
                         ui.label("ロック中（レイヤー一覧で解除）");
                         return;
+                    }
+                    if !changed
+                        && effect_editor::supported(reference.parts().0)
+                        && let Some(record) =
+                            scene::record(&mut value, &reference, &prepared.layout)
+                    {
+                        changed = effect_editor::show(
+                            ui,
+                            document.root(),
+                            scene,
+                            &reference,
+                            record,
+                            &mut self.editing.effect_editor,
+                        );
+                        if changed {
+                            return;
+                        }
                     }
                     if !changed
                         && let Some(result) = groups::layer_controls(ui, scene, &value, &reference)

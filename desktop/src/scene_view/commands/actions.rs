@@ -4,8 +4,8 @@ use crate::scene_view::{
     commands::{clipboard, conversion, creation, groups, layers, shortcuts},
     egui,
     properties::{
-        background_editor, event_editor, material_picker, source_editor, text_editor,
-        transition_editor, uv_editor, window_editor,
+        background_editor, effect_editor, event_editor, material_picker, source_editor,
+        text_editor, transition_editor, uv_editor, window_editor,
     },
     scene,
 };
@@ -23,6 +23,7 @@ pub(in crate::scene_view) struct Editing {
     pub(in crate::scene_view) transition_editor: transition_editor::TransitionEditor,
     pub(in crate::scene_view) text_editor: text_editor::TextEditor,
     pub(in crate::scene_view) event_editor: event_editor::EventEditor,
+    pub(in crate::scene_view) effect_editor: Option<effect_editor::EffectEditor>,
     pub(in crate::scene_view) background_editor: background_editor::BackgroundEditor,
     pub(in crate::scene_view) clipboard: Option<clipboard::Clipboard>,
     pub(in crate::scene_view) group_panel: groups::GroupPanel,
