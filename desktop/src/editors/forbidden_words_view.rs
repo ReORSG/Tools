@@ -12,6 +12,10 @@ pub(crate) struct View {
     result: Option<String>,
     matched: Option<u32>,
     scope: Option<Scope>,
+    visible: Vec<usize>,
+    filter_valid: bool,
+    previous_focus: Option<egui::Id>,
+    dirty_hint: Option<bool>,
     deleted: Option<(usize, tools_core::forbidden_words::Rule<u32>)>,
 }
 
@@ -24,6 +28,8 @@ impl View {
     }
 
     pub(crate) fn save(&mut self, root: &Path) -> Result<bool, String> {
+        self.filter_valid = false;
+        self.dirty_hint = None;
         match &mut self.editor {
             Some(Ok(editor)) => editor.save(root),
             _ => Err("禁止語辞書を開いてください。".into()),
@@ -52,7 +58,8 @@ impl View {
         let mut jump = None;
         let mut focus_new = false;
         ui.horizontal_wrapped(|ui| {
-            if editor.dirty() {
+            let dirty = *self.dirty_hint.get_or_insert_with(|| editor.dirty());
+            if dirty {
                 ui.colored_label(ui.visuals().warn_fg_color, "未保存");
             }
             if ui.button("ルールを追加").clicked() {
@@ -61,6 +68,7 @@ impl View {
                         self.result = None;
                         self.search.clear();
                         self.scope = None;
+                        self.dirty_hint = None;
                         jump = Some(id);
                         focus_new = true;
                     }
@@ -71,6 +79,7 @@ impl View {
                 && ui.button(format!("ID {} の削除を戻す", rule.id)).clicked()
                 && let Some((index, rule)) = self.deleted.take()
             {
+                self.dirty_hint = None;
                 jump = Some(rule.id);
                 editor.source.rules.insert(index, rule);
                 self.result = None;
@@ -78,9 +87,11 @@ impl View {
                 self.scope = None;
             }
             if ui
-                .add_enabled(editor.dirty(), egui::Button::new("保存"))
+                .add_enabled(dirty || jump.is_some(), egui::Button::new("保存"))
                 .clicked()
             {
+                self.filter_valid = false;
+                self.dirty_hint = None;
                 *status = save_message(editor.save(root));
             }
         });
@@ -136,22 +147,30 @@ impl View {
             std::mem::take(&mut self.focus_search),
             false,
         );
-        let query = crate::list_ui::SearchQuery::new(&self.search);
         let focused = ui.memory(|memory| memory.focused());
         let word_id = |id: u32| egui::Id::new(("forbidden-word-input", id));
-        let visible: Vec<_> = editor
-            .source
-            .rules
-            .iter()
-            .enumerate()
-            .filter_map(|(index, rule)| {
+        if !self.filter_valid
+            || search.changed
+            || previous_scope != self.scope
+            || jump.is_some()
+            || (!self.search.is_empty() && self.previous_focus != focused)
+        {
+            let query = crate::list_ui::SearchQuery::new(&self.search);
+            self.visible.clear();
+            for (index, rule) in editor.source.rules.iter().enumerate() {
                 // Keep an active edit visible even after the word stops matching the search.
-                (focused == Some(word_id(rule.id))
+                if focused == Some(word_id(rule.id))
                     || self.scope.is_none_or(|scope| rule.scopes.contains(&scope))
-                        && query.matches(&format!("{} {}", rule.id, rule.word)))
-                .then_some(index)
-            })
-            .collect();
+                        && (query.is_empty()
+                            || query.matches(&format!("{} {}", rule.id, rule.word)))
+                {
+                    self.visible.push(index);
+                }
+            }
+            self.filter_valid = true;
+        }
+        self.previous_focus = focused;
+        let visible = &self.visible;
         ui.weak(format!(
             "表示 {} / {}件",
             visible.len(),
@@ -199,6 +218,10 @@ impl View {
                             input.request_focus();
                         }
                         if input.changed() {
+                            self.dirty_hint = None;
+                            if !self.search.is_empty() && !input.has_focus() {
+                                self.filter_valid = false;
+                            }
                             self.result = None;
                         }
                         for (scope, label) in [
@@ -207,6 +230,8 @@ impl View {
                         ] {
                             let mut selected = rule.scopes.contains(&scope);
                             if ui.checkbox(&mut selected, label).changed() {
+                                self.dirty_hint = None;
+                                self.filter_valid = false;
                                 if selected {
                                     rule.scopes.push(scope);
                                     rule.scopes.sort_unstable();
@@ -224,6 +249,8 @@ impl View {
             }
         });
         if let Some(index) = delete {
+            self.dirty_hint = None;
+            self.filter_valid = false;
             self.deleted = Some((index, editor.source.rules.remove(index)));
             self.result = None;
         }
