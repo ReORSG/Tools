@@ -7,7 +7,7 @@ use tools_core::{masters, tool_catalog};
 pub(super) struct Picker {
     catalog: Option<Result<BTreeMap<u32, String>, String>>,
     query: String,
-    filtered: Option<Vec<(u32, String)>>,
+    filtered: Option<Vec<u32>>,
 }
 
 fn load(root: &Path) -> Result<BTreeMap<u32, String>, String> {
@@ -20,7 +20,7 @@ fn load(root: &Path) -> Result<BTreeMap<u32, String>, String> {
             .trim()
             .parse::<u32>()
             .map_err(|_| "スキルIDが不正です。")?;
-        if id == 0 || catalog.insert(id, row[1].clone()).is_some() {
+        if id == 0 || catalog.insert(id, format!("{id} {}", row[1])).is_some() {
             return Err(format!("スキルID {id} が不正または重複しています。"));
         }
     }
@@ -61,14 +61,12 @@ impl Picker {
                 for (index, value) in choices[key].as_array().into_iter().flatten().enumerate() {
                     let text = match value.as_u64().and_then(|v| u32::try_from(v).ok()) {
                         Some(0) => "なし".into(),
-                        Some(id) => format!(
-                            "{id} {}",
-                            catalog
-                                .as_ref()
-                                .ok()
-                                .and_then(|map| map.get(&id))
-                                .map_or("未登録", String::as_str)
-                        ),
+                        Some(id) => catalog
+                            .as_ref()
+                            .ok()
+                            .and_then(|map| map.get(&id))
+                            .cloned()
+                            .unwrap_or_else(|| format!("{id} 未登録")),
                         None => "不正なID".into(),
                     };
                     if ui.small_button(format!("{text} ×")).clicked() {
@@ -102,7 +100,7 @@ fn candidate_list(
     search: &mut String,
     catalog: Option<&BTreeMap<u32, String>>,
     choices: &mut Value,
-    filtered: &mut Option<Vec<(u32, String)>>,
+    filtered: &mut Option<Vec<u32>>,
 ) -> bool {
     let mut changed = false;
     let reset = ui
@@ -113,15 +111,14 @@ fn candidate_list(
     }
     let entries = filtered.get_or_insert_with(|| {
         let query = crate::list_ui::SearchQuery::new(search);
-        std::iter::once((0, "なし"))
+        std::iter::once((0, "0 なし"))
             .chain(
                 catalog
                     .into_iter()
                     .flatten()
                     .map(|(&id, name)| (id, name.as_str())),
             )
-            .map(|(id, name)| (id, format!("{id} {name}")))
-            .filter(|(_, label)| query.matches(label))
+            .filter_map(|(id, label)| query.matches(label).then_some(id))
             .collect()
     });
     let mut list = egui::ScrollArea::vertical()
@@ -131,7 +128,10 @@ fn candidate_list(
         list = list.vertical_scroll_offset(0.0);
     }
     list.show_rows(ui, 24.0, entries.len(), |ui, range| {
-        for &(id, ref label) in &entries[range] {
+        for &id in &entries[range] {
+            let label = catalog
+                .and_then(|map| map.get(&id))
+                .map_or("0 なし", String::as_str);
             ui.push_id(id, |ui| {
                 ui.horizontal(|ui| {
                     for (key, label) in [("skill1", "Skill1"), ("skill2", "UF")] {
