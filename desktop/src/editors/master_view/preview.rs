@@ -127,6 +127,7 @@ impl MasterEditor {
                 && let Some(records) = self.collections.as_object_mut()
             {
                 records.remove(&base.to_string());
+                self.refresh_character_labels = true;
             }
             master::load_character_records(document.root(), &[id], &mut self.collections);
         }

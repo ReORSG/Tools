@@ -20,6 +20,7 @@ pub struct MasterEditor {
     character_preview: crate::atlas_view::AtlasView,
     preview_identity: Option<(std::path::PathBuf, String)>,
     preview_error: String,
+    refresh_character_labels: bool,
     icon_previews: std::collections::VecDeque<MasterIcon>,
     statistics: Option<Result<Value, String>>,
     sub_effect: String,
@@ -285,15 +286,18 @@ impl MasterEditor {
         changed |= egui::ScrollArea::vertical()
             .id_salt("master-detail-scroll")
             .show(&mut right, |ui| {
-                if !self.detail(ui, document, columns, &mut cache.rows, status) {
-                    return false;
+                let edited = self.detail(ui, document, columns, &mut cache.rows, status);
+                if std::mem::take(&mut self.refresh_character_labels) {
+                    // All variants of the same base ID share the reloaded collection record.
+                    cache.refresh_labels(document, &mut self.collections);
+                } else if edited {
+                    cache.refresh_range(
+                        document,
+                        &mut self.collections,
+                        self.selected..self.selected + 1,
+                    );
                 }
-                cache.refresh_range(
-                    document,
-                    &mut self.collections,
-                    self.selected..self.selected + 1,
-                );
-                true
+                edited
             })
             .inner;
         changed

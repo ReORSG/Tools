@@ -88,7 +88,6 @@ impl FormationEditor {
                 return;
             }
             draft.text.clone_from(&document.text);
-            self.filter_dirty = true;
         }
         self.draft = Some(draft);
     }
@@ -295,6 +294,7 @@ impl FormationEditor {
             let moved = formations.remove(source);
             formations.insert(target, moved);
             self.selected = target;
+            self.filter_dirty = true;
             changed = true;
         }
         (changed, selected_visible)
@@ -309,7 +309,10 @@ impl FormationEditor {
         let row = &mut rows[self.selected];
         let mut changed = false;
         ui.strong(format!("編成 {}", self.selected + 1));
-        changed |= edit_metadata(ui, row);
+        if edit_metadata(ui, row) {
+            self.filter_dirty = !self.search.trim().is_empty();
+            changed = true;
+        }
         ui.separator();
         let slots = row["positions"].as_array().unwrap().clone();
         let count = slots.len();
