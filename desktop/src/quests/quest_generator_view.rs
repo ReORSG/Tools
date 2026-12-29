@@ -111,6 +111,42 @@ impl Generator {
                         "クエストを{}件生成",
                         preview["paths"].as_array().map_or(0, Vec::len)
                     ));
+                    if input != &self.config {
+                        ui.colored_label(
+                            ui.visuals().warn_fg_color,
+                            "条件が変更されています。「生成結果を確認」を押し直してください。",
+                        );
+                    } else if let Some(waves) = preview["waves"].as_array() {
+                        ui.collapsing("1件目の敵配置・ドロップを確認", |ui| {
+                            ui.label(format!(
+                                "抽選対象 {}種類 ／ 登場 {}種類 ／ ドロップ {}件",
+                                preview["enemy_pool_count"],
+                                preview["unique_enemy_count"],
+                                preview["drop_entry_count"]
+                            ));
+                            for wave in waves {
+                                let enemies = wave["enemies"]
+                                    .as_array()
+                                    .into_iter()
+                                    .flatten()
+                                    .map(|enemy| {
+                                        if let Some(slot) = enemy["slot"].as_u64() {
+                                            format!("マス{slot} → {}", enemy["id"])
+                                        } else {
+                                            enemy["id"].to_string()
+                                        }
+                                    })
+                                    .collect::<Vec<_>>();
+                                ui.label(format!("Wave {}　{}", wave["wave"], enemies.join("、")));
+                            }
+                        });
+                    }
+                    if preview["paths"]
+                        .as_array()
+                        .is_some_and(|paths| paths.len() > 1)
+                    {
+                        ui.weak("編集画面への反映は作成数が1件の場合のみ利用できます。");
+                    }
                     if let Some(paths) = preview["paths"].as_array() {
                         egui::ScrollArea::vertical()
                             .max_height(95.0)
