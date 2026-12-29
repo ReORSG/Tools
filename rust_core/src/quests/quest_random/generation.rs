@@ -48,7 +48,11 @@ pub fn generate(config: &Config, index: u32) -> Result<Value> {
     for enemy in used {
         let mut s = Map::new();
         for f in STAT_FIELDS {
-            s.insert(f.into(), json!(rng.randint(config.ranges[f])));
+            let (min, max) = config.ranges[f];
+            let step = config.steps.get(f).copied().unwrap_or(1);
+            // 候補値 = 最小値 + 刻み幅 × 整数 [0, floor((最大値 − 最小値) / 刻み幅)]。
+            let value = min + step * rng.randint((0, (max - min) / step));
+            s.insert(f.into(), json!(value));
         }
         if config.skill_pools[0] != [0] || config.skill_pools[1] != [0] {
             let a = rng.choice(&config.skill_pools[0]);

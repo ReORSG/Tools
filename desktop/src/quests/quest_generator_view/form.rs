@@ -8,7 +8,6 @@ pub(super) struct Form {
     loaded: bool,
     enemies: Vec<(u32, String, String)>,
     preview: Option<(String, Result<crate::atlas_view::AtlasView, String>)>,
-    range_step: Option<u32>,
     query: String,
     enemy_band: Option<u64>,
     picker: ItemPicker,
@@ -21,11 +20,12 @@ pub(super) fn initial() -> Value {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_nanos() as u32;
-    json!({"wave_count":3,"quest_count":1,"mode":"fixed","min_count":1,"max_count":3,"seed":seed,"enemy_ids":[],"slots":[1,2,3,4,5,6,7,8,9],"attributes":[0,1,2,3],"ranges":{"hp":[100,200],"attack":[10,30],"defense":[5,20],"speed":[12,20],"gold":[0,20],"skill1":[0,0],"skill2":[0,0]},"objecttype":null,"animationeffect":0,"bosstype":0,"drop_rules":[],"drop_count":[0,0],"clear_rewards":[]})
+    json!({"wave_count":3,"quest_count":1,"mode":"fixed","min_count":1,"max_count":3,"seed":seed,"enemy_ids":[],"slots":[1,2,3,4,5,6,7,8,9],"attributes":[0,1,2,3],"steps":{"hp":1,"attack":1,"defense":1},"ranges":{"hp":[100,200],"attack":[10,30],"defense":[5,20],"speed":[12,20],"gold":[0,20],"skill1":[0,0],"skill2":[0,0]},"objecttype":null,"animationeffect":0,"bosstype":0,"drop_rules":[],"drop_count":[0,0],"clear_rewards":[]})
 }
 
 pub(super) fn editable(value: &Value) -> bool {
     value.is_object()
+        && value.get("steps").is_none_or(Value::is_object)
         && [
             "enemy_ids",
             "slots",
@@ -219,48 +219,69 @@ impl Form {
         });
         ui.separator();
         ui.heading("ステータスの範囲");
-        let step = self.range_step.get_or_insert(1);
-        ui.horizontal(|ui| {
-            ui.label("入力の刻み幅");
-            crate::widgets::numeric_input::drag(ui, step, |field| field.range(1..=u32::MAX));
-        });
-        let step = *step;
         egui::Grid::new("generation-ranges").show(ui, |ui| {
-            ui.strong("項目");
-            ui.strong("最小");
-            ui.strong("最大");
+            for label in ["項目", "最小", "最大", "刻み幅"] {
+                ui.strong(label);
+            }
+            ui.end_row();
+            for (key, label) in [("hp", "HP"), ("attack", "攻撃"), ("defense", "防御")] {
+                ui.label(label);
+                let step = config["steps"][key]
+                    .as_u64()
+                    .and_then(|n| u32::try_from(n).ok())
+                    .unwrap_or(1)
+                    .max(1);
+                for end in 0..2 {
+                    changed |= stepped_number(
+                        ui,
+                        &mut config["ranges"][key][end],
+                        0,
+                        u32::MAX as u64,
+                        step,
+                    );
+                }
+                let mut next = step;
+                if crate::widgets::numeric_input::drag(ui, &mut next, |field| {
+                    field.range(1..=u32::MAX)
+                })
+                .changed()
+                {
+                    config["steps"][key] = json!(next);
+                    changed = true;
+                }
+                ui.end_row();
+            }
+            ui.label("速度");
+            // 速度コードは小さいほど速いので、最小速度には上限コードを使う。
+            for end in [1, 0] {
+                changed |= select(
+                    ui,
+                    &format!("speed-{end}"),
+                    &mut config["ranges"]["speed"][end],
+                    &tools_core::quest::SPEED_LABELS,
+                );
+            }
+            ui.label("遅い → 速い");
             ui.end_row();
             for (key, label) in [
-                ("hp", "HP"),
-                ("attack", "攻撃"),
-                ("defense", "防御"),
-                ("speed", "速度"),
                 ("gold", "Gold"),
                 ("skill1", "Skill1 ID"),
                 ("skill2", "UF ID"),
             ] {
                 ui.label(label);
                 for end in 0..2 {
-                    if key == "speed" {
-                        changed |= select(
-                            ui,
-                            &format!("speed-{end}"),
-                            &mut config["ranges"][key][end],
-                            &tools_core::quest::SPEED_LABELS,
-                        );
-                    } else {
-                        changed |= stepped_number(
-                            ui,
-                            &mut config["ranges"][key][end],
-                            0,
-                            u32::MAX as u64,
-                            step,
-                        );
-                    }
+                    changed |= number(ui, &mut config["ranges"][key][end], 0, u32::MAX as u64);
                 }
                 ui.end_row();
             }
         });
+        ui.weak("最小値から刻み幅ごとに、最大値を超えない値を抽選します。");
+        if config["ranges"]["speed"][0].as_u64() > config["ranges"]["speed"][1].as_u64() {
+            ui.colored_label(
+                ui.visuals().error_fg_color,
+                "最小速度は最大速度と同じか、より遅い速度にしてください。",
+            );
+        }
         changed |= self.drop_rewards(ui, root, config);
         changed
     }

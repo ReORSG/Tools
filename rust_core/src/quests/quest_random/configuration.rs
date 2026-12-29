@@ -31,6 +31,7 @@ pub struct Config {
     pub(super) slots: Vec<u32>,
     pub(super) attributes: Vec<u32>,
     pub(super) ranges: BTreeMap<String, (u64, u64)>,
+    pub(super) steps: BTreeMap<String, u64>,
     pub(super) skill_pools: [Vec<u32>; 2],
     pub(super) enemies: Vec<u32>,
     pub(super) drop_rules: Vec<DropRule>,
@@ -123,6 +124,7 @@ fn prepare_inner(
         "max_count",
         "enemy_ids",
         "ranges",
+        "steps",
         "attributes",
         "seed",
         "slots",
@@ -165,6 +167,13 @@ fn prepare_inner(
         .ok_or("ステータス範囲不正")?;
     let mut ranges = BTreeMap::new();
     for field in STAT_FIELDS {
+        if field == "speed"
+            && rs
+                .get("speed")
+                .is_some_and(|v| v[0].as_u64() > v[1].as_u64())
+        {
+            return Err("最小速度が最大速度より速くなっています。".into());
+        }
         ranges.insert(
             field.to_owned(),
             range(
@@ -177,6 +186,15 @@ fn prepare_inner(
                 },
             )?,
         );
+    }
+    let mut steps = BTreeMap::new();
+    if let Some(values) = raw.get("steps") {
+        for (field, step) in values.as_object().ok_or("刻み幅の形式が不正です。")? {
+            if !matches!(field.as_str(), "hp" | "attack" | "defense") {
+                return Err(format!("{field}には刻み幅を指定できません。"));
+            }
+            steps.insert(field.clone(), n(step, 1, u32::MAX as u64)?);
+        }
     }
     let mut skills = skill_ids.clone();
     skills.insert(0);
@@ -317,6 +335,7 @@ fn prepare_inner(
         slots,
         attributes,
         ranges,
+        steps,
         skill_pools,
         enemies,
         drop_rules,

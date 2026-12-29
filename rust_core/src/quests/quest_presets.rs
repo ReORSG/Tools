@@ -17,6 +17,7 @@ const REQUIRED: &[&str] = &[
     "drop_count",
 ];
 const OPTIONAL: &[&str] = &[
+    "steps",
     "item_master_path",
     "objecttype",
     "animationeffect",
