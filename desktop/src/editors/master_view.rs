@@ -108,13 +108,22 @@ impl MasterRows {
             return indices.clone();
         }
         let query_words = crate::list_ui::SearchQuery::new(query);
-        let indices: std::sync::Arc<[usize]> = self
+        let mut indices: Vec<usize> = self
             .search_text
             .iter()
             .enumerate()
             .filter(|(_, text)| query_words.matches_normalized(text))
             .map(|(index, _)| index)
             .collect();
+        // Keep the source order for other matches, including IDs embedded in effects.
+        let id = query.trim();
+        if !id.is_empty()
+            && id.bytes().all(|c| c.is_ascii_digit())
+            && let Some(position) = indices.iter().position(|&index| self.rows[index][0] == id)
+        {
+            indices[..=position].rotate_right(1);
+        }
+        let indices: std::sync::Arc<[usize]> = indices.into();
         self.filtered = Some((query.to_owned(), indices.clone()));
         indices
     }
@@ -145,9 +154,11 @@ impl MasterEditor {
         };
         self.selected = self.selected.min(cache.rows.len().saturating_sub(1));
         let previous_view = self.table_view;
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.selectable_value(&mut self.table_view, false, "一覧・詳細");
-            ui.selectable_value(&mut self.table_view, true, "表編集");
+            ui.selectable_value(&mut self.table_view, true, "表編集")
+                .on_hover_text("行番号をダブルクリックすると詳細編集に戻ります");
+            self.row_navigation(ui, &mut cache, status);
         });
         self.reveal_selection |= previous_view != self.table_view;
         let changed = if self.table_view {
@@ -176,6 +187,46 @@ impl MasterEditor {
             }
         }
         self.cache = Some(cache);
+    }
+
+    fn row_navigation(&mut self, ui: &mut egui::Ui, cache: &mut MasterRows, status: &mut String) {
+        let filtered = cache.filtered(&self.search);
+        let Some(position) = filtered.iter().position(|&index| index == self.selected) else {
+            if !self.search.is_empty() && ui.button("絞り込みを解除して選択行へ").clicked()
+            {
+                self.search.clear();
+                self.reveal_selection = true;
+            }
+            return;
+        };
+        ui.separator();
+        ui.label(format!("{} / {}件", position + 1, filtered.len()));
+        let targets = [
+            ("先頭", 0),
+            ("前の行", position.saturating_sub(1)),
+            ("次の行", (position + 1).min(filtered.len() - 1)),
+            ("末尾", filtered.len() - 1),
+        ];
+        for (label, target) in targets {
+            if ui
+                .add_enabled(target != position, egui::Button::new(label))
+                .clicked()
+            {
+                self.selected = filtered[target];
+                self.id_draft = None;
+                self.reveal_selection = true;
+            }
+        }
+        let id = &cache.rows[self.selected][0];
+        if ui
+            .add_enabled(!id.is_empty(), egui::Button::new("IDをコピー"))
+            .clicked()
+        {
+            ui.ctx().copy_text(id.clone());
+            *status = format!("ID {id} をコピーしました。");
+        }
+        ui.add(egui::Label::new(&cache.labels[self.selected]).truncate())
+            .on_hover_text(&cache.labels[self.selected]);
     }
 
     fn list_and_detail(
@@ -265,9 +316,6 @@ impl MasterEditor {
         let rows = &mut cache.rows;
         ui.horizontal_wrapped(|ui| {
             ui.strong(format!("{}件", rows.len()));
-            if selected_visible && let Some(row) = rows.get(self.selected) {
-                ui.label(format!("選択: ID {}", row[0]));
-            }
             if ui
                 .add_enabled(document.writable(), egui::Button::new("行を追加"))
                 .clicked()
@@ -356,13 +404,14 @@ impl MasterEditor {
             true,
         );
         let filtered = cache.filtered(&self.search);
-        if search.changed
+        if (search.changed || changed)
             && !filtered.contains(&self.selected)
             && let Some(&index) = filtered.first()
         {
             self.selected = index;
             self.row_list = Default::default();
-            reveal = true;
+            // Revealing the list row requests keyboard focus, interrupting an active search.
+            reveal = !search.changed;
         }
         ui.label(format!("表示 {} / {}件", filtered.len(), cache.rows.len()));
         if let Some(key) = self.row_list.show_indexed(
