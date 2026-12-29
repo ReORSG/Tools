@@ -27,6 +27,7 @@ pub(super) fn initial() -> Value {
 
 pub(super) fn editable(value: &Value) -> bool {
     value.is_object()
+        && value.get("enemy_attributes").is_none_or(Value::is_object)
         && value.get("steps").is_none_or(Value::is_object)
         && [
             "enemy_ids",
@@ -106,6 +107,52 @@ fn select(ui: &mut egui::Ui, id: &str, value: &mut Value, labels: &[&str]) -> bo
     } else {
         false
     }
+}
+
+const ATTRIBUTES: [&str; 4] = ["斬", "突", "打", "遠"];
+
+fn enemy_row(ui: &mut egui::Ui, config: &mut Value, id: u32, name: &str) -> bool {
+    let key = id.to_string();
+    let current = config["enemy_attributes"][&key].as_u64();
+    let mut attribute = current;
+    let mut changed = toggle(ui, &mut config["enemy_ids"], id, &key);
+    egui::ComboBox::from_id_salt(("enemy-attribute", id))
+        .width(90.0)
+        .selected_text(
+            current
+                .and_then(|n| ATTRIBUTES.get(n as usize))
+                .copied()
+                .unwrap_or("ランダム"),
+        )
+        .show_ui(ui, |ui| {
+            ui.selectable_value(&mut attribute, None, "ランダム");
+            for (index, label) in ATTRIBUTES.iter().enumerate() {
+                ui.selectable_value(&mut attribute, Some(index as u64), *label);
+            }
+        });
+    if attribute != current {
+        changed = true;
+        if let Some(value) = attribute {
+            if let Some(ids) = config["enemy_ids"].as_array_mut()
+                && !ids.contains(&json!(id))
+            {
+                ids.push(json!(id));
+            }
+            config["enemy_attributes"][&key] = json!(value);
+        }
+    }
+    if changed
+        && (attribute.is_none()
+            || !config["enemy_ids"]
+                .as_array()
+                .is_some_and(|ids| ids.contains(&json!(id))))
+        && let Some(map) = config["enemy_attributes"].as_object_mut()
+    {
+        map.remove(&key);
+    }
+    ui.add(egui::Label::new(name).truncate())
+        .on_hover_text(name);
+    changed
 }
 
 fn toggle(ui: &mut egui::Ui, values: &mut Value, number: u32, label: &str) -> bool {
@@ -218,7 +265,8 @@ impl Form {
                 });
         }
         ui.horizontal(|ui| {
-            for (index, label) in ["斬", "突", "打", "遠"].into_iter().enumerate() {
+            ui.label("ランダム属性の抽選候補");
+            for (index, label) in ATTRIBUTES.into_iter().enumerate() {
                 changed |= toggle(ui, &mut config["attributes"], index as u32, label);
             }
         });
@@ -320,6 +368,7 @@ impl Form {
             ui.label("未選択なら全素材を使用");
             if ui.button("選択解除").clicked() {
                 config["enemy_ids"] = json!([]);
+                config["enemy_attributes"] = json!({});
                 changed = true;
             }
         });
@@ -360,7 +409,7 @@ impl Form {
                     if preset && ui.small_button("画像").clicked() {
                         preview_path = Some(path.clone());
                     }
-                    changed |= toggle(ui, &mut config["enemy_ids"], *id, &format!("{id} {name}"));
+                    changed |= enemy_row(ui, config, *id, name);
                 });
             }
         });

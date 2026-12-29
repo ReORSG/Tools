@@ -29,6 +29,7 @@ pub struct Config {
     pub(super) count: (u64, u64),
     pub(super) seed: u32,
     pub(super) slots: Vec<u32>,
+    pub(super) enemy_attributes: BTreeMap<u32, u32>,
     pub(super) attributes: Vec<u32>,
     pub(super) ranges: BTreeMap<String, (u64, u64)>,
     pub(super) steps: BTreeMap<String, u64>,
@@ -169,6 +170,7 @@ fn prepare_inner(
         "min_count",
         "max_count",
         "enemy_ids",
+        "enemy_attributes",
         "ranges",
         "steps",
         "skill_choices",
@@ -205,9 +207,6 @@ fn prepare_inner(
         return Err("配置マス数不正".into());
     }
     let attributes = selection(&raw["attributes"], 0, 3, 4)?;
-    if attributes.is_empty() {
-        return Err("属性が必要".into());
-    }
     let rs = raw["ranges"]
         .as_object()
         .filter(|r| {
@@ -267,6 +266,24 @@ fn prepare_inner(
     };
     if verify && (enemies.is_empty() || enemies.iter().any(|e| !enemy_ids.contains(e))) {
         return Err("Enemy素材参照不正".into());
+    }
+    let mut enemy_attributes = BTreeMap::new();
+    if let Some(assignments) = raw.get("enemy_attributes") {
+        for (key, value) in assignments
+            .as_object()
+            .ok_or("敵ごとの属性指定が不正です")?
+        {
+            let id = crate::canonical(key, 0, u32::MAX as u64)? as u32;
+            if raw["enemy_ids"].as_array().is_none_or(Vec::is_empty)
+                || enemies.binary_search(&id).is_err()
+            {
+                return Err(format!("属性を指定した敵 {id} が候補に含まれていません"));
+            }
+            enemy_attributes.insert(id, n(value, 0, 3)? as u32);
+        }
+    }
+    if attributes.is_empty() && (enemies.is_empty() || enemy_attributes.len() != enemies.len()) {
+        return Err("属性が未指定の敵に使う抽選候補を選んでください".into());
     }
     let objecttype = if !verify && raw["objecttype"].is_null() {
         0
@@ -367,6 +384,7 @@ fn prepare_inner(
         seed,
         slots,
         attributes,
+        enemy_attributes,
         ranges,
         steps,
         skill_pools,

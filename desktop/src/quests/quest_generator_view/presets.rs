@@ -236,7 +236,15 @@ impl Presets {
                     ("全条件を適用", None),
                     (
                         "敵候補と分類を適用",
-                        Some(&["enemy_ids", "objecttype", "animationeffect"][..]),
+                        Some(
+                            &[
+                                "enemy_ids",
+                                "enemy_attributes",
+                                "attributes",
+                                "objecttype",
+                                "animationeffect",
+                            ][..],
+                        ),
                     ),
                     (
                         "Drop条件を適用",

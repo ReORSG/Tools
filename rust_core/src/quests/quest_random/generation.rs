@@ -67,7 +67,12 @@ pub fn generate(config: &Config, index: u32) -> Result<Value> {
             s.insert("skill1".into(), json!(a));
             s.insert("skill2".into(), json!(rng.choice(&b)));
         }
-        s.insert("attribute".into(), json!(rng.choice(&config.attributes)));
+        let attribute = config
+            .enemy_attributes
+            .get(&enemy)
+            .copied()
+            .unwrap_or_else(|| rng.choice(&config.attributes));
+        s.insert("attribute".into(), json!(attribute));
         s.insert("objecttype".into(), json!(config.objecttype));
         s.insert("animationeffect".into(), json!(config.animationeffect));
         statuses.insert(enemy.to_string(), Value::Object(s));
