@@ -137,14 +137,18 @@ impl View {
             false,
         );
         let query = crate::list_ui::SearchQuery::new(&self.search);
+        let focused = ui.memory(|memory| memory.focused());
+        let word_id = |id: u32| egui::Id::new(("forbidden-word-input", id));
         let visible: Vec<_> = editor
             .source
             .rules
             .iter()
             .enumerate()
             .filter_map(|(index, rule)| {
-                (self.scope.is_none_or(|scope| rule.scopes.contains(&scope))
-                    && query.matches(&format!("{} {}", rule.id, rule.word)))
+                // Keep an active edit visible even after the word stops matching the search.
+                (focused == Some(word_id(rule.id))
+                    || self.scope.is_none_or(|scope| rule.scopes.contains(&scope))
+                        && query.matches(&format!("{} {}", rule.id, rule.word)))
                 .then_some(index)
             })
             .collect();
@@ -187,6 +191,7 @@ impl View {
                         }
                         let input = ui.add(
                             egui::TextEdit::singleline(&mut rule.word)
+                                .id(word_id(rule.id))
                                 .hint_text("禁止語を入力")
                                 .desired_width((ui.available_width() - 265.0).clamp(60.0, 460.0)),
                         );
