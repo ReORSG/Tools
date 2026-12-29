@@ -1,4 +1,5 @@
 mod browser;
+mod canvas;
 use eframe::egui;
 use scene_logic::asset::{AssetPath, ImageSource, PathUse};
 use std::path::{Path, PathBuf};
@@ -11,6 +12,8 @@ pub struct AtlasView {
     root: PathBuf,
     file: String,
     particle: bool,
+    standalone: bool,
+    canvas: canvas::Canvas,
     frames: Vec<String>,
     filter: String,
     frame_list: crate::list_ui::ListState,
@@ -43,7 +46,13 @@ impl AtlasView {
         if let Some(file) = self.browser.show(ui, root, &self.file, status) {
             match self.open(root, &file) {
                 Ok(()) => status.clear(),
-                Err(error) => *status = format!("{file}: {error}"),
+                Err(error) => {
+                    *self = Self {
+                        browser: std::mem::take(&mut self.browser),
+                        ..Self::default()
+                    };
+                    *status = format!("{file}: {error}");
+                }
             }
         }
     }
@@ -67,7 +76,19 @@ impl AtlasView {
 
     pub fn open(&mut self, root: &Path, file: &str) -> Result<(), String> {
         let source = format!("./{file}");
-        AssetPath::new(&source, PathUse::Authoring).map_err(|e| format!("{e:?}"))?;
+        let path = AssetPath::new(&source, PathUse::Authoring).map_err(|e| format!("{e:?}"))?;
+        if path.is_one_of(&["png", "jpg", "jpeg"]) {
+            let pixels = scene::image(root, ImageSource::File { path, uv: None })?.0;
+            *self = Self {
+                browser: std::mem::take(&mut self.browser),
+                root: root.into(),
+                file: file.into(),
+                pixels: Some(pixels),
+                standalone: true,
+                ..Self::default()
+            };
+            return Ok(());
+        }
         let bytes = read::read_at(root, file, read::MAX_READ).map_err(|e| e.to_string())?;
         let mut motions = Vec::new();
         let mut frames = Vec::new();
@@ -141,6 +162,8 @@ impl AtlasView {
         self.motions = motions;
         self.selected_motion = 0;
         self.animation = Default::default();
+        self.standalone = false;
+        self.canvas = Default::default();
         self.particle = particle.is_some();
         self.root = root.into();
         self.file = file.into();
@@ -153,17 +176,31 @@ impl AtlasView {
     }
     pub fn show(&mut self, ui: &mut egui::Ui, root: &Path, status: &mut String) {
         if self.root != root || self.file.is_empty() {
-            ui.label("plist または ExportJson を選択してください。");
+            ui.label("画像・plist・ExportJson を選択してください。");
             return;
         }
-        ui.heading(self.file.rsplit('/').next().unwrap_or(&self.file))
+        ui.horizontal_wrapped(|ui| {
+            if ui.small_button("パスをコピー").clicked() {
+                ui.ctx().copy_text(format!("./{}", self.file));
+                *status = "素材パスをコピーしました。".into();
+            }
+            ui.add(
+                egui::Label::new(
+                    egui::RichText::new(self.file.rsplit('/').next().unwrap_or(&self.file))
+                        .strong(),
+                )
+                .truncate(),
+            )
             .on_hover_text(&self.file);
+        });
         if self.file.to_ascii_lowercase().ends_with(".exportjson") {
             self.show_motion(ui, root, status);
             return;
         }
-        if self.particle {
-            ui.label("パーティクル設定・参照テクスチャ");
+        if self.particle || self.standalone {
+            if self.particle {
+                ui.label("パーティクルの参照テクスチャ");
+            }
             if let Some(pixels) = &self.pixels {
                 let texture = self.texture.get_or_insert_with(|| {
                     ui.ctx().load_texture(
@@ -172,13 +209,13 @@ impl AtlasView {
                             pixels.size.map(|n| n as usize),
                             &pixels.rgba,
                         ),
-                        egui::TextureOptions::LINEAR,
+                        egui::TextureOptions {
+                            magnification: egui::TextureFilter::Nearest,
+                            ..egui::TextureOptions::LINEAR
+                        },
                     )
                 });
-                ui.label(format!("{} × {} px", pixels.size[0], pixels.size[1]));
-                ui.add(
-                    egui::Image::new(&*texture).max_size(egui::vec2(ui.available_width(), 350.0)),
-                );
+                self.canvas.show(ui, texture, pixels);
             }
             return;
         }
@@ -264,23 +301,42 @@ impl AtlasView {
                             pixels.size.map(|n| n as usize),
                             &pixels.rgba,
                         ),
-                        egui::TextureOptions::LINEAR,
+                        egui::TextureOptions {
+                            magnification: egui::TextureFilter::Nearest,
+                            ..egui::TextureOptions::LINEAR
+                        },
                     ));
+                    self.canvas.reset();
                     self.selected = frame;
                     self.pixels = Some(pixels);
                     status.clear();
                 }
-                Err(error) => *status = error,
+                Err(error) => {
+                    self.pixels = None;
+                    self.texture = None;
+                    self.selected = frame;
+                    *status = format!("{}: {error}", self.selected);
+                }
             }
         }
         if let (Some(texture), Some(pixels)) = (&self.texture, &self.pixels) {
-            right.strong(&self.selected);
-            right.label(format!("{} × {} px", pixels.size[0], pixels.size[1]));
-            if right.button("PNGを保存").clicked() {
-                *status = export(root, &self.selected, pixels).unwrap_or_else(|error| error);
-            }
-            let available = right.available_size().max(egui::vec2(1.0, 1.0));
-            right.add(egui::Image::new(texture).max_size(available));
+            right
+                .add(egui::Label::new(egui::RichText::new(&self.selected).strong()).truncate())
+                .on_hover_text(&self.selected);
+            right.horizontal_wrapped(|ui| {
+                if ui.button("名前をコピー").clicked() {
+                    ui.ctx().copy_text(self.selected.clone());
+                    *status = "スプライト名をコピーしました。".into();
+                }
+                if ui
+                    .button("PNGを保存")
+                    .on_hover_text("out/viewer に保存")
+                    .clicked()
+                {
+                    *status = export(root, &self.selected, pixels).unwrap_or_else(|error| error);
+                }
+            });
+            self.canvas.show(&mut right, texture, pixels);
         }
     }
 }

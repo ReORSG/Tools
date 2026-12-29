@@ -11,6 +11,7 @@ pub(super) struct Browser {
     folder: String,
     entries: Vec<(String, bool)>,
     filter: String,
+    kind: usize,
     pub(super) focus_search: bool,
     navigation: crate::list_ui::ListState,
 }
@@ -58,7 +59,7 @@ impl Browser {
         let entries = crate::asset_browser::list_folder(
             root,
             &folder,
-            &["plist", "exportjson"],
+            &["plist", "exportjson", "png", "jpg", "jpeg"],
             PathUse::Authoring,
         )?;
         self.folder = folder;
@@ -97,11 +98,20 @@ impl Browser {
                 *status = error;
             }
         });
+        let previous_kind = self.kind;
+        ui.horizontal_wrapped(|ui| {
+            for (index, label) in ["全て", "画像", "plist", "動作"].iter().enumerate() {
+                ui.selectable_value(&mut self.kind, index, *label);
+            }
+        });
+        if previous_kind != self.kind {
+            self.navigation = Default::default();
+        }
         let search = crate::list_ui::search(
             ui,
             "atlas-search",
             &mut self.filter,
-            "ファイル名を検索",
+            "フォルダー・素材名を検索",
             std::mem::take(&mut self.focus_search),
             true,
         );
@@ -109,7 +119,17 @@ impl Browser {
         let entries: Vec<_> = self
             .entries
             .iter()
-            .filter(|(name, directory)| *directory || query.matches(name))
+            .filter(|(name, directory)| {
+                query.matches(name)
+                    && (*directory
+                        || self.kind == 0
+                        || self.kind
+                            == match name.rsplit('.').next() {
+                                Some(ext) if ext.eq_ignore_ascii_case("plist") => 2,
+                                Some(ext) if ext.eq_ignore_ascii_case("exportjson") => 3,
+                                _ => 1,
+                            })
+            })
             .collect();
         let directories = entries.iter().filter(|(_, directory)| *directory).count();
         ui.label(format!(
@@ -146,19 +166,39 @@ impl Browser {
                 tooltip: path,
             })
             .collect::<Vec<_>>();
+        let mut jump = None;
+        if let Some(index) = paths.iter().position(|path| path == selected) {
+            ui.horizontal_wrapped(|ui| {
+                let previous = index > directories;
+                let next = index + 1 < paths.len();
+                if ui
+                    .add_enabled(previous, egui::Button::new("前の素材"))
+                    .clicked()
+                {
+                    jump = paths.get(index.wrapping_sub(1)).cloned();
+                }
+                if ui
+                    .add_enabled(next, egui::Button::new("次の素材"))
+                    .clicked()
+                {
+                    jump = paths.get(index + 1).cloned();
+                }
+            });
+        }
         let mut chosen = self.navigation.show(
             ui,
             &items,
-            Some(selected),
+            Some(jump.as_deref().unwrap_or(selected)),
             &search,
             crate::list_ui::Options {
                 id: "atlas-directory",
                 row_height: 28.0,
                 max_height: None,
                 select_on_move: false,
-                reveal: false,
+                reveal: jump.is_some(),
             },
         );
+        chosen = jump.or(chosen);
         if let Some(path) = chosen.as_ref()
             && let Some(index) = paths.iter().position(|item| item == path)
             && entries[index].1
