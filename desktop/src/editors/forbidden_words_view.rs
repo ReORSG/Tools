@@ -10,6 +10,9 @@ pub(crate) struct View {
     search: String,
     focus_search: bool,
     result: Option<String>,
+    matched: Option<u32>,
+    scope: Option<Scope>,
+    deleted: Option<(usize, tools_core::forbidden_words::Rule<u32>)>,
 }
 
 impl View {
@@ -46,17 +49,33 @@ impl View {
             editor.source.dictionary_version,
             editor.source.rules.len()
         ));
-        let mut added = false;
+        let mut jump = None;
+        let mut focus_new = false;
         ui.horizontal_wrapped(|ui| {
+            if editor.dirty() {
+                ui.colored_label(ui.visuals().warn_fg_color, "未保存");
+            }
             if ui.button("ルールを追加").clicked() {
                 match editor.add() {
-                    Ok(_) => {
+                    Ok(id) => {
                         self.result = None;
                         self.search.clear();
-                        added = true;
+                        self.scope = None;
+                        jump = Some(id);
+                        focus_new = true;
                     }
                     Err(error) => *status = error,
                 }
+            }
+            if let Some((_, rule)) = &self.deleted
+                && ui.button(format!("ID {} の削除を戻す", rule.id)).clicked()
+                && let Some((index, rule)) = self.deleted.take()
+            {
+                jump = Some(rule.id);
+                editor.source.rules.insert(index, rule);
+                self.result = None;
+                self.search.clear();
+                self.scope = None;
             }
             if ui
                 .add_enabled(editor.dirty(), egui::Button::new("保存"))
@@ -78,9 +97,13 @@ impl View {
                 } else {
                     Scope::Chat
                 };
+                self.matched = None;
                 self.result = Some(match editor.compile() {
                     Ok(rules) => match rules.matching_rule(scope, &self.name) {
-                        Some(id) => format!("禁止語に一致しました。ルールID {id}"),
+                        Some(id) => {
+                            self.matched = Some(*id);
+                            format!("禁止語に一致しました。ルールID {id}")
+                        }
                         None => "禁止語に一致しませんでした。".into(),
                     },
                     Err(error) => error,
@@ -88,10 +111,24 @@ impl View {
             }
         });
         if let Some(result) = &self.result {
-            ui.label(result);
+            ui.horizontal_wrapped(|ui| {
+                ui.label(result);
+                if self.matched.is_some() && ui.button("該当ルールへ移動").clicked() {
+                    self.scope = None;
+                    self.search.clear();
+                    jump = self.matched;
+                }
+            });
         }
         ui.separator();
-        crate::list_ui::search(
+        let previous_scope = self.scope;
+        ui.horizontal_wrapped(|ui| {
+            ui.label("適用先");
+            ui.selectable_value(&mut self.scope, None, "すべて");
+            ui.selectable_value(&mut self.scope, Some(Scope::PlayerName), "プレイヤー名");
+            ui.selectable_value(&mut self.scope, Some(Scope::Chat), "チャット");
+        });
+        let search = crate::list_ui::search(
             ui,
             "forbidden-word-search",
             &mut self.search,
@@ -106,13 +143,18 @@ impl View {
             .iter()
             .enumerate()
             .filter_map(|(index, rule)| {
-                query
-                    .matches(&format!("{} {}", rule.id, rule.word))
-                    .then_some(index)
+                (self.scope.is_none_or(|scope| rule.scopes.contains(&scope))
+                    && query.matches(&format!("{} {}", rule.id, rule.word)))
+                .then_some(index)
             })
             .collect();
+        ui.weak(format!(
+            "表示 {} / {}件",
+            visible.len(),
+            editor.source.rules.len()
+        ));
         if visible.is_empty() {
-            ui.weak(if self.search.is_empty() {
+            ui.weak(if editor.source.rules.is_empty() {
                 "ルールを追加してください。"
             } else {
                 "検索に一致するルールがありません。"
@@ -121,18 +163,37 @@ impl View {
         let mut delete = None;
         let row_height = ui.spacing().interact_size.y;
         let mut list = egui::ScrollArea::vertical().id_salt("forbidden-word-rows");
-        if added {
+        if let Some(id) = jump
+            && let Some(position) = visible
+                .iter()
+                .position(|&i| editor.source.rules[i].id == id)
+        {
+            // Row offset = preceding rows × (height + gap).
             list = list.vertical_scroll_offset(
-                visible.len() as f32 * (row_height + ui.spacing().item_spacing.y),
+                position as f32 * (row_height + ui.spacing().item_spacing.y),
             );
+        } else if search.changed || previous_scope != self.scope {
+            list = list.vertical_scroll_offset(0.0);
         }
         list.show_rows(ui, row_height, visible.len(), |ui, rows| {
             for &index in &visible[rows] {
                 let rule = &mut editor.source.rules[index];
                 ui.push_id(rule.id, |ui| {
                     ui.horizontal(|ui| {
-                        ui.label(rule.id.to_string());
-                        if ui.text_edit_singleline(&mut rule.word).changed() {
+                        if self.matched == Some(rule.id) && self.result.is_some() {
+                            ui.colored_label(ui.visuals().warn_fg_color, format!("ID {}", rule.id));
+                        } else {
+                            ui.label(format!("ID {}", rule.id));
+                        }
+                        let input = ui.add(
+                            egui::TextEdit::singleline(&mut rule.word)
+                                .hint_text("禁止語を入力")
+                                .desired_width((ui.available_width() - 265.0).clamp(60.0, 460.0)),
+                        );
+                        if focus_new && jump == Some(rule.id) {
+                            input.request_focus();
+                        }
+                        if input.changed() {
                             self.result = None;
                         }
                         for (scope, label) in [
@@ -158,7 +219,7 @@ impl View {
             }
         });
         if let Some(index) = delete {
-            editor.source.rules.remove(index);
+            self.deleted = Some((index, editor.source.rules.remove(index)));
             self.result = None;
         }
     }
