@@ -111,6 +111,12 @@ impl SceneEditor {
             );
         }
     }
+    fn reset_cycle_choices(&mut self) -> bool {
+        let changed = !self.preview_cycles.is_empty();
+        self.preview_cycles.clear();
+        changed
+    }
+
     pub(super) fn prepare_view<'a>(
         &mut self,
         ui: &mut egui::Ui,
@@ -126,10 +132,7 @@ impl SceneEditor {
         let scene_changed = self.file != document.file || self.root != document.root();
         let reset_cycle =
             (scene_changed || preview_changed || self.entering_preview_scene || refresh)
-                && !self.preview_cycles.is_empty();
-        if reset_cycle {
-            self.preview_cycles.clear();
-        }
+                && self.reset_cycle_choices();
         let reload =
             self.source.as_ref() != document.text || scene_changed || refresh || reset_cycle;
         if refresh {
@@ -244,6 +247,8 @@ impl SceneEditor {
     pub(super) fn preview_controls(
         &mut self,
         right: &mut egui::Ui,
+        document: &Document,
+        scene: &SceneDocument,
         prepared: &PreparedDocument<'_>,
         graph: Option<&scene_logic::visibility::Graph<'_>>,
     ) {
@@ -251,12 +256,16 @@ impl SceneEditor {
             ui.strong("プレビュー");
             self.playback.controls(ui, &mut self.pointer);
             if ui.button("初期状態").clicked() {
+                if self.reset_cycle_choices() {
+                    self.reload(ui.ctx(), document, scene, BTreeMap::new());
+                }
                 self.preview_on = prepared.initial_on.clone();
                 self.preview_groups.clear();
                 self.pointer.cancel();
                 self.preview_scroll = Default::default();
                 self.playback.restart(ui.input(|input| input.time));
                 self.overlays.reset();
+                ui.ctx().request_repaint();
             }
             if ui.button("表示状態を反映").clicked()
                 && let Some(graph) = graph

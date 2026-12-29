@@ -761,7 +761,7 @@ impl SceneEditor {
             captured,
         );
 
-        self.preview_controls(&mut right, &prepared, graph.as_ref());
+        self.preview_controls(&mut right, document, scene, &prepared, graph.as_ref());
         self.details(&mut right, document, status, scene, &prepared, draft);
     }
 }
