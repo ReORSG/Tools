@@ -286,76 +286,64 @@ mod tests {
         );
     }
 
+    fn replace(text: &str) -> Vec<egui::Event> {
+        vec![
+            key(egui::Key::A, egui::Modifiers::COMMAND),
+            egui::Event::Text(text.into()),
+        ]
+    }
+
+    fn press(key_code: egui::Key) -> Vec<egui::Event> {
+        vec![key(key_code, egui::Modifiers::NONE)]
+    }
+
+    fn drag_field(ui: &mut egui::Ui, value: &mut u32) -> NumericResponse {
+        drag(ui, value, |field| field.range(0..=1000))
+    }
+
+    fn text_field(ui: &mut egui::Ui, value: &mut String) -> NumericResponse {
+        deferred_text(ui, value, Step::Unsigned, |field| field)
+    }
+
     #[test]
-    fn numeric_draft_commits_only_on_enter_or_keyboard_step() {
+    fn drag_steps_the_buffered_value_and_enter_commits_replacement() {
         let ctx = egui::Context::default();
-        let mut value = 25_u32;
+        let mut value = 25;
         frame(&ctx, vec![], |ui| {
-            let field = drag(ui, &mut value, |field| field.range(0..=1000));
-            field.response.request_focus();
+            drag_field(ui, &mut value).response.request_focus()
         });
-        frame(
-            &ctx,
-            vec![
-                key(egui::Key::A, egui::Modifiers::COMMAND),
-                egui::Event::Text("12".into()),
-            ],
-            |ui| {
-                assert!(!drag(ui, &mut value, |field| field.range(0..=1000)).changed());
-            },
-        );
-        assert_eq!(value, 25);
-        frame(&ctx, vec![egui::Event::Text("3".into())], |ui| {
-            assert!(!drag(ui, &mut value, |field| field.range(0..=1000)).changed());
+        for events in [replace("12"), vec![egui::Event::Text("3".into())]] {
+            frame(&ctx, events, |ui| {
+                assert!(!drag_field(ui, &mut value).changed())
+            });
+            assert_eq!(value, 25);
+        }
+        frame(&ctx, press(egui::Key::ArrowUp), |ui| {
+            assert!(drag_field(ui, &mut value).changed())
         });
-        frame(
-            &ctx,
-            vec![key(egui::Key::ArrowUp, egui::Modifiers::NONE)],
-            |ui| {
-                assert!(drag(ui, &mut value, |field| field.range(0..=1000)).changed());
-            },
-        );
         assert_eq!(value, 124);
-        frame(
-            &ctx,
-            vec![
-                key(egui::Key::A, egui::Modifiers::COMMAND),
-                egui::Event::Text("80".into()),
-            ],
-            |ui| {
-                assert!(!drag(ui, &mut value, |field| field.range(0..=1000)).changed());
-            },
-        );
-        frame(
-            &ctx,
-            vec![key(egui::Key::Enter, egui::Modifiers::NONE)],
-            |ui| {
-                assert!(drag(ui, &mut value, |field| field.range(0..=1000)).changed());
-            },
-        );
-        assert_eq!(value, 80);
-        frame(&ctx, vec![], |ui| {
-            drag(ui, &mut value, |field| field.range(0..=1000))
-                .response
-                .request_focus();
+        frame(&ctx, replace("80"), |ui| {
+            assert!(!drag_field(ui, &mut value).changed())
         });
-        frame(
-            &ctx,
-            vec![
-                key(egui::Key::A, egui::Modifiers::COMMAND),
-                egui::Event::Text("99".into()),
-            ],
-            |ui| {
-                assert!(!drag(ui, &mut value, |field| field.range(0..=1000)).changed());
-            },
-        );
-        frame(
-            &ctx,
-            vec![key(egui::Key::Escape, egui::Modifiers::NONE)],
-            |ui| {
-                assert!(!drag(ui, &mut value, |field| field.range(0..=1000)).changed());
-            },
-        );
+        frame(&ctx, press(egui::Key::Enter), |ui| {
+            assert!(drag_field(ui, &mut value).changed())
+        });
+        assert_eq!(value, 80);
+    }
+
+    #[test]
+    fn escape_discards_the_drag_draft() {
+        let ctx = egui::Context::default();
+        let mut value = 80;
+        frame(&ctx, vec![], |ui| {
+            drag_field(ui, &mut value).response.request_focus()
+        });
+        frame(&ctx, replace("99"), |ui| {
+            assert!(!drag_field(ui, &mut value).changed())
+        });
+        frame(&ctx, press(egui::Key::Escape), |ui| {
+            assert!(!drag_field(ui, &mut value).changed())
+        });
         assert_eq!(value, 80);
     }
 
@@ -364,47 +352,59 @@ mod tests {
         let ctx = egui::Context::default();
         let mut value = "150".to_owned();
         frame(&ctx, vec![], |ui| {
-            deferred_text(ui, &mut value, Step::Unsigned, |field| field)
-                .response
-                .request_focus();
+            text_field(ui, &mut value).response.request_focus()
         });
-        frame(
-            &ctx,
-            vec![
-                key(egui::Key::A, egui::Modifiers::COMMAND),
-                egui::Event::Text("12".into()),
-            ],
-            |ui| {
-                assert!(!deferred_text(ui, &mut value, Step::Unsigned, |field| field).changed());
-            },
-        );
+        frame(&ctx, replace("12"), |ui| {
+            assert!(!text_field(ui, &mut value).changed())
+        });
         assert_eq!(value, "150");
-        frame(
-            &ctx,
-            vec![key(egui::Key::ArrowDown, egui::Modifiers::NONE)],
-            |ui| {
-                assert!(deferred_text(ui, &mut value, Step::Unsigned, |field| field).changed());
-            },
-        );
+        frame(&ctx, press(egui::Key::ArrowDown), |ui| {
+            assert!(text_field(ui, &mut value).changed())
+        });
         assert_eq!(value, "11");
-        frame(
-            &ctx,
-            vec![
-                key(egui::Key::A, egui::Modifiers::COMMAND),
-                egui::Event::Text("99".into()),
-            ],
-            |ui| {
-                assert!(!deferred_text(ui, &mut value, Step::Unsigned, |field| field).changed());
-            },
-        );
-        frame(
-            &ctx,
-            vec![key(egui::Key::Enter, egui::Modifiers::NONE)],
-            |ui| {
-                assert!(deferred_text(ui, &mut value, Step::Unsigned, |field| field).changed());
-            },
-        );
+        frame(&ctx, replace("99"), |ui| {
+            assert!(!text_field(ui, &mut value).changed())
+        });
+        frame(&ctx, press(egui::Key::Enter), |ui| {
+            assert!(text_field(ui, &mut value).changed())
+        });
         assert_eq!(value, "99");
+    }
+
+    #[test]
+    fn save_commits_focused_input_and_rejects_invalid_drag_text() {
+        let ctx = egui::Context::default();
+        let mut text = "1".to_owned();
+        frame(&ctx, vec![], |ui| {
+            text_field(ui, &mut text).response.request_focus()
+        });
+        frame(&ctx, replace("42"), |ui| {
+            assert!(!text_field(ui, &mut text).changed())
+        });
+        frame(&ctx, vec![], |ui| {
+            begin_save(&ctx);
+            let field = text_field(ui, &mut text);
+            assert!(field.response.has_focus() && field.changed());
+            assert_eq!(finish_save(&ctx), None);
+        });
+        assert_eq!(text, "42");
+
+        let ctx = egui::Context::default();
+        let mut value = 25;
+        frame(&ctx, vec![], |ui| {
+            drag_field(ui, &mut value).response.request_focus()
+        });
+        for (input, valid) in [("-", false), ("83", true)] {
+            frame(&ctx, replace(input), |ui| {
+                assert!(!drag_field(ui, &mut value).changed())
+            });
+            frame(&ctx, vec![], |ui| {
+                begin_save(&ctx);
+                assert_eq!(drag_field(ui, &mut value).changed(), valid);
+                assert_eq!(finish_save(&ctx).is_none(), valid);
+            });
+            assert_eq!(value, if valid { 83 } else { 25 });
+        }
     }
 
     #[test]
