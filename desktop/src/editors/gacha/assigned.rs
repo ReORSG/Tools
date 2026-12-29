@@ -9,11 +9,19 @@ pub(super) struct Assigned {
     pub(super) search: String,
     selected: BTreeSet<u32>,
     reset_scroll: bool,
+    filtered: Vec<usize>,
+    visible_ids: BTreeSet<u32>,
+    valid: bool,
     transfer: Option<(&'static str, BTreeSet<u32>)>,
 }
 
 impl Assigned {
+    pub(super) fn invalidate(&mut self) {
+        self.valid = false;
+    }
+
     pub(super) fn reset_selection(&mut self) {
+        self.invalidate();
         self.selected.clear();
         self.reset_scroll = true;
     }
@@ -58,7 +66,7 @@ impl Assigned {
         labels: &BTreeMap<u32, String>,
         autofocus: bool,
     ) -> bool {
-        if !self.selected.is_empty() {
+        if !self.valid && !self.selected.is_empty() {
             let present: BTreeSet<_> = rows.iter().filter_map(character_id).collect();
             self.selected.retain(|id| present.contains(id));
         }
@@ -70,22 +78,28 @@ impl Assigned {
             autofocus,
             false,
         );
-        let query = crate::list_ui::SearchQuery::new(&self.search);
-        let filtered: Vec<_> = rows
-            .iter()
-            .enumerate()
-            .filter(|(_, row)| {
-                let label = character_id(row).and_then(|id| labels.get(&id));
-                label.map_or_else(
-                    || query.matches(&row.to_string()),
-                    |label| query.matches(label),
-                )
-            })
-            .collect();
-        let visible_ids: BTreeSet<_> = filtered
-            .iter()
-            .filter_map(|(_, row)| character_id(row))
-            .collect();
+        if search.changed || !self.valid {
+            let query = crate::list_ui::SearchQuery::new(&self.search);
+            self.filtered.clear();
+            self.visible_ids.clear();
+            for (index, row) in rows.iter().enumerate() {
+                let id = character_id(row);
+                if query.is_empty()
+                    || id.and_then(|id| labels.get(&id)).map_or_else(
+                        || query.matches(&row.to_string()),
+                        |label| query.matches(label),
+                    )
+                {
+                    self.filtered.push(index);
+                    if let Some(id) = id {
+                        self.visible_ids.insert(id);
+                    }
+                }
+            }
+            self.valid = true;
+        }
+        let filtered = &self.filtered;
+        let visible_ids = &self.visible_ids;
         let mut remove_selected = false;
         ui.horizontal_wrapped(|ui| {
             ui.label(format!("表示 {} / {}件", filtered.len(), rows.len()));
@@ -93,8 +107,7 @@ impl Assigned {
                 .add_enabled(!filtered.is_empty(), egui::Button::new("表示中を選択"))
                 .clicked()
             {
-                self.selected
-                    .extend(filtered.iter().filter_map(|(_, row)| character_id(row)));
+                self.selected.extend(visible_ids.iter().copied());
             }
             if ui
                 .add_enabled(!self.selected.is_empty(), egui::Button::new("選択解除"))
@@ -102,7 +115,7 @@ impl Assigned {
             {
                 self.selected.clear();
             }
-            let selected_visible = self.selected.intersection(&visible_ids).count();
+            let selected_visible = self.selected.intersection(visible_ids).count();
             let hidden = self.selected.len() - selected_visible;
             if hidden != 0 {
                 ui.weak(format!("検索対象外の選択 {hidden}件"));
@@ -116,7 +129,7 @@ impl Assigned {
                             {
                                 self.transfer = Some((
                                     target,
-                                    self.selected.intersection(&visible_ids).copied().collect(),
+                                    self.selected.intersection(visible_ids).copied().collect(),
                                 ));
                                 ui.close_menu();
                             }
@@ -156,7 +169,8 @@ impl Assigned {
         }
         let mut action = None;
         scroll.show_rows(ui, 28.0, filtered.len(), |ui, range| {
-            for &(index, row) in &filtered[range] {
+            for &index in &filtered[range] {
+                let row = &rows[index];
                 ui.push_id(index, |ui| {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.set_min_height(28.0);

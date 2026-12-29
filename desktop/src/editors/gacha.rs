@@ -21,6 +21,9 @@ pub struct GachaEditor {
     assigned: assigned::Assigned,
     picker: Option<picker::Picker>,
     focus_search: bool,
+    parsed: Option<(String, Value)>,
+    loaded: BTreeSet<&'static str>,
+    hits: Option<(String, [usize; 4])>,
 }
 
 impl GachaEditor {
@@ -43,24 +46,42 @@ impl GachaEditor {
             self.refresh_masters(doc, status, false);
         }
         self.master_selector(ui, doc, status);
-        let mut table = match tools_core::json::parse(doc.text.as_bytes(), gacha::MAX_TABLE_BYTES) {
-            Ok(value) => value,
-            Err(error) => {
-                ui.label(format!("排出候補を読み込めません。{error}"));
-                return;
+        let (text, mut table) = match self.parsed.take() {
+            Some(cached) if cached.0 == doc.text => cached,
+            _ => {
+                self.invalidate_rows();
+                match tools_core::json::parse(doc.text.as_bytes(), gacha::MAX_TABLE_BYTES) {
+                    Ok(table) => (doc.text.clone(), table),
+                    Err(error) => {
+                        ui.label(format!("排出候補を読み込めません。{error}"));
+                        return;
+                    }
+                }
             }
         };
         let searching = !self.assigned.search.trim().is_empty();
-        if searching {
-            let ids: Vec<_> = RARITIES
-                .iter()
-                .flat_map(|r| table[*r].as_array().into_iter().flatten())
-                .filter_map(character_id)
-                .filter(|id| !self.labels.contains_key(id))
-                .collect();
-            if !ids.is_empty() {
-                self.load_labels(doc.root(), &ids);
+        if searching
+            && self
+                .hits
+                .as_ref()
+                .is_none_or(|(q, _)| q != &self.assigned.search)
+        {
+            for rarity in RARITIES {
+                self.load_pool(doc.root(), &table, rarity);
             }
+            let query = crate::list_ui::SearchQuery::new(&self.assigned.search);
+            let hits = RARITIES.map(|rarity| {
+                table[rarity]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(character_id)
+                    .filter(|id| self.labels.get(id).is_some_and(|name| query.matches(name)))
+                    .count()
+            });
+            self.hits = Some((self.assigned.search.clone(), hits));
+        } else if !searching {
+            self.hits = None;
         }
         self.rarity_tabs(ui, &table, basename(&doc.file) == "gacha_rare_0.json");
         let rarity = RARITIES[self.rarity];
@@ -76,14 +97,11 @@ impl GachaEditor {
         {
             self.open_picker(doc, &table, status);
         }
+        self.load_pool(doc.root(), &table, rarity);
         let Some(rows) = table[rarity].as_array_mut() else {
             ui.label(format!("{rarity} の候補一覧が不正です。"));
             return;
         };
-        if !searching {
-            let ids: Vec<_> = rows.iter().filter_map(character_id).collect();
-            self.load_labels(doc.root(), &ids);
-        }
         let changed = self.assigned.show(
             ui,
             rarity,
@@ -114,12 +132,31 @@ impl GachaEditor {
         {
             self.picker = None;
         }
+        if text == doc.text {
+            self.parsed = Some((text, table));
+        }
+    }
+
+    fn invalidate_rows(&mut self) {
+        self.loaded.clear();
+        self.hits = None;
+        self.assigned.invalidate();
+    }
+
+    fn load_pool(&mut self, root: &Path, table: &Value, rarity: &'static str) {
+        if self.loaded.insert(rarity) {
+            let ids: Vec<_> = table[rarity]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(character_id)
+                .collect();
+            self.load_labels(root, &ids);
+        }
     }
 
     fn rarity_tabs(&mut self, ui: &mut egui::Ui, table: &Value, rare: bool) {
         let previous = self.rarity;
-        let query = (!self.assigned.search.trim().is_empty())
-            .then(|| crate::list_ui::SearchQuery::new(&self.assigned.search));
         let summary = gacha::editor_summary(table).ok();
         ui.weak("レアリティごとの排出率は固定です。各枠の候補は均等に抽選されます。");
         // Card width = (available width − gaps between columns) / column count.
@@ -136,17 +173,10 @@ impl GachaEditor {
                         format!("{rarity}  {count}件")
                     };
                     let mut text = heading;
-                    if let Some(query) = &query {
-                        let hits = table[rarity]
-                            .as_array()
-                            .into_iter()
-                            .flatten()
-                            .filter_map(character_id)
-                            .filter(|id| {
-                                self.labels.get(id).is_some_and(|name| query.matches(name))
-                            })
-                            .count();
-                        text.push_str(&format!("\n検索一致 {hits}件"));
+                    if let Some((_, hits)) = &self.hits
+                        && let Some(index) = RARITIES.iter().position(|key| *key == rarity)
+                    {
+                        text.push_str(&format!("\n検索一致 {}件", hits[index]));
                     }
                     if let Some(summary) = &summary {
                         let row = &summary["rarities"][rarity];
@@ -245,6 +275,7 @@ impl GachaEditor {
             self.picker = None;
             self.collections = master::character_collections(doc.root());
             self.labels.clear();
+            self.invalidate_rows();
         }
         let preferred = tools_core::tool_catalog::default_master_path("character").ok();
         let selected = doc.reference.as_ref().map(|reference| &reference.0);
