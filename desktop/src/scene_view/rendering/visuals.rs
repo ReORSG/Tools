@@ -43,6 +43,7 @@ impl Visuals {
     ) -> AnimationFrame {
         let mut animation_parts = BTreeMap::new();
         let mut animation_bounds = BTreeMap::new();
+        let mut needs_repaint = false;
         for (reference, (_, animation)) in &mut self.animations {
             if visible.contains(reference.as_str()) {
                 let warning_count = animation.warnings().count();
@@ -60,6 +61,10 @@ impl Visuals {
                                 animation.warnings().collect::<Vec<_>>().join("; ")
                             );
                         }
+                        if !needs_repaint {
+                            needs_repaint = playback.running(reference) && !animation.finished();
+                        }
+                        self.assets.remove(reference);
                         animation_parts.insert(reference.clone(), parts);
                         animation_bounds.insert(reference.clone(), bounds);
                     }
@@ -75,15 +80,7 @@ impl Visuals {
                 }
             }
         }
-        for reference in animation_parts.keys() {
-            self.assets.remove(reference);
-        }
-        if self.animations.keys().any(|reference| {
-            visible.contains(reference.as_str())
-                && playback.running(reference)
-                && !self.animations[reference].1.finished()
-                && animation_parts.contains_key(reference)
-        }) {
+        if needs_repaint {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(16));
         }
@@ -132,7 +129,12 @@ impl Visuals {
                 (&ready.image, &ready.texture)
             };
 
+            // Adjacent slices of a window often share the same texture and pixel buffer.
+            let mut last_texture = None;
             for patch in &image.patches {
+                if last_texture.replace(patch.texture) == Some(patch.texture) {
+                    continue;
+                }
                 textures.insert(patch.texture, texture.id());
                 pixels.insert(patch.texture, image.pixels.clone());
             }
