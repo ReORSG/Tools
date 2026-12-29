@@ -189,36 +189,42 @@ impl PlacementEditor {
         let ui = &mut left;
         ui.strong("敵配置");
         if mode == "fixed" {
-            let tile_width =
-                ((ui.available_width() - 2.0 * ui.spacing().item_spacing.x) / 3.0).max(30.0);
-            egui::Grid::new("quest-placement-grid")
-                .num_columns(3)
+            // 1マスの幅 = (配置欄の幅 − 2列分の間隔) ÷ 3。
+            let tile_width = ((ui.available_width() - 2.0 * ui.spacing().item_spacing.x) / 3.0)
+                .floor()
+                .max(30.0);
+            egui::ScrollArea::horizontal()
+                .id_salt("quest-placement-scroll")
                 .show(ui, |ui| {
-                    for slot in (1..=9).rev() {
-                        let key = occupied
-                            .get(&slot)
-                            .cloned()
-                            .unwrap_or_else(|| slot.to_string());
-                        let label = occupied
-                            .get(&slot)
-                            .map(|owner| format!("{slot}\n敵 {}", enemies[owner]["id"]))
-                            .unwrap_or_else(|| format!("{slot}\n空き"));
-                        if ui
-                            .add_sized(
-                                [tile_width, 64.0],
-                                egui::Button::new(label)
-                                    .selected(self.selected == key)
-                                    .wrap_mode(egui::TextWrapMode::Truncate),
-                            )
-                            .clicked()
-                        {
-                            self.selected = key;
-                            self.preview_candidate = false;
-                        }
-                        if (slot - 1).is_multiple_of(3) {
-                            ui.end_row();
-                        }
-                    }
+                    egui::Grid::new("quest-placement-grid")
+                        .num_columns(3)
+                        .show(ui, |ui| {
+                            for slot in (1..=9).rev() {
+                                let key = occupied
+                                    .get(&slot)
+                                    .cloned()
+                                    .unwrap_or_else(|| slot.to_string());
+                                let label = occupied
+                                    .get(&slot)
+                                    .map(|owner| format!("{slot}\n敵 {}", enemies[owner]["id"]))
+                                    .unwrap_or_else(|| format!("{slot}\n空き"));
+                                if ui
+                                    .add(
+                                        egui::Button::new(label)
+                                            .min_size(egui::vec2(tile_width, 64.0))
+                                            .selected(self.selected == key)
+                                            .wrap_mode(egui::TextWrapMode::Extend),
+                                    )
+                                    .clicked()
+                                {
+                                    self.selected = key;
+                                    self.preview_candidate = false;
+                                }
+                                if (slot - 1).is_multiple_of(3) {
+                                    ui.end_row();
+                                }
+                            }
+                        });
                 });
         } else {
             ui.horizontal(|ui| {
