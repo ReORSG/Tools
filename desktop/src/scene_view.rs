@@ -65,6 +65,7 @@ pub struct SceneEditor {
     workspace_id: Option<egui::Id>,
     audio: audio::AudioPanel,
     source: String,
+    parsed_draft: Option<std::sync::Arc<session::ParsedDraft>>,
     file: String,
     root: std::path::PathBuf,
     import_scene: import_scene::ImportScene,
@@ -125,6 +126,7 @@ impl SceneEditor {
         self.audio.stop();
         self.visuals = Default::default();
         self.source.clear();
+        self.parsed_draft = None;
         self.gpu = None;
         self.gpu_texture = Default::default();
         self.preview_gpu_texture = Default::default();
@@ -281,9 +283,11 @@ impl SceneEditor {
         destination: bool,
         embedded: bool,
     ) {
-        let Some((mut value, scene)) = self.open_draft(ui, document, status) else {
+        let Some(parsed) = self.open_draft(ui, document, status) else {
             return;
         };
+        let scene = &parsed.scene;
+        let mut value = std::borrow::Cow::Borrowed(&parsed.value);
         if !embedded
             && self.scene_history.current().is_none()
             && let Some(name) = scene_logic::transition::SceneName::new(&scene.scene)
@@ -294,14 +298,14 @@ impl SceneEditor {
         let update = if embedded {
             toolbar::ToolbarUpdate::default()
         } else {
-            let Some(update) = self.toolbar(ui, document, status, destination, &scene, &mut value)
+            let Some(update) = self.toolbar(ui, document, status, destination, scene, &mut value)
             else {
                 return;
             };
             update
         };
 
-        let Some(mut prepared) = self.prepare_view(ui, document, status, &scene, update) else {
+        let Some(mut prepared) = self.prepare_view(ui, document, status, scene, update) else {
             return;
         };
         let graph = scene
@@ -428,7 +432,7 @@ impl SceneEditor {
                 };
                 let hit = overlays::OverlayPass::hit(
                     ui,
-                    &scene,
+                    scene,
                     canvas,
                     &self.scroll.positions,
                     pressed.as_ref(),
@@ -548,7 +552,7 @@ impl SceneEditor {
                     .then(|| ui.input(|input| input.pointer.interact_pos()))
                     .flatten();
 
-                let hit = activation::PreviewHit::at(point, &response, &scene, &frame, view);
+                let hit = activation::PreviewHit::at(point, &response, scene, &frame, view);
                 let top = hit.top();
                 if input_allowed
                     && self.playback.interactive()
@@ -597,7 +601,7 @@ impl SceneEditor {
                                 if reference.parts().0 == scene_logic::edit::Kind::Cycle =>
                             {
                                 *status = self
-                                    .advance_cycle(ui, document, &scene, &prepared, &reference)
+                                    .advance_cycle(ui, document, scene, &prepared, &reference)
                                     .unwrap_or_else(|error| error);
                             }
                             scene_logic::input::Target::Toggle(reference) => match graph
@@ -667,6 +671,7 @@ impl SceneEditor {
             return;
         }
 
+        let mut value = value.into_owned();
         let canvas = gestures::Canvas {
             prepared: &prepared,
             assets: &assets,
@@ -697,7 +702,7 @@ impl SceneEditor {
         } = self
             .editing
             .layers
-            .show(ui, &prepared, &visible, &scene, &value);
+            .show(ui, &prepared, &visible, scene, &value);
         if let Some(result) = layer_edit {
             match result {
                 Ok(next) => {
@@ -714,7 +719,7 @@ impl SceneEditor {
             && let Some(to) = layer_target
             && from != to
         {
-            match groups::reorder_layer(&scene, &value, &from, &to) {
+            match groups::reorder_layer(scene, &value, &from, &to) {
                 Ok(next) => {
                     value = next;
                     changed = true;
@@ -732,7 +737,7 @@ impl SceneEditor {
         let mut draft = Draft { value, changed };
         let mut actions = actions::Actions {
             editor: &mut self.editing,
-            scene: &scene,
+            scene,
             prepared: &prepared,
             visible: &visible,
             response: &response,
@@ -758,6 +763,6 @@ impl SceneEditor {
         );
 
         self.preview_controls(&mut right, &prepared, graph.as_ref());
-        self.details(&mut right, document, status, &scene, &prepared, draft);
+        self.details(&mut right, document, status, scene, &prepared, draft);
     }
 }

@@ -12,7 +12,7 @@ impl SceneEditor {
         status: &mut String,
         destination: bool,
         scene: &SceneDocument,
-        value: &mut Value,
+        value: &mut std::borrow::Cow<'_, Value>,
     ) -> Option<ToolbarUpdate> {
         let mut preview_changed = false;
         let mut refresh = false;
@@ -78,7 +78,7 @@ impl SceneEditor {
                 && !self.preview
                 && self
                     .overlays
-                    .edit(ui, document.root(), scene, value, status)
+                    .edit(ui, document.root(), scene, value.to_mut(), status)
             {
                 match serde_json::to_string_pretty(value) {
                     Ok(text) => document.text = text,
@@ -116,10 +116,14 @@ impl SceneEditor {
                 return None;
             }
             if !destination
-                && self
-                    .editing
-                    .background_editor
-                    .show(ui, document.root(), scene, value, status)
+                && self.editing.background_editor.active()
+                && self.editing.background_editor.show(
+                    ui,
+                    document.root(),
+                    scene,
+                    value.to_mut(),
+                    status,
+                )
             {
                 match serde_json::to_string_pretty(value) {
                     Ok(text) => document.text = text,

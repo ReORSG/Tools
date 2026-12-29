@@ -3,13 +3,19 @@ use scene_logic::document::PreparedDocument;
 
 use scene_logic::document::{DocumentLoadError, DocumentPrepareError};
 
+pub(super) struct ParsedDraft {
+    source: String,
+    pub(super) value: Value,
+    pub(super) scene: SceneDocument,
+}
+
 impl SceneEditor {
     pub(super) fn open_draft(
         &mut self,
         ui: &mut egui::Ui,
         document: &Document,
         status: &mut String,
-    ) -> Option<(Value, SceneDocument)> {
+    ) -> Option<std::sync::Arc<ParsedDraft>> {
         if self.entering_preview_scene {
             self.audio.begin_scene();
         }
@@ -19,6 +25,14 @@ impl SceneEditor {
             }
             self.editing.group_panel = Default::default();
         }
+        // A preview can render the same draft twice in one frame. Key the parse
+        // independently of the resource cache because toolbar edits can return early.
+        if let Some(parsed) = &self.parsed_draft
+            && parsed.source == document.text
+        {
+            return Some(parsed.clone());
+        }
+        self.parsed_draft = None;
         let parsed =
             tools_core::json::parse(document.text.as_bytes(), tools_platform::read::MAX_READ)
                 .and_then(|value| {
@@ -26,7 +40,15 @@ impl SceneEditor {
                         .map(|scene| (value, scene))
                 });
         match parsed {
-            Ok(pair) => Some(pair),
+            Ok((value, scene)) => {
+                let parsed = std::sync::Arc::new(ParsedDraft {
+                    source: document.text.clone(),
+                    value,
+                    scene,
+                });
+                self.parsed_draft = Some(parsed.clone());
+                Some(parsed)
+            }
             Err(error) => {
                 self.audio.stop();
                 ui.colored_label(egui::Color32::LIGHT_RED, &error);
