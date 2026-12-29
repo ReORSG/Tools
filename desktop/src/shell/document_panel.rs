@@ -73,6 +73,8 @@ impl App {
                 let save = !modal_open
                     && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::S));
                 let mut save_requested = save;
+                let was_dirty = document.dirty();
+                let mut history_changed = false;
                 ui.horizontal_wrapped(|ui| {
                     save_requested |= ui
                         .add_enabled(
@@ -92,6 +94,7 @@ impl App {
                         || undo && document.can_undo()
                     {
                         document.undo();
+                        history_changed = true;
                     }
                     if ui
                         .add_enabled(document.can_redo(), egui::Button::new("やり直す"))
@@ -99,6 +102,7 @@ impl App {
                         || redo && document.can_redo()
                     {
                         document.redo();
+                        history_changed = true;
                     }
                     if document.supports_draft() {
                         ui.menu_button("復旧", |ui| {
@@ -255,11 +259,18 @@ impl App {
                             }
                         });
                 }
-                if previous != document.text && document.dirty() && document.supports_draft() {
-                    self.draft_due = Some((
-                        document.file.clone(),
-                        std::time::Instant::now() + std::time::Duration::from_millis(500),
-                    ));
+                if (history_changed || previous != document.text) && document.supports_draft() {
+                    if document.dirty() {
+                        self.draft_due = Some((
+                            document.file.clone(),
+                            std::time::Instant::now() + std::time::Duration::from_millis(500),
+                        ));
+                    } else {
+                        self.draft_due = None;
+                        if was_dirty && let Err(error) = document.clear_reverted_formation() {
+                            self.status = error;
+                        }
+                    }
                 }
                 let previous = if document.editor == Editor::Scene {
                     self.scene.history_previous(previous)
