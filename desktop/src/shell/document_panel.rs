@@ -1,4 +1,5 @@
 use super::*;
+use crate::widgets::numeric_input;
 impl App {
     pub(super) fn document_panel(&mut self, ctx: &egui::Context) {
         let mut refresh = false;
@@ -78,7 +79,7 @@ impl App {
                 ui.horizontal_wrapped(|ui| {
                     save_requested |= ui
                         .add_enabled(
-                            document.writable() && document.dirty(),
+                            document.writable() && (document.dirty() || text_focused),
                             egui::Button::new("保存").fill(egui::Color32::from_rgb(40, 95, 148)),
                         )
                         .clicked();
@@ -151,6 +152,9 @@ impl App {
                     }
                 });
                 ui.separator();
+                if save_requested {
+                    numeric_input::begin_save(ctx);
+                }
                 // Reuse the snapshot only if undo, recovery or a document switch left the exact same text.
                 let previous =
                     if document.editor != Editor::Motion && self.before_edit == document.text {
@@ -194,7 +198,9 @@ impl App {
                             }
                         });
                 }
-                if save_requested && document.dirty() && document.writable() {
+                if save_requested && let Some(error) = numeric_input::finish_save(ctx) {
+                    self.status = format!("保存できませんでした。{error}");
+                } else if save_requested && document.dirty() && document.writable() {
                     match tools_desktop::backup_stamp().and_then(|stamp| document.save(&stamp)) {
                         Ok(()) => {
                             self.status = "保存しました".into();

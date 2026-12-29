@@ -198,6 +198,7 @@ impl MasterEditor {
                     cache.source.clone_from(&document.text);
                 }
                 Err(error) => {
+                    crate::widgets::numeric_input::reject_save(ui, &error);
                     *status = error;
                     return;
                 }

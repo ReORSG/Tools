@@ -1,5 +1,39 @@
 use eframe::egui::{self, emath::Numeric};
 
+#[derive(Clone, Default)]
+struct SaveRequest {
+    error: Option<String>,
+}
+
+fn save_id() -> egui::Id {
+    egui::Id::new("document-numeric-save")
+}
+
+pub(crate) fn begin_save(ctx: &egui::Context) {
+    ctx.data_mut(|data| data.insert_temp(save_id(), SaveRequest::default()));
+}
+
+pub(crate) fn reject_save(ui: &egui::Ui, message: &str) {
+    ui.data_mut(|data| {
+        if let Some(mut request) = data.remove_temp::<SaveRequest>(save_id()) {
+            request.error.get_or_insert_with(|| message.to_owned());
+            data.insert_temp(save_id(), request);
+        }
+    });
+}
+
+pub(crate) fn finish_save(ctx: &egui::Context) -> Option<String> {
+    ctx.data_mut(|data| data.remove_temp::<SaveRequest>(save_id()))
+        .and_then(|request| request.error)
+}
+
+fn saving_focused(response: &egui::Response) -> bool {
+    response.has_focus()
+        && response
+            .ctx
+            .data(|data| data.get_temp::<SaveRequest>(save_id()).is_some())
+}
+
 pub(crate) struct NumericResponse {
     pub response: egui::Response,
     changed: bool,
@@ -73,13 +107,14 @@ pub(crate) fn drag<T: Numeric + Send + Sync>(
     let response = ui.add(configure(field));
     let cancel = response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Escape));
     draft.valid = valid.get();
-    if ui.is_enabled()
-        && !cancel
-        && (stepped || response.lost_focus() || !response.has_focus())
-        && draft.valid
+    if ui.is_enabled() && !cancel && (stepped || !response.has_focus() || saving_focused(&response))
     {
-        *value = draft.value;
-        draft.source = *value;
+        if draft.valid {
+            *value = draft.value;
+            draft.source = *value;
+        } else {
+            reject_save(ui, "数値の入力を確認してください。");
+        }
     }
     let has_focus = response.has_focus();
     ui.data_mut(|data| {
@@ -173,7 +208,9 @@ pub(crate) fn edit_text(
     }
     let response = ui.add(configure(egui::TextEdit::singleline(text).id(id)));
     let cancel = response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Escape));
-    let commit = ui.is_enabled() && !cancel && (stepped || response.lost_focus());
+    let commit = ui.is_enabled()
+        && !cancel
+        && (stepped || response.lost_focus() || saving_focused(&response));
     TextEditResult {
         response,
         commit,

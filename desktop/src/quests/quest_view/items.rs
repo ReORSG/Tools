@@ -170,6 +170,7 @@ impl FieldDraft {
             }
         }
         if !self.error.is_empty() {
+            crate::widgets::numeric_input::reject_save(ui, &self.error);
             edit.response.on_hover_text(&self.error);
             ui.colored_label(egui::Color32::LIGHT_RED, "入力値を確認");
         }
