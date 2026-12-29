@@ -15,7 +15,7 @@ pub(crate) fn list_folder(
     let mut entries = Vec::new();
     for entry in std::fs::read_dir(directory).map_err(|e| e.to_string())? {
         let entry = entry.map_err(|e| e.to_string())?;
-        let metadata = std::fs::symlink_metadata(entry.path()).map_err(|e| e.to_string())?;
+        let metadata = entry.metadata().map_err(|e| e.to_string())?;
         let name = entry
             .file_name()
             .into_string()
@@ -31,6 +31,6 @@ pub(crate) fn list_folder(
             entries.push((name, metadata.is_dir()));
         }
     }
-    entries.sort_by_key(|(name, directory)| (!directory, name.to_lowercase(), name.clone()));
+    entries.sort_by_cached_key(|(name, directory)| (!directory, name.to_lowercase(), name.clone()));
     Ok(entries)
 }

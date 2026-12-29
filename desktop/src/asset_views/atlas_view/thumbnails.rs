@@ -5,7 +5,7 @@ use tools_desktop::scene::Pixels;
 #[derive(Default)]
 pub(super) struct Grid {
     pub enabled: bool,
-    textures: HashMap<String, Result<egui::TextureHandle, String>>,
+    textures: HashMap<usize, Result<egui::TextureHandle, String>>,
 }
 
 impl Grid {
@@ -16,7 +16,8 @@ impl Grid {
     pub fn show(
         &mut self,
         ui: &mut egui::Ui,
-        items: &[crate::list_ui::Item<'_>],
+        items: &[usize],
+        frames: &[String],
         selected: &str,
         reset: bool,
         load: impl Fn(&str) -> Result<Pixels, String>,
@@ -38,16 +39,16 @@ impl Grid {
         scroll.show_rows(ui, 72.0, items.len().div_ceil(columns), |ui, range| {
             let visible = &items[range.start * columns..(range.end * columns).min(items.len())];
             self.textures
-                .retain(|key, _| visible.iter().any(|item| item.key == key));
+                .retain(|key, _| visible.binary_search(key).is_ok());
             let mut budget = 2;
             for row in visible.chunks(columns) {
                 ui.horizontal(|ui| {
                     for item in row {
-                        let name = item.key;
-                        if !self.textures.contains_key(name) && budget > 0 {
+                        let name = frames[*item].as_str();
+                        if !self.textures.contains_key(item) && budget > 0 {
                             budget -= 1;
                             let image = load(name).map(|pixels| thumbnail(ui.ctx(), &pixels));
-                            self.textures.insert(name.to_owned(), image);
+                            self.textures.insert(*item, image);
                         }
                         let (rect, response) =
                             ui.allocate_exact_size(egui::Vec2::splat(72.0), egui::Sense::click());
@@ -60,7 +61,7 @@ impl Grid {
                         };
                         ui.painter().rect_filled(rect, 3.0, fill);
                         let mut tooltip = name.to_owned();
-                        match self.textures.get(name) {
+                        match self.textures.get(item) {
                             Some(Ok(texture)) => {
                                 let target = egui::Rect::from_center_size(
                                     rect.center(),

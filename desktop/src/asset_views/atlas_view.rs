@@ -17,6 +17,7 @@ pub struct AtlasView {
     canvas: canvas::Canvas,
     thumbnails: thumbnails::Grid,
     frames: Vec<String>,
+    filtered_frames: Vec<usize>,
     filter: String,
     frame_list: crate::list_ui::ListState,
     selected: String,
@@ -162,6 +163,7 @@ impl AtlasView {
             }
         }
         self.pending_frame = frames.first().cloned();
+        self.filtered_frames = (0..frames.len()).collect();
         self.frames = frames;
         self.motions = motions;
         self.selected_motion = 0;
@@ -257,31 +259,43 @@ impl AtlasView {
         );
         let mut chosen = self.pending_frame.take();
         let first_frame = chosen.is_some();
-        let query = crate::list_ui::SearchQuery::new(&self.filter);
-        let items = self
-            .frames
-            .iter()
-            .filter(|name| query.matches(name))
-            .map(|name| crate::list_ui::Item {
-                key: name,
-                label: name,
-                tooltip: name,
-            })
-            .collect::<Vec<_>>();
+        if search.changed {
+            let query = crate::list_ui::SearchQuery::new(&self.filter);
+            self.filtered_frames.clear();
+            self.filtered_frames.extend(
+                self.frames
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, name)| query.matches(name).then_some(i)),
+            );
+        }
+        let items = &self.filtered_frames;
         left.label(format!("表示 {} / {}件", items.len(), self.frames.len()));
         left.horizontal_wrapped(|ui| {
             ui.selectable_value(&mut self.thumbnails.enabled, false, "名前");
             ui.selectable_value(&mut self.thumbnails.enabled, true, "サムネイル");
         });
         chosen = if self.thumbnails.enabled {
-            self.thumbnails
-                .show(&mut left, &items, &self.selected, search.changed, |frame| {
-                    sprite(root, &self.file, frame)
-                })
-        } else {
-            self.frame_list.show(
+            self.thumbnails.show(
                 &mut left,
-                &items,
+                items,
+                &self.frames,
+                &self.selected,
+                search.changed,
+                |frame| sprite(root, &self.file, frame),
+            )
+        } else {
+            self.frame_list.show_indexed(
+                &mut left,
+                items.len(),
+                |row| {
+                    let name = &self.frames[items[row]];
+                    crate::list_ui::Item {
+                        key: name,
+                        label: name,
+                        tooltip: name,
+                    }
+                },
                 Some(&self.selected),
                 &search,
                 crate::list_ui::Options {
