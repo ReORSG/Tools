@@ -29,6 +29,70 @@ pub(in crate::scene_view) struct Canvas<'a> {
     pub response: &'a egui::Response,
     pub painter: &'a egui::Painter,
 }
+impl Canvas<'_> {
+    pub(super) fn snap_peers(
+        &self,
+        exclude: impl Fn(&AssetRef) -> bool,
+        offsets: &BTreeMap<&str, [f64; 2]>,
+    ) -> Vec<tools_core::editor_snap::Peer> {
+        let Self {
+            prepared,
+            visible,
+            assets,
+            ..
+        } = *self;
+        prepared
+            .layout
+            .layers
+            .iter()
+            .filter(|peer| {
+                !exclude(peer)
+                    && visible.contains(peer.as_str())
+                    && prepared.layout.nodes[*peer].owner.is_none()
+            })
+            .filter_map(|peer| {
+                let record = prepared.layout.nodes[peer].data;
+                let [dx, dy] = offsets.get(peer.as_str()).copied().unwrap_or_default();
+                // Displayed center = original center + (-scroll_x, +scroll_y).
+                Some((
+                    [record["px"].as_f64()? - dx, record["py"].as_f64()? + dy],
+                    camera::extent(peer, prepared, assets)?,
+                ))
+            })
+            .collect()
+    }
+
+    pub(super) fn draw_guides(&self, [guide_x, guide_y]: [f64; 2]) {
+        let Self {
+            response,
+            painter,
+            view,
+            ..
+        } = *self;
+        let stroke = egui::Stroke::new(1.0, egui::Color32::LIGHT_BLUE);
+        if guide_x.is_finite() {
+            let x = response.rect.min.x + (view.center[0] + guide_x * view.scale) as f32;
+            painter.line_segment(
+                [
+                    egui::pos2(x, response.rect.top()),
+                    egui::pos2(x, response.rect.bottom()),
+                ],
+                stroke,
+            );
+        }
+        if guide_y.is_finite() {
+            let y = response.rect.min.y + (view.center[1] - guide_y * view.scale) as f32;
+            painter.line_segment(
+                [
+                    egui::pos2(response.rect.left(), y),
+                    egui::pos2(response.rect.right(), y),
+                ],
+                stroke,
+            );
+        }
+    }
+}
+
 impl Gestures {
     pub(in crate::scene_view) fn handles(
         &mut self,
@@ -48,18 +112,8 @@ impl Gestures {
             ..
         } = *canvas;
         self.camera.draw_grid(painter, response.rect, view);
-        let (scroll_frame_active, scroll_frame_changed) = self.frame_drag.show(
-            ui,
-            scroll::FrameDragInput {
-                response,
-                painter,
-                view,
-                groups: &prepared.scroll_groups,
-                enabled: self.move_scroll_frames,
-                camera: &self.camera,
-            },
-            value,
-        );
+        let (scroll_frame_active, scroll_frame_changed) =
+            self.frame_drag.show(canvas, self.move_scroll_frames, value);
         let (handle_active, handle_changed) = layers
             .selected
             .as_ref()
@@ -296,10 +350,9 @@ impl Gestures {
         let Canvas {
             prepared,
             assets,
-            visible,
             view,
             response,
-            painter,
+            ..
         } = *canvas;
         if !captured
             && (response.dragged_by(egui::PointerButton::Primary)
@@ -321,50 +374,17 @@ impl Gestures {
                 && let Some(origin) = layers.drag_origins.get(reference)
                 && let Some(extent) = camera::extent(reference, prepared, assets)
             {
-                let peers = prepared
-                    .layout
-                    .layers
-                    .iter()
-                    .filter(|peer| {
-                        !layers.drag_origins.contains_key(*peer)
-                            && visible.contains(peer.as_str())
-                            && prepared.layout.nodes[*peer].owner.is_none()
-                    })
-                    .filter_map(|peer| {
-                        let record = prepared.layout.nodes[peer].data;
-                        Some((
-                            [record["px"].as_f64()?, record["py"].as_f64()?],
-                            camera::extent(peer, prepared, assets)?,
-                        ))
-                    })
-                    .collect::<Vec<_>>();
+                let peers = canvas.snap_peers(
+                    |peer| layers.drag_origins.contains_key(peer),
+                    &BTreeMap::new(),
+                );
                 let [x, y, guide_x, guide_y] = self.camera.snap_position(
                     [origin[0] + delta[0], origin[1] + delta[1]],
                     extent,
                     &peers,
                 );
                 delta = [x - origin[0], y - origin[1]];
-                let stroke = egui::Stroke::new(1.0, egui::Color32::LIGHT_BLUE);
-                if guide_x.is_finite() {
-                    let x = response.rect.min.x + (view.center[0] + guide_x * view.scale) as f32;
-                    painter.line_segment(
-                        [
-                            egui::pos2(x, response.rect.top()),
-                            egui::pos2(x, response.rect.bottom()),
-                        ],
-                        stroke,
-                    );
-                }
-                if guide_y.is_finite() {
-                    let y = response.rect.min.y + (view.center[1] - guide_y * view.scale) as f32;
-                    painter.line_segment(
-                        [
-                            egui::pos2(response.rect.left(), y),
-                            egui::pos2(response.rect.right(), y),
-                        ],
-                        stroke,
-                    );
-                }
+                canvas.draw_guides([guide_x, guide_y]);
             }
             let mut moved = draft.value.clone();
             let result = (|| -> Result<(), String> {

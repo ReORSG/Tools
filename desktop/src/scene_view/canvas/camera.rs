@@ -169,21 +169,6 @@ impl Camera {
         .unwrap_or([position[0], position[1], f64::NAN, f64::NAN])
     }
 
-    pub(in crate::scene_view) fn scroll_frame_position(&self, origin: f64, delta: f64) -> f64 {
-        // Destination = original center + logical pointer displacement, snapped when enabled.
-        let position = if delta.abs() < 1e-6 {
-            origin
-        } else if self.snap {
-            tools_core::editor_snap::round_editor((origin + delta) / self.step) * self.step
-        } else {
-            origin + delta
-        };
-        position.clamp(
-            -scene_logic::scroll::MAX_CENTER_COORDINATE,
-            scene_logic::scroll::MAX_CENTER_COORDINATE,
-        )
-    }
-
     pub(in crate::scene_view) fn view(
         &mut self,
         ui: &egui::Ui,

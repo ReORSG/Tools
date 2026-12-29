@@ -299,7 +299,7 @@ impl SceneEditor {
             update
         };
 
-        let Some(prepared) = self.prepare_view(ui, document, status, &scene, update) else {
+        let Some(mut prepared) = self.prepare_view(ui, document, status, &scene, update) else {
             return;
         };
         let graph = scene
@@ -353,7 +353,8 @@ impl SceneEditor {
         if !self.preview {
             ui.horizontal_wrapped(|ui| {
                 ui.checkbox(&mut self.sync_preview_visibility, "プレビュー表示を同期");
-                ui.checkbox(&mut self.gestures.move_scroll_frames, "スクロール枠を移動");
+                ui.checkbox(&mut self.gestures.move_scroll_frames, "スクロール枠を移動")
+                    .on_hover_text("枠線または名前をドラッグして移動。Altで一時的に吸着を解除、Escで取り消し。");
             });
             self.gestures.camera.toolbar(ui);
         }
@@ -474,6 +475,26 @@ impl SceneEditor {
         }
         if !input_allowed {
             self.scroll.cancel_drag();
+        }
+        // Apply the transient clip before drawing. Only a completed drag edits the document.
+        if self.preview || !self.gestures.move_scroll_frames {
+            self.gestures.frame_drag = Default::default();
+        } else if let Some((name, viewport)) = self.gestures.frame_drag.update(
+            ui,
+            &gestures::Canvas {
+                prepared: &prepared,
+                assets: &assets,
+                visible: &visible,
+                view,
+                response: &response,
+                painter: &painter,
+            },
+            &self.gestures.camera,
+            &self.scroll.positions,
+            &value,
+        ) && let Some(group) = prepared.scroll_groups.get_mut(name)
+        {
+            group.viewport = viewport;
         }
         let positions = self
             .scroll
