@@ -41,6 +41,13 @@ impl WaveEditor {
                 return;
             }
         };
+        if !value.is_object() {
+            ui.colored_label(
+                ui.visuals().error_fg_color,
+                "クエストの形式が不正です。ソース表示・編集で修正してください。",
+            );
+            return;
+        }
         let waves = quest::editor_wave_keys(&value);
         if !waves.contains(&self.selected) {
             self.selected = waves.first().cloned().unwrap_or_default();
@@ -190,6 +197,12 @@ impl WaveEditor {
                     }
                     ui.end_row();
                     for (index, reward) in rewards.iter_mut().enumerate() {
+                        if !reward.is_object() {
+                            if items::invalid_row(ui, format!("報酬 #{}", index + 1), false) {
+                                remove = Some(index);
+                            }
+                            continue;
+                        }
                         let id = items::text(&reward["item_id"]);
                         ui.label(format!("{id} {}", self.reward_items.name(&id)));
                         changed |= self.reward_drafts.entry(index).or_default().show(

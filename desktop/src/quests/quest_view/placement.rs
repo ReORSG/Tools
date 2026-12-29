@@ -483,6 +483,13 @@ impl PlacementEditor {
             .default_open(true)
             .show(ui, |ui| {
                 if let Some(drop) = enemy.get_mut("drop") {
+                    if !drop.is_object() {
+                        ui.colored_label(
+                            ui.visuals().error_fg_color,
+                            "ドロップ候補の形式が不正です。ソース表示・編集で修正してください。",
+                        );
+                        return;
+                    }
                     if ui.button("ドロップを追加").clicked() {
                         self.item_picker.open();
                     }
@@ -504,6 +511,12 @@ impl PlacementEditor {
                             ui.end_row();
                             if let Some(rows) = drop.as_object_mut() {
                                 for (id, row) in rows {
+                                    if !row.is_object() {
+                                        if items::invalid_row(ui, id.clone(), true) {
+                                            remove = Some(id.clone());
+                                        }
+                                        continue;
+                                    }
                                     ui.label(format!("{id}\n{}", self.item_picker.name(id)));
                                     let key = format!("{wave}/{}/{id}", self.selected);
                                     changed |= self
