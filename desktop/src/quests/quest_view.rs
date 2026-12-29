@@ -88,9 +88,10 @@ impl WaveEditor {
                         continue;
                     }
                     match quest::editor_wave_change(&value, &self.selected, action, None) {
-                        Ok(result) => match serde_json::to_string_pretty(&result["document"]) {
+                        Ok(mut result) => match serde_json::to_string_pretty(&result["document"]) {
                             Ok(text) => {
                                 document.text = text;
+                                value = result["document"].take();
                                 self.selected =
                                     result["selected"].as_str().unwrap_or_default().to_owned();
                                 status.clear();
@@ -102,9 +103,6 @@ impl WaveEditor {
                 }
             }
         });
-        if let Ok(current) = quest::parse(document.text.as_bytes()) {
-            value = current;
-        }
         let mut changed = false;
         ui.horizontal_wrapped(|ui| {
             if let Some(cost) = value["ap_cost"]
