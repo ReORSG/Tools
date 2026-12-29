@@ -1,6 +1,7 @@
 use crate::json_form::set_text;
 use eframe::egui;
 use serde_json::json;
+use std::collections::HashSet;
 use tools_desktop::Document;
 
 #[derive(Clone, Copy)]
@@ -9,7 +10,11 @@ pub(crate) enum QuestAction {
     Create(u32),
 }
 
-pub(super) fn quest_button(ui: &mut egui::Ui, quests: &[u32], id: u32) -> Option<QuestAction> {
+pub(super) fn quest_button(
+    ui: &mut egui::Ui,
+    quests: &HashSet<u32>,
+    id: u32,
+) -> Option<QuestAction> {
     let (label, action) = if quests.contains(&id) {
         ("Questを編集", QuestAction::Open(id))
     } else {
@@ -26,10 +31,12 @@ pub struct RouteEditor {
     quest_id: String,
     identity: Option<(std::path::PathBuf, Option<(String, String)>)>,
     names: std::collections::BTreeMap<String, Vec<String>>,
-    quests: Vec<u32>,
+    quests: HashSet<u32>,
+    quest_labels: Vec<String>,
     query: String,
     registered_query: String,
     missing_only: bool,
+    parsed: Option<(String, serde_json::Value)>,
     focus_search: bool,
     candidate_error: String,
     stories: super::story_routes::StoryEditor,
@@ -47,6 +54,7 @@ impl RouteEditor {
             self.identity = Some(identity);
             self.names.clear();
             self.quests.clear();
+            self.quest_labels.clear();
             self.candidate_error.clear();
             self.stories.refresh(doc.root());
             match tools_desktop::other_documents::route_candidates(doc.root()) {
@@ -55,14 +63,12 @@ impl RouteEditor {
             }
             match tools_desktop::Editor::Quest.files(doc.root()) {
                 Ok(files) => {
-                    self.quests = files
-                        .iter()
-                        .filter_map(|file| {
-                            tools_core::quest_index::parse_file_name(
-                                file.strip_prefix("out/quest/")?,
-                            )
-                        })
-                        .collect()
+                    for id in files.iter().filter_map(|file| {
+                        tools_core::quest_index::parse_file_name(file.strip_prefix("out/quest/")?)
+                    }) {
+                        self.quests.insert(id);
+                        self.quest_labels.push(id.to_string());
+                    }
                 }
                 Err(error) => self.candidate_error = error,
             }
@@ -71,12 +77,21 @@ impl RouteEditor {
             ui.label(&self.candidate_error);
         }
         // Keep invalid rows visible for repair. Save and publication validate them separately.
-        let mut routes = match tools_core::quest::parse(doc.text.as_bytes()) {
-            Ok(routes) => routes,
-            Err(error) => {
-                ui.colored_label(ui.visuals().error_fg_color, format!("遷移辞書のJSONを読み込めません。ソース表示・編集で修正してください。{error}"));
-                return;
+        if self
+            .parsed
+            .as_ref()
+            .is_none_or(|(text, _)| text != &doc.text)
+        {
+            match tools_core::quest::parse(doc.text.as_bytes()) {
+                Ok(routes) => self.parsed = Some((doc.text.clone(), routes)),
+                Err(error) => {
+                    ui.colored_label(ui.visuals().error_fg_color, format!("遷移辞書のJSONを読み込めません。ソース表示・編集で修正してください。{error}"));
+                    return;
+                }
             }
+        }
+        let Some((_, routes)) = &mut self.parsed else {
+            return;
         };
         let Some(rows) = routes.as_object_mut() else {
             ui.colored_label(
@@ -128,7 +143,9 @@ impl RouteEditor {
                                 !self.quests.contains(&id)
                                     || tools_core::quest_routes::hall_label(id).is_err()
                             }))
-                    && query.matches(&format!("{} {id}", route_label(key, self.names.get(*key))))
+                    && (query.is_empty()
+                        || query
+                            .matches(&format!("{} {id}", route_label(key, self.names.get(*key)))))
             })
             .collect();
         ui.label(format!(
@@ -203,7 +220,8 @@ impl RouteEditor {
             .names
             .iter()
             .filter(|(name, groups)| {
-                query.matches(&route_label(name, Some(groups))) && !rows.contains_key(*name)
+                !rows.contains_key(*name)
+                    && (query.is_empty() || query.matches(&route_label(name, Some(groups))))
             })
             .collect::<Vec<_>>();
         egui::ScrollArea::vertical()
@@ -236,8 +254,8 @@ impl RouteEditor {
             }
         }
         ui.horizontal_wrapped(|ui| {
-            let keys: Vec<_> = self.quests.iter().map(u32::to_string).collect();
-            let items: Vec<_> = keys
+            let items: Vec<_> = self
+                .quest_labels
                 .iter()
                 .map(|key| crate::list_ui::Item {
                     key,
@@ -310,7 +328,8 @@ impl RouteEditor {
         });
 
         if changed {
-            set_text(doc, &routes, status);
+            set_text(doc, routes, status);
+            self.parsed = None;
         }
     }
 

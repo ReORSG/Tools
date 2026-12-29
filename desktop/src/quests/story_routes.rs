@@ -2,7 +2,7 @@ use super::quest_routes::{QuestAction, quest_button};
 use eframe::egui;
 use serde_json::{Map, Value, json};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashSet},
     path::{Path, PathBuf},
 };
 use tools_core::quest_routes::StoryPage;
@@ -12,6 +12,7 @@ use tools_desktop::other_documents;
 pub(super) struct StoryEditor {
     root: PathBuf,
     catalogue: StoryCatalogue,
+    keys: Vec<String>,
     error: String,
     part: usize,
     chapter: usize,
@@ -24,10 +25,16 @@ impl StoryEditor {
         self.root = root.to_owned();
         match StoryCatalogue::load(root) {
             Ok(catalogue) => {
+                self.keys = catalogue
+                    .locations
+                    .keys()
+                    .map(|sid| format!("story/{sid}"))
+                    .collect();
                 self.catalogue = catalogue;
                 self.error.clear();
             }
             Err(error) => {
+                self.keys.clear();
                 self.catalogue = Default::default();
                 self.error = error;
             }
@@ -54,7 +61,7 @@ impl StoryEditor {
         &mut self,
         ui: &mut egui::Ui,
         root: &Path,
-        quests: &[u32],
+        quests: &HashSet<u32>,
         rows: &mut Map<String, Value>,
     ) -> (bool, Option<QuestAction>) {
         if self.root != root || ui.button("ストーリー一覧を更新").clicked() {
@@ -69,10 +76,9 @@ impl StoryEditor {
             return (false, None);
         }
         let assigned = self
-            .catalogue
-            .locations
-            .keys()
-            .filter(|sid| rows.contains_key(&format!("story/{sid}")))
+            .keys
+            .iter()
+            .filter(|key| rows.contains_key(*key))
             .count();
         let count = self.catalogue.locations.len();
         ui.horizontal_wrapped(|ui| {
@@ -103,7 +109,7 @@ impl StoryEditor {
     fn show_chapters(
         &mut self,
         ui: &mut egui::Ui,
-        quests: &[u32],
+        quests: &HashSet<u32>,
         rows: &mut Map<String, Value>,
         focused_sid: Option<u32>,
     ) -> (bool, Option<QuestAction>) {
