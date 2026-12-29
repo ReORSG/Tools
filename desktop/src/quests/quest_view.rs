@@ -29,8 +29,17 @@ impl WaveEditor {
             self.reward_drafts.clear();
             self.document = Some(identity);
         }
-        let Ok(mut value) = quest::parse(document.text.as_bytes()) else {
-            return;
+        let mut value = match quest::parse(document.text.as_bytes()) {
+            Ok(value) => value,
+            Err(error) => {
+                ui.colored_label(
+                    ui.visuals().error_fg_color,
+                    format!(
+                        "クエストを読み込めません。ソース表示・編集で修正してください。{error}"
+                    ),
+                );
+                return;
+            }
         };
         let waves = quest::editor_wave_keys(&value);
         if !waves.contains(&self.selected) {
@@ -39,12 +48,27 @@ impl WaveEditor {
         let index = waves.iter().position(|wave| wave == &self.selected);
         ui.horizontal_wrapped(|ui| {
             for wave in &waves {
-                if ui.selectable_label(&self.selected == wave, wave).clicked() {
+                let placement = &value[wave]["placement"];
+                let detail = match quest::wave_mode(&value[wave]) {
+                    "fixed" => format!(
+                        "固定 {}体",
+                        placement["slots"].as_object().map_or(0, |rows| rows.len())
+                    ),
+                    "auto" => format!(
+                        "自動 {}候補",
+                        placement["candidates"].as_array().map_or(0, Vec::len)
+                    ),
+                    _ => "配置未設定".into(),
+                };
+                if ui
+                    .selectable_label(&self.selected == wave, format!("{wave}・{detail}"))
+                    .clicked()
+                {
                     self.selected.clone_from(wave);
                 }
             }
         });
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             for (label, action, enabled) in [
                 ("Wave追加", "add", true),
                 ("複製", "copy", index.is_some()),
@@ -82,7 +106,7 @@ impl WaveEditor {
             value = current;
         }
         let mut changed = false;
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             if let Some(cost) = value["ap_cost"]
                 .as_u64()
                 .filter(|cost| u32::try_from(*cost).is_ok())
@@ -97,7 +121,7 @@ impl WaveEditor {
                 changed = true;
             }
         });
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             for (index, label) in ["敵配置・ステータス", "初回クリア報酬", "Drop一括編集"]
                 .into_iter()
                 .enumerate()
