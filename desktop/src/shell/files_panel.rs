@@ -9,8 +9,16 @@ impl App {
             return;
         }
         egui::SidePanel::left("files")
-            .default_width(210.0)
-            .width_range(160.0..=320.0)
+            .default_width(if self.editor == Editor::Motion {
+                210.0
+            } else {
+                270.0
+            })
+            .width_range(if self.editor == Editor::Motion {
+                160.0..=320.0
+            } else {
+                180.0..=520.0
+            })
             .show(ctx, |ui| {
                 ui.heading("ファイル");
                 if self.editor == Editor::Atlas {
@@ -94,12 +102,8 @@ impl App {
                         }
                     }
                 }
-                if ui
-                    .add_enabled(
-                        tools_desktop::master::name(self.editor).is_some(),
-                        egui::Button::new("標準CSVを開く・新規作成"),
-                    )
-                    .clicked()
+                if tools_desktop::master::name(self.editor).is_some()
+                    && ui.button("標準CSVを開く・新規作成").clicked()
                     && self.allow_leave()
                     && let (Some(root), Some(kind), Some(columns)) = (
                         &self.root,
@@ -169,7 +173,15 @@ impl App {
                         tooltip: file,
                     })
                     .collect::<Vec<_>>();
-                ui.label(format!("表示 {} / {}件", files.len(), self.files.len()));
+                let total = if self.editor == Editor::Scene {
+                    self.files
+                        .iter()
+                        .filter(|file| self.scene_files.includes(file))
+                        .count()
+                } else {
+                    self.files.len()
+                };
+                ui.label(format!("表示 {} / {}件", files.len(), total));
                 let selected = self.document.as_ref().map(|doc| doc.file.as_str());
                 let chosen = self.file_list.show(
                     ui,
