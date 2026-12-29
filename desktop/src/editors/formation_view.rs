@@ -9,7 +9,16 @@ pub struct FormationEditor {
     search: String,
     focus_search: bool,
     copied_effect: Option<serde_json::Value>,
-    draft: Option<(std::path::PathBuf, String, String, serde_json::Value)>,
+    draft: Option<Draft>,
+    filtered: Vec<usize>,
+    filter_dirty: bool,
+}
+
+struct Draft {
+    root: std::path::PathBuf,
+    file: String,
+    text: String,
+    rows: serde_json::Value,
 }
 
 impl FormationEditor {
@@ -18,25 +27,33 @@ impl FormationEditor {
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui, document: &mut Document, status: &mut String) {
-        let key = (
-            document.root().to_owned(),
-            document.file.clone(),
-            document.text.clone(),
-        );
-        let mut rows = match self.draft.take() {
-            Some((root, file, text, rows)) if (&root, &file, &text) == (&key.0, &key.1, &key.2) => {
-                rows
+        let mut draft = match self.draft.take() {
+            Some(draft)
+                if draft.root == document.root()
+                    && draft.file == document.file
+                    && draft.text == document.text =>
+            {
+                draft
             }
             _ => match formation::editor_import_draft(&document.text)
                 .and_then(|rows| serde_json::to_value(rows).map_err(|error| error.to_string()))
             {
-                Ok(rows) => rows,
+                Ok(rows) => {
+                    self.filter_dirty = true;
+                    Draft {
+                        root: document.root().to_owned(),
+                        file: document.file.clone(),
+                        text: document.text.clone(),
+                        rows,
+                    }
+                }
                 Err(error) => {
                     ui.label(error);
                     return;
                 }
             },
         };
+        let rows = &mut draft.rows;
         self.selected = self.selected.min(rows.as_array().unwrap().len() - 1);
         let (rect, _) = ui.allocate_exact_size(ui.available_size(), egui::Sense::hover());
         let list_width = (rect.width() * 0.33).max(340.0).min(rect.width() * 0.45);
@@ -57,24 +74,43 @@ impl FormationEditor {
                 .layout(egui::Layout::top_down(egui::Align::Min)),
         );
         right.set_clip_rect(right_rect.intersect(ui.clip_rect()));
-        let (mut changed, selected_visible) = self.list(&mut left, &mut rows, status);
+        let (mut changed, selected_visible) = self.list(&mut left, rows, status);
         if selected_visible {
             changed |= egui::ScrollArea::vertical()
                 .id_salt("formation-detail-scroll")
-                .show(&mut right, |ui| self.detail(ui, &mut rows, status))
+                .show(&mut right, |ui| self.detail(ui, rows, status))
                 .inner;
         } else {
             right.label("検索条件に一致する編成がありません。");
         }
-        if changed && !apply_rows(document, rows.clone(), status) {
+        if changed {
+            if !apply_rows(document, rows.clone(), status) {
+                return;
+            }
+            draft.text.clone_from(&document.text);
+            self.filter_dirty = true;
+        }
+        self.draft = Some(draft);
+    }
+
+    fn update_filter(&mut self, formations: &[serde_json::Value]) {
+        self.filtered.clear();
+        self.filter_dirty = false;
+        let query = crate::list_ui::SearchQuery::new(&self.search);
+        if query.is_empty() {
+            self.filtered.extend(0..formations.len());
             return;
         }
-        self.draft = Some((
-            document.root().to_owned(),
-            document.file.clone(),
-            document.text.clone(),
-            rows,
-        ));
+        for (index, row) in formations.iter().enumerate() {
+            if query.matches(&format!(
+                "{} {} {}",
+                index + 1,
+                row["name"].as_str().unwrap_or_default(),
+                row["description"].as_str().unwrap_or_default()
+            )) {
+                self.filtered.push(index);
+            }
+        }
     }
 
     fn list(
@@ -94,21 +130,12 @@ impl FormationEditor {
             std::mem::take(&mut self.focus_search),
             true,
         );
-        let query = crate::list_ui::SearchQuery::new(&self.search);
-        let matches = |index: usize, row: &serde_json::Value| {
-            query.matches(&format!(
-                "{} {} {}",
-                index + 1,
-                row["name"].as_str().unwrap_or_default(),
-                row["description"].as_str().unwrap_or_default()
-            ))
-        };
-        let mut selected_visible = matches(self.selected, &formations[self.selected]);
+        if self.filter_dirty || search.changed {
+            self.update_filter(formations);
+        }
+        let mut selected_visible = self.filtered.binary_search(&self.selected).is_ok();
         if (search.enter || !selected_visible)
-            && let Some((index, _)) = formations
-                .iter()
-                .enumerate()
-                .find(|(index, row)| matches(*index, row))
+            && let Some(&index) = self.filtered.first()
         {
             self.selected = index;
             self.source = None;
@@ -199,34 +226,22 @@ impl FormationEditor {
                 }
             }
         });
-        let query = crate::list_ui::SearchQuery::new(&self.search);
-        let filtered = formations
-            .iter()
-            .enumerate()
-            .filter(|(index, row)| {
-                query.matches(&format!(
-                    "{} {} {}",
-                    index + 1,
-                    row["name"].as_str().unwrap_or_default(),
-                    row["description"].as_str().unwrap_or_default()
-                ))
-            })
-            .collect::<Vec<_>>();
-        if !filtered.iter().any(|(index, _)| *index == self.selected)
-            && let Some((index, _)) = filtered.first()
-        {
-            self.selected = *index;
-            self.source = None;
+        if changed {
+            self.update_filter(formations);
+            if self.filtered.binary_search(&self.selected).is_err()
+                && let Some(&index) = self.filtered.first()
+            {
+                self.selected = index;
+                self.source = None;
+            }
         }
+        let filtered = &self.filtered;
         selected_visible = !filtered.is_empty();
         ui.label(format!("表示 {} / {}件", filtered.len(), formations.len()));
         let mut reorder = None;
         let mut scroll = egui::ScrollArea::vertical().id_salt("formation-rows");
         if changed || search.enter {
-            if let Some(index) = filtered
-                .iter()
-                .position(|(index, _)| *index == self.selected)
-            {
+            if let Ok(index) = filtered.binary_search(&self.selected) {
                 // Scroll offset = selected row index × row pitch.
                 scroll = scroll
                     .vertical_scroll_offset(index as f32 * (48.0 + ui.spacing().item_spacing.y));
@@ -235,7 +250,8 @@ impl FormationEditor {
             scroll = scroll.vertical_scroll_offset(0.0);
         }
         scroll.show_rows(ui, 48.0, filtered.len(), |ui, range| {
-            for &(index, row) in &filtered[range] {
+            for &index in &filtered[range] {
+                let row = &formations[index];
                 let label = format!("{} {}", index + 1, row["name"].as_str().unwrap_or_default());
                 let response = ui
                     .horizontal(|ui| {
