@@ -1,14 +1,11 @@
 'use strict';
 const assert=require('node:assert/strict');
 const {test}=require('node:test');
-const vm=require('node:vm');
-const {wasm}=require('../scene_artifacts.cjs');
-const {runtimeSource,setup,image,toggle,ref,root}=require('./fixture.cjs');
+const {previewRuntime}=require('../scene_runtime.cjs');
+const {setup,image,toggle,ref,root}=require('./fixture.cjs');
 
 test('Scene candidates preserve order across packets and discard interrupted requests',()=>{
- const context=vm.createContext({TextEncoder,TextDecoder,atob,window:{__SCENE_PREVIEW_WASM_B64__:wasm}});
- vm.runInContext(runtimeSource,context);
- const pick=vm.runInContext('ScenePreviewRuntime.sceneCandidates',context);
+ const pick=previewRuntime().sceneCandidates;
  const files=Array(4096).fill({path:'out/scene/z.json'});
  files.push({path:'out/scene/a.json'},{path:'out/scene/aux.json'},{path:'out/scene/\uD800.json'});
  assert.deepEqual(Array.from(pick(files)),['a','z']);

@@ -1,9 +1,9 @@
 'use strict';
 const assert=require('node:assert/strict');
 const {test}=require('node:test');
-const vm=require('node:vm');
-const {wasm,sceneCommand}=require('../scene_artifacts.cjs');
-const {runtimeSource,setup,toggle,root}=require('./fixture.cjs');
+const {sceneCommand}=require('../scene_artifacts.cjs');
+const {previewRuntime}=require('../scene_runtime.cjs');
+const {setup,toggle,root}=require('./fixture.cjs');
 
 test('reset discards stale animation metadata before scheduling a sheet',async()=>{
  const doc=root({});
@@ -124,9 +124,7 @@ test('embedded preview animation advances and each placement starts at its first
 });
 
 test('native sheet pages and WASM crops agree within the padded pixel budget',()=>{
- const context=vm.createContext({TextEncoder,TextDecoder,atob,window:{__SCENE_PREVIEW_WASM_B64__:wasm}});
- vm.runInContext(runtimeSource,context);
- const runtime=vm.runInContext('ScenePreviewRuntime',context),core=runtime.clock();
+ const runtime=previewRuntime(),core=runtime.clock();
  for(const duration of [NaN,0,1,2,12,13,25.5,Infinity]){
   for(const frame of [0,1,11,12,23,0xffffffff]){
    const total=core.preview_clip_duration(duration)>>>0,start=core.preview_sheet_start(frame)>>>0;

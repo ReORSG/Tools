@@ -1,17 +1,18 @@
 'use strict';
-const assert=require('node:assert/strict');
-const fs=require('node:fs');
-const path=require('node:path');
-const vm=require('node:vm');
+const {editorFixture}=require('../scene_runtime.cjs');
 
-const {wasm}=require('../scene_artifacts.cjs');
-const runtimeSource=['runtime/wasm.js','scene/runtime/wasm.js']
- .map(name=>fs.readFileSync(path.join(__dirname,'../../web',name),'utf8')).join('\n');
-const source=require('../scene_runtime.cjs');
-const marker='return {render,reset,readEntries,';
-assert.ok(source.includes(marker));
-const instrumented=source.replace(marker,
- 'return {clock,windowRaster,windowGeometryError,drawCanvas,previewHit,groupOffsets,imageFor,beginSceneAnimation,stopSceneAnimation:playback.stop,playback,sceneAnimationFrame,frameFor,editSceneAudioRegistration,audioPreviewData:audio.audioPreviewData,playSceneSound,playSelectedPreviewBgm:audio.playSelectedPreviewBgm,pruneSceneAudio,copyAsset,pasteAsset,updateSelection,updateIsometric,nudgePositions,editHandles,layerTree,previewSnapshot,switchPreviewToggle,applyInteraction,returnToEditedPreview,rewriteAssetReferences,rewriteTargetEvents,renameDocument,planDeletion,planDuplicate,planRootOrder,rewriteScrollEventReferences,normalized,render,reset,readEntries,clearPreviewPress,setPreviewPress:press=>{previewPress=press;},');
+const createEditor=editorFixture(`
+ clock,windowRaster,windowGeometryError,drawCanvas,previewHit,groupOffsets,imageFor,
+ beginSceneAnimation,stopSceneAnimation:playback.stop,playback,sceneAnimationFrame,frameFor,
+ editSceneAudioRegistration,audioPreviewData:audio.audioPreviewData,playSceneSound,
+ playSelectedPreviewBgm:audio.playSelectedPreviewBgm,pruneSceneAudio,
+ copyAsset,pasteAsset,updateSelection,updateIsometric,nudgePositions,editHandles,layerTree,
+ previewSnapshot,switchPreviewToggle,applyInteraction,returnToEditedPreview,
+ rewriteAssetReferences,rewriteTargetEvents,renameDocument,planDeletion,planDuplicate,
+ planRootOrder,rewriteScrollEventReferences,normalized,clearPreviewPress,
+ setPreviewPress:press=>{previewPress=press;}
+`);
+
 const show=target=>({type:'show_existing',target});
 const hide=target=>({type:'hide',target});
 const image=name=>({file:'./assets/'+name+'.png',px:12,py:34,sx:1,sy:1,rotate:0});
@@ -25,13 +26,10 @@ const root=(toggles,images=['a','b','shared'])=>{
   critical:[ref('a')],prefetch:[ref('b')]};
 };
 const setup=(doc,globals={})=>{
- const context=vm.createContext({state:{doc:{data:doc}},TextEncoder,TextDecoder,requestAnimationFrame:()=>{},atob,
-  window:{__SCENE_PREVIEW_WASM_B64__:wasm,addEventListener:()=>{}},document:{addEventListener:()=>{}},...globals});
- vm.runInContext(instrumented,context);
- const editor=vm.runInContext('SceneStudio',context);
+ const {editor,runtime}=createEditor(doc,globals);
  const visible=()=>Array.from(editor.previewSnapshot().entries,e=>e.ref);
  const click=name=>editor.switchPreviewToggle(editor.normalized().find(e=>e.group==='toggle button'&&e.name===name));
- return {editor,visible,click,runtime:vm.runInContext('ScenePreviewRuntime',context)};
+ return {editor,visible,click,runtime};
 };
 
-module.exports={runtimeSource,setup,show,hide,image,toggle,ref,root};
+module.exports={setup,show,hide,image,toggle,ref,root};

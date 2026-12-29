@@ -6,10 +6,8 @@ const path=require('node:path');
 const vm=require('node:vm');
 
 const root=path.join(__dirname,'..');
-const {wasm,sceneCommand}=require('./scene_artifacts.cjs');
-const source=require('./scene_runtime.cjs');
-const marker='return {render,reset,readEntries,';
-assert.ok(source.includes(marker));
+const {sceneCommand}=require('./scene_artifacts.cjs');
+const {editorFixture}=require('./scene_runtime.cjs');
 
 test('text raster jobs retain the concurrency and pixel limits across pruning',async()=>{
  const context=vm.createContext({Image:class{async decode(){}}});
@@ -72,18 +70,19 @@ test('text raster budget resumes between measurement batches and accepts the exa
  assert.deepEqual(check({reserved:start.reserved,bounds:[[0,0,9000,1],full,[0,0,1,1]]}),
   {reserved:67108864,limit:67108864,invalid:[0],overflow:2});
 });
-const instrumented=source.replace(marker,
- 'return {textLabelError,textRasterKey,buttonVisualActive,attachedTextCorners,attachedTextHit,drawAttachedTexts,drawImageEntry,entryCorners,localHit,drawBackdrop,drawCanvas,planVisualConversion,applyScroll,clock,previewSnapshot,normalized,switchPreviewToggle,setRasterMocks:(image,text)=>{imageFor=image;textRasterFor=text;},render,reset,readEntries,');
+
+const createEditor=editorFixture(`
+ textLabelError,textRasterKey,buttonVisualActive,attachedTextCorners,attachedTextHit,
+ drawAttachedTexts,drawImageEntry,entryCorners,localHit,drawBackdrop,drawCanvas,
+ planVisualConversion,applyScroll,clock,previewSnapshot,normalized,switchPreviewToggle,
+ setRasterMocks:(image,text)=>{imageFor=image;textRasterFor=text;}
+`);
 const label=(overrides={})=>({text:'開始',font:'./assets/font/ui.ttf',font_size:24,color:'#FF9933DD',offset_x:10,offset_y:20,...overrides});
 const data=(overrides={})=>({px:100,py:-50,sx:2,sy:3,rotate:Math.PI/2,flip_x:true,texts:[label()],file:'./assets/ui.png',...overrides});
 const raster={status:'ready',width:40,height:10,image:'text-raster'};
 const sprite={status:'ready',width:60,height:40,image:'parent-raster'};
 const setup=(doc={assets:{ui:{image:{item:data()}}}},globals={})=>{
- const context=vm.createContext({state:{doc:{data:doc}},TextEncoder,TextDecoder,requestAnimationFrame:()=>{},
-  window:{__SCENE_PREVIEW_WASM_B64__:wasm,addEventListener:()=>{}},atob,
-  document:{addEventListener:()=>{}},clone:structuredClone,...globals});
- vm.runInContext(instrumented,context);
- const editor=vm.runInContext('SceneStudio',context);
+ const {editor}=createEditor(doc,{clone:structuredClone,...globals});
  editor.setRasterMocks(()=>sprite,()=>raster);
  return editor;
 };
