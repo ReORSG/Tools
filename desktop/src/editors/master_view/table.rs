@@ -26,7 +26,7 @@ impl MasterEditor {
             reveal = true;
         }
         ui.label(format!("表示 {} / {}件", filtered.len(), cache.rows.len()));
-        if filtered.contains(&self.selected)
+        if (self.search.trim().is_empty() || filtered.contains(&self.selected))
             && let Some(row) = cache.rows.get(self.selected)
         {
             self.show_row_icon(ui, document, columns, row);
@@ -68,7 +68,10 @@ impl MasterEditor {
                 scroll.show_rows(ui, row_height, filtered.len(), |ui, range| {
                     for position in range {
                         let index = filtered[position];
-                        changed |= self.table_row(ui, document, columns, cache, index, row_height);
+                        if self.table_row(ui, document, columns, cache, index, row_height) {
+                            cache.refresh_range(document, &mut self.collections, index..index + 1);
+                            changed = true;
+                        }
                     }
                 });
             });

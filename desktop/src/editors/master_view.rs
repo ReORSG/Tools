@@ -67,23 +67,42 @@ impl MasterRows {
     }
 
     fn refresh_labels(&mut self, document: &Document, collections: &mut Value) {
-        let editor = document.editor;
-        let ids = if editor == Editor::Character {
-            self.rows
+        self.keys = (0..self.rows.len())
+            .map(|index| index.to_string())
+            .collect();
+        self.labels.resize(self.rows.len(), String::new());
+        self.search_text.resize(self.rows.len(), String::new());
+        self.filtered = None;
+        self.refresh_range(document, collections, 0..self.rows.len());
+    }
+
+    fn refresh_range(
+        &mut self,
+        document: &Document,
+        collections: &mut Value,
+        range: std::ops::Range<usize>,
+    ) {
+        let character = document.editor == Editor::Character;
+        let names = if character {
+            let ids = self.rows[range.clone()]
                 .iter()
                 .filter_map(|row| character_name_id(&row[0]))
-                .collect::<Vec<_>>()
+                .collect::<Vec<_>>();
+            master::load_character_records(document.root(), &ids, collections);
+            tools_core::character::display_names(&ids, collections)
         } else {
-            Vec::new()
+            Value::Null
         };
-        master::load_character_records(document.root(), &ids, collections);
-        let names = tools_core::character::display_names(&ids, collections);
-        self.keys.clear();
-        self.labels.clear();
-        self.search_text.clear();
-        self.filtered = None;
-        for (index, row) in self.rows.iter().enumerate() {
-            let name = if editor == Editor::Character {
+        if self
+            .filtered
+            .as_ref()
+            .is_some_and(|(query, _)| !query.trim().is_empty())
+        {
+            self.filtered = None;
+        }
+        for index in range {
+            let row = &self.rows[index];
+            let name = if character {
                 character_name_id(&row[0])
                     .and_then(|id| names[id.to_string()].as_str())
                     .unwrap_or_default()
@@ -95,10 +114,8 @@ impl MasterRows {
             } else {
                 &row[0]
             };
-            self.keys.push(index.to_string());
-            self.labels.push(format!("{id} {name}"));
-            self.search_text
-                .push(format!("{} {name}", row.join(" ")).to_lowercase());
+            self.labels[index] = format!("{id} {name}");
+            self.search_text[index] = format!("{} {name}", row.join(" ")).to_lowercase();
         }
     }
     fn filtered(&mut self, query: &str) -> std::sync::Arc<[usize]> {
@@ -178,7 +195,6 @@ impl MasterEditor {
                 Ok(text) => {
                     document.text = text;
                     cache.source.clone_from(&document.text);
-                    cache.refresh_labels(document, &mut self.collections);
                 }
                 Err(error) => {
                     *status = error;
@@ -191,7 +207,12 @@ impl MasterEditor {
 
     fn row_navigation(&mut self, ui: &mut egui::Ui, cache: &mut MasterRows, status: &mut String) {
         let filtered = cache.filtered(&self.search);
-        let Some(position) = filtered.iter().position(|&index| index == self.selected) else {
+        let position = if filtered.get(self.selected) == Some(&self.selected) {
+            Some(self.selected)
+        } else {
+            filtered.iter().position(|&index| index == self.selected)
+        };
+        let Some(position) = position else {
             if !self.search.is_empty() && ui.button("絞り込みを解除して選択行へ").clicked()
             {
                 self.search.clear();
@@ -264,7 +285,15 @@ impl MasterEditor {
         changed |= egui::ScrollArea::vertical()
             .id_salt("master-detail-scroll")
             .show(&mut right, |ui| {
-                self.detail(ui, document, columns, &mut cache.rows, status)
+                if !self.detail(ui, document, columns, &mut cache.rows, status) {
+                    return false;
+                }
+                cache.refresh_range(
+                    document,
+                    &mut self.collections,
+                    self.selected..self.selected + 1,
+                );
+                true
             })
             .inner;
         changed
