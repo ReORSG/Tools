@@ -228,27 +228,26 @@ fn shape_fields(ui: &mut egui::Ui, record: &mut Value, status: &mut String) -> b
             }
         }
     });
-    if source["fill"].get("color").is_some() {
-        if ui.button("グラデーションに変更").clicked() {
-            let color = source["fill"]["color"].clone();
-            source["fill"] = serde_json::json!({"angle":0,"stops":[{"at":0,"color":color},{"at":100,"color":color}]});
-        }
-    } else if ui.button("単色に変更").clicked() {
-        let color = source["fill"]["stops"][0]["color"].clone();
-        source["fill"] = serde_json::json!({"color":color});
+    if source["geometry"] == "rectangle" {
+        shape_length(ui, source, "border_radius", "角丸半径");
     }
-    if let Some(color) = source["fill"]["color"].as_str() {
-        let mut color = color.to_owned();
-        ui.label("色（#RRGGBB / #RRGGBBAA）");
-        crate::widgets::numeric_input::deferred_text(
-            ui,
-            &mut color,
-            crate::widgets::numeric_input::Step::Unit,
-            |field| field,
-        );
-        source["fill"]["color"] = serde_json::json!(color);
-    } else {
-        gradient_fields(ui, &mut source["fill"]);
+    ui.push_id("body-fill", |ui| {
+        ui.label("本体の塗り");
+        fill_fields(ui, &mut source["fill"]);
+    });
+    let mut enabled = source.get("border").is_some();
+    if ui.checkbox(&mut enabled, "枠を設定").changed() {
+        if enabled {
+            source["border"] = serde_json::json!({"width":2,"fill":{"color":"#000000"}});
+        } else if let Some(fields) = source.as_object_mut() {
+            fields.shift_remove("border");
+        }
+    }
+    if enabled {
+        ui.push_id("border", |ui| {
+            shape_length(ui, &mut source["border"], "width", "枠幅");
+            fill_fields(ui, &mut source["border"]["fill"]);
+        });
     }
     if candidate == *record {
         return false;
@@ -331,5 +330,44 @@ fn gradient_fields(ui: &mut egui::Ui, fill: &mut Value) {
         let at = (start + end) / 2.0;
         let color = pair[0]["color"].clone();
         stops.insert(index + 1, serde_json::json!({"at":at,"color":color}));
+    }
+}
+
+fn shape_length(ui: &mut egui::Ui, value: &mut Value, key: &str, label: &str) {
+    ui.horizontal(|ui| {
+        ui.label(label);
+        let mut length = value[key].as_f64().unwrap_or_default();
+        if crate::widgets::numeric_input::drag(ui, &mut length, |field| {
+            field.range(0.0..=f64::MAX).suffix(" px")
+        })
+        .changed()
+        {
+            value[key] = serde_json::json!(length);
+        }
+    });
+}
+
+fn fill_fields(ui: &mut egui::Ui, fill: &mut Value) {
+    if fill.get("color").is_some() {
+        if ui.button("グラデーションに変更").clicked() {
+            let color = fill["color"].clone();
+            *fill = serde_json::json!({"angle":0,"stops":[{"at":0,"color":color},{"at":100,"color":color}]});
+        }
+    } else if ui.button("単色に変更").clicked() {
+        let color = fill["stops"][0]["color"].clone();
+        *fill = serde_json::json!({"color":color});
+    }
+    if let Some(color) = fill["color"].as_str() {
+        let mut color = color.to_owned();
+        ui.label("色（#RRGGBB / #RRGGBBAA）");
+        crate::widgets::numeric_input::deferred_text(
+            ui,
+            &mut color,
+            crate::widgets::numeric_input::Step::Unit,
+            |field| field,
+        );
+        fill["color"] = serde_json::json!(color);
+    } else {
+        gradient_fields(ui, fill);
     }
 }
