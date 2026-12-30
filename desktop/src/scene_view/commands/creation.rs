@@ -87,22 +87,17 @@ impl SceneEditor {
                         ui.text_edit_singleline(&mut self.editing.create_name);
                     });
                 }
-                if kind == Kind::Image {
-                    ui.horizontal(|ui| {
-                        if ui.button("矩形を作成").clicked() {
-                            self.editing.create_mode = Mode::Rectangle;
-                        }
-                        if ui.button("楕円を作成").clicked() {
-                            self.editing.create_mode = Mode::Ellipse;
-                        }
-                    });
-                }
                 let geometry = match self.editing.create_mode {
                     Mode::Rectangle => Some("rectangle"),
                     Mode::Ellipse => Some("ellipse"),
                     _ => None,
                 };
                 if let Some(geometry) = geometry {
+                    ui.label(if geometry == "rectangle" {
+                        "矩形"
+                    } else {
+                        "楕円"
+                    });
                     if ui.button("図形を登録").clicked() {
                         match self.register_shape(scene, value, geometry) {
                             Ok(next) => {
@@ -112,9 +107,6 @@ impl SceneEditor {
                             }
                             Err(error) => *status = error,
                         }
-                    }
-                    if ui.button("画像素材に切り替え").clicked() {
-                        self.editing.create_mode = Mode::Normal;
                     }
                     return;
                 }

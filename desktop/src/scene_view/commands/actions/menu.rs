@@ -1,5 +1,16 @@
 use super::*;
 impl Actions<'_, '_> {
+    fn open_creation(&mut self, index: usize, mode: creation::Mode) {
+        self.editor.create_kind = index;
+        self.editor.create_mode = mode;
+        self.editor.create_group.clear();
+        self.editor.create_path.clear();
+        self.editor.create_name.clear();
+        self.editor.create_key.clear();
+        self.editor.create_sprite.clear();
+        self.editor.add_open = true;
+    }
+
     fn add_menu(&mut self, ui: &mut egui::Ui) {
         ui.menu_button("素材を追加", |ui| {
             use creation::Mode;
@@ -19,14 +30,18 @@ impl Actions<'_, '_> {
                 ("循環ボタンを配置", 8, Mode::Normal),
             ] {
                 if ui.button(label).clicked() {
-                    self.editor.create_kind = index;
-                    self.editor.create_mode = mode;
-                    self.editor.create_group.clear();
-                    self.editor.create_path.clear();
-                    self.editor.create_name.clear();
-                    self.editor.create_key.clear();
-                    self.editor.create_sprite.clear();
-                    self.editor.add_open = true;
+                    self.open_creation(index, mode);
+                    ui.close_menu();
+                }
+            }
+        });
+        ui.menu_button("図形を追加", |ui| {
+            for (label, mode) in [
+                ("矩形", creation::Mode::Rectangle),
+                ("楕円", creation::Mode::Ellipse),
+            ] {
+                if ui.button(label).clicked() {
+                    self.open_creation(0, mode);
                     ui.close_menu();
                 }
             }
