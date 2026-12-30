@@ -294,30 +294,39 @@ impl Actions<'_, '_> {
                 return true;
             }
             if !matches!(kind, Kind::Background | Kind::Bgm | Kind::Se) {
+                let is_shape = node.data["source"]["type"] == "shape";
                 let converted = ui
                     .menu_button("素材・見た目", |ui| {
-                        if matches!(
-                            kind,
-                            Kind::Image | Kind::Button | Kind::Toggle | Kind::Cycle | Kind::Window
-                        ) && ui
-                            .button(if kind == Kind::Cycle {
-                                "循環ボタンの状態を編集"
-                            } else {
-                                "素材・UVを編集"
-                            })
-                            .clicked()
+                        if !is_shape
+                            && matches!(
+                                kind,
+                                Kind::Image
+                                    | Kind::Button
+                                    | Kind::Toggle
+                                    | Kind::Cycle
+                                    | Kind::Window
+                            )
+                            && ui
+                                .button(if kind == Kind::Cycle {
+                                    "循環ボタンの状態を編集"
+                                } else {
+                                    "素材・UVを編集"
+                                })
+                                .clicked()
                         {
                             self.editor.source_editor.request_open();
                             ui.close_menu();
                         }
-                        if let Some((next, selected)) = conversion::show(
-                            ui,
-                            document.root(),
-                            self.scene,
-                            reference,
-                            &self.draft.value,
-                            self.status,
-                        ) {
+                        if !is_shape
+                            && let Some((next, selected)) = conversion::show(
+                                ui,
+                                document.root(),
+                                self.scene,
+                                reference,
+                                &self.draft.value,
+                                self.status,
+                            )
+                        {
                             self.draft.value = std::borrow::Cow::Owned(next);
                             self.editor.layers.selected_roots =
                                 std::collections::BTreeSet::from([selected.clone()]);
@@ -349,7 +358,7 @@ impl Actions<'_, '_> {
                             self.editor.text_editor.request_open();
                             ui.close_menu();
                         }
-                        if matches!(kind, Kind::Image | Kind::Button | Kind::Toggle) {
+                        if !is_shape && matches!(kind, Kind::Image | Kind::Button | Kind::Toggle) {
                             ui.menu_button("UV編集", |ui| {
                                 self.editor.uv_editor.request_menu(
                                     ui,

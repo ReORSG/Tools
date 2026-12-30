@@ -135,6 +135,7 @@ impl SceneEditor {
         if let Some(reference) = self.editing.layers.selected.as_ref().cloned()
             && let Some(record) = scene::record(value, &reference, &prepared.layout)
         {
+            let is_shape = record["source"]["type"] == "shape";
             changed |= ui
                 .push_id((&document.file, reference.as_str()), |ui| {
                     inspector::inspector(
@@ -152,8 +153,12 @@ impl SceneEditor {
                 .as_ref()
                 .map(|reference| reference.parts().0)
             {
-                if record["source"]["type"] == "shape" {
-                    changed |= shape_fields(ui, record, status);
+                if is_shape {
+                    changed |= ui
+                        .push_id((&document.file, reference.as_str(), "shape"), |ui| {
+                            shape_fields(ui, record, status)
+                        })
+                        .inner;
                 } else {
                     changed |= self.replace_material(ui, document.root(), record, kind, status);
                 }
@@ -175,7 +180,7 @@ impl SceneEditor {
                         .show(ui, document.root(), record, status);
                 }
             }
-            if let Some(reference) = self.editing.layers.selected.as_ref() {
+            if !is_shape && let Some(reference) = self.editing.layers.selected.as_ref() {
                 changed |=
                     self.editing
                         .source_editor
@@ -189,17 +194,19 @@ impl SceneEditor {
                         .window_editor
                         .show(ui, document.root(), reference, record, status);
             }
-            changed |= self.editing.uv_editor.show(
-                ui,
-                document.root(),
-                record,
-                self.editing
-                    .layers
-                    .selected
-                    .as_ref()
-                    .is_some_and(|r| r.parts().0 == scene_logic::edit::Kind::Image),
-                status,
-            );
+            if !is_shape {
+                changed |= self.editing.uv_editor.show(
+                    ui,
+                    document.root(),
+                    record,
+                    self.editing
+                        .layers
+                        .selected
+                        .as_ref()
+                        .is_some_and(|r| r.parts().0 == scene_logic::edit::Kind::Image),
+                    status,
+                );
+            }
             ui.push_id((&document.file, reference.as_str(), "asset-json"), |ui| {
                 ui.collapsing("詳細プロパティ（JSON）", |ui| {
                     changed |=
@@ -215,12 +222,18 @@ impl SceneEditor {
 fn shape_fields(ui: &mut egui::Ui, record: &mut Value, status: &mut String) -> bool {
     let mut candidate = record.clone();
     let source = &mut candidate["source"];
-    ui.horizontal(|ui| {
+    ui.separator();
+    ui.strong(if source["geometry"] == "rectangle" {
+        "矩形"
+    } else {
+        "楕円"
+    });
+    ui.horizontal_wrapped(|ui| {
         for (key, label) in [("width", "幅"), ("height", "高さ")] {
             ui.label(label);
             let mut size = source[key].as_f64().unwrap_or(1.0);
             if crate::widgets::numeric_input::drag(ui, &mut size, |field| {
-                field.range(f64::MIN_POSITIVE..=8192.0)
+                field.range(f64::MIN_POSITIVE..=8192.0).suffix(" px")
             })
             .changed()
             {
@@ -230,9 +243,19 @@ fn shape_fields(ui: &mut egui::Ui, record: &mut Value, status: &mut String) -> b
     });
     if source["geometry"] == "rectangle" {
         shape_length(ui, source, "border_radius", "角丸半径");
+        let radius = source["border_radius"].as_f64().unwrap_or_default();
+        // The rendered radius is bounded by half the shorter side.
+        let limit = source["width"]
+            .as_f64()
+            .unwrap_or_default()
+            .min(source["height"].as_f64().unwrap_or_default())
+            / 2.0;
+        if radius > limit {
+            ui.weak(format!("描画時の角丸半径は {limit} px"));
+        }
     }
     ui.push_id("body-fill", |ui| {
-        ui.label("本体の塗り");
+        ui.strong("本体の塗り");
         fill_fields(ui, &mut source["fill"]);
     });
     let mut enabled = source.get("border").is_some();
@@ -266,7 +289,7 @@ fn shape_fields(ui: &mut egui::Ui, record: &mut Value, status: &mut String) -> b
 
 fn gradient_fields(ui: &mut egui::Ui, fill: &mut Value) {
     let mut angle = fill["angle"].as_f64().unwrap_or_default();
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         ui.label("方向（度）");
         if crate::widgets::numeric_input::drag(ui, &mut angle, |field| field.range(0.0..=359.999))
             .changed()
@@ -274,33 +297,36 @@ fn gradient_fields(ui: &mut egui::Ui, fill: &mut Value) {
             fill["angle"] = serde_json::json!(angle);
         }
     });
+    ui.horizontal_wrapped(|ui| {
+        for (label, degrees) in [("右", 0), ("下", 90), ("左", 180), ("上", 270)] {
+            if ui.small_button(label).clicked() {
+                fill["angle"] = serde_json::json!(degrees);
+            }
+        }
+    });
     let Some(stops) = fill["stops"].as_array_mut() else {
         return;
     };
     let count = stops.len();
+    let positions: Vec<_> = stops
+        .iter()
+        .map(|stop| stop["at"].as_f64().unwrap_or_default())
+        .collect();
     let mut remove = None;
     for (index, stop) in stops.iter_mut().enumerate() {
         ui.push_id(index, |ui| {
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 let mut at = stop["at"].as_f64().unwrap_or_default();
-                let mut color = stop["color"].as_str().unwrap_or_default().to_owned();
+                let min = index.checked_sub(1).map_or(0.0, |i| positions[i].next_up());
+                let max = positions.get(index + 1).map_or(100.0, |at| at.next_down());
                 if crate::widgets::numeric_input::drag(ui, &mut at, |field| {
-                    field.range(0.0..=100.0).suffix("%")
+                    field.range(min..=max).suffix("%")
                 })
                 .changed()
                 {
                     stop["at"] = serde_json::json!(at);
                 }
-                if crate::widgets::numeric_input::deferred_text(
-                    ui,
-                    &mut color,
-                    crate::widgets::numeric_input::Step::Unit,
-                    |field| field.desired_width(100.0),
-                )
-                .changed()
-                {
-                    stop["color"] = serde_json::json!(color);
-                }
+                color_field(ui, &mut stop["color"]);
                 if ui
                     .add_enabled(count > 2, egui::Button::new("削除"))
                     .clicked()
@@ -328,8 +354,22 @@ fn gradient_fields(ui: &mut egui::Ui, fill: &mut Value) {
         let end = pair[1]["at"].as_f64().unwrap_or_default();
         // The new stop is halfway between its neighbors.
         let at = (start + end) / 2.0;
-        let color = pair[0]["color"].clone();
-        stops.insert(index + 1, serde_json::json!({"at":at,"color":color}));
+        if start < at
+            && at < end
+            && let (Some(left), Some(right)) = (
+                decode_color(&pair[0]["color"]),
+                decode_color(&pair[1]["color"]),
+            )
+        {
+            // A midpoint uses the component-wise mean of its two neighbors.
+            let rgba = std::array::from_fn(|i| {
+                (u16::from(left[i]) + u16::from(right[i])).div_ceil(2) as u8
+            });
+            stops.insert(
+                index + 1,
+                serde_json::json!({"at":at,"color":encode_color(rgba)}),
+            );
+        }
     }
 }
 
@@ -357,17 +397,45 @@ fn fill_fields(ui: &mut egui::Ui, fill: &mut Value) {
         let color = fill["stops"][0]["color"].clone();
         *fill = serde_json::json!({"color":color});
     }
-    if let Some(color) = fill["color"].as_str() {
-        let mut color = color.to_owned();
-        ui.label("色（#RRGGBB / #RRGGBBAA）");
-        crate::widgets::numeric_input::deferred_text(
-            ui,
-            &mut color,
-            crate::widgets::numeric_input::Step::Unit,
-            |field| field,
-        );
-        fill["color"] = serde_json::json!(color);
+    if fill["color"].is_string() {
+        ui.horizontal_wrapped(|ui| {
+            ui.label("色");
+            color_field(ui, &mut fill["color"]);
+        });
     } else {
         gradient_fields(ui, fill);
     }
+}
+
+fn color_field(ui: &mut egui::Ui, value: &mut Value) {
+    let mut text = value.as_str().unwrap_or_default().to_owned();
+    if let Some(mut rgba) = decode_color(value)
+        && ui.color_edit_button_srgba_unmultiplied(&mut rgba).changed()
+    {
+        text = encode_color(rgba);
+    }
+    crate::widgets::numeric_input::deferred_text(
+        ui,
+        &mut text,
+        crate::widgets::numeric_input::Step::Unit,
+        |field| field.desired_width(92.0).hint_text("#RRGGBBAA"),
+    );
+    *value = serde_json::json!(text);
+}
+
+fn decode_color(value: &Value) -> Option<[u8; 4]> {
+    let hex = value.as_str()?.strip_prefix('#')?;
+    if !matches!(hex.len(), 6 | 8) || !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return None;
+    }
+    let raw = u32::from_str_radix(hex, 16).ok()?;
+    Some(if hex.len() == 6 {
+        ((raw << 8) | 255).to_be_bytes()
+    } else {
+        raw.to_be_bytes()
+    })
+}
+
+fn encode_color([r, g, b, a]: [u8; 4]) -> String {
+    format!("#{r:02X}{g:02X}{b:02X}{a:02X}")
 }

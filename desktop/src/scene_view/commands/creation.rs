@@ -52,6 +52,9 @@ impl SceneEditor {
         status: &mut String,
     ) -> Option<Value> {
         let mut result = None;
+        if matches!(self.editing.create_mode, Mode::Rectangle | Mode::Ellipse) {
+            return self.shape_insert_panel(ui, scene, value, status);
+        }
         egui::CollapsingHeader::new("素材と種類")
             .default_open(true)
             .show(ui, |ui| {
@@ -86,29 +89,6 @@ impl SceneEditor {
                         ui.label("名前");
                         ui.text_edit_singleline(&mut self.editing.create_name);
                     });
-                }
-                let geometry = match self.editing.create_mode {
-                    Mode::Rectangle => Some("rectangle"),
-                    Mode::Ellipse => Some("ellipse"),
-                    _ => None,
-                };
-                if let Some(geometry) = geometry {
-                    ui.label(if geometry == "rectangle" {
-                        "矩形"
-                    } else {
-                        "楕円"
-                    });
-                    if ui.button("図形を登録").clicked() {
-                        match self.register_shape(scene, value, geometry) {
-                            Ok(next) => {
-                                result = Some(next);
-                                self.editing.create_name.clear();
-                                status.clear();
-                            }
-                            Err(error) => *status = error,
-                        }
-                    }
-                    return;
                 }
                 ui.horizontal(|ui| {
                     if ui.button("素材を選択").clicked() {
@@ -200,6 +180,49 @@ impl SceneEditor {
             });
             ui.end_row();
         });
+    }
+
+    fn shape_insert_panel(
+        &mut self,
+        ui: &mut egui::Ui,
+        scene: &SceneDocument,
+        value: &Value,
+        status: &mut String,
+    ) -> Option<Value> {
+        ui.heading("図形を追加");
+        ui.horizontal(|ui| {
+            ui.selectable_value(&mut self.editing.create_mode, Mode::Rectangle, "矩形");
+            ui.selectable_value(&mut self.editing.create_mode, Mode::Ellipse, "楕円");
+        });
+        let geometry = if self.editing.create_mode == Mode::Rectangle {
+            "rectangle"
+        } else {
+            "ellipse"
+        };
+        if self.editing.create_name.is_empty() {
+            self.editing.create_name = new_name(scene, Kind::Image, geometry);
+        }
+        let name = ui
+            .horizontal(|ui| {
+                ui.label("名前");
+                ui.text_edit_singleline(&mut self.editing.create_name)
+            })
+            .inner;
+        let enter = name.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+        if !ui.button("図形を配置").clicked() && !enter {
+            return None;
+        }
+        match self.register_shape(scene, value, geometry) {
+            Ok(next) => {
+                status.clear();
+                self.editing.add_open = false;
+                Some(next)
+            }
+            Err(error) => {
+                *status = error;
+                None
+            }
+        }
     }
 
     fn register_shape(
