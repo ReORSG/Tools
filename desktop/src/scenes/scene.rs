@@ -549,7 +549,6 @@ pub fn resolve_visual(
         && let Some(shape) =
             scene_logic::document::Shape::from_image(value).map_err(|error| format!("{error:?}"))?
     {
-        let extent = shape.render_size();
         let size = shape
             .raster_dimensions(8192)
             .map_err(|error| format!("{error:?}"))?;
@@ -557,8 +556,9 @@ pub fn resolve_visual(
             .raster_rgba(size)
             .map_err(|error| format!("{error:?}"))?;
         let mut image = full_image(Pixels::new(size, rgba), texture);
-        image.bounds = centered(shape.local_size(shape.size));
-        image.patches[0].local = centered(shape.local_size(extent));
+        let (body, painted) = shape.local_bounds();
+        image.bounds = body;
+        image.patches[0].local = painted;
         return Ok(Some(image));
     }
     let source = if kind == Kind::Background {

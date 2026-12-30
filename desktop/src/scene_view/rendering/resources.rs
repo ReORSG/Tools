@@ -82,7 +82,7 @@ impl SceneEditor {
                     fields.shift_remove(field);
                 }
                 if reference.parts().0 != scene_logic::edit::Kind::Window
-                    && node.data["source"]["corner_curve"] != "quarter_circle"
+                    && !scene_logic::document::Shape::uses_placement_scale(node.data)
                 {
                     fields.shift_remove("sx");
                     fields.shift_remove("sy");
