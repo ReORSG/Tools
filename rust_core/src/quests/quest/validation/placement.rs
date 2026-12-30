@@ -3,7 +3,7 @@ use super::super::{
     waves::enemies,
 };
 use super::enemy::validate_enemy;
-use super::finding::{finding, keys, Finding};
+use super::finding::{Finding, finding, keys};
 use crate::canonical;
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -193,9 +193,18 @@ pub(super) fn validate_counts(w: &str, doc: &Value, status: &Value, out: &mut Ve
         );
     }
     // 復元抽出の最大数 = ボス候補があれば全抽選回数。固定は主配置だけを数える。
-    if p["mode"] == "auto" && bosses > 0 {
+    let maximum = if p["mode"] == "auto" && bosses > 0 {
         p["max_count"].as_u64().unwrap_or_default()
     } else {
         bosses as u64
+    };
+    if maximum > 1 {
+        finding(
+            out,
+            "QUEST_WAVE_BOSS_COUNT",
+            format!("/{w}/placement"),
+            "1つのWaveに配置できるボスは最大1体です。",
+        );
     }
+    maximum
 }

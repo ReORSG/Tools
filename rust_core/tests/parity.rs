@@ -1,7 +1,7 @@
 mod common;
 
 use common::{assert_same, invoke, try_invoke};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::sync::LazyLock;
 use tools_core::{character, formation, masters, quest, resource, tactics};
 
@@ -137,12 +137,14 @@ fn tactics_rejects_excessive_time_limits() {
 
 #[test]
 fn offline_item_rejects_an_alias_for_gold() {
-    assert!(masters::validate_rows(
-        masters::Kind::OfflineItem,
-        &[vec!["2".into(), "別名".into(), "".into()]],
-        &Default::default()
-    )
-    .is_err());
+    assert!(
+        masters::validate_rows(
+            masters::Kind::OfflineItem,
+            &[vec!["2".into(), "別名".into(), "".into()]],
+            &Default::default()
+        )
+        .is_err()
+    );
 }
 
 #[test]
@@ -201,9 +203,11 @@ fn quest_drop_plan_preserves_counts_and_rejects_reapplication() {
 fn quest_rejects_a_second_enemy_in_an_occupied_slot() {
     let mut doc = quest_with_multi_slot_enemy();
     doc["wave1"]["placement"]["slots"]["2"] = json!({"id":1000,"multi":[],"drop":{},"bosstype":0});
-    assert!(quest::validate(&doc)
-        .iter()
-        .any(|f| f.code == "QUEST_SLOT_OCCUPIED"));
+    assert!(
+        quest::validate(&doc)
+            .iter()
+            .any(|f| f.code == "QUEST_SLOT_OCCUPIED")
+    );
 }
 
 #[test]
@@ -260,26 +264,32 @@ fn offline_item_icon_column_is_exact_and_rejects_paths() {
 fn boss_limit_uses_worst_case_across_all_waves() {
     let mut doc = BASELINE["quest_random"]["expected"][0].clone();
     let boss = json!({"id":1000,"multi":[],"drop":{},"bosstype":1});
-    doc["wave1"]["placement"] = json!({"mode":"fixed","slots":{"1":boss,"2":boss}});
+    let fixed = json!({"placement":{"mode":"fixed","slots":{"1":boss}}});
+    for wave in 1..=4 {
+        doc[format!("wave{wave}")] = fixed.clone();
+    }
     doc["wave1"]["placement"]["slots"]["1"]["multi"] = json!([3]);
-    doc["wave2"] = json!({"placement":{"mode":"fixed","slots":{"1":boss,"2":boss}}});
-    let exceeds_limit = |doc: &serde_json::Value| {
+    let has_finding = |doc: &Value, code| {
         quest::validate(doc)
             .iter()
-            .any(|finding| finding.code == "QUEST_BOSS_COUNT")
+            .any(|finding| finding.code == code)
     };
     assert!(
         quest::validate(&doc).is_empty(),
         "{:?}",
         quest::validate(&doc)
     );
-    doc["wave2"]["placement"]["slots"]["3"] = boss;
-    assert!(exceeds_limit(&doc));
-    doc["wave2"]["placement"] = json!({"mode":"auto","min_count":1,"max_count":2,
+    let mut excessive_total = doc.clone();
+    excessive_total["wave5"] = fixed.clone();
+    assert!(has_finding(&excessive_total, "QUEST_BOSS_COUNT"));
+    let mut excessive_fixed = doc.clone();
+    excessive_fixed["wave1"]["placement"]["slots"]["2"] = boss;
+    assert!(has_finding(&excessive_fixed, "QUEST_WAVE_BOSS_COUNT"));
+    doc["wave2"]["placement"] = json!({"mode":"auto","min_count":1,"max_count":1,
         "candidates":[{"id":1000,"drop":{"2":{"probability":0,"count":1}},"bosstype":3}]});
     assert!(quest::validate(&doc).is_empty());
-    doc["wave2"]["placement"]["max_count"] = json!(3);
-    assert!(exceeds_limit(&doc));
+    doc["wave2"]["placement"]["max_count"] = json!(2);
+    assert!(has_finding(&doc, "QUEST_WAVE_BOSS_COUNT"));
     doc["wave2"]["placement"]["candidates"][0]["bosstype"] = json!(0);
     assert!(quest::validate(&doc).is_empty());
 }
@@ -339,9 +349,11 @@ fn dictionary_grouping() {
         sha256: other,
     });
     assert!(resource::compile_dictionary(&reversed).is_err());
-    assert!(resource::compile_compact_dictionary(vec![
-        ("a/x.png".into(), None),
-        ("b/X.PNG".into(), None)
-    ])
-    .is_err());
+    assert!(
+        resource::compile_compact_dictionary(vec![
+            ("a/x.png".into(), None),
+            ("b/X.PNG".into(), None)
+        ])
+        .is_err()
+    );
 }
