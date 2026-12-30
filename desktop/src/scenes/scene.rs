@@ -484,6 +484,12 @@ impl AssetImage {
     }
 }
 
+pub fn is_common_frame12(path: &str) -> bool {
+    path.rsplit('/')
+        .next()
+        .is_some_and(|name| name.eq_ignore_ascii_case("commonframe_bi12.png"))
+}
+
 pub fn resolve_visual(
     root: &Path,
     kind: Kind,
@@ -537,7 +543,14 @@ pub fn resolve_visual(
             sources.push(tile);
             data.extend(rgba);
         }
-        let (_,rgba)=invoke(&json!({"root":root,"operation":"raster","dimensions":output,"sources":sources,"patches":patches}),data.as_slice()).map_err(|e|e.to_string())?;
+        let (_,mut rgba)=invoke(&json!({"root":root,"operation":"raster","dimensions":output,"sources":sources,"patches":patches}),data.as_slice()).map_err(|e|e.to_string())?;
+        if let Some(background) = scene_logic::document::Shape::window_background(value, output)
+            .map_err(|error| format!("{error:?}"))?
+        {
+            background
+                .composite_under(output, &mut rgba)
+                .map_err(|error| format!("{error:?}"))?;
+        }
         return Ok(Some(full_image(Pixels::new(output, rgba), texture)));
     }
     if kind == Kind::Button {

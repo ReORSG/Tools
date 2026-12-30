@@ -276,6 +276,29 @@ impl Draft {
     }
 
     fn fields(&mut self, ui: &mut egui::Ui, root: &std::path::Path) {
+        let mut background = self.value.get("background_color").is_some();
+        if ui.checkbox(&mut background, "背景色を設定").changed() {
+            if background {
+                self.value["background_color"] = json!("#4F2B2C");
+            } else if let Some(fields) = self.value.as_object_mut() {
+                fields.shift_remove("background_color");
+            }
+        }
+        if background {
+            ui.horizontal_wrapped(|ui| {
+                ui.label("背景色");
+                super::details::color_field(ui, &mut self.value["background_color"]);
+                ui.label("背景の角丸半径");
+                let mut radius = self.value["border_radius"].as_f64().unwrap_or_default();
+                if crate::widgets::numeric_input::drag(ui, &mut radius, |field| {
+                    field.range(0.0..=f64::MAX).suffix(" px")
+                })
+                .changed()
+                {
+                    self.value["border_radius"] = json!(radius);
+                }
+            });
+        }
         let previous = self.value["slice_mode"]
             .as_str()
             .unwrap_or("nine")

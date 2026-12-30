@@ -428,7 +428,7 @@ fn fill_fields(ui: &mut egui::Ui, fill: &mut Value) {
     }
 }
 
-fn color_field(ui: &mut egui::Ui, value: &mut Value) {
+pub(super) fn color_field(ui: &mut egui::Ui, value: &mut Value) {
     let mut text = value.as_str().unwrap_or_default().to_owned();
     if let Some(mut rgba) = decode_color(value)
         && ui.color_edit_button_srgba_unmultiplied(&mut rgba).changed()

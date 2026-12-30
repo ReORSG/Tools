@@ -14,6 +14,7 @@ pub(in crate::scene_view) enum Mode {
     Uv,
     Isometric,
     Exclusive,
+    CommonFrame12,
     Rectangle,
     Ellipse,
 }
@@ -108,6 +109,20 @@ impl SceneEditor {
                     self.editing.create_path = choice.path;
                     self.editing.create_key = choice.variant.clone();
                     self.editing.create_sprite = choice.variant;
+                }
+                if kind == Kind::Window {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label("プリセット");
+                        ui.selectable_value(&mut self.editing.create_mode, Mode::Normal, "標準");
+                        ui.selectable_value(
+                            &mut self.editing.create_mode,
+                            Mode::CommonFrame12,
+                            "commonFrame12",
+                        );
+                    });
+                    if self.editing.create_mode == Mode::CommonFrame12 {
+                        ui.weak("commonframe_bi12.png を選択してください。");
+                    }
                 }
                 if kind == Kind::Animation {
                     ui.label("モーション");
@@ -332,7 +347,12 @@ impl SceneEditor {
             }
             Kind::Window => {
                 record["file"] = json!(self.editing.create_path);
-                window_defaults(doc.root(), path, &mut record)?;
+                window_defaults(
+                    doc.root(),
+                    path,
+                    &mut record,
+                    self.editing.create_mode == Mode::CommonFrame12,
+                )?;
             }
             Kind::Image => {
                 record
@@ -350,8 +370,8 @@ impl SceneEditor {
                 record["file"] = json!(self.editing.create_path);
             }
             Kind::Bgm | Kind::Se => {
-                if !path.is_one_of(&["hca"]) {
-                    return Err("シーンの音声にはHCAファイルを指定してください。".into());
+                if !path.is_one_of(&["hca", "wav", "mp3", "ogg"]) {
+                    return Err("音声にはHCA・WAV・MP3・OGGを指定してください。".into());
                 }
                 record = json!({"file":self.editing.create_path});
             }
@@ -417,9 +437,26 @@ fn window_defaults(
     root: &std::path::Path,
     path: AssetPath<'_>,
     record: &mut Value,
+    common_frame: bool,
 ) -> Result<(), String> {
     let (pixels, _) = scene::image(root, ImageSource::File { path, uv: None })?;
     let [width, height] = pixels.size;
+    if common_frame {
+        if !scene::is_common_frame12(path.relative()) {
+            return Err("commonFrame12にはcommonframe_bi12.pngを選択してください。".into());
+        }
+        if width < 55 || height < 55 {
+            return Err("commonFrame12の元画像は幅・高さともに55px以上が必要です。".into());
+        }
+        record["size"] = json!({"width":width.min(scene_logic::window::MAX_BASE_SIDE),"height":height.min(scene_logic::window::MAX_BASE_SIDE)});
+        record["slice"] = json!({"left":27,"right":27,"top":27,"bottom":27});
+        record["slice_mode"] = json!("nine");
+        record["fill"] = json!("stretch");
+        record["alpha"] = json!("source");
+        record["border_radius"] = json!(24);
+        record["background_color"] = json!("#4F2B2C");
+        return Ok(());
+    }
     if width < 3 || height < 3 {
         return Err("9スライスには幅・高さが各3px以上の画像が必要です。".into());
     }

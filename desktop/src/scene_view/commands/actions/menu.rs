@@ -24,6 +24,7 @@ impl Actions<'_, '_> {
                 ("トグルを配置", 2, Mode::Normal),
                 ("トグルをUVで配置", 2, Mode::Uv),
                 ("スライス画像を配置", 3, Mode::Normal),
+                ("commonFrame12を配置", 3, Mode::CommonFrame12),
                 ("アニメーションを配置", 4, Mode::Normal),
                 ("排他トグルを配置（個数指定）", 2, Mode::Exclusive),
                 ("BGMを登録", 6, Mode::Normal),

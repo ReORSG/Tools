@@ -9,6 +9,7 @@ pub(in crate::scene_view) struct TextEditor {
 }
 struct Draft {
     labels: Vec<Value>,
+    default_color: &'static str,
     selected: usize,
     previous: Value,
     preview: Option<egui::TextureHandle>,
@@ -65,6 +66,15 @@ impl TextEditor {
         if std::mem::take(&mut self.open_requested) || ui.button("テキストを編集").clicked()
         {
             self.draft = Some(Draft {
+                default_color: if record.get("slice_mode").is_some()
+                    && record["file"]
+                        .as_str()
+                        .is_some_and(scene::is_common_frame12)
+                {
+                    "#E5D6C1FF"
+                } else {
+                    "#FFFFFFFF"
+                },
                 labels: record["texts"].as_array().cloned().unwrap_or_default(),
                 selected: 0,
                 previous: Value::Null,
@@ -125,7 +135,7 @@ impl Draft {
         ui.horizontal_wrapped(|ui| {
             if ui.add_enabled(self.labels.len() < MAX_OWNER_LABELS, egui::Button::new("テキスト追加")).clicked() {
                 let font = self.labels.get(self.selected).and_then(|value| value["font"].as_str()).unwrap_or_default().to_owned();
-                self.labels.push(serde_json::json!({"text":"","offset_x":0,"offset_y":0,"font":font,"font_size":24,"color":"#FFFFFFFF"}));
+                self.labels.push(serde_json::json!({"text":"","offset_x":0,"offset_y":0,"font":font,"font_size":24,"color":self.default_color}));
                 self.selected = self.labels.len() - 1;
             }
             if self.labels.is_empty() { return; }
