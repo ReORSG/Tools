@@ -247,6 +247,13 @@ pub(in crate::scene_view) fn shape_fields(
     });
     if source["geometry"] == "rectangle" {
         shape_length(ui, source, "border_radius", "角丸半径");
+        shape_choice(
+            ui,
+            source,
+            "corner_curve",
+            "角丸曲線",
+            [("circular", "円弧"), ("superellipse", "スーパー楕円")],
+        );
         let radius = source["border_radius"].as_f64().unwrap_or_default();
         // The rendered radius is bounded by half the shorter side.
         let limit = source["width"]
@@ -272,9 +279,22 @@ pub(in crate::scene_view) fn shape_fields(
     }
     if enabled {
         ui.push_id("border", |ui| {
+            shape_choice(
+                ui,
+                &mut source["border"],
+                "position",
+                "枠の位置",
+                [("inside", "内側"), ("outside", "外側")],
+            );
             shape_length(ui, &mut source["border"], "width", "枠幅");
             fill_fields(ui, &mut source["border"]["fill"]);
         });
+    }
+    if let Ok(Some(shape)) = scene_logic::document::Shape::from_image(&candidate)
+        && shape.size != shape.render_size()
+    {
+        let [w, h] = shape.render_size();
+        ui.weak(format!("枠を含む外寸 {w} × {h} px"));
     }
     if candidate == *record {
         return false;
@@ -442,4 +462,22 @@ fn decode_color(value: &Value) -> Option<[u8; 4]> {
 
 fn encode_color([r, g, b, a]: [u8; 4]) -> String {
     format!("#{r:02X}{g:02X}{b:02X}{a:02X}")
+}
+
+fn shape_choice(
+    ui: &mut egui::Ui,
+    value: &mut Value,
+    field: &str,
+    label: &str,
+    options: [(&str, &str); 2],
+) {
+    let selected = value[field].as_str().unwrap_or(options[0].0).to_owned();
+    ui.horizontal_wrapped(|ui| {
+        ui.label(label);
+        for (key, title) in options {
+            if ui.selectable_label(selected == key, title).clicked() && selected != key {
+                value[field] = serde_json::json!(key);
+            }
+        }
+    });
 }

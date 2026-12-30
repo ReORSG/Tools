@@ -216,6 +216,7 @@ impl SceneEditor {
             && let Some(source) = record["source"].as_object_mut()
         {
             source.shift_remove("border_radius");
+            source.shift_remove("corner_curve");
         }
         crate::scene_view::properties::details::shape_fields(ui, record, status);
         shape_preview(ui, record);
@@ -447,6 +448,10 @@ fn shape_preview(ui: &mut egui::Ui, record: &Value) {
     let Ok(Some(shape)) = scene_logic::document::Shape::from_image(record) else {
         return;
     };
+    let extent = shape.render_size();
+    if extent.iter().any(|side| !side.is_finite()) {
+        return;
+    }
     let id = ui.id().with("new-shape-preview");
     let mut cached = ui.data(|data| data.get_temp::<ShapePreview>(id));
     if cached
@@ -483,8 +488,8 @@ fn shape_preview(ui: &mut egui::Ui, record: &Value) {
     if let Some(preview) = cached {
         // Fit the authored aspect ratio inside the preview area.
         let width = ui.available_width().min(240.0);
-        let longest = shape.size[0].max(shape.size[1]);
-        let [w, h] = shape.size.map(|side| side / longest);
+        let longest = extent[0].max(extent[1]);
+        let [w, h] = extent.map(|side| side / longest);
         let scale = (f64::from(width.max(1.0)) / w).min(112.0 / h);
         let size = egui::vec2((w * scale).max(1.0) as f32, (h * scale).max(1.0) as f32);
         let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());

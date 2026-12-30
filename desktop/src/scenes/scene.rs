@@ -550,7 +550,12 @@ pub fn resolve_visual(
             scene_logic::document::Shape::from_image(value).map_err(|error| format!("{error:?}"))?
     {
         // Sample pixel centers across the local bounding box.
-        let [width, height] = shape.size.map(|n| n.ceil() as u32);
+        let extent = shape.render_size();
+        if extent.iter().any(|side| !side.is_finite()) {
+            return Err("図形の外寸が描画可能な範囲を超えています。".into());
+        }
+        // Cap raster resolution independently of the authored bounds.
+        let [width, height] = extent.map(|n| n.ceil().min(8192.0) as u32);
         let mut rgba = Vec::with_capacity(width as usize * height as usize * 4);
         for y in 0..height {
             for x in 0..width {
@@ -562,7 +567,7 @@ pub fn resolve_visual(
         }
         let mut image = full_image(Pixels::new([width, height], rgba), texture);
         image.bounds = centered(shape.size);
-        image.patches[0].local = image.bounds;
+        image.patches[0].local = centered(extent);
         return Ok(Some(image));
     }
     let source = if kind == Kind::Background {
