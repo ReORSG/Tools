@@ -14,6 +14,8 @@ pub(in crate::scene_view) enum Mode {
     Uv,
     Isometric,
     Exclusive,
+    Rectangle,
+    Ellipse,
 }
 
 pub(in crate::scene_view) const KINDS: [(&str, Kind); 9] = [
@@ -84,6 +86,37 @@ impl SceneEditor {
                         ui.label("名前");
                         ui.text_edit_singleline(&mut self.editing.create_name);
                     });
+                }
+                if kind == Kind::Image {
+                    ui.horizontal(|ui| {
+                        if ui.button("矩形を作成").clicked() {
+                            self.editing.create_mode = Mode::Rectangle;
+                        }
+                        if ui.button("楕円を作成").clicked() {
+                            self.editing.create_mode = Mode::Ellipse;
+                        }
+                    });
+                }
+                let geometry = match self.editing.create_mode {
+                    Mode::Rectangle => Some("rectangle"),
+                    Mode::Ellipse => Some("ellipse"),
+                    _ => None,
+                };
+                if let Some(geometry) = geometry {
+                    if ui.button("図形を登録").clicked() {
+                        match self.register_shape(scene, value, geometry) {
+                            Ok(next) => {
+                                result = Some(next);
+                                self.editing.create_name.clear();
+                                status.clear();
+                            }
+                            Err(error) => *status = error,
+                        }
+                    }
+                    if ui.button("画像素材に切り替え").clicked() {
+                        self.editing.create_mode = Mode::Normal;
+                    }
+                    return;
                 }
                 ui.horizontal(|ui| {
                     if ui.button("素材を選択").clicked() {
@@ -175,6 +208,28 @@ impl SceneEditor {
             });
             ui.end_row();
         });
+    }
+
+    fn register_shape(
+        &mut self,
+        scene: &SceneDocument,
+        value: &Value,
+        geometry: &str,
+    ) -> Result<Value, String> {
+        let reference = AssetRef::new(Kind::Image, &self.editing.create_name)
+            .ok_or("図形の名前が不正です。")?;
+        let [x, y] = self
+            .gestures
+            .camera
+            .spawn_position(self.editing.create_position.unwrap_or([0.0; 2]));
+        let record = json!({"px":x,"py":y,"sx":1,"sy":1,"rotate":0,
+            "source":{"type":"shape","geometry":geometry,"width":128,"height":64,"fill":{"color":"#FFFFFF"}}});
+        let next = scene
+            .insert_root(&reference, record, Default::default())
+            .map_err(|error| format!("{error:?}"))?;
+        self.editing.layers.selected = Some(reference.clone());
+        self.editing.layers.selected_roots = std::collections::BTreeSet::from([reference]);
+        scene::edited_value(value, next)
     }
 
     fn register(

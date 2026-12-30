@@ -545,6 +545,26 @@ pub fn resolve_visual(
             .map_err(|e| format!("{e:?}"))?;
         return button_image(root, appearance.idle, texture).map(Some);
     }
+    if kind == Kind::Image
+        && let Some(shape) =
+            scene_logic::document::Shape::from_image(value).map_err(|error| format!("{error:?}"))?
+    {
+        // Sample pixel centers across the local bounding box.
+        let [width, height] = shape.size.map(|n| n.ceil() as u32);
+        let mut rgba = Vec::with_capacity(width as usize * height as usize * 4);
+        for y in 0..height {
+            for x in 0..width {
+                rgba.extend(shape.sample([
+                    (f64::from(x) + 0.5) / f64::from(width),
+                    (f64::from(y) + 0.5) / f64::from(height),
+                ]));
+            }
+        }
+        let mut image = full_image(Pixels::new([width, height], rgba), texture);
+        image.bounds = centered(shape.size);
+        image.patches[0].local = image.bounds;
+        return Ok(Some(image));
+    }
     let source = if kind == Kind::Background {
         scene_logic::document::image_source(value, PathUse::Runtime, false)
             .map_err(|e| format!("{e:?}"))?
@@ -619,6 +639,13 @@ fn validate_resources(root: &Path, scene: &SceneDocument) -> Result<(), String> 
     let dependencies = scene_logic::document::asset_dependencies(&prepared.layout)
         .map_err(|e| format!("{e:?}"))?;
     for (reference, node) in &prepared.layout.nodes {
+        if reference.parts().0 == Kind::Image
+            && scene_logic::document::Shape::from_image(node.data)
+                .map_err(|error| format!("{}: {error:?}", reference.as_str()))?
+                .is_some()
+        {
+            continue;
+        }
         if reference.parts().0 == Kind::Cycle {
             for state in scene_logic::document::cycle_states(node.data, PathUse::Runtime)
                 .map_err(|error| format!("{}: {error:?}", reference.as_str()))?

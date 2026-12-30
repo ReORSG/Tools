@@ -152,7 +152,11 @@ impl SceneEditor {
                 .as_ref()
                 .map(|reference| reference.parts().0)
             {
-                changed |= self.replace_material(ui, document.root(), record, kind, status);
+                if record["source"]["type"] == "shape" {
+                    changed |= shape_fields(ui, record, status);
+                } else {
+                    changed |= self.replace_material(ui, document.root(), record, kind, status);
+                }
                 if kind == scene_logic::edit::Kind::Button {
                     changed |=
                         self.editing
@@ -205,5 +209,127 @@ impl SceneEditor {
         }
 
         changed
+    }
+}
+
+fn shape_fields(ui: &mut egui::Ui, record: &mut Value, status: &mut String) -> bool {
+    let mut candidate = record.clone();
+    let source = &mut candidate["source"];
+    ui.horizontal(|ui| {
+        for (key, label) in [("width", "幅"), ("height", "高さ")] {
+            ui.label(label);
+            let mut size = source[key].as_f64().unwrap_or(1.0);
+            if crate::widgets::numeric_input::drag(ui, &mut size, |field| {
+                field.range(f64::MIN_POSITIVE..=8192.0)
+            })
+            .changed()
+            {
+                source[key] = serde_json::json!(size);
+            }
+        }
+    });
+    if source["fill"].get("color").is_some() {
+        if ui.button("グラデーションに変更").clicked() {
+            let color = source["fill"]["color"].clone();
+            source["fill"] = serde_json::json!({"angle":0,"stops":[{"at":0,"color":color},{"at":100,"color":color}]});
+        }
+    } else if ui.button("単色に変更").clicked() {
+        let color = source["fill"]["stops"][0]["color"].clone();
+        source["fill"] = serde_json::json!({"color":color});
+    }
+    if let Some(color) = source["fill"]["color"].as_str() {
+        let mut color = color.to_owned();
+        ui.label("色（#RRGGBB / #RRGGBBAA）");
+        crate::widgets::numeric_input::deferred_text(
+            ui,
+            &mut color,
+            crate::widgets::numeric_input::Step::Unit,
+            |field| field,
+        );
+        source["fill"]["color"] = serde_json::json!(color);
+    } else {
+        gradient_fields(ui, &mut source["fill"]);
+    }
+    if candidate == *record {
+        return false;
+    }
+    match scene_logic::document::Shape::from_image(&candidate) {
+        Ok(Some(_)) => {
+            *record = candidate;
+            true
+        }
+        _ => {
+            *status = "図形の寸法または塗りの設定が不正です。".into();
+            false
+        }
+    }
+}
+
+fn gradient_fields(ui: &mut egui::Ui, fill: &mut Value) {
+    let mut angle = fill["angle"].as_f64().unwrap_or_default();
+    ui.horizontal(|ui| {
+        ui.label("方向（度）");
+        if crate::widgets::numeric_input::drag(ui, &mut angle, |field| field.range(0.0..=359.999))
+            .changed()
+        {
+            fill["angle"] = serde_json::json!(angle);
+        }
+    });
+    let Some(stops) = fill["stops"].as_array_mut() else {
+        return;
+    };
+    let count = stops.len();
+    let mut remove = None;
+    for (index, stop) in stops.iter_mut().enumerate() {
+        ui.push_id(index, |ui| {
+            ui.horizontal(|ui| {
+                let mut at = stop["at"].as_f64().unwrap_or_default();
+                let mut color = stop["color"].as_str().unwrap_or_default().to_owned();
+                if crate::widgets::numeric_input::drag(ui, &mut at, |field| {
+                    field.range(0.0..=100.0).suffix("%")
+                })
+                .changed()
+                {
+                    stop["at"] = serde_json::json!(at);
+                }
+                if crate::widgets::numeric_input::deferred_text(
+                    ui,
+                    &mut color,
+                    crate::widgets::numeric_input::Step::Unit,
+                    |field| field.desired_width(100.0),
+                )
+                .changed()
+                {
+                    stop["color"] = serde_json::json!(color);
+                }
+                if ui
+                    .add_enabled(count > 2, egui::Button::new("削除"))
+                    .clicked()
+                {
+                    remove = Some(index);
+                }
+            })
+        });
+    }
+    if let Some(index) = remove {
+        stops.remove(index);
+    }
+    if ui
+        .add_enabled(stops.len() < 64, egui::Button::new("停止点を追加"))
+        .clicked()
+        && let Some((index, pair)) = stops.windows(2).enumerate().max_by(|(_, a), (_, b)| {
+            let interval = |rows: &[Value]| {
+                rows[1]["at"].as_f64().unwrap_or_default()
+                    - rows[0]["at"].as_f64().unwrap_or_default()
+            };
+            interval(a).total_cmp(&interval(b))
+        })
+    {
+        let start = pair[0]["at"].as_f64().unwrap_or_default();
+        let end = pair[1]["at"].as_f64().unwrap_or_default();
+        // The new stop is halfway between its neighbors.
+        let at = (start + end) / 2.0;
+        let color = pair[0]["color"].clone();
+        stops.insert(index + 1, serde_json::json!({"at":at,"color":color}));
     }
 }
