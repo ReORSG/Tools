@@ -61,6 +61,15 @@ fn inputs(root: &Path, options: &Options) -> Result<BTreeMap<String, Vec<u8>>, S
         )?;
     }
     if options.include_gacha {
+        use tools_core::gacha;
+        load(
+            root,
+            &mut input,
+            gacha::COLLECTION_DICTIONARY,
+            read::MAX_READ,
+            false,
+        )?;
+        let dictionary = quest::parse(&input[gacha::COLLECTION_DICTIONARY])?;
         for kind in ["rare", "normal"] {
             let logical = tool_catalog::gacha_path(kind, 0)?;
             let output = logical.replacen("assets/", "out/", 1);
@@ -74,6 +83,13 @@ fn inputs(root: &Path, options: &Options) -> Result<BTreeMap<String, Vec<u8>>, S
             };
             let bytes = read::read_at(root, source, tools_core::gacha::MAX_TABLE_BYTES)
                 .map_err(|e| format!("{source}: {e}"))?;
+            let table = tools_core::json::parse(&bytes, gacha::MAX_TABLE_BYTES)?;
+            for (_, id) in gacha::ranked_candidates(&table) {
+                let file = gacha::collection_rank_path(id, &dictionary)?;
+                if !input.contains_key(&file) {
+                    load(root, &mut input, &file, quest::MAX_BYTES, false)?;
+                }
+            }
             input.insert(logical, bytes);
         }
     }

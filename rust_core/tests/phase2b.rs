@@ -1,7 +1,7 @@
 mod common;
 
 use common::{assert_same, invoke, try_invoke};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::sync::LazyLock;
 use tools_core::{decimal, motion_edit, quest};
@@ -205,10 +205,30 @@ fn public_gacha_rejects_initial_distribution_characters() {
     input[master] = json!(csv.as_bytes());
     for kind in ["rare", "normal"] {
         let path = tools_core::tool_catalog::gacha_path(kind, 0).unwrap();
-        input[path] = json!(json!({"R":[1001],"SR":[1002],"SSR":[1003],"UR":[1004]})
-            .to_string()
-            .as_bytes());
+        input[path] = json!(
+            json!({"R":[1001],"SR":[1002],"SSR":[1003],"UR":[1004]})
+                .to_string()
+                .as_bytes()
+        );
     }
+    let mut files = serde_json::Map::new();
+    for (id, rank) in [
+        (1001, "RARE"),
+        (1002, "SUPER RARE"),
+        (1003, "SUPER SUPER RARE"),
+        (1004, "ULTRA RARE"),
+    ] {
+        files.insert(format!("{id}.json"), json!([0]));
+        let file = format!("assets/memorial/json/collection/{id}.json");
+        input[file] = json!(json!({"rank":rank}).to_string().as_bytes());
+    }
+    input[tools_core::gacha::COLLECTION_DICTIONARY] = json!(
+        json!({
+            "directories":["./assets/memorial/json/collection"],"files":files,"hash_groups":{}
+        })
+        .to_string()
+        .as_bytes()
+    );
     let collect = |input: &Value| {
         try_invoke(
             "public.collect",
@@ -218,10 +238,15 @@ fn public_gacha_rejects_initial_distribution_characters() {
         )
     };
     collect(&input).unwrap();
+    let mut wrong_rank = input.clone();
+    wrong_rank["assets/memorial/json/collection/1004.json"] = json!(br#"{"rank":"RARE"}"#);
+    assert!(collect(&wrong_rank).unwrap_err().contains("UR"));
     let path = tools_core::tool_catalog::gacha_path("rare", 0).unwrap();
-    input[path] = json!(json!({"R":[1005],"SR":[1002],"SSR":[1003],"UR":[1004]})
-        .to_string()
-        .as_bytes());
+    input[path] = json!(
+        json!({"R":[1005],"SR":[1002],"SSR":[1003],"UR":[1004]})
+            .to_string()
+            .as_bytes()
+    );
     assert!(collect(&input).unwrap_err().contains("BP=0"));
 }
 
@@ -302,10 +327,12 @@ fn formation_editor_keeps_effects_when_swapping_grids() {
         "formation.editor_csv",
         json!({"formations":normalized["formations"],"bom":false}),
     );
-    assert!(output
-        .as_str()
-        .unwrap()
-        .contains("1,CB_ALL_DEFDOWN2,2,BATTLE_ALL_ATKUP5"));
+    assert!(
+        output
+            .as_str()
+            .unwrap()
+            .contains("1,CB_ALL_DEFDOWN2,2,BATTLE_ALL_ATKUP5")
+    );
 }
 
 #[test]

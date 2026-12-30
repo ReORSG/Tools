@@ -1,12 +1,12 @@
 //! Editing and validation only. No draw/account implementation.
-use crate::{character, Result};
-use serde_json::{json, Value};
+use crate::{Result, character};
+use serde_json::{Value, json};
 use std::collections::BTreeSet;
 mod editor;
 mod master_reference;
 
 pub(crate) use editor::editor_add_text;
-pub use editor::{editor_add, CandidateAction};
+pub use editor::{CandidateAction, editor_add};
 pub use master_reference::master_ids;
 
 pub const RARITIES: [&str; 4] = ["R", "SR", "SSR", "UR"];
@@ -38,7 +38,9 @@ pub fn validate_table(table: &Value, valid_ids: &BTreeSet<u32>) -> Result<Value>
                 ));
             }
             if !valid_ids.contains(&id) {
-                return Err(format!("CharacterID {id}: ガチャ排出対象として存在しません（Master行なし、またはBP=0）"));
+                return Err(format!(
+                    "CharacterID {id}: ガチャ排出対象として存在しません（Master行なし、またはBP=0）"
+                ));
             }
         }
     }
@@ -77,4 +79,57 @@ pub fn encode_table(table: &Value, valid_ids: &BTreeSet<u32>) -> Result<Value> {
         return Err("ガチャテーブルが保存サイズ上限を超えています。".into());
     }
     Ok(json!({"content":content,"summary":summary}))
+}
+
+pub fn collection_rank_path(id: u32, dictionary: &Value) -> Result<String> {
+    // Collection filenames use the base ID, which is the remainder modulo 10,000.
+    let filename = format!("{}.json", id % 10_000);
+    let folder = "./assets/memorial/json/collection";
+    let registered = dictionary["files"][&filename]
+        .as_array()
+        .is_some_and(|indices| {
+            indices.iter().any(|index| {
+                index
+                    .as_u64()
+                    .and_then(|n| usize::try_from(n).ok())
+                    .and_then(|index| dictionary["directories"].get(index))
+                    .and_then(Value::as_str)
+                    == Some(folder)
+            })
+        });
+    if !registered {
+        return Err(format!(
+            "CharacterID {id}: 個別collection JSONが辞書にありません。"
+        ));
+    }
+    Ok(format!("assets/memorial/json/collection/{filename}"))
+}
+
+pub fn validate_rank(id: u32, rarity: &str, collection: &Value) -> Result<()> {
+    let actual = match collection["rank"].as_str() {
+        Some("NORMAL") => "N",
+        Some("RARE") => "R",
+        Some("SUPER RARE") => "SR",
+        Some("SUPER SUPER RARE") => "SSR",
+        Some("ULTRA RARE") => "UR",
+        _ => return Err(format!("CharacterID {id}: 正式なrankを解決できません。")),
+    };
+    if actual != rarity {
+        return Err(format!(
+            "CharacterID {id}: 排出枠 {rarity} と正式rank {actual} が一致しません。"
+        ));
+    }
+    Ok(())
+}
+
+pub const COLLECTION_DICTIONARY: &str = "out/dict/json/assets_dict.json";
+
+pub fn ranked_candidates(table: &Value) -> impl Iterator<Item = (&'static str, u32)> + '_ {
+    RARITIES.into_iter().flat_map(move |rarity| {
+        table[rarity]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(move |id| Some((rarity, u32::try_from(id.as_u64()?).ok()?)))
+    })
 }
