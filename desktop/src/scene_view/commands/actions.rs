@@ -28,6 +28,7 @@ pub(in crate::scene_view) struct Editing {
     pub(in crate::scene_view) clipboard: Option<clipboard::Clipboard>,
     pub(in crate::scene_view) group_panel: groups::GroupPanel,
     pub(in crate::scene_view) create_name: String,
+    pub(in crate::scene_view) create_shape: Option<Value>,
     pub(in crate::scene_view) create_path: String,
     pub(in crate::scene_view) create_key: String,
     pub(in crate::scene_view) create_kind: usize,

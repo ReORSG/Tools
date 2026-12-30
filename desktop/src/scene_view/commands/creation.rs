@@ -208,11 +208,23 @@ impl SceneEditor {
                 ui.text_edit_singleline(&mut self.editing.create_name)
             })
             .inner;
+        let record = self.editing.create_shape.get_or_insert_with(|| json!({
+            "source":{"type":"shape","geometry":geometry,"width":128,"height":64,"fill":{"color":"#FFFFFF"}}
+        }));
+        record["source"]["geometry"] = json!(geometry);
+        if geometry == "ellipse"
+            && let Some(source) = record["source"].as_object_mut()
+        {
+            source.shift_remove("border_radius");
+        }
+        crate::scene_view::properties::details::shape_fields(ui, record, status);
+        shape_preview(ui, record);
         let enter = name.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
         if !ui.button("図形を配置").clicked() && !enter {
             return None;
         }
-        match self.register_shape(scene, value, geometry) {
+        let record = record.clone();
+        match self.register_shape(scene, value, record) {
             Ok(next) => {
                 status.clear();
                 self.editing.add_open = false;
@@ -229,7 +241,7 @@ impl SceneEditor {
         &mut self,
         scene: &SceneDocument,
         value: &Value,
-        geometry: &str,
+        mut record: Value,
     ) -> Result<Value, String> {
         let reference = AssetRef::new(Kind::Image, &self.editing.create_name)
             .ok_or("図形の名前が不正です。")?;
@@ -237,8 +249,15 @@ impl SceneEditor {
             .gestures
             .camera
             .spawn_position(self.editing.create_position.unwrap_or([0.0; 2]));
-        let record = json!({"px":x,"py":y,"sx":1,"sy":1,"rotate":0,
-            "source":{"type":"shape","geometry":geometry,"width":128,"height":64,"fill":{"color":"#FFFFFF"}}});
+        for (key, number) in [
+            ("px", x),
+            ("py", y),
+            ("sx", 1.0),
+            ("sy", 1.0),
+            ("rotate", 0.0),
+        ] {
+            record[key] = json!(number);
+        }
         let next = scene
             .insert_root(&reference, record, Default::default())
             .map_err(|error| format!("{error:?}"))?;
@@ -416,4 +435,77 @@ fn window_defaults(
     record["fill"] = json!("repeat");
     record["alpha"] = json!("source");
     Ok(())
+}
+
+#[derive(Clone)]
+struct ShapePreview {
+    source: Value,
+    texture: egui::TextureHandle,
+}
+
+fn shape_preview(ui: &mut egui::Ui, record: &Value) {
+    let Ok(Some(shape)) = scene_logic::document::Shape::from_image(record) else {
+        return;
+    };
+    let id = ui.id().with("new-shape-preview");
+    let mut cached = ui.data(|data| data.get_temp::<ShapePreview>(id));
+    if cached
+        .as_ref()
+        .is_none_or(|preview| preview.source != record["source"])
+    {
+        const SIDE: usize = 128;
+        // Evaluate the shared shape sampler at the center of each preview pixel.
+        let rgba: Vec<u8> = (0..SIDE)
+            .flat_map(|y| {
+                (0..SIDE).flat_map({
+                    let shape = &shape;
+                    move |x| {
+                        shape.sample([
+                            (x as f64 + 0.5) / SIDE as f64,
+                            (y as f64 + 0.5) / SIDE as f64,
+                        ])
+                    }
+                })
+            })
+            .collect();
+        let texture = ui.ctx().load_texture(
+            "shape-preview",
+            egui::ColorImage::from_rgba_unmultiplied([SIDE; 2], &rgba),
+            egui::TextureOptions::LINEAR,
+        );
+        let preview = ShapePreview {
+            source: record["source"].clone(),
+            texture,
+        };
+        ui.data_mut(|data| data.insert_temp(id, preview.clone()));
+        cached = Some(preview);
+    }
+    if let Some(preview) = cached {
+        // Fit the authored aspect ratio inside the preview area.
+        let width = ui.available_width().min(240.0);
+        let longest = shape.size[0].max(shape.size[1]);
+        let [w, h] = shape.size.map(|side| side / longest);
+        let scale = (f64::from(width.max(1.0)) / w).min(112.0 / h);
+        let size = egui::vec2((w * scale).max(1.0) as f32, (h * scale).max(1.0) as f32);
+        let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+        let painter = ui.painter().with_clip_rect(rect);
+        const TILE: f32 = 8.0;
+        for y in 0..(size.y / TILE).ceil() as usize {
+            for x in 0..(size.x / TILE).ceil() as usize {
+                let origin = rect.min + egui::vec2(x as f32, y as f32) * TILE;
+                let gray = if (x + y) % 2 == 0 { 150 } else { 190 };
+                painter.rect_filled(
+                    egui::Rect::from_min_size(origin, egui::vec2(TILE, TILE)),
+                    0.0,
+                    egui::Color32::from_gray(gray),
+                );
+            }
+        }
+        painter.image(
+            preview.texture.id(),
+            rect,
+            egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
+            egui::Color32::WHITE,
+        );
+    }
 }

@@ -219,7 +219,11 @@ impl SceneEditor {
     }
 }
 
-fn shape_fields(ui: &mut egui::Ui, record: &mut Value, status: &mut String) -> bool {
+pub(in crate::scene_view) fn shape_fields(
+    ui: &mut egui::Ui,
+    record: &mut Value,
+    status: &mut String,
+) -> bool {
     let mut candidate = record.clone();
     let source = &mut candidate["source"];
     ui.separator();

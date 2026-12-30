@@ -1,6 +1,7 @@
 use super::*;
 impl Actions<'_, '_> {
     fn open_creation(&mut self, index: usize, mode: creation::Mode) {
+        self.editor.create_shape = None;
         self.editor.create_kind = index;
         self.editor.create_mode = mode;
         self.editor.create_group.clear();

@@ -99,7 +99,12 @@ impl SceneEditor {
             let mut inserted = None;
             if !destination && self.editing.add_open {
                 let mut open = self.editing.add_open;
+                let shape = matches!(
+                    self.editing.create_mode,
+                    creation::Mode::Rectangle | creation::Mode::Ellipse
+                );
                 egui::Window::new("要素を追加")
+                    .vscroll(shape)
                     .open(&mut open)
                     .default_width(420.0)
                     .show(ui.ctx(), |ui| {
