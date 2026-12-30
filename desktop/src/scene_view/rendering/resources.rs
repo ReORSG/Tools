@@ -81,7 +81,9 @@ impl SceneEditor {
                 for field in ["px", "py", "rotate", "flip_x", "flip_y"] {
                     fields.shift_remove(field);
                 }
-                if reference.parts().0 != scene_logic::edit::Kind::Window {
+                if reference.parts().0 != scene_logic::edit::Kind::Window
+                    && node.data["source"]["corner_curve"] != "quarter_circle"
+                {
                     fields.shift_remove("sx");
                     fields.shift_remove("sy");
                 }

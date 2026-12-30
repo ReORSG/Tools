@@ -217,6 +217,7 @@ impl SceneEditor {
         {
             source.shift_remove("border_radius");
             source.shift_remove("corner_curve");
+            source.shift_remove("corner_curve");
         }
         crate::scene_view::properties::details::shape_fields(ui, record, status);
         shape_preview(ui, record);
@@ -458,24 +459,15 @@ fn shape_preview(ui: &mut egui::Ui, record: &Value) {
         .as_ref()
         .is_none_or(|preview| preview.source != record["source"])
     {
-        const SIDE: usize = 128;
-        // Evaluate the shared shape sampler at the center of each preview pixel.
-        let rgba: Vec<u8> = (0..SIDE)
-            .flat_map(|y| {
-                (0..SIDE).flat_map({
-                    let shape = &shape;
-                    move |x| {
-                        shape.sample([
-                            (x as f64 + 0.5) / SIDE as f64,
-                            (y as f64 + 0.5) / SIDE as f64,
-                        ])
-                    }
-                })
-            })
-            .collect();
+        let Ok(size) = shape.raster_dimensions(128) else {
+            return;
+        };
+        let Ok(rgba) = shape.raster_rgba(size) else {
+            return;
+        };
         let texture = ui.ctx().load_texture(
             "shape-preview",
-            egui::ColorImage::from_rgba_unmultiplied([SIDE; 2], &rgba),
+            egui::ColorImage::from_rgba_unmultiplied(size.map(|side| side as usize), &rgba),
             egui::TextureOptions::LINEAR,
         );
         let preview = ShapePreview {

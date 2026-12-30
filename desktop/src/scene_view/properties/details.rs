@@ -252,18 +252,12 @@ pub(in crate::scene_view) fn shape_fields(
             source,
             "corner_curve",
             "角丸曲線",
-            [("circular", "円弧"), ("superellipse", "スーパー楕円")],
+            [
+                ("circular", "円弧"),
+                ("superellipse", "スーパー楕円"),
+                ("quarter_circle", "四隅だけ正円"),
+            ],
         );
-        let radius = source["border_radius"].as_f64().unwrap_or_default();
-        // The rendered radius is bounded by half the shorter side.
-        let limit = source["width"]
-            .as_f64()
-            .unwrap_or_default()
-            .min(source["height"].as_f64().unwrap_or_default())
-            / 2.0;
-        if radius > limit {
-            ui.weak(format!("描画時の角丸半径は {limit} px"));
-        }
     }
     ui.push_id("body-fill", |ui| {
         ui.strong("本体の塗り");
@@ -290,11 +284,14 @@ pub(in crate::scene_view) fn shape_fields(
             fill_fields(ui, &mut source["border"]["fill"]);
         });
     }
-    if let Ok(Some(shape)) = scene_logic::document::Shape::from_image(&candidate)
-        && shape.size != shape.render_size()
-    {
-        let [w, h] = shape.render_size();
-        ui.weak(format!("枠を含む外寸 {w} × {h} px"));
+    if let Ok(Some(shape)) = scene_logic::document::Shape::from_image(&candidate) {
+        if shape.size != shape.render_size() {
+            let [w, h] = shape.render_size();
+            ui.weak(format!("枠を含む外寸 {w} × {h} px"));
+        }
+        if candidate["source"]["geometry"] == "rectangle" {
+            ui.weak(format!("描画時の角丸半径 {} px", shape.effective_radius()));
+        }
     }
     if candidate == *record {
         return false;
@@ -464,12 +461,12 @@ fn encode_color([r, g, b, a]: [u8; 4]) -> String {
     format!("#{r:02X}{g:02X}{b:02X}{a:02X}")
 }
 
-fn shape_choice(
+fn shape_choice<const N: usize>(
     ui: &mut egui::Ui,
     value: &mut Value,
     field: &str,
     label: &str,
-    options: [(&str, &str); 2],
+    options: [(&str, &str); N],
 ) {
     let selected = value[field].as_str().unwrap_or(options[0].0).to_owned();
     ui.horizontal_wrapped(|ui| {
