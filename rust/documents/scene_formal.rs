@@ -25,14 +25,33 @@ pub fn validate(scene: &SceneDocument) -> Result<(), String> {
     }
     button_transitions(&layout)
         .map_err(|(reference, error)| format!("{}: {error:?}", reference.as_str()))?;
-    if let Some(button) = scene
-        .assets
-        .background
-        .get("main")
-        .and_then(|background| background.get("button"))
-    {
-        resolve_attached_effect(button, |name| scene.assets.se.get(name))
-            .map_err(|error| format!("background.main: {error:?}"))?;
+    for (reference, node) in &layout.nodes {
+        use scene_logic::edit::Kind;
+        let (kind, _) = reference.parts();
+        if matches!(kind, Kind::Bgm | Kind::Se) {
+            let file = &node.data["file"];
+            let name = file
+                .as_str()
+                .or_else(|| file["name"].as_str())
+                .unwrap_or_default();
+            if node.data.as_object().is_none_or(|fields| fields.len() != 1)
+                || !name
+                    .rsplit_once('.')
+                    .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("hca"))
+            {
+                return Err(format!(
+                    "{}: 公開Sceneの音声はHCAのみです。",
+                    reference.as_str()
+                ));
+            }
+        }
+        let background = (kind == Kind::Background)
+            .then(|| node.data.get("button"))
+            .flatten();
+        for owner in std::iter::once(node.data).chain(background) {
+            resolve_attached_effect(owner, |name| scene.assets.se.get(name))
+                .map_err(|error| format!("{}: {error:?}", reference.as_str()))?;
+        }
     }
     Ok(())
 }

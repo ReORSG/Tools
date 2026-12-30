@@ -280,7 +280,7 @@ impl AudioPanel {
                         ui.label(label);
                     });
                 }
-                let (bindings, errors) = AudioBindings::inspect_layout(layout);
+                let (bindings, errors) = AudioBindings::inspect_authoring_layout(layout);
                 for error in errors {
                     ui.label(format!("{error:?}"));
                 }
@@ -347,7 +347,7 @@ impl AudioPanel {
         root: &Path,
         layout: &SceneLayout<'_, Value>,
     ) {
-        let (bindings, _) = AudioBindings::inspect_layout(layout);
+        let (bindings, _) = AudioBindings::inspect_authoring_layout(layout);
         if let Ok(AudioSelection::Play(track)) = bindings.select_bgm(BgmSelection::Automatic) {
             self.request(root, track.path.relative(), true);
         }
@@ -370,7 +370,7 @@ impl AudioPanel {
         layout: &SceneLayout<'_, Value>,
         record: &Value,
     ) {
-        let (bindings, _) = AudioBindings::inspect_layout(layout);
+        let (bindings, _) = AudioBindings::inspect_authoring_layout(layout);
         match bindings.attached_effect(record) {
             Ok(Some(track)) => self.request(root, track.path.relative(), false),
             Ok(None) => {}

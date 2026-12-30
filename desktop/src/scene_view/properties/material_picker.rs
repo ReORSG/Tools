@@ -64,7 +64,7 @@ fn extensions(kind: Kind) -> &'static [&'static str] {
         Kind::Image | Kind::Button | Kind::Toggle | Kind::Cycle => &["png", "jpg", "plist"],
         Kind::Window | Kind::Background => &["png", "jpg"],
         Kind::Animation => &["exportjson"],
-        Kind::Bgm | Kind::Se => &["hca"],
+        Kind::Bgm | Kind::Se => &["hca", "wav", "mp3", "ogg"],
     }
 }
 
