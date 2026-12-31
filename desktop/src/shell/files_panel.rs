@@ -113,6 +113,9 @@ impl App {
                         }
                     }
                 }
+                if self.editor == Editor::Gacha {
+                    self.limited_gacha_creation(ui);
+                }
                 if tools_desktop::master::name(self.editor).is_some()
                     && ui.button("標準CSVを開く・新規作成").clicked()
                     && self.allow_leave()
@@ -277,5 +280,27 @@ impl App {
         if refresh {
             self.refresh();
         }
+    }
+}
+
+impl App {
+    fn limited_gacha_creation(&mut self, ui: &mut egui::Ui) {
+        ui.collapsing("期間限定ガチャを作成", |ui| {
+            ui.add(egui::TextEdit::singleline(&mut self.new_name).hint_text("ガチャID（1以上）"));
+            ui.horizontal_wrapped(|ui| {
+                for (label, kind) in [("騎士ポイント", "normal"), ("聖王石", "rare")] {
+                    if ui.button(label).clicked()
+                        && self.allow_leave()
+                        && let Some(root) = &self.root
+                    {
+                        let name = format!("{kind}/{}", self.new_name.trim());
+                        match Document::new_document(root, Editor::Gacha, &name) {
+                            Ok(document) => self.adopt_new_document(document),
+                            Err(error) => self.status = error,
+                        }
+                    }
+                }
+            });
+        });
     }
 }

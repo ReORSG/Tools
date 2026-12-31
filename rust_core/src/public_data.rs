@@ -50,6 +50,7 @@ pub fn collect(
             let path = tool_catalog::gacha_path(kind, 0)?;
             let raw = sources.read(&path, gacha::MAX_TABLE_BYTES)?;
             let table = crate::json::parse(raw, gacha::MAX_TABLE_BYTES)?;
+            gacha::validate_schedule(&table, 0)?;
             gacha::validate_table(&table, &references.gacha_candidates)?;
             for (rarity, id) in gacha::ranked_candidates(&table) {
                 let file = gacha::collection_rank_path(id, &dictionary)?;

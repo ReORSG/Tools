@@ -24,6 +24,7 @@ pub struct GachaEditor {
     parsed: Option<(String, Value)>,
     loaded: BTreeSet<&'static str>,
     hits: Option<(String, [usize; 4])>,
+    schedule_days: crate::quests::quest_view::items::FieldDraft,
 }
 
 impl GachaEditor {
@@ -59,6 +60,37 @@ impl GachaEditor {
                 }
             }
         };
+        if gacha::table_id(&doc.file).is_some_and(|id| id != 0) {
+            let mut date = table["start_date"].as_str().unwrap_or("").to_owned();
+            let mut days = table["duration_days"].clone();
+            let mut changed = false;
+            ui.horizontal_wrapped(|ui| {
+                ui.label("開始日（JST・MM-DD）");
+                changed |= ui
+                    .add(egui::TextEdit::singleline(&mut date).desired_width(60.0))
+                    .changed();
+                ui.label("開催日数");
+                changed |= self.schedule_days.show_step(
+                    ui,
+                    &mut days,
+                    crate::quests::quest_view::items::text,
+                    |raw| {
+                        raw.trim()
+                            .parse::<u64>()
+                            .ok()
+                            .filter(|&n| n > 0)
+                            .map(Value::from)
+                            .ok_or_else(|| "開催日数は1以上の整数です。".into())
+                    },
+                    crate::widgets::numeric_input::Step::Unit,
+                );
+            });
+            if changed {
+                table["start_date"] = Value::from(date);
+                table["duration_days"] = days;
+                set_text(doc, &table, status);
+            }
+        }
         let searching = !self.assigned.search.trim().is_empty();
         if searching
             && self
@@ -83,7 +115,7 @@ impl GachaEditor {
         } else if !searching {
             self.hits = None;
         }
-        self.rarity_tabs(ui, &table, basename(&doc.file) == "gacha_rare_0.json");
+        self.rarity_tabs(ui, &table, basename(&doc.file).starts_with("gacha_rare_"));
         let rarity = RARITIES[self.rarity];
         if doc.reference.is_none() {
             ui.label("候補を追加するにはキャラクターマスターを選択してください。");

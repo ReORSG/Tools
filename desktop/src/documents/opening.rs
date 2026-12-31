@@ -115,10 +115,21 @@ impl Document {
                     tools_core::quest::empty_quest(),
                 )
             }
-            Editor::Gacha => (
-                tools_core::tool_catalog::gacha_path(name, 0)?,
-                serde_json::json!({"R":[],"SR":[],"SSR":[],"UR":[]}),
-            ),
+            Editor::Gacha => {
+                let mut table = serde_json::json!({"R":[],"SR":[],"SSR":[],"UR":[]});
+                let file = if let Some((kind, id)) = name.split_once('/') {
+                    let file = format!("out/gacha/gacha_{kind}_{id}.json");
+                    if !tools_core::gacha::table_id(&file).is_some_and(|id| id > 0) {
+                        return Err("期間限定ガチャには1以上のIDが必要です。".into());
+                    }
+                    table["start_date"] = serde_json::Value::from("");
+                    table["duration_days"] = serde_json::Value::Null;
+                    file
+                } else {
+                    tools_core::tool_catalog::gacha_path(name, 0)?
+                };
+                (file, table)
+            }
             Editor::QuestRoutes => (quest_routes::ROUTES.into(), serde_json::json!({})),
             Editor::Motion => {
                 let stamp = std::time::SystemTime::now()
