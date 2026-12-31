@@ -14,6 +14,7 @@ pub struct WaveEditor {
     document: Option<(std::path::PathBuf, String)>,
     section: usize,
     reward_items: items::ItemPicker,
+    experience_drafts: [items::FieldDraft; 2],
     reward_drafts: std::collections::BTreeMap<usize, items::FieldDraft>,
 }
 
@@ -27,6 +28,7 @@ impl WaveEditor {
             self.section = 0;
             self.reward_items = Default::default();
             self.reward_drafts.clear();
+            self.experience_drafts = Default::default();
             self.document = Some(identity);
         }
         let mut value = match quest::parse(document.text.as_bytes()) {
@@ -124,6 +126,37 @@ impl WaveEditor {
             {
                 fields.insert("ap_cost".into(), serde_json::json!(quest::DEFAULT_AP_COST));
                 changed = true;
+            }
+        });
+        ui.horizontal_wrapped(|ui| {
+            for (index, (key, label)) in [
+                ("difficulty", "難易度"),
+                ("clear_exp", "クリア経験値（手動）"),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                ui.push_id(key, |ui| {
+                    ui.label(label);
+                    let mut field = value[key].clone();
+                    if self.experience_drafts[index].show_step(
+                        ui,
+                        &mut field,
+                        items::text,
+                        |raw| {
+                            let parsed = tools_core::json::parse(raw.trim().as_bytes(), 1024)?;
+                            if parsed.is_number() {
+                                Ok(parsed)
+                            } else {
+                                Err("JSON数値を入力してください。".into())
+                            }
+                        },
+                        crate::widgets::numeric_input::Step::Unit,
+                    ) {
+                        value[key] = field;
+                        changed = true;
+                    }
+                });
             }
         });
         ui.horizontal_wrapped(|ui| {
