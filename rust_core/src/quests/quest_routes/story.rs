@@ -71,7 +71,7 @@ const CHAPTER_END: &str = "<!--intervalMainArea-->";
 const ROW: &str = r#"<div class="intervalSubArea">"#;
 const CHAPTER_TITLE: &str = r#"<div class="toggleTitle">"#;
 const EPISODE_TITLE: &str = r#"<div class="storyTitle">"#;
-const SID_HREF: &str = r#"href="AdvRedirectPage.html?sid="#;
+const SID_HREF: &str = "AdvRedirectPage.html?sid=";
 
 /// Reads only the authorized list structure, preserving the authored chapter
 /// and episode order. No HTML is executed or exported.
@@ -131,13 +131,72 @@ fn title_text(block: &str, marker: &str, paragraph: bool) -> Result<String> {
 }
 
 fn episode_sid(row: &str) -> Result<u32> {
-    let (_, href) = row
-        .split_once(SID_HREF)
-        .ok_or("話のSIDリンクがありません。")?;
-    let (href, _) = href.split_once('"').ok_or("話のリンクが不正です。")?;
+    let href = story_href(row).ok_or("話のSIDリンクがありません。")?;
     let sid = href
         .strip_suffix("&storyIndex=0")
         .or_else(|| href.strip_suffix("&amp;storyIndex=0"))
         .ok_or("話の起動パラメータが不正です。")?;
     Ok(crate::canonical(sid, 0, u32::MAX as u64)? as u32)
+}
+
+fn story_href(mut row: &str) -> Option<&str> {
+    while let Some((_, tag)) = row.split_once('<') {
+        if let Some(comment) = tag.strip_prefix("!--") {
+            row = comment.split_once("-->")?.1;
+            continue;
+        }
+        let mut quote = None;
+        let end = tag.char_indices().find_map(|(index, ch)| {
+            if let Some(current) = quote {
+                if ch == current {
+                    quote = None;
+                }
+            } else if matches!(ch, '"' | '\'') {
+                quote = Some(ch);
+            } else if ch == '>' {
+                return Some(index);
+            }
+            None
+        })?;
+        row = &tag[end + 1..];
+        let href = tag[..end]
+            .strip_prefix('a')
+            .filter(|attributes| attributes.starts_with(|ch: char| ch.is_ascii_whitespace()))
+            .and_then(anchor_href)
+            .and_then(|href| href.strip_prefix(SID_HREF));
+        if let Some(href) = href {
+            return Some(href);
+        }
+    }
+    None
+}
+
+fn anchor_href(mut attributes: &str) -> Option<&str> {
+    loop {
+        attributes = attributes.trim_start();
+        let end = attributes
+            .find(['=', ' ', '\t', '\r', '\n'])
+            .unwrap_or(attributes.len());
+        if end == 0 {
+            return None;
+        }
+        let (name, rest) = attributes.split_at(end);
+        attributes = rest.trim_start();
+        let Some(value) = attributes.strip_prefix('=') else {
+            continue;
+        };
+        let value = value.trim_start();
+        let (text, rest) = match value.as_bytes().first()? {
+            b'"' | b'\'' => value[1..].split_once(char::from(value.as_bytes()[0]))?,
+            _ => value.split_at(
+                value
+                    .find(|ch: char| ch.is_ascii_whitespace())
+                    .unwrap_or(value.len()),
+            ),
+        };
+        if name.eq_ignore_ascii_case("href") {
+            return Some(text);
+        }
+        attributes = rest;
+    }
 }

@@ -152,6 +152,23 @@ fn story_routes_require_a_mapping_and_invalid_routes_leave_no_archive() {
         br#"{"start":1}"#
     );
     write_story_pages(&root);
+    let page = tools_core::quest_routes::STORY_PAGES[0];
+    let html =
+        fs::read_to_string(root.join("assets/memorial/page/episode").join(page.file)).unwrap();
+    for invalid in [
+        html.replace(" href=", " data-href="),
+        html.replace("<a href=", "<div href=")
+            .replace("</a>", "</div>"),
+        html.replace("<a href=", "<!-- <a href=")
+            .replace("</a>", "</a> -->"),
+        html.replace("Example episode", "<b>Example episode</b>"),
+    ] {
+        assert!(tools_core::quest_routes::parse_story_page(page, &invalid).is_err());
+    }
+    let escaped = html.replace("11101&storyIndex", "11101&amp;storyIndex");
+    let catalogue = tools_core::quest_routes::parse_story_page(page, &escaped).unwrap();
+    assert_eq!(catalogue[0].title, "Example chapter");
+    assert_eq!(catalogue[0].episodes[0].title, "Example episode");
     assert_eq!(
         tools_desktop::other_documents::story_ids(&root).unwrap(),
         [1110101, 1110103].into()
