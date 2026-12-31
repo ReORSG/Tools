@@ -14,7 +14,7 @@ pub struct WaveEditor {
     document: Option<(std::path::PathBuf, String)>,
     section: usize,
     reward_items: items::ItemPicker,
-    experience_drafts: [items::FieldDraft; 2],
+    experience_draft: items::FieldDraft,
     reward_drafts: std::collections::BTreeMap<usize, items::FieldDraft>,
 }
 
@@ -28,7 +28,7 @@ impl WaveEditor {
             self.section = 0;
             self.reward_items = Default::default();
             self.reward_drafts.clear();
-            self.experience_drafts = Default::default();
+            self.experience_draft = Default::default();
             self.document = Some(identity);
         }
         let mut value = match quest::parse(document.text.as_bytes()) {
@@ -129,34 +129,43 @@ impl WaveEditor {
             }
         });
         ui.horizontal_wrapped(|ui| {
-            for (index, (key, label)) in [
-                ("difficulty", "難易度"),
-                ("clear_exp", "クリア経験値（手動）"),
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                ui.push_id(key, |ui| {
-                    ui.label(label);
-                    let mut field = value[key].clone();
-                    if self.experience_drafts[index].show_step(
-                        ui,
-                        &mut field,
-                        items::text,
-                        |raw| {
-                            let parsed = tools_core::json::parse(raw.trim().as_bytes(), 1024)?;
-                            if parsed.is_number() {
-                                Ok(parsed)
-                            } else {
-                                Err("JSON数値を入力してください。".into())
-                            }
-                        },
-                        crate::widgets::numeric_input::Step::Unit,
-                    ) {
-                        value[key] = field;
+            let difficulty = quest::difficulty(&value);
+            ui.label(match &difficulty {
+                Ok(n) => format!("難易度 {n}"),
+                Err(_) => "難易度 未算出".into(),
+            });
+            ui.push_id("clear_exp", |ui| {
+                ui.label("クリア経験値");
+                let mut field = value["clear_exp"].clone();
+                if self.experience_draft.show_step(
+                    ui,
+                    &mut field,
+                    items::text,
+                    |raw| {
+                        let parsed = tools_core::json::parse(raw.trim().as_bytes(), 1024)?;
+                        if parsed.is_number() {
+                            Ok(parsed)
+                        } else {
+                            Err("JSON数値を入力してください。".into())
+                        }
+                    },
+                    crate::widgets::numeric_input::Step::Unit,
+                ) {
+                    value["clear_exp"] = field;
+                    changed = true;
+                }
+            });
+            if ui.button("経験値を自動計算").clicked() {
+                match quest::automatic_clear_exp(&value)
+                    .and_then(|exp| tools_core::json::parse(exp.to_string().as_bytes(), 64))
+                {
+                    Ok(exp) => {
+                        value["clear_exp"] = exp;
+                        self.experience_draft = Default::default();
                         changed = true;
                     }
-                });
+                    Err(error) => *status = error,
+                }
             }
         });
         ui.horizontal_wrapped(|ui| {

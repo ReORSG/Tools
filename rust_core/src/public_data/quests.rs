@@ -1,5 +1,5 @@
 use super::{Outputs, Sources};
-use crate::{quest, Result};
+use crate::{Result, quest};
 use serde_json::json;
 use std::collections::BTreeSet;
 
@@ -104,6 +104,9 @@ pub fn publish_quest(
             ));
         }
     }
+    let expected_difficulty =
+        quest::difficulty(&doc).map_err(|error| format!("QUEST_STRUCTURE: {error}"))?;
+    changed |= doc["difficulty"].as_u64() != Some(expected_difficulty);
     let serialized = quest::serialize(&doc).map_err(|error| format!("QUEST_STRUCTURE: {error}"))?;
     let findings = quest::references(&doc, None, Some(skills), Some(items));
     if let Some(finding) = findings.iter().find(|f| f.severity == "reference_error") {

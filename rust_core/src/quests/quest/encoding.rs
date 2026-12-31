@@ -1,4 +1,4 @@
-use super::contract::{parse, MAX_BYTES, STATUS_FIELDS};
+use super::contract::{MAX_BYTES, STATUS_FIELDS, parse};
 use super::validation::validate;
 use super::waves::sorted_waves;
 use crate::Result;
@@ -18,10 +18,9 @@ pub fn serialize(doc: &Value) -> Result<String> {
     let mut output = String::new();
     object(&mut output, |root| {
         root.value("ap_cost", &doc["ap_cost"])?;
-        for field in ["difficulty", "clear_exp"] {
-            if let Some(value) = doc.get(field) {
-                root.value(field, value)?;
-            }
+        if let Some(value) = doc.get("clear_exp") {
+            root.value("difficulty", &Value::from(super::difficulty(doc)?))?;
+            root.value("clear_exp", value)?;
         }
         root.value("clear_rewards", &doc["clear_rewards"])?;
         root.field("enemy_status", |output| {
