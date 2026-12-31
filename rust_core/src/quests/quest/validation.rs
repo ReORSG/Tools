@@ -36,12 +36,30 @@ pub fn validate(doc: &Value) -> Vec<Finding> {
             "消費APは必須のu32整数です",
         );
     }
+    for key in ["difficulty", "clear_exp"] {
+        if o.get(key).is_some_and(|value| !value.is_number()) {
+            finding(
+                &mut out,
+                "QUEST_EXPERIENCE_TYPE",
+                format!("/{key}"),
+                "JSON数値を入力してください。",
+            );
+        }
+    }
     let status = &doc["enemy_status"];
     validate_status(status, &mut out);
     validate_rewards(&doc["clear_rewards"], &mut out);
     let waves = sorted_waves(doc);
     for key in o.keys() {
-        if ["ap_cost", "enemy_status", "clear_rewards"].contains(&key.as_str()) {
+        if [
+            "ap_cost",
+            "difficulty",
+            "clear_exp",
+            "enemy_status",
+            "clear_rewards",
+        ]
+        .contains(&key.as_str())
+        {
             continue;
         }
         match wave_digits(key) {

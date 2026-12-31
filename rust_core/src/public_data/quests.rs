@@ -97,6 +97,13 @@ pub fn publish_quest(
             }
         }
     }
+    for field in ["difficulty", "clear_exp"] {
+        if !doc[field].is_number() {
+            return Err(format!(
+                "QUEST_STRUCTURE: Quest {quest_id}/{field}: JSON数値が必要です。"
+            ));
+        }
+    }
     let serialized = quest::serialize(&doc).map_err(|error| format!("QUEST_STRUCTURE: {error}"))?;
     let findings = quest::references(&doc, None, Some(skills), Some(items));
     if let Some(finding) = findings.iter().find(|f| f.severity == "reference_error") {
