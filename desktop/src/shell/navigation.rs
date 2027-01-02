@@ -24,6 +24,7 @@ impl App {
         self.quest_story.reset();
         self.scene.stop_audio();
         self.file_search.clear();
+        self.before_edit = String::new();
         self.focus_file_search = false;
         self.file_list = Default::default();
         self.source_open = false;

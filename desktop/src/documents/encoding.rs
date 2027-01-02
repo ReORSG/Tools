@@ -22,7 +22,16 @@ impl Editor {
 impl Document {
     pub(super) fn encoded(&self) -> Result<String, String> {
         match self.editor {
-            Editor::Gacha => gacha::gacha_encode(&self.root, &self.text, self.reference.as_ref()),
+            Editor::Gacha => {
+                let id = tools_core::gacha::table_id(&self.file)
+                    .ok_or("ガチャファイル名が不正です。")?;
+                let table = tools_core::json::parse(
+                    self.text.as_bytes(),
+                    tools_core::gacha::MAX_TABLE_BYTES,
+                )?;
+                tools_core::gacha::validate_schedule(&table, id)?;
+                gacha::gacha_encode(&self.root, &self.text, self.reference.as_ref())
+            }
             Editor::QuestRoutes => {
                 quest_routes::route_encode(&self.root, &self.text, self.reference.as_ref())
             }

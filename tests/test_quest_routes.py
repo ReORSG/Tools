@@ -27,14 +27,16 @@ def quest():
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize('ident,expected',[(11101,('オルタンシア伝',1,'111',1)),(12299,('オルタンシア伝',1,'122',99)),
+@pytest.mark.parametrize('episode_sid,expected',[(11101,('オルタンシア伝',1,'111',1)),(12299,('オルタンシア伝',1,'122',99)),
     (12300,('オルタンシア伝',2,'123',0)),(15099,('オルタンシア伝',3,'150',99)),(19501,('オルタンシア伝',3,'195',1)),
     (19799,('オルタンシア伝',3,'197',99)),(25102,('外伝',1,'251',2)),(26301,('外伝',2,'263',1)),
     (28999,('外伝',3,'289',99)),(110001,('ゼロ',1,'00',1)),(111599,('ゼロ',1,'15',99)),
-    (111601,('リローデッド',1,'16',1)),(112699,('リローデッド',1,'26',99)),(15101,None),(19499,None),(112700,None),(4294967295,None)])
-def test_sid_arithmetic_is_candidate_only(ident, expected):
-    result=routes.classify(ident)
-    assert (tuple(result[k] for k in ('kind','part','incremental','episode')) if result else None)==expected
+    (111601,('リローデッド',1,'16',1)),(112699,('リローデッド',1,'26',99)),(15101,None),(19499,None),(112700,None),(42949672,None)])
+def test_sid_arithmetic_is_candidate_only(episode_sid, expected):
+    result=routes.classify(episode_sid * 100 + 2)
+    assert (tuple(result[k] for k in ('kind','part','incremental','episode','section')) if result else None)==(
+        (*expected, 2) if expected else None
+    )
 
 
 @pytest.mark.unit

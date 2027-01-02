@@ -144,6 +144,10 @@ pub(super) fn handle(op: &str, v: &Value) -> Result<Value> {
             boolean(v, "locked", true)?,
         )?),
         "quest.serialize" => Ok(json!({"json":quest::serialize(&v["document"])?})),
+        "quest.serialize_text" => {
+            let document = quest::parse(text(v, "content")?.as_bytes())?;
+            Ok(json!({"json":quest::serialize(&document)?}))
+        }
         "quest.speed" => Ok(quest::speed_entries()),
         "quest.empty" => Ok(quest::empty_quest()),
         "quest.reward_capacity" => as_json(quest::reward_capacity(&v["document"])?),

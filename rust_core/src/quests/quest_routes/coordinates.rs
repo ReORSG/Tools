@@ -19,9 +19,16 @@ pub struct StoryCoordinate {
     pub part: u64,
     pub incremental: String,
     pub episode: u32,
+    pub section: u32,
 }
 
 pub fn story_coordinate(id: u32) -> Option<StoryCoordinate> {
+    let mut coordinate = episode_coordinate(id / 100)?;
+    coordinate.section = id % 100;
+    Some(coordinate)
+}
+
+pub(super) fn episode_coordinate(id: u32) -> Option<StoryCoordinate> {
     for (kind, part, low, high, offset) in STORY_RANGES {
         let n = id as i64 - offset;
         let inc = n.div_euclid(100);
@@ -36,6 +43,7 @@ pub fn story_coordinate(id: u32) -> Option<StoryCoordinate> {
                     format!("{inc:02}")
                 },
                 episode: ep as u32,
+                section: 0,
             });
         }
     }
@@ -44,7 +52,7 @@ pub fn story_coordinate(id: u32) -> Option<StoryCoordinate> {
 pub fn classify(id: u32) -> Option<Value> {
     let story = story_coordinate(id)?;
     Some(
-        json!({"kind":story.kind,"part":story.part,"incremental":story.incremental,"episode":story.episode}),
+        json!({"kind":story.kind,"part":story.part,"incremental":story.incremental,"episode":story.episode,"section":story.section}),
     )
 }
 pub fn classify_batch(ids: &[u32]) -> Result<Value> {
@@ -55,4 +63,26 @@ pub fn classify_batch(ids: &[u32]) -> Result<Value> {
         .iter()
         .map(|id| json!({"id":id,"story":classify(*id)}))
         .collect::<Vec<_>>()))
+}
+
+/// クー館の種別11は共通区分00の8件だけが割当済み。
+pub fn hall_label(id: u32) -> Result<Option<&'static str>> {
+    const LABELS: [&str; 8] = [
+        "ゴールド初級",
+        "ゴールド中級",
+        "ゴールド上級",
+        "ゴールド超級",
+        "強化素材初級",
+        "強化素材中級",
+        "強化素材上級",
+        "強化素材超級",
+    ];
+    match id {
+        // 配列位置 = QuestID − ゴールド初級のID。
+        1_100_001..=1_100_008 => Ok(Some(LABELS[(id - 1_100_001) as usize])),
+        1_100_000..=1_199_999 if story_coordinate(id).is_none() => Err(format!(
+            "クー館の未割当QuestIDです（{id}）。1100001～1100008を指定してください。"
+        )),
+        _ => Ok(None),
+    }
 }

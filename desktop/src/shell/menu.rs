@@ -2,9 +2,9 @@ use super::*;
 impl App {
     pub(super) fn menu(&mut self, ctx: &egui::Context) {
         egui::TopBottomPanel::top("menu")
-            .exact_height(38.0)
+            .min_height(38.0)
             .show(ctx, |ui| {
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     ui.heading("制作ツール");
                     ui.separator();
                     if ui.button("ホーム").clicked() {
@@ -14,31 +14,24 @@ impl App {
                     if !self.home
                         && !matches!(self.editor, Editor::Dictionary | Editor::ForbiddenWords)
                     {
-                        ui.add_enabled_ui(!self.generator_open && !self.quest_catalog_open, |ui| {
-                            ui.toggle_value(&mut self.files_visible, "ファイル");
-                        });
+                        ui.toggle_value(&mut self.files_visible, "ファイル");
                     }
                     ui.label(if self.home {
                         "ツール一覧"
                     } else {
                         editor_title(self.editor)
                     });
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button("公開データ出力").clicked() {
-                            self.publication_open = true;
-                        }
-                        if ui.button("操作ヘルプ").clicked() {
-                            self.shortcut_help = true;
-                        }
-                        if ui.button("通知履歴").clicked() {
-                            self.notices.open = true;
-                        }
-                        if ui.button("ツール検索").clicked() {
-                            self.tool_search = true;
-                            self.tool_query.clear();
-                            self.focus_tool_search = true;
-                        }
-                    });
+                    if ui.button("ツール検索").clicked() {
+                        self.tool_search = true;
+                        self.tool_query.clear();
+                        self.focus_tool_search = true;
+                    }
+                    if ui.button("公開データ出力").clicked() {
+                        self.publication_open = true;
+                    }
+                    if ui.button("操作ヘルプ").clicked() {
+                        self.shortcut_help = true;
+                    }
                 });
             });
         if self.navigation_visible {

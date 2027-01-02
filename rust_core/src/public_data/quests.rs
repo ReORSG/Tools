@@ -1,5 +1,5 @@
 use super::{Outputs, Sources};
-use crate::{quest, Result};
+use crate::{Result, quest};
 use serde_json::json;
 use std::collections::BTreeSet;
 
@@ -67,6 +67,7 @@ pub fn publish_quest(
     skills: &BTreeSet<u32>,
     items: &BTreeSet<u32>,
 ) -> Result<Option<String>> {
+    crate::quest_routes::hall_label(quest_id)?;
     let mut doc = quest::parse(raw).map_err(|error| format!("QUEST_STRUCTURE: {error}"))?;
     let mut changed = false;
     if let Some(statuses) = doc["enemy_status"].as_object_mut() {
@@ -96,6 +97,16 @@ pub fn publish_quest(
             }
         }
     }
+    for field in ["difficulty", "clear_exp"] {
+        if !doc[field].is_number() {
+            return Err(format!(
+                "QUEST_STRUCTURE: Quest {quest_id}/{field}: JSON数値が必要です。"
+            ));
+        }
+    }
+    let expected_difficulty =
+        quest::difficulty(&doc).map_err(|error| format!("QUEST_STRUCTURE: {error}"))?;
+    changed |= doc["difficulty"].as_u64() != Some(expected_difficulty);
     let serialized = quest::serialize(&doc).map_err(|error| format!("QUEST_STRUCTURE: {error}"))?;
     let findings = quest::references(&doc, None, Some(skills), Some(items));
     if let Some(finding) = findings.iter().find(|f| f.severity == "reference_error") {

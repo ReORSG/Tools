@@ -48,7 +48,12 @@ impl SceneEditor {
             self.playback.restart(ctx.input(|input| input.time));
         }
         self.error.clear();
-        self.source.clone_from(&doc.text);
+        // Resource refresh and draft parsing may occur on different frames.
+        self.source = self
+            .parsed_draft
+            .as_ref()
+            .filter(|draft| draft.source.as_ref() == doc.text)
+            .map_or_else(|| doc.text.as_str().into(), |draft| draft.source.clone());
         self.file.clone_from(&doc.file);
         self.root = doc.root().into();
         let Ok(layout) = scene.layout() else {
@@ -63,11 +68,22 @@ impl SceneEditor {
         textures.extend(Self::texture_pool(&self.visuals.assets));
         for (index, (reference, node)) in layout.nodes.iter().enumerate() {
             let mut key = node.data.clone();
+            let mut primary = node.data.clone();
+            if reference.parts().0 == scene_logic::edit::Kind::Cycle
+                && let Some(name) = self.preview_cycles.get(reference.as_str())
+                && let Some(states) = primary["states"].as_array_mut()
+                && let Some(index) = states.iter().position(|state| state["name"] == *name)
+            {
+                states.swap(0, index);
+                key["states"] = primary["states"].clone();
+            }
             if let Some(fields) = key.as_object_mut() {
                 for field in ["px", "py", "rotate", "flip_x", "flip_y"] {
                     fields.shift_remove(field);
                 }
-                if reference.parts().0 != scene_logic::edit::Kind::Window {
+                if reference.parts().0 != scene_logic::edit::Kind::Window
+                    && !scene_logic::document::Shape::uses_placement_scale(node.data)
+                {
                     fields.shift_remove("sx");
                     fields.shift_remove("sy");
                 }
@@ -114,7 +130,6 @@ impl SceneEditor {
                 continue;
             }
             self.visuals.assets.remove(reference);
-            let mut primary = node.data.clone();
             if reference.parts().0 == scene_logic::edit::Kind::Toggle {
                 primary["default"] = serde_json::json!("off");
             }
@@ -357,7 +372,7 @@ impl SceneEditor {
         self.editing.layers.drag_origins.clear();
         self.gestures.drag_start = None;
         self.gestures.marquee_start = None;
-        self.source.clone_from(&loaded.document.text);
+        self.source = loaded.document.text.as_str().into();
         self.file.clone_from(&loaded.document.file);
         self.root = loaded.document.root().into();
         self.gpu_texture = Default::default();

@@ -251,8 +251,11 @@ impl Draft {
             image_source(&self.value, PathUse::Runtime, false).map_err(|e| format!("{e:?}"))?,
         )?;
         let size =
-            TextureSize::new(pixels.size[0], pixels.size[1]).ok_or("Invalid texture size")?;
-        self.extent = uv.pixels(size).ok_or("Invalid window crop")?.size();
+            TextureSize::new(pixels.size[0], pixels.size[1]).ok_or("画像サイズが不正です。")?;
+        self.extent = uv
+            .pixels(size)
+            .ok_or("ウィンドウ画像の切り出し範囲が不正です。")?
+            .size();
         let [u0, v0, u1, v1] = uv.edges().map(|v| v as f32);
         self.uv = egui::Rect::from_min_max(egui::pos2(u0, v0), egui::pos2(u1, v1));
         self.source = Some(ctx.load_texture(
@@ -273,6 +276,29 @@ impl Draft {
     }
 
     fn fields(&mut self, ui: &mut egui::Ui, root: &std::path::Path) {
+        let mut background = self.value.get("background_color").is_some();
+        if ui.checkbox(&mut background, "背景色を設定").changed() {
+            if background {
+                self.value["background_color"] = json!("#4F2B2C");
+            } else if let Some(fields) = self.value.as_object_mut() {
+                fields.shift_remove("background_color");
+            }
+        }
+        if background {
+            ui.horizontal_wrapped(|ui| {
+                ui.label("背景色");
+                super::details::color_field(ui, &mut self.value["background_color"]);
+                ui.label("背景の角丸半径");
+                let mut radius = self.value["border_radius"].as_f64().unwrap_or_default();
+                if crate::widgets::numeric_input::drag(ui, &mut radius, |field| {
+                    field.range(0.0..=f64::MAX).suffix(" px")
+                })
+                .changed()
+                {
+                    self.value["border_radius"] = json!(radius);
+                }
+            });
+        }
         let previous = self.value["slice_mode"]
             .as_str()
             .unwrap_or("nine")
@@ -469,13 +495,13 @@ impl Draft {
         )
         .map_err(|e| format!("{e:?}"))?;
         let (pixels, _) = scene::image(root, binding.image_parts()[0])?;
-        let texture =
-            TextureSize::new(pixels.size[0], pixels.size[1]).ok_or("Invalid window texture")?;
+        let texture = TextureSize::new(pixels.size[0], pixels.size[1])
+            .ok_or("ウィンドウ画像のサイズが不正です。")?;
         let geometry = binding
             .geometry(texture, scene::LIMITS)
             .map_err(|e| format!("{e:?}"))?;
         let [near, center, far] = geometry.patches.as_slice() else {
-            return Err("Invalid three slice".into());
+            return Err("3スライスの設定が不正です。".into());
         };
         let part = |patch: &scene_logic::window::Patch| {
             let [u0, v0, u1, v1] = patch.uv.edges();

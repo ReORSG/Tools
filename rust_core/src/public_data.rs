@@ -1,8 +1,8 @@
 //! Source-to-public bytes/manifest plan. Scene route parsing/references are provided
 //! by SceneLogic; the host must validate and recheck all input hashes before writes.
-use crate::{gacha, resource, tool_catalog, Result};
+use crate::{Result, gacha, resource, tool_catalog};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::collections::BTreeMap;
 const MANIFEST: &str = "game_assets_manifest.json";
 mod manifest;
@@ -11,7 +11,7 @@ mod outputs;
 mod quests;
 mod sources;
 
-pub use manifest::{manifest, ManifestEntry};
+pub use manifest::{ManifestEntry, manifest};
 pub use masters::validate_display;
 use outputs::Outputs;
 pub use quests::publish_quest;
@@ -43,13 +43,22 @@ pub fn collect(
     let mut sources = Sources::new(input);
     let references = masters::collect_masters(&mut sources, &mut outputs)?;
     if opts.include_gacha {
+        let dictionary = crate::quest::parse(
+            sources.read(gacha::COLLECTION_DICTIONARY, crate::quest::MAX_BYTES)?,
+        )?;
         for kind in ["rare", "normal"] {
             let path = tool_catalog::gacha_path(kind, 0)?;
             let raw = sources.read(&path, gacha::MAX_TABLE_BYTES)?;
-            gacha::validate_table(
-                &crate::json::parse(raw, gacha::MAX_TABLE_BYTES)?,
-                &references.gacha_candidates,
-            )?;
+            let table = crate::json::parse(raw, gacha::MAX_TABLE_BYTES)?;
+            gacha::validate_schedule(&table, 0)?;
+            gacha::validate_table(&table, &references.gacha_candidates)?;
+            for (rarity, id) in gacha::ranked_candidates(&table) {
+                let file = gacha::collection_rank_path(id, &dictionary)?;
+                let collection =
+                    crate::quest::parse(sources.read(&file, crate::quest::MAX_BYTES)?)?;
+                gacha::validate_rank(id, rarity, &collection)
+                    .map_err(|error| format!("{path}: {error}"))?;
+            }
             outputs.add(&path[7..], raw.clone(), Some("gacha_json"))?;
         }
     }

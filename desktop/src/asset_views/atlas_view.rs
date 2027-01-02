@@ -1,4 +1,6 @@
 mod browser;
+mod canvas;
+mod thumbnails;
 use eframe::egui;
 use scene_logic::asset::{AssetPath, ImageSource, PathUse};
 use std::path::{Path, PathBuf};
@@ -11,7 +13,11 @@ pub struct AtlasView {
     root: PathBuf,
     file: String,
     particle: bool,
+    standalone: bool,
+    canvas: canvas::Canvas,
+    thumbnails: thumbnails::Grid,
     frames: Vec<String>,
+    filtered_frames: Vec<usize>,
     filter: String,
     frame_list: crate::list_ui::ListState,
     selected: String,
@@ -42,15 +48,52 @@ impl AtlasView {
         }
         if let Some(file) = self.browser.show(ui, root, &self.file, status) {
             match self.open(root, &file) {
-                Ok(()) => status.clear(),
-                Err(error) => *status = format!("{file}: {error}"),
+                Ok(()) => {
+                    self.browser.record(&file);
+                }
+                Err(error) => {
+                    *self = Self {
+                        browser: std::mem::take(&mut self.browser),
+                        ..Self::default()
+                    };
+                    *status = format!("{file}: {error}");
+                }
             }
         }
     }
 
+    pub(crate) fn show_first_frame(
+        &mut self,
+        ui: &mut egui::Ui,
+        root: &Path,
+    ) -> Result<(), String> {
+        let (owner, key) = self
+            .motions
+            .first()
+            .ok_or("表示できるモーションがありません。")?;
+        let source = serde_json::json!({
+            "file": format!("./{}", self.file),
+            "key": key,
+            "armature_name": (!owner.is_empty()).then_some(owner),
+        });
+        self.animation.show_first_frame(ui, root, source)
+    }
+
     pub fn open(&mut self, root: &Path, file: &str) -> Result<(), String> {
         let source = format!("./{file}");
-        AssetPath::new(&source, PathUse::Authoring).map_err(|e| format!("{e:?}"))?;
+        let path = AssetPath::new(&source, PathUse::Authoring).map_err(|e| format!("{e:?}"))?;
+        if path.is_one_of(&["png", "jpg", "jpeg"]) {
+            let pixels = scene::image(root, ImageSource::File { path, uv: None })?.0;
+            *self = Self {
+                browser: std::mem::take(&mut self.browser),
+                root: root.into(),
+                file: file.into(),
+                pixels: Some(pixels),
+                standalone: true,
+                ..Self::default()
+            };
+            return Ok(());
+        }
         let bytes = read::read_at(root, file, read::MAX_READ).map_err(|e| e.to_string())?;
         let mut motions = Vec::new();
         let mut frames = Vec::new();
@@ -120,10 +163,14 @@ impl AtlasView {
             }
         }
         self.pending_frame = frames.first().cloned();
+        self.filtered_frames = (0..frames.len()).collect();
         self.frames = frames;
         self.motions = motions;
         self.selected_motion = 0;
         self.animation = Default::default();
+        self.standalone = false;
+        self.canvas = Default::default();
+        self.thumbnails.clear();
         self.particle = particle.is_some();
         self.root = root.into();
         self.file = file.into();
@@ -136,17 +183,31 @@ impl AtlasView {
     }
     pub fn show(&mut self, ui: &mut egui::Ui, root: &Path, status: &mut String) {
         if self.root != root || self.file.is_empty() {
-            ui.label("plist または ExportJson を選択してください。");
+            ui.label("画像・plist・ExportJson を選択してください。");
             return;
         }
-        ui.heading(self.file.rsplit('/').next().unwrap_or(&self.file))
+        ui.horizontal_wrapped(|ui| {
+            if ui.small_button("パスをコピー").clicked() {
+                ui.ctx().copy_text(format!("./{}", self.file));
+                *status = "素材パスをコピーしました。".into();
+            }
+            ui.add(
+                egui::Label::new(
+                    egui::RichText::new(self.file.rsplit('/').next().unwrap_or(&self.file))
+                        .strong(),
+                )
+                .truncate(),
+            )
             .on_hover_text(&self.file);
+        });
         if self.file.to_ascii_lowercase().ends_with(".exportjson") {
             self.show_motion(ui, root, status);
             return;
         }
-        if self.particle {
-            ui.label("パーティクル設定・参照テクスチャ");
+        if self.particle || self.standalone {
+            if self.particle {
+                ui.label("パーティクルの参照テクスチャ");
+            }
             if let Some(pixels) = &self.pixels {
                 let texture = self.texture.get_or_insert_with(|| {
                     ui.ctx().load_texture(
@@ -155,13 +216,13 @@ impl AtlasView {
                             pixels.size.map(|n| n as usize),
                             &pixels.rgba,
                         ),
-                        egui::TextureOptions::LINEAR,
+                        egui::TextureOptions {
+                            magnification: egui::TextureFilter::Nearest,
+                            ..egui::TextureOptions::LINEAR
+                        },
                     )
                 });
-                ui.label(format!("{} × {} px", pixels.size[0], pixels.size[1]));
-                ui.add(
-                    egui::Image::new(&*texture).max_size(egui::vec2(ui.available_width(), 350.0)),
-                );
+                self.canvas.show(ui, texture, pixels);
             }
             return;
         }
@@ -197,23 +258,44 @@ impl AtlasView {
             false,
         );
         let mut chosen = self.pending_frame.take();
-        let query = crate::list_ui::SearchQuery::new(&self.filter);
-        let items = self
-            .frames
-            .iter()
-            .filter(|name| query.matches(name))
-            .map(|name| crate::list_ui::Item {
-                key: name,
-                label: name,
-                tooltip: name,
-            })
-            .collect::<Vec<_>>();
+        let first_frame = chosen.is_some();
+        if search.changed {
+            let query = crate::list_ui::SearchQuery::new(&self.filter);
+            self.filtered_frames.clear();
+            self.filtered_frames.extend(
+                self.frames
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, name)| query.matches(name).then_some(i)),
+            );
+        }
+        let items = &self.filtered_frames;
         left.label(format!("表示 {} / {}件", items.len(), self.frames.len()));
-        chosen = self
-            .frame_list
-            .show(
+        left.horizontal_wrapped(|ui| {
+            ui.selectable_value(&mut self.thumbnails.enabled, false, "名前");
+            ui.selectable_value(&mut self.thumbnails.enabled, true, "サムネイル");
+        });
+        chosen = if self.thumbnails.enabled {
+            self.thumbnails.show(
                 &mut left,
-                &items,
+                items,
+                &self.frames,
+                &self.selected,
+                search.changed,
+                |frame| sprite(root, &self.file, frame),
+            )
+        } else {
+            self.frame_list.show_indexed(
+                &mut left,
+                items.len(),
+                |row| {
+                    let name = &self.frames[items[row]];
+                    crate::list_ui::Item {
+                        key: name,
+                        label: name,
+                        tooltip: name,
+                    }
+                },
                 Some(&self.selected),
                 &search,
                 crate::list_ui::Options {
@@ -224,46 +306,55 @@ impl AtlasView {
                     reveal: false,
                 },
             )
-            .or(chosen);
+        }
+        .or(chosen);
         if let Some(frame) = chosen {
-            let source = format!("./{}", self.file);
-            let result = AssetPath::new(&source, PathUse::Authoring)
-                .map_err(|e| format!("{e:?}"))
-                .and_then(|path| {
-                    scene::image(
-                        root,
-                        ImageSource::PlistSprite {
-                            path,
-                            sprite: &frame,
-                            texture: None,
-                        },
-                    )
-                });
-            match result {
-                Ok((pixels, _)) => {
+            match sprite(root, &self.file, &frame) {
+                Ok(pixels) => {
                     self.texture = Some(right.ctx().load_texture(
                         &frame,
                         egui::ColorImage::from_rgba_unmultiplied(
                             pixels.size.map(|n| n as usize),
                             &pixels.rgba,
                         ),
-                        egui::TextureOptions::LINEAR,
+                        egui::TextureOptions {
+                            magnification: egui::TextureFilter::Nearest,
+                            ..egui::TextureOptions::LINEAR
+                        },
                     ));
+                    self.canvas.reset();
                     self.selected = frame;
                     self.pixels = Some(pixels);
-                    status.clear();
+                    if !first_frame {
+                        status.clear();
+                    }
                 }
-                Err(error) => *status = error,
+                Err(error) => {
+                    self.pixels = None;
+                    self.texture = None;
+                    self.selected = frame;
+                    *status = format!("{}: {error}", self.selected);
+                }
             }
         }
         if let (Some(texture), Some(pixels)) = (&self.texture, &self.pixels) {
-            right.strong(&self.selected);
-            right.label(format!("{} × {} px", pixels.size[0], pixels.size[1]));
-            if right.button("PNGを保存").clicked() {
-                *status = export(root, &self.selected, pixels).unwrap_or_else(|error| error);
-            }
-            let available = right.available_size().max(egui::vec2(1.0, 1.0));
-            right.add(egui::Image::new(texture).max_size(available));
+            right
+                .add(egui::Label::new(egui::RichText::new(&self.selected).strong()).truncate())
+                .on_hover_text(&self.selected);
+            right.horizontal_wrapped(|ui| {
+                if ui.button("名前をコピー").clicked() {
+                    ui.ctx().copy_text(self.selected.clone());
+                    *status = "スプライト名をコピーしました。".into();
+                }
+                if ui
+                    .button("PNGを保存")
+                    .on_hover_text("out/viewer に保存")
+                    .clicked()
+                {
+                    *status = export(root, &self.selected, pixels).unwrap_or_else(|error| error);
+                }
+            });
+            self.canvas.show(&mut right, texture, pixels);
         }
     }
 }
@@ -310,11 +401,20 @@ impl AtlasView {
         }
         let (owner, key) = &self.motions[self.selected_motion];
         let source = serde_json::json!({"file":format!("./{}",self.file),"key":key,"armature_name":if owner.is_empty(){None}else{Some(owner)}});
-        if let Err(error) = self.animation.show_asset(ui, root, source) {
+        let preview = if self.browser.root == root {
+            self.animation.show_viewer(ui, root, source)
+        } else {
+            self.animation.show_asset(ui, root, source)
+        };
+        if let Err(error) = preview {
             *status = format!("{}: {key}: {error}", self.file);
             return;
         }
-        if ui.button("現在のフレームをPNG保存").clicked() {
+        if ui
+            .button("現在のフレームをPNG保存")
+            .on_hover_text("表示中の範囲を out/viewer に保存")
+            .clicked()
+        {
             *status = self
                 .animation
                 .capture()
@@ -323,6 +423,20 @@ impl AtlasView {
         }
     }
 }
+fn sprite(root: &Path, file: &str, frame: &str) -> Result<scene::Pixels, String> {
+    let source = format!("./{file}");
+    let path = AssetPath::new(&source, PathUse::Authoring).map_err(|e| format!("{e:?}"))?;
+    scene::image(
+        root,
+        ImageSource::PlistSprite {
+            path,
+            sprite: frame,
+            texture: None,
+        },
+    )
+    .map(|pair| pair.0)
+}
+
 fn export(root: &Path, label: &str, pixels: &scene::Pixels) -> Result<String, String> {
     let (_, bytes) = invoke(
         &serde_json::json!({"root":root,"operation":"image_encode","dimensions":pixels.size}),

@@ -1,20 +1,16 @@
-use super::*;
-use std::{collections::BTreeMap, io::Read, path::PathBuf};
+use super::support::TestDir;
+use std::{collections::BTreeMap, fs, io::Read, path::Path};
 use tools_core::public_data::Options;
 
 struct Publication {
-    root: PathBuf,
+    root: TestDir,
     baseline: serde_json::Value,
     sources: BTreeMap<String, Vec<u8>>,
     options: Options,
 }
 
 fn publication(label: &str) -> Publication {
-    let root = std::env::temp_dir().join(format!(
-        "tools-desktop-publication-{label}-{}",
-        std::process::id()
-    ));
-    fs::create_dir(&root).unwrap();
+    let root = TestDir::new(&format!("publication-{label}"));
     let baseline: serde_json::Value = serde_json::from_slice(include_bytes!(
         "../../../rust_core/tests/fixtures/phase2b_baseline.json"
     ))
@@ -54,7 +50,17 @@ fn native_publication_preserves_sources_and_verifies_zip() {
     let destination = root.join("public.zip");
     let count = tools_desktop::publication::export(&root, &destination, &options).unwrap();
     let original_zip = fs::read(&destination).unwrap();
-    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(&original_zip)).unwrap();
+    assert_archive_contents(&original_zip, count, &baseline);
+    for (name, bytes) in sources {
+        assert_eq!(fs::read(root.join(name)).unwrap(), bytes);
+    }
+    assert!(!root.join("out/dict").exists());
+    assert!(tools_desktop::publication::export(&root, &destination, &options).is_err());
+    assert_eq!(fs::read(&destination).unwrap(), original_zip);
+}
+
+fn assert_archive_contents(bytes: &[u8], count: usize, baseline: &serde_json::Value) {
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
     assert_eq!(archive.len(), count);
     let mut manifest = Vec::new();
     archive
@@ -98,32 +104,27 @@ fn native_publication_preserves_sources_and_verifies_zip() {
             );
         }
     }
-    for (name, bytes) in sources {
-        assert_eq!(fs::read(root.join(name)).unwrap(), bytes);
-    }
-    assert!(!root.join("out/dict").exists());
-    assert!(tools_desktop::publication::export(&root, &destination, &options).is_err());
-    assert_eq!(fs::read(&destination).unwrap(), original_zip);
-    fs::remove_dir_all(root).unwrap();
 }
 
-#[test]
-fn story_routes_require_a_mapping_and_invalid_routes_leave_no_archive() {
-    let Publication { root, options, .. } = publication("routes");
-    let routes = root.join("out/data/quest/quest_routes.json");
-    fs::create_dir_all(routes.parent().unwrap()).unwrap();
+fn write_quest_selector(root: &Path) {
     fs::create_dir_all(root.join("out/scene/quest")).unwrap();
     fs::write(
         root.join("out/scene/quest/quest_select.json"),
-        br#"{"version":2,"scene":"quest/quest_select","assets":{"ui":{"button":{"start":{}}}}}"#,
+        br#"{"version":2,"scene":"quest/quest_select","assets":{"ui":{"button":{"start":{}},"toggle button":{"tab":{"events":[{"type":"show","asset":{"group":"button","name":"weekly","data":{}}}]}}}},"scroll_groups":{"weekly_list":{"members":["ui.button.weekly"]}}}"#,
     )
     .unwrap();
-    fs::write(&routes, br#"{"start":1}"#).unwrap();
-    let planned = tools_desktop::publication::plan(&root, &options).unwrap();
-    assert_eq!(
-        planned.outputs["data/quest/quest_routes.json"],
-        br#"{"start":1}"#
-    );
+}
+
+#[test]
+fn route_candidates_include_buttons_embedded_in_scroll_groups() {
+    let root = TestDir::new("route-candidates");
+    write_quest_selector(&root);
+    let candidates = tools_desktop::other_documents::route_candidates(&root).unwrap();
+    assert_eq!(candidates["weekly"], ["weekly_list"]);
+    assert!(candidates["start"].is_empty());
+}
+
+fn write_story_pages(root: &Path) {
     let story_directory = root.join("assets/memorial/page/episode");
     fs::create_dir_all(&story_directory).unwrap();
     for page in tools_core::quest_routes::STORY_PAGES {
@@ -135,17 +136,56 @@ fn story_routes_require_a_mapping_and_invalid_routes_leave_no_archive() {
         fs::write(story_directory.join(page.file), format!(r#"<div class="intervalMainArea"><div class="toggleTitle"><p>Example chapter</p></div>{row}</div><!--intervalMainArea-->"#)).unwrap();
     }
     fs::write(story_directory.join("AdvPlayPage11101-1.html"), b"").unwrap();
-    fs::copy(
-        root.join("out/quest/1.json"),
-        root.join("out/quest/11101.json"),
-    )
-    .unwrap();
-    assert!(tools_desktop::publication::plan(&root, &options).is_err());
-    fs::write(&routes, br#"{"start":1,"story/11101":11101}"#).unwrap();
+    fs::write(story_directory.join("AdvPlayPage11101-3.html"), b"").unwrap();
+}
+
+#[test]
+fn story_routes_require_a_mapping_and_invalid_routes_leave_no_archive() {
+    let Publication { root, options, .. } = publication("routes");
+    let routes = root.join("out/data/quest/quest_routes.json");
+    fs::create_dir_all(routes.parent().unwrap()).unwrap();
+    write_quest_selector(&root);
+    fs::write(&routes, br#"{"start":1}"#).unwrap();
     let planned = tools_desktop::publication::plan(&root, &options).unwrap();
     assert_eq!(
         planned.outputs["data/quest/quest_routes.json"],
-        br#"{"start":1,"story/11101":11101}"#
+        br#"{"start":1}"#
+    );
+    write_story_pages(&root);
+    let page = tools_core::quest_routes::STORY_PAGES[0];
+    let html =
+        fs::read_to_string(root.join("assets/memorial/page/episode").join(page.file)).unwrap();
+    for invalid in [
+        html.replace(" href=", " data-href="),
+        html.replace("<a href=", "<div href=")
+            .replace("</a>", "</div>"),
+        html.replace("<a href=", "<!-- <a href=")
+            .replace("</a>", "</a> -->"),
+        html.replace("Example episode", "<b>Example episode</b>"),
+    ] {
+        assert!(tools_core::quest_routes::parse_story_page(page, &invalid).is_err());
+    }
+    let escaped = html.replace("11101&storyIndex", "11101&amp;storyIndex");
+    let catalogue = tools_core::quest_routes::parse_story_page(page, &escaped).unwrap();
+    assert_eq!(catalogue[0].title, "Example chapter");
+    assert_eq!(catalogue[0].episodes[0].title, "Example episode");
+    assert_eq!(
+        tools_desktop::other_documents::story_ids(&root).unwrap(),
+        [1110101, 1110103].into()
+    );
+    fs::copy(
+        root.join("out/quest/1.json"),
+        root.join("out/quest/1110101.json"),
+    )
+    .unwrap();
+    assert!(tools_desktop::publication::plan(&root, &options).is_err());
+    fs::write(&routes, br#"{"start":1,"story/1110102":1110102}"#).unwrap();
+    assert!(tools_desktop::publication::plan(&root, &options).is_err());
+    fs::write(&routes, br#"{"start":1,"story/1110101":1110101}"#).unwrap();
+    let planned = tools_desktop::publication::plan(&root, &options).unwrap();
+    assert_eq!(
+        planned.outputs["data/quest/quest_routes.json"],
+        br#"{"start":1,"story/1110101":1110101}"#
     );
     assert!(
         !planned
@@ -157,5 +197,4 @@ fn story_routes_require_a_mapping_and_invalid_routes_leave_no_archive() {
     let invalid = root.join("invalid.zip");
     assert!(tools_desktop::publication::export(&root, &invalid, &options).is_err());
     assert!(!invalid.exists());
-    fs::remove_dir_all(root).unwrap();
 }

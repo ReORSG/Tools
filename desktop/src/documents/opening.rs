@@ -94,14 +94,42 @@ impl Document {
         }
         let (file, value) = match editor {
             Editor::Scene => unreachable!(),
-            Editor::Quest => (
-                format!("out/quest/{name}.json"),
-                tools_core::quest::empty_quest(),
-            ),
-            Editor::Gacha => (
-                tools_core::tool_catalog::gacha_path(name, 0)?,
-                serde_json::json!({"R":[],"SR":[],"SSR":[],"UR":[]}),
-            ),
+            Editor::Quest => {
+                let name = name.trim();
+                let id = if name.is_empty() {
+                    let (index, _) = tools_platform::invoke(
+                        &serde_json::json!({"root":root,"operation":"quest_index"}),
+                        std::io::empty(),
+                    )
+                    .map_err(|error| error.to_string())?;
+                    index["next_id"]
+                        .as_u64()
+                        .ok_or("空いているクエストIDがありません。")?
+                } else {
+                    tools_core::quest_index::parse_file_name(&format!("{name}.json"))
+                        .ok_or("クエストIDは半角数字で入力してください。")?
+                        .into()
+                };
+                (
+                    format!("out/quest/{id}.json"),
+                    tools_core::quest::empty_quest(),
+                )
+            }
+            Editor::Gacha => {
+                let mut table = serde_json::json!({"R":[],"SR":[],"SSR":[],"UR":[]});
+                let file = if let Some((kind, id)) = name.split_once('/') {
+                    let file = format!("out/gacha/gacha_{kind}_{id}.json");
+                    if !tools_core::gacha::table_id(&file).is_some_and(|id| id > 0) {
+                        return Err("期間限定ガチャには1以上のIDが必要です。".into());
+                    }
+                    table["start_date"] = serde_json::Value::from("");
+                    table["duration_days"] = serde_json::Value::Null;
+                    file
+                } else {
+                    tools_core::tool_catalog::gacha_path(name, 0)?
+                };
+                (file, table)
+            }
             Editor::QuestRoutes => (quest_routes::ROUTES.into(), serde_json::json!({})),
             Editor::Motion => {
                 let stamp = std::time::SystemTime::now()

@@ -1,5 +1,5 @@
 use super::{Outputs, Sources};
-use crate::{character, formation, masters, quest, tool_catalog, Result};
+use crate::{Result, character, formation, masters, quest, tool_catalog};
 use game_logic::master_source as shared;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -40,7 +40,7 @@ pub(super) fn collect_masters(
         };
         ids.insert(name, master_ids);
         outputs.add(
-            path.strip_prefix("out/assets/").unwrap_or(&path[4..]),
+            path.strip_prefix("out/").ok_or("Invalid Master path")?,
             csv.into_bytes(),
             Some(&format!("{name}_csv")),
         )?;
@@ -70,6 +70,21 @@ pub(super) fn collect_masters(
         crate::csv::MAX_BYTES,
     )?;
     let characters = shared::character::parse(&csv)?;
+    let normal: BTreeSet<_> = characters
+        .values()
+        .map(|row| row.loadout.skill)
+        .filter(|id| *id != 0)
+        .collect();
+    let ultimate: BTreeSet<_> = characters
+        .values()
+        .map(|row| row.loadout.uf)
+        .filter(|id| *id != 0)
+        .collect();
+    if let Some(id) = normal.intersection(&ultimate).next() {
+        return Err(format!(
+            "{path}: SkillID {id} が通常Skill列とUF列で重複しています。"
+        ));
+    }
     for character in characters.values() {
         character.validate_references(&ids["skill"], &ids["tactics"])?;
     }
@@ -80,7 +95,7 @@ pub(super) fn collect_masters(
         .map(|record| record.id)
         .collect();
     outputs.add(
-        path.strip_prefix("out/assets/").unwrap_or(&path[4..]),
+        path.strip_prefix("out/").ok_or("Invalid Master path")?,
         csv.into_bytes(),
         Some("character_csv"),
     )?;

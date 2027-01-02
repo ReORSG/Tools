@@ -29,8 +29,10 @@ pub struct Config {
     pub(super) count: (u64, u64),
     pub(super) seed: u32,
     pub(super) slots: Vec<u32>,
+    pub(super) enemy_attributes: BTreeMap<u32, u32>,
     pub(super) attributes: Vec<u32>,
     pub(super) ranges: BTreeMap<String, (u64, u64)>,
+    pub(super) steps: BTreeMap<String, u64>,
     pub(super) skill_pools: [Vec<u32>; 2],
     pub(super) enemies: Vec<u32>,
     pub(super) drop_rules: Vec<DropRule>,
@@ -68,6 +70,52 @@ fn selection(v: &Value, min: u64, max: u64, limit: usize) -> Result<Vec<u32>> {
         }
     }
     Ok(set.into_iter().collect())
+}
+
+fn skill_choices(
+    raw: &Value,
+    ranges: &BTreeMap<String, (u64, u64)>,
+    master: &BTreeSet<u32>,
+    verify: bool,
+    legacy: bool,
+) -> Result<[Vec<u32>; 2]> {
+    let mut pools = [Vec::new(), Vec::new()];
+    let choices = raw.get("skill_choices");
+    if choices.is_some_and(|v| v.as_object().is_none_or(|o| o.len() != 2)) {
+        return Err("スキル候補の形式が不正です。".into());
+    }
+    for (pool, key) in pools.iter_mut().zip(["skill1", "skill2"]) {
+        if let Some(choices) = choices {
+            *pool = selection(&choices[key], 0, u64::from(u32::MAX - 1), 20_000)?;
+        } else {
+            let (low, high) = ranges[key];
+            if !legacy && low != high {
+                return Err(
+                    "Skill1・UFの範囲指定は使用できません。候補を選び直してください。".into(),
+                );
+            }
+            pool.push(low as u32);
+        }
+        if pool.is_empty() {
+            return Err(
+                "スキル候補を選択してください。使用しない場合は「なし」を選択してください。".into(),
+            );
+        }
+        if let Some(id) = pool
+            .iter()
+            .find(|id| verify && **id != 0 && !master.contains(id))
+        {
+            return Err(format!("スキルマスターにID {id} がありません。"));
+        }
+    }
+    if let [second] = pools[1].as_slice() {
+        let second = *second;
+        pools[0].retain(|id| second == 0 || *id != second);
+    }
+    if !legacy && pools[0].is_empty() {
+        return Err("Skill1とUFに同じスキルだけを指定することはできません。".into());
+    }
+    Ok(pools)
 }
 
 fn ticks(v: &Value) -> Result<u64> {
@@ -122,7 +170,10 @@ fn prepare_inner(
         "min_count",
         "max_count",
         "enemy_ids",
+        "enemy_attributes",
         "ranges",
+        "steps",
+        "skill_choices",
         "attributes",
         "seed",
         "slots",
@@ -156,15 +207,30 @@ fn prepare_inner(
         return Err("配置マス数不正".into());
     }
     let attributes = selection(&raw["attributes"], 0, 3, 4)?;
-    if attributes.is_empty() {
-        return Err("属性が必要".into());
-    }
     let rs = raw["ranges"]
         .as_object()
-        .filter(|r| r.len() == STAT_FIELDS.len())
+        .filter(|r| {
+            r.len()
+                == if raw.get("skill_choices").is_some() {
+                    5
+                } else {
+                    STAT_FIELDS.len()
+                }
+        })
         .ok_or("ステータス範囲不正")?;
     let mut ranges = BTreeMap::new();
     for field in STAT_FIELDS {
+        if raw.get("skill_choices").is_some() && matches!(field, "skill1" | "skill2") {
+            ranges.insert(field.to_owned(), (0, 0));
+            continue;
+        }
+        if field == "speed"
+            && rs
+                .get("speed")
+                .is_some_and(|v| v[0].as_u64() > v[1].as_u64())
+        {
+            return Err("最小速度が最大速度より速くなっています。".into());
+        }
         ranges.insert(
             field.to_owned(),
             range(
@@ -178,32 +244,16 @@ fn prepare_inner(
             )?,
         );
     }
-    let mut skills = skill_ids.clone();
-    skills.insert(0);
-    let mut skill_pools: [Vec<u32>; 2] = ["skill1", "skill2"].map(|k| {
-        skills
-            .iter()
-            .copied()
-            .filter(|x| {
-                let (a, b) = ranges[k];
-                (a..=b).contains(&(*x as u64))
-            })
-            .collect()
-    });
-    if verify && (skill_pools[0].is_empty() || skill_pools[1].is_empty()) {
-        return Err("Skill ID候補なし".into());
+    let mut steps = BTreeMap::new();
+    if let Some(values) = raw.get("steps") {
+        for (field, step) in values.as_object().ok_or("刻み幅の形式が不正です。")? {
+            if !matches!(field.as_str(), "hp" | "attack" | "defense") {
+                return Err(format!("{field}には刻み幅を指定できません。"));
+            }
+            steps.insert(field.clone(), n(step, 1, u32::MAX as u64)?);
+        }
     }
-    if skill_pools[1].len() == 1 && skill_pools[1][0] != 0 {
-        let second = skill_pools[1][0];
-        skill_pools[0].retain(|x| *x != second);
-    }
-    if verify && skill_pools[0].is_empty() {
-        return Err("有効なSkill組み合わせがありません".into());
-    }
-    let (a, b) = (ranges["skill1"], ranges["skill2"]);
-    if !legacy && a.0 == a.1 && a == b && a.0 != 0 {
-        return Err("有効なSkill組み合わせがありません".into());
-    }
+    let skill_pools = skill_choices(raw, &ranges, skill_ids, verify, legacy)?;
     let enemies: Vec<u32> = if raw["enemy_ids"].is_null() {
         enemy_ids.iter().copied().collect()
     } else {
@@ -216,6 +266,24 @@ fn prepare_inner(
     };
     if verify && (enemies.is_empty() || enemies.iter().any(|e| !enemy_ids.contains(e))) {
         return Err("Enemy素材参照不正".into());
+    }
+    let mut enemy_attributes = BTreeMap::new();
+    if let Some(assignments) = raw.get("enemy_attributes") {
+        for (key, value) in assignments
+            .as_object()
+            .ok_or("敵ごとの属性指定が不正です")?
+        {
+            let id = crate::canonical(key, 0, u32::MAX as u64)? as u32;
+            if raw["enemy_ids"].as_array().is_none_or(Vec::is_empty)
+                || enemies.binary_search(&id).is_err()
+            {
+                return Err(format!("属性を指定した敵 {id} が候補に含まれていません"));
+            }
+            enemy_attributes.insert(id, n(value, 0, 3)? as u32);
+        }
+    }
+    if attributes.is_empty() && (enemies.is_empty() || enemy_attributes.len() != enemies.len()) {
+        return Err("属性が未指定の敵に使う抽選候補を選んでください".into());
     }
     let objecttype = if !verify && raw["objecttype"].is_null() {
         0
@@ -316,7 +384,9 @@ fn prepare_inner(
         seed,
         slots,
         attributes,
+        enemy_attributes,
         ranges,
+        steps,
         skill_pools,
         enemies,
         drop_rules,

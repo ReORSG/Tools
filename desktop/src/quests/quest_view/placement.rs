@@ -7,10 +7,12 @@ use tools_core::quest;
 
 #[derive(Default)]
 pub(super) struct PlacementEditor {
+    enemy_band: Option<u64>,
     wave: String,
     selected: String,
     enemy_id: Option<u64>,
     catalog: Vec<EnemyAsset>,
+    index: crate::quests::enemy_filter::Index,
     preview: SpritePreview,
     preview_candidate: bool,
     search: String,
@@ -147,7 +149,7 @@ impl PlacementEditor {
             if next != mode
                 && rfd::MessageDialog::new()
                     .set_title("配置方法の変更")
-                    .set_description("配置方法を変更すると、このWaveの敵配置が初期化されます。")
+                    .set_description("配置方法を変更すると、このウェーブの敵配置が初期化されます。変更しますか？")
                     .set_buttons(rfd::MessageButtons::YesNo)
                     .show()
                     == rfd::MessageDialogResult::Yes
@@ -185,99 +187,133 @@ impl PlacementEditor {
                 .layout(egui::Layout::top_down(egui::Align::Min)),
         );
         right.set_clip_rect(right_rect.intersect(ui.clip_rect()));
-        let ui = &mut left;
-        ui.strong("敵配置");
-        if mode == "fixed" {
-            let tile_width =
-                ((ui.available_width() - 2.0 * ui.spacing().item_spacing.x) / 3.0).max(30.0);
-            egui::Grid::new("quest-placement-grid")
-                .num_columns(3)
-                .show(ui, |ui| {
-                    for slot in (1..=9).rev() {
-                        let key = occupied
-                            .get(&slot)
-                            .cloned()
-                            .unwrap_or_else(|| slot.to_string());
-                        let label = occupied
-                            .get(&slot)
-                            .map(|owner| format!("{slot}\n敵 {}", enemies[owner]["id"]))
-                            .unwrap_or_else(|| format!("{slot}\n空き"));
-                        if ui
-                            .add_sized(
-                                [tile_width, 64.0],
-                                egui::Button::new(label)
-                                    .selected(self.selected == key)
-                                    .wrap_mode(egui::TextWrapMode::Truncate),
-                            )
-                            .clicked()
+        egui::ScrollArea::vertical()
+            .id_salt("placement-tools")
+            .show(&mut left, |ui| {
+                let panel_height = left_rect.height();
+                let panel_top = ui.cursor().top();
+                ui.strong("敵配置");
+                if mode == "fixed" {
+                    // 1マスの幅 = (配置欄の幅 − 2列分の間隔) ÷ 3。
+                    let tile_width = ((ui.available_width() - 2.0 * ui.spacing().item_spacing.x)
+                        / 3.0)
+                        .floor()
+                        .max(30.0);
+                    egui::ScrollArea::horizontal()
+                        .id_salt("quest-placement-scroll")
+                        .show(ui, |ui| {
+                            egui::Grid::new("quest-placement-grid")
+                                .num_columns(3)
+                                .show(ui, |ui| {
+                                    for slot in (1..=9).rev() {
+                                        let key = occupied
+                                            .get(&slot)
+                                            .cloned()
+                                            .unwrap_or_else(|| slot.to_string());
+                                        let label = occupied
+                                            .get(&slot)
+                                            .map(|owner| {
+                                                format!("{slot}\n敵 {}", enemies[owner]["id"])
+                                            })
+                                            .unwrap_or_else(|| format!("{slot}\n空き"));
+                                        if ui
+                                            .add(
+                                                egui::Button::new(label)
+                                                    .min_size(egui::vec2(tile_width, 64.0))
+                                                    .selected(self.selected == key)
+                                                    .wrap_mode(egui::TextWrapMode::Extend),
+                                            )
+                                            .clicked()
+                                        {
+                                            self.selected = key;
+                                            self.preview_candidate = false;
+                                        }
+                                        if (slot - 1).is_multiple_of(3) {
+                                            ui.end_row();
+                                        }
+                                    }
+                                });
+                        });
+                } else {
+                    ui.horizontal_wrapped(|ui| {
+                        for (field, label) in
+                            [("min_count", "最小出現数"), ("max_count", "最大出現数")]
                         {
-                            self.selected = key;
-                            self.preview_candidate = false;
+                            if let Some(mut count) = document[wave]["placement"][field].as_u64() {
+                                ui.label(label);
+                                if crate::widgets::numeric_input::drag(ui, &mut count, |field| {
+                                    field.range(1..=9)
+                                })
+                                .changed()
+                                {
+                                    document[wave]["placement"][field] = json!(count);
+                                    changed = true;
+                                }
+                            }
                         }
-                        if (slot - 1).is_multiple_of(3) {
-                            ui.end_row();
-                        }
+                    });
+                    if ui.button("新しい敵候補").clicked() {
+                        self.selected.clear();
+                        self.preview_candidate = true;
                     }
-                });
-        } else {
-            ui.horizontal(|ui| {
-                for field in ["min_count", "max_count"] {
-                    if let Some(mut count) = document[wave]["placement"][field].as_u64() {
-                        ui.label(field);
-                        if crate::widgets::numeric_input::drag(ui, &mut count, |field| {
-                            field.range(1..=9)
-                        })
-                        .changed()
-                        {
-                            document[wave]["placement"][field] = json!(count);
+                }
+                if mode == "auto"
+                    && let Some(rows) = enemies.as_object()
+                {
+                    egui::ScrollArea::vertical()
+                        .id_salt("auto-candidates")
+                        .max_height(120.0)
+                        .show(ui, |ui| {
+                            for (key, enemy) in rows {
+                                if ui
+                                    .selectable_label(
+                                        self.selected == *key,
+                                        format!("候補 {key}　敵ID {}", enemy["id"]),
+                                    )
+                                    .clicked()
+                                {
+                                    self.selected.clone_from(key);
+                                    self.preview_candidate = false;
+                                }
+                            }
+                        });
+                }
+                ui.separator();
+                // Keep room for the action below the candidate list, even in a short panel.
+                let remaining = panel_height - (ui.cursor().top() - panel_top);
+                self.show_catalog(ui, root, status, remaining);
+                let placement_selected = mode == "auto" || !self.selected.is_empty();
+                let action = match self.enemy_id {
+                    _ if !placement_selected => "配置先のマスを選択してください".to_owned(),
+                    None => "配置する敵を選択してください".to_owned(),
+                    Some(id) if enemies.get(&self.selected).is_some() => {
+                        format!("敵 {} を {id} に変更", enemies[&self.selected]["id"])
+                    }
+                    Some(id) if mode == "fixed" => {
+                        format!("マス {} に敵 {id} を配置", self.selected)
+                    }
+                    Some(id) => format!("敵 {id} を候補に追加"),
+                };
+                if ui
+                    .add_enabled(
+                        placement_selected && self.enemy_id.is_some(),
+                        egui::Button::new(action),
+                    )
+                    .clicked()
+                    && let Some(id) = self.enemy_id
+                {
+                    let mut candidate = document.clone();
+                    match self.place(&mut candidate, wave, &mode, id) {
+                        Ok(()) => {
+                            *document = candidate;
                             changed = true;
+                            self.preview_candidate = false;
+                            status.clear();
                         }
+                        Err(error) => *status = error,
                     }
                 }
             });
-            if ui.button("新しい敵候補").clicked() {
-                self.selected.clear();
-                self.preview_candidate = true;
-            }
-        }
-        if mode == "auto"
-            && let Some(rows) = enemies.as_object()
-        {
-            for (key, enemy) in rows {
-                if ui
-                    .selectable_label(
-                        self.selected == *key,
-                        format!("{key}: Enemy {}", enemy["id"]),
-                    )
-                    .clicked()
-                {
-                    self.selected.clone_from(key);
-                    self.preview_candidate = false;
-                }
-            }
-        }
-        ui.separator();
-        self.show_catalog(ui, root, status);
-        let placement_selected = mode == "auto" || !self.selected.is_empty();
-        if ui
-            .add_enabled(
-                placement_selected && self.enemy_id.is_some(),
-                egui::Button::new("選択した敵を配置／変更"),
-            )
-            .clicked()
-            && let Some(id) = self.enemy_id
-        {
-            let mut candidate = document.clone();
-            match self.place(&mut candidate, wave, &mode, id) {
-                Ok(()) => {
-                    *document = candidate;
-                    changed = true;
-                    self.preview_candidate = false;
-                    status.clear();
-                }
-                Err(error) => *status = error,
-            }
-        }
         self.item_picker.ensure_loaded(root);
         changed
             | egui::ScrollArea::vertical()
@@ -302,7 +338,14 @@ impl PlacementEditor {
                 .inner
     }
 
-    fn show_catalog(&mut self, ui: &mut egui::Ui, root: &Path, status: &mut String) {
+    fn show_catalog(
+        &mut self,
+        ui: &mut egui::Ui,
+        root: &Path,
+        status: &mut String,
+        available: f32,
+    ) {
+        let top = ui.cursor().top();
         let reload = ui.button("敵素材一覧を更新").clicked();
         if !self.catalog_loaded || reload {
             self.catalog_loaded = true;
@@ -314,6 +357,8 @@ impl PlacementEditor {
                         .flatten()
                         .filter_map(EnemyAsset::from_catalog)
                         .collect();
+                    self.index
+                        .refresh(self.catalog.iter().map(|entry| entry.id));
                     self.enemy_id = None;
                     self.preview_candidate = false;
                     self.preview = Default::default();
@@ -321,29 +366,55 @@ impl PlacementEditor {
                 Err(error) => *status = error,
             }
         }
-        ui.add(egui::TextEdit::singleline(&mut self.search).hint_text("敵ID・素材名"));
-        let matches = self
-            .catalog
-            .iter()
-            .filter(|entry| format!("{} {}", entry.id, entry.name).contains(&self.search))
-            .collect::<Vec<_>>();
-        egui::ScrollArea::vertical()
+        let band_changed = self.index.show(ui, &mut self.enemy_band);
+        let search_changed = crate::list_ui::search(
+            ui,
+            "placement-enemies",
+            &mut self.search,
+            "敵ID・素材名",
+            false,
+            false,
+        )
+        .changed;
+        let matches = self.index.rows(
+            self.enemy_band,
+            &self.search,
+            self.catalog
+                .iter()
+                .map(|entry| (entry.id, entry.name.as_str())),
+        );
+        if (band_changed || search_changed)
+            && self
+                .enemy_id
+                .is_some_and(|id| !matches.iter().any(|&index| self.catalog[index].id == id))
+        {
+            self.enemy_id = None;
+            self.preview_candidate = false;
+        }
+        if matches.is_empty() {
+            ui.weak("条件に一致する敵素材がありません。");
+        }
+        let mut list = egui::ScrollArea::vertical()
             .id_salt("quest-enemy-catalog")
-            .max_height((ui.available_height() - 50.0).max(70.0))
-            .show_rows(ui, 20.0, matches.len(), |ui, range| {
-                for entry in &matches[range] {
-                    if ui
-                        .selectable_value(
-                            &mut self.enemy_id,
-                            Some(entry.id),
-                            format!("{} {}", entry.id, entry.name),
-                        )
-                        .clicked()
-                    {
-                        self.preview_candidate = true;
-                    }
+            .max_height((available - (ui.cursor().top() - top) - 42.0).max(90.0));
+        if band_changed || search_changed {
+            list = list.vertical_scroll_offset(0.0);
+        }
+        list.show_rows(ui, 20.0, matches.len(), |ui, range| {
+            for &index in &matches[range] {
+                let entry = &self.catalog[index];
+                if ui
+                    .selectable_value(
+                        &mut self.enemy_id,
+                        Some(entry.id),
+                        format!("{} {}", entry.id, entry.name),
+                    )
+                    .clicked()
+                {
+                    self.preview_candidate = true;
                 }
-            });
+            }
+        });
     }
 
     fn place(
@@ -412,6 +483,13 @@ impl PlacementEditor {
             .default_open(true)
             .show(ui, |ui| {
                 if let Some(drop) = enemy.get_mut("drop") {
+                    if !drop.is_object() {
+                        ui.colored_label(
+                            ui.visuals().error_fg_color,
+                            "ドロップ候補の形式が不正です。ソース表示・編集で修正してください。",
+                        );
+                        return;
+                    }
                     if ui.button("ドロップを追加").clicked() {
                         self.item_picker.open();
                     }
@@ -433,6 +511,12 @@ impl PlacementEditor {
                             ui.end_row();
                             if let Some(rows) = drop.as_object_mut() {
                                 for (id, row) in rows {
+                                    if !row.is_object() {
+                                        if items::invalid_row(ui, id.clone(), true) {
+                                            remove = Some(id.clone());
+                                        }
+                                        continue;
+                                    }
                                     ui.label(format!("{id}\n{}", self.item_picker.name(id)));
                                     let key = format!("{wave}/{}/{id}", self.selected);
                                     changed |= self
@@ -526,17 +610,13 @@ impl PlacementEditor {
                 let previous = boss;
                 egui::ComboBox::from_id_salt("boss-type")
                     .selected_text(
-                        ["通常 (0)", "通常 (1)", "人型ボス (2)", "大型ボス (3)"]
+                        crate::quests::BOSS_LABELS
                             .get(boss as usize)
                             .copied()
                             .unwrap_or("不正値"),
                     )
                     .show_ui(ui, |ui| {
-                        for (index, label) in
-                            ["通常 (0)", "通常 (1)", "人型ボス (2)", "大型ボス (3)"]
-                                .into_iter()
-                                .enumerate()
-                        {
+                        for (index, label) in crate::quests::BOSS_LABELS.into_iter().enumerate() {
                             ui.selectable_value(&mut boss, index as u64, label);
                         }
                     });
@@ -576,7 +656,7 @@ impl PlacementEditor {
         if ui.button("配置から削除").clicked()
             && rfd::MessageDialog::new()
                 .set_title("敵を削除")
-                .set_description("選択した敵をWaveから削除します。")
+                .set_description("選択した敵をウェーブから削除しますか？")
                 .set_buttons(rfd::MessageButtons::YesNo)
                 .show()
                 == rfd::MessageDialogResult::Yes

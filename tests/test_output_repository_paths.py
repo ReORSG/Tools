@@ -30,7 +30,7 @@ FORMATION = ('ID,Name,Description,GridID1,Effect,GridID2,Effect,GridID3,Effect,G
 def test_only_current_master_location_can_be_read_and_saved(tmp_path, kind):
     old = f'assets/data/{kind}/{kind}_master.csv'
     new = MASTER_PATHS[kind]
-    assert new == f'out/assets/data/{kind}/{kind}_master.csv'
+    assert new == f'out/data/{kind}/{kind}_master.csv'
     source = master_csv(kind, [VALID_MASTERS[kind]])
     target = tmp_path / old
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -62,7 +62,7 @@ def test_character_master_rejects_old_csv_without_touching_it(tmp_path):
     with pytest.raises(ValueError):
         save_character(tmp_path,{'path':old,'rows':[CHARACTER],'expected_sha256':None})
     result = save_character(tmp_path,{'path':CHARACTER_PATH,'rows':[CHARACTER],'expected_sha256':None})
-    assert result['path'] == CHARACTER_PATH == 'out/assets/data/character/character_master.csv'
+    assert result['path'] == CHARACTER_PATH == 'out/data/character/character_master.csv'
     assert (tmp_path/CHARACTER_PATH).read_bytes() == original
     assert target.read_bytes() == original
 

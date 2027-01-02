@@ -10,6 +10,7 @@ pub fn generate(config: &Config, index: u32) -> Result<Value> {
     }
     let mut rng = PythonRandom::new(((config.seed as u64) << 32) | index as u64);
     let mut doc = Map::new();
+    doc.insert("ap_cost".into(), json!(crate::quest::DEFAULT_AP_COST));
     doc.insert("clear_rewards".into(), config.clear_rewards.clone());
     let mut used = BTreeSet::new();
     let mut placements = Vec::<(String, String)>::new();
@@ -47,7 +48,11 @@ pub fn generate(config: &Config, index: u32) -> Result<Value> {
     for enemy in used {
         let mut s = Map::new();
         for f in STAT_FIELDS {
-            s.insert(f.into(), json!(rng.randint(config.ranges[f])));
+            let (min, max) = config.ranges[f];
+            let step = config.steps.get(f).copied().unwrap_or(1);
+            // 候補値 = 最小値 + 刻み幅 × 整数 [0, floor((最大値 − 最小値) / 刻み幅)]。
+            let value = min + step * rng.randint((0, (max - min) / step));
+            s.insert(f.into(), json!(value));
         }
         if config.skill_pools[0] != [0] || config.skill_pools[1] != [0] {
             let a = rng.choice(&config.skill_pools[0]);
@@ -62,7 +67,12 @@ pub fn generate(config: &Config, index: u32) -> Result<Value> {
             s.insert("skill1".into(), json!(a));
             s.insert("skill2".into(), json!(rng.choice(&b)));
         }
-        s.insert("attribute".into(), json!(rng.choice(&config.attributes)));
+        let attribute = config
+            .enemy_attributes
+            .get(&enemy)
+            .copied()
+            .unwrap_or_else(|| rng.choice(&config.attributes));
+        s.insert("attribute".into(), json!(attribute));
         s.insert("objecttype".into(), json!(config.objecttype));
         s.insert("animationeffect".into(), json!(config.animationeffect));
         statuses.insert(enemy.to_string(), Value::Object(s));

@@ -3,41 +3,23 @@ use super::*;
 use serde_json::json;
 use std::fs;
 
+fn scene_with_missing_assets(good_hash: String) -> Value {
+    json!({"version":2,"scene":"sample","assets":{"bgm":{},"se":{},"background":{},"animation":{},"ui":{"image":{"good":{"file":{"name":"good.png","sha256":good_hash},"px":0,"py":0,"sx":1,"sy":1,"rotate":0},"missing":{"file":{"name":"missing.png","sha256":"a".repeat(64)},"px":50,"py":20,"sx":1,"sy":1,"rotate":0},"invalid":{"file":{"name":"bad.png","sha256":"b".repeat(64)},"px":-50,"py":20,"sx":1,"sy":1,"rotate":0}},"button":{},"toggle button":{},"window":{}}},"asset_order":["ui.image.good","ui.image.missing","ui.image.invalid"],"critical":[],"prefetch":[]})
+}
+
 #[test]
-fn missing_visuals_are_dashed_and_other_assets_remain_editable() {
-    let root = std::env::temp_dir().join(format!("tools-missing-visual-{}", std::process::id()));
-    fs::create_dir_all(root.join("assets")).unwrap();
-    fs::create_dir_all(root.join("out/scene")).unwrap();
-    let (_, png) = tools_platform::invoke(
-        &json!({"root":root,"operation":"image_encode","dimensions":[4,4]}),
-        &[255u8; 64][..],
-    )
-    .unwrap();
-    fs::write(root.join("assets/good.png"), png).unwrap();
+fn missing_visuals_are_dashed_and_reported_without_editing_the_document() {
+    let root = scene_workspace("missing-visual");
+    write_png(&root, "assets/good.png", 4, [255; 4]);
     let good_hash = tools_platform::read::hash_at(&root, "assets/good.png").unwrap();
-    let value = json!({"version":2,"scene":"sample","assets":{"bgm":{},"se":{},"background":{},"animation":{},"ui":{"image":{"good":{"file":{"name":"good.png","sha256":good_hash},"px":0,"py":0,"sx":1,"sy":1,"rotate":0},"missing":{"file":{"name":"missing.png","sha256":"a".repeat(64)},"px":50,"py":20,"sx":1,"sy":1,"rotate":0},"invalid":{"file":{"name":"bad.png","sha256":"b".repeat(64)},"px":-50,"py":20,"sx":1,"sy":1,"rotate":0}},"button":{},"toggle button":{},"window":{}}},"asset_order":["ui.image.good","ui.image.missing","ui.image.invalid"],"critical":[],"prefetch":[]});
+    let value = scene_with_missing_assets(good_hash);
     let path = "out/scene/sample.json";
     fs::write(root.join(path), value.to_string()).unwrap();
-    let mut document = Document::open(&root, tools_desktop::Editor::Scene, path).unwrap();
-    let mut editor = SceneEditor::default();
-    let mut status = String::new();
-    let ctx = egui::Context::default();
-    let output = ctx.run(
-        egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::Pos2::ZERO,
-                egui::vec2(1100.0, 760.0),
-            )),
-            ..Default::default()
-        },
-        |ctx| {
-            egui::CentralPanel::default()
-                .show(ctx, |ui| editor.show(ui, &mut document, &mut status));
-        },
-    );
+    let mut h = SceneHarness::from_root(root, path);
+    let output = h.frame(vec![]);
     for name in ["good", "missing", "invalid"] {
         let reference = AssetRef::parse(&format!("ui.image.{name}")).unwrap();
-        let asset = &editor.visuals.assets[&reference];
+        let asset = &h.editor.visuals.assets[&reference];
         assert_eq!(asset.failed, name != "good");
         assert!(output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Mesh(mesh) if mesh.texture_id == asset.texture.id())));
         if asset.failed {
@@ -59,10 +41,15 @@ fn missing_visuals_are_dashed_and_other_assets_remain_editable() {
             );
         }
     }
-    assert!(editor.error.contains("ui.image.missing"));
-    assert!(editor.error.contains("ui.image.invalid"));
-    assert!(!document.dirty());
-    assert!(document.validate().is_err());
+    assert!(h.editor.error.contains("ui.image.missing"));
+    assert!(h.editor.error.contains("ui.image.invalid"));
+    assert!(!h.document.dirty());
+    assert!(h.document.validate().is_err());
+}
+
+#[test]
+fn valid_image_can_be_copied_from_a_scene_with_missing_assets() {
+    let value = scene_with_missing_assets("c".repeat(64));
     let scene = SceneDocument::from_resolved_value(value, None).unwrap();
     let roots = [AssetRef::parse("ui.image.good").unwrap()]
         .into_iter()
@@ -88,14 +75,36 @@ fn missing_visuals_are_dashed_and_other_assets_remain_editable() {
         copied.assets.ui.image["good"]["py"].as_f64(),
         scene.assets.ui.image["good"]["py"].as_f64()
     );
-    fs::remove_dir_all(root).unwrap();
 }
+
+pub(super) fn scene_workspace(label: &str) -> std::path::PathBuf {
+    let root =
+        std::env::temp_dir().join(format!("tools-native-scene-{label}-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::create_dir_all(root.join("assets/ui")).unwrap();
+    fs::create_dir_all(root.join("out/scene")).unwrap();
+    root
+}
+
+pub(super) fn write_png(root: &std::path::Path, file: &str, side: usize, color: [u8; 4]) {
+    let (_, png) = tools_platform::invoke(
+        &json!({"root":root,"operation":"image_encode","dimensions":[side,side]}),
+        color.repeat(side * side).as_slice(),
+    )
+    .unwrap();
+    fs::write(root.join(file), png).unwrap();
+}
+
 mod editor_input;
 mod paste;
 mod transitions;
 
+fn image_scene() -> Value {
+    json!({"version":2,"scene":"sample","assets":{"bgm":{},"se":{},"background":{},"animation":{},"ui":{"image":{"test":{"file":"./assets/ui/test.png","px":0,"py":0,"sx":1,"sy":1,"rotate":0}},"button":{},"toggle button":{},"window":{}}},"asset_order":["ui.image.test"],"critical":[],"prefetch":[]})
+}
+
 fn sample() -> Value {
-    let mut value = json!({"version":2,"scene":"sample","assets":{"bgm":{},"se":{},"background":{},"animation":{},"ui":{"image":{"test":{"file":"./assets/ui/test.png","px":0,"py":0,"sx":1,"sy":1,"rotate":0}},"button":{},"toggle button":{},"window":{}}},"asset_order":["ui.image.test"],"critical":[],"prefetch":[]});
+    let mut value = image_scene();
     let image = json!({"file":"./assets/ui/test.png","uv":{"u0":0,"v0":0,"u1":1,"v1":1}});
     value["assets"]["ui"]["toggle button"]["switch"] = json!({"px":200,"py":0,"sx":20,"sy":20,"rotate":0,"default":"off","state":{"off":image,"on":image}});
     value["asset_order"]
@@ -123,17 +132,8 @@ impl Drop for SceneHarness {
 
 impl SceneHarness {
     fn open(label: &str, value: Value, image: &str) -> Self {
-        let root =
-            std::env::temp_dir().join(format!("tools-native-scene-{label}-{}", std::process::id()));
-        fs::create_dir(&root).unwrap();
-        fs::create_dir_all(root.join("assets/ui")).unwrap();
-        fs::create_dir_all(root.join("out/scene")).unwrap();
-        let (_, png) = tools_platform::invoke(
-            &json!({"root":root,"operation":"image_encode","dimensions":[4,4]}),
-            &[255u8; 64][..],
-        )
-        .unwrap();
-        fs::write(root.join("assets/ui").join(image), png).unwrap();
+        let root = scene_workspace(label);
+        write_png(&root, &format!("assets/ui/{image}"), 4, [255; 4]);
         write_scene(&root, value);
         Self::from_root(root, "out/scene/sample.json")
     }
@@ -209,7 +209,7 @@ impl SceneHarness {
     }
 }
 
-fn write_scene(root: &std::path::Path, value: Value) {
+pub(super) fn write_scene(root: &std::path::Path, value: Value) {
     let path = root
         .join("out/scene")
         .join(format!("{}.json", value["scene"].as_str().unwrap()));
@@ -228,18 +228,9 @@ fn toggle_ref() -> AssetRef {
 
 #[test]
 fn scene_editor_draws_animation_in_both_canvases() {
-    let root =
-        std::env::temp_dir().join(format!("tools-native-animation-ui-{}", std::process::id()));
-    fs::create_dir(&root).unwrap();
-    fs::create_dir_all(root.join("assets/ui")).unwrap();
-    fs::create_dir_all(root.join("out/scene")).unwrap();
-    let (_, png) = tools_platform::invoke(
-        &json!({"root":root,"operation":"image_encode","dimensions":[4,4]}),
-        vec![255u8; 64].as_slice(),
-    )
-    .unwrap();
-    fs::write(root.join("assets/ui/test.png"), png).unwrap();
-    let mut value = json!({"version":2,"scene":"sample","assets":{"bgm":{},"se":{},"background":{},"animation":{},"ui":{"image":{"test":{"file":"./assets/ui/test.png","px":0,"py":0,"sx":1,"sy":1,"rotate":0}},"button":{},"toggle button":{},"window":{}}},"asset_order":["ui.image.test"],"critical":[],"prefetch":[]});
+    let root = scene_workspace("animation-ui");
+    write_png(&root, "assets/ui/test.png", 4, [255; 4]);
+    let mut value = image_scene();
     fs::write(root.join("assets/ui/hero.plist"), r#"<plist><dict><key>frames</key><dict><key>test.png</key><dict><key>body.png</key><dict><key>frame</key><string>{{0,0},{4,4}}</string></dict></dict></dict></dict></plist>"#).unwrap();
     let export = json!({"config_file_path":[],"config_png_path":["test.png"],"armature_data":[{"name":"hero","bone_data":[{"name":"body","display_data":[{"name":"body.png","plist":"hero.plist"}]}]}],"animation_data":[{"name":"hero","mov_data":[{"name":"idle","dr":60,"lp":true,"mov_bone_data":[{"name":"body","frame_data":[{"fi":0,"dI":0}]}]}]}]});
     fs::write(root.join("assets/ui/test.ExportJson"), export.to_string()).unwrap();
@@ -248,38 +239,15 @@ fn scene_editor_draws_animation_in_both_canvases() {
         .as_array_mut()
         .unwrap()
         .push(json!("animation.hero"));
-    fs::write(
-        root.join("out/scene/sample.json"),
-        tools_desktop::encode_wire_scene(&root, value.clone())
-            .unwrap()
-            .to_string(),
-    )
-    .unwrap();
-    let mut document =
-        Document::open(&root, tools_desktop::Editor::Scene, "out/scene/sample.json").unwrap();
-    let mut editor = SceneEditor::default();
-    let mut status = String::new();
-    let context = egui::Context::default();
-    let output = context.run(
-        egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::Pos2::ZERO,
-                egui::vec2(1100.0, 760.0),
-            )),
-            ..Default::default()
-        },
-        |ctx| {
-            egui::CentralPanel::default()
-                .show(ctx, |ui| editor.show(ui, &mut document, &mut status));
-        },
-    );
-    let animation = &editor.visuals.animations[&AssetRef::parse("animation.hero").unwrap()].1;
+    write_scene(&root, value);
+    let mut h = SceneHarness::from_root(root, "out/scene/sample.json");
+    let output = h.frame(vec![]);
+    let animation = &h.editor.visuals.animations[&AssetRef::parse("animation.hero").unwrap()].1;
     let animation_texture = animation.textures().next().unwrap().1;
     let animation_meshes = output.shapes.iter().filter(|shape| matches!(&shape.shape, egui::Shape::Mesh(mesh) if mesh.texture_id == animation_texture && mesh.indices.len() == 6)).count();
     assert_eq!(
         animation_meshes, 2,
         "both Scene canvases must draw the animation"
     );
-    assert!(status.is_empty());
-    fs::remove_dir_all(root).unwrap();
+    assert!(h.status.is_empty(), "{}", h.status);
 }

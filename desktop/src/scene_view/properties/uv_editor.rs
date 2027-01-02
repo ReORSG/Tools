@@ -23,6 +23,7 @@ struct Draft {
     edges: [f64; 4],
     pixels: [i64; 4],
     normalized: [f64; 4],
+    move_step: i32,
     drag: Option<UvDrag>,
     pixel_error: bool,
     zoom: f32,
@@ -38,6 +39,11 @@ fn sources(value: &Value, prefix: &str, output: &mut Vec<String>) {
         for (key, child) in fields {
             let key = key.replace('~', "~0").replace('/', "~1");
             sources(child, &format!("{prefix}/{key}"), output);
+        }
+    }
+    if let Some(items) = value.as_array() {
+        for (index, child) in items.iter().enumerate() {
+            sources(child, &format!("{prefix}/{index}"), output);
         }
     }
 }
@@ -296,6 +302,7 @@ impl Draft {
             edges,
             pixels: [x, y, w, h].map(i64::from),
             normalized: edges,
+            move_step: 1,
             drag: None,
             pixel_error: original_rect.is_none(),
             zoom: 1.0,
@@ -376,6 +383,7 @@ impl Draft {
         ui.strong("ピクセル範囲（整数）");
         ui.label("数値・項目名のホイールで1pxずつ調整");
         self.fields(ui);
+        self.move_controls(ui);
         if advanced {
             ui.collapsing("正規化UVで指定（詳細設定）", |ui| {
                 self.uv_fields(ui)
@@ -392,6 +400,52 @@ impl Draft {
         }
         ui.strong("選択範囲のプレビュー");
         self.crop_preview(ui);
+    }
+
+    fn move_controls(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal_wrapped(|ui| {
+            ui.label("移動量 (px)");
+            crate::widgets::numeric_input::drag(ui, &mut self.move_step, |field| {
+                field.range(1..=i32::MAX)
+            });
+            for (label, direction) in [
+                ("左", [-1, 0]),
+                ("上", [0, -1]),
+                ("下", [0, 1]),
+                ("右", [1, 0]),
+            ] {
+                if ui
+                    .add_enabled(self.valid(), egui::Button::new(label))
+                    .clicked()
+                    && let Some(rect) = UvRect::new(self.edges).and_then(|uv| uv.pixels(self.size))
+                {
+                    let start = rect.origin();
+                    // Translate the origin by direction × step. The MOVE handler clamps the crop to the image.
+                    let x = start[0].saturating_add_signed(direction[0] * self.move_step);
+                    let y = start[1].saturating_add_signed(direction[1] * self.move_step);
+                    if let Some(next) = edited_rect(
+                        UvDrag {
+                            texture: self.size,
+                            rect,
+                            start,
+                            mode: MOVE,
+                        },
+                        x,
+                        y,
+                    ) {
+                        self.set_rect(next);
+                    }
+                }
+            }
+            if ui
+                .add_enabled(self.valid(), egui::Button::new("UV情報をコピー"))
+                .clicked()
+            {
+                let [u0, v0, u1, v1] = self.edges;
+                ui.ctx()
+                    .copy_text(serde_json::json!({"u0":u0,"v0":v0,"u1":u1,"v1":v1}).to_string());
+            }
+        });
     }
     fn fields(&mut self, ui: &mut egui::Ui) {
         let mut changed = false;
@@ -512,7 +566,9 @@ impl Draft {
             egui::Color32::WHITE,
         );
         self.drag_selection(&response);
-        if let Some(uv) = UvRect::new(self.edges) {
+        if let Some(pixel) = UvRect::new(self.edges).and_then(|uv| uv.pixels(self.size))
+            && let Some(uv) = pixel.normalized(self.size)
+        {
             let [u0, v0, u1, v1] = uv.edges();
             let rect = egui::Rect::from_min_max(
                 response.rect.min + response.rect.size() * egui::vec2(u0 as f32, v0 as f32),
@@ -541,7 +597,7 @@ impl Draft {
                 egui::Stroke::new(1.5, color),
                 egui::StrokeKind::Inside,
             );
-            if let Some(pixel) = uv.pixels(self.size) {
+            {
                 for point in handle_points(pixel) {
                     let center = response.rect.min
                         + response.rect.size()
@@ -560,21 +616,16 @@ impl Draft {
     }
 
     fn crop_preview(&self, ui: &mut egui::Ui) {
-        if let Some(uv) = UvRect::new(self.edges)
-            .and_then(|uv| uv.pixels(self.size))
-            .and_then(|rect| rect.normalized(self.size))
+        if let Some(rect) = UvRect::new(self.edges).and_then(|uv| uv.pixels(self.size))
+            && let Some(uv) = rect.normalized(self.size)
         {
-            let [w, h] = self.size.extent();
             let [u0, v0, u1, v1] = uv.edges();
-            let cropped = egui::vec2(((u1 - u0) * w) as f32, ((v1 - v0) * h) as f32);
+            let [w, h] = rect.size();
+            let cropped = egui::vec2(w as f32, h as f32);
             let scale = (ui.available_width().min(300.0) / cropped.x)
                 .min(140.0 / cropped.y)
                 .min(6.0);
-            ui.label(format!(
-                "切り出し範囲 {} × {} px",
-                cropped.x.round(),
-                cropped.y.round()
-            ));
+            ui.label(format!("切り出し範囲 {w} × {h} px",));
             ui.add(egui::Image::new((self.texture.id(), cropped * scale)).uv(
                 egui::Rect::from_min_max(
                     egui::pos2(u0 as f32, v0 as f32),
@@ -590,8 +641,8 @@ impl Draft {
             // Pixel edge = rounded fraction of display extent × texture dimension.
             let unit = (point - response.rect.min) / response.rect.size();
             [
-                (f64::from(unit.x.clamp(0.0, 1.0)) * w).round() as u32,
-                (f64::from(unit.y.clamp(0.0, 1.0)) * h).round() as u32,
+                (f64::from(unit.x.clamp(0.0, 1.0)) * w).round_ties_even() as u32,
+                (f64::from(unit.y.clamp(0.0, 1.0)) * h).round_ties_even() as u32,
             ]
         };
         if let Some(pointer) = response

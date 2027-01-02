@@ -67,13 +67,7 @@ impl Editor {
                 })
             }),
             Self::Formation => file == tools_core::tool_catalog::FORMATION_PATH,
-            Self::Gacha => matches!(
-                file,
-                "assets/gacha/gacha_normal_0.json"
-                    | "assets/gacha/gacha_rare_0.json"
-                    | "out/gacha/gacha_normal_0.json"
-                    | "out/gacha/gacha_rare_0.json"
-            ),
+            Self::Gacha => tools_core::gacha::table_id(file).is_some(),
             Self::QuestRoutes => file == quest_routes::ROUTES,
             Self::Motion => file
                 .strip_prefix("out/")

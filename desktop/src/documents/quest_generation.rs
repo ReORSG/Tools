@@ -40,8 +40,16 @@ fn catalogs(root: &Path, config: &Value) -> Result<Catalogs, String> {
         .iter()
         .filter_map(|entry| entry["id"].as_u64().and_then(|id| u32::try_from(id).ok()))
         .collect();
-    let needs_skills =
-        config["ranges"]["skill1"] != json!([0, 0]) || config["ranges"]["skill2"] != json!([0, 0]);
+    let needs_skills = ["skill1", "skill2"].iter().any(|key| {
+        config.get("skill_choices").map_or_else(
+            || config["ranges"][*key] != json!([0, 0]),
+            |choices| {
+                choices[*key]
+                    .as_array()
+                    .is_some_and(|ids| ids.iter().any(|id| id != 0))
+            },
+        )
+    });
     let mut skills = None;
     if needs_skills {
         let file = tool_catalog::default_master_path("skill")?;
@@ -57,7 +65,7 @@ fn catalogs(root: &Path, config: &Value) -> Result<Catalogs, String> {
             )?);
         }
         if skills.is_none() {
-            return Err("Skill Master is required".into());
+            return Err("選択したスキルの確認にはスキルマスターが必要です。".into());
         }
     }
     let items = if config["item_master_path"]

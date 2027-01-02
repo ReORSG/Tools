@@ -28,6 +28,7 @@ impl Generator {
     ) -> bool {
         if self.root != root {
             self.root = root.into();
+            self.config.clear();
             self.preview = None;
             self.presets = Default::default();
             self.generated_document = None;
@@ -46,7 +47,7 @@ impl Generator {
                     tools_core::quest_presets::MAX_BYTES,
                 ) {
                     if form::editable(&value) {
-                        if self.form.show(ui, root, &mut value, status) {
+                        if self.form.show(ui, root, &mut value, status, false) {
                             self.config = serde_json::to_string_pretty(&value)
                                 .unwrap_or_else(|_| self.config.clone());
                             self.preview = None;
@@ -81,12 +82,21 @@ impl Generator {
                         }
                     }
                 });
-                let config = tools_core::json::parse(
-                    self.config.as_bytes(),
-                    tools_core::quest_presets::MAX_BYTES,
-                );
+                if self
+                    .preview
+                    .as_ref()
+                    .is_some_and(|(input, _)| input != &self.config)
+                {
+                    self.preview = None;
+                }
+                let config = || {
+                    tools_core::json::parse(
+                        self.config.as_bytes(),
+                        tools_core::quest_presets::MAX_BYTES,
+                    )
+                };
                 if ui.button("生成結果を確認").clicked() {
-                    match config
+                    match config()
                         .as_ref()
                         .map_err(Clone::clone)
                         .and_then(|value| quest_generation::plan(root, value, None))
@@ -100,9 +110,45 @@ impl Generator {
                 }
                 if let Some((input, preview)) = &self.preview {
                     ui.label(format!(
-                        "{}件のQuestを生成",
+                        "クエストを{}件生成",
                         preview["paths"].as_array().map_or(0, Vec::len)
                     ));
+                    if input != &self.config {
+                        ui.colored_label(
+                            ui.visuals().warn_fg_color,
+                            "条件が変更されています。「生成結果を確認」を押し直してください。",
+                        );
+                    } else if let Some(waves) = preview["waves"].as_array() {
+                        ui.collapsing("1件目の敵配置・ドロップを確認", |ui| {
+                            ui.label(format!(
+                                "抽選対象 {}種類 ／ 登場 {}種類 ／ ドロップ {}件",
+                                preview["enemy_pool_count"],
+                                preview["unique_enemy_count"],
+                                preview["drop_entry_count"]
+                            ));
+                            for wave in waves {
+                                let enemies = wave["enemies"]
+                                    .as_array()
+                                    .into_iter()
+                                    .flatten()
+                                    .map(|enemy| {
+                                        if let Some(slot) = enemy["slot"].as_u64() {
+                                            format!("マス{slot} → {}", enemy["id"])
+                                        } else {
+                                            enemy["id"].to_string()
+                                        }
+                                    })
+                                    .collect::<Vec<_>>();
+                                ui.label(format!("Wave {}　{}", wave["wave"], enemies.join("、")));
+                            }
+                        });
+                    }
+                    if preview["paths"]
+                        .as_array()
+                        .is_some_and(|paths| paths.len() > 1)
+                    {
+                        ui.weak("編集画面への反映は作成数が1件の場合のみ利用できます。");
+                    }
                     if let Some(paths) = preview["paths"].as_array() {
                         egui::ScrollArea::vertical()
                             .max_height(95.0)
@@ -128,21 +174,18 @@ impl Generator {
                         let result = (|| -> Result<Document, String> {
                             let revision = preview["revision"]
                                 .as_str()
-                                .ok_or("Missing preview revision")?;
+                                .ok_or("プレビューの版情報が見つかりません。")?;
                             let pool = preview["pool_revision"]
                                 .as_str()
-                                .ok_or("Missing pool revision")?;
-                            let confirmed = quest_generation::plan(
-                                root,
-                                config.as_ref().map_err(Clone::clone)?,
-                                Some((revision, pool)),
-                            )?;
+                                .ok_or("候補一覧の版情報が見つかりません。")?;
+                            let confirmed =
+                                quest_generation::plan(root, &config()?, Some((revision, pool)))?;
                             let file = confirmed["paths"][0]
                                 .as_str()
-                                .ok_or("Missing generated Quest path")?;
+                                .ok_or("生成したクエストの保存先が見つかりません。")?;
                             let content = confirmed["outputs"][file]
                                 .as_str()
-                                .ok_or("Missing generated Quest content")?;
+                                .ok_or("生成したクエストの内容が見つかりません。")?;
                             Document::create(root, Editor::Quest, file, content.to_owned())
                         })();
                         match result {
@@ -160,17 +203,19 @@ impl Generator {
                         )
                         .clicked()
                         && rfd::MessageDialog::new()
-                            .set_title("Create Quest files")
-                            .set_description("Create the previewed Quest batch?")
+                            .set_title("クエストの一括作成")
+                            .set_description(
+                                "プレビューに表示されているクエストをまとめて作成しますか？",
+                            )
                             .set_buttons(rfd::MessageButtons::YesNo)
                             .show()
                             == rfd::MessageDialogResult::Yes
                     {
-                        match config
+                        match config()
                             .and_then(|value| quest_generation::create(root, &value, preview))
                         {
                             Ok(result) => {
-                                *status = format!("Created {} Quest files", result["count"]);
+                                *status = format!("クエストを{}件作成しました。", result["count"]);
                                 created = true;
                                 self.preview = None;
                             }

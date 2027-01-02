@@ -1,3 +1,4 @@
+mod skills;
 use crate::quest_view::items::{self, FieldDraft, ItemPicker};
 use eframe::egui;
 use serde_json::{Value, json};
@@ -6,8 +7,13 @@ use std::{collections::BTreeMap, path::Path};
 #[derive(Default)]
 pub(super) struct Form {
     loaded: bool,
-    enemies: Vec<(u32, String)>,
+    skills: skills::Picker,
+    enemies: Vec<(u32, String, String)>,
+    preview: Option<(String, Result<crate::atlas_view::AtlasView, String>)>,
     query: String,
+    selected_only: bool,
+    enemy_band: Option<u64>,
+    index: crate::quests::enemy_filter::Index,
     picker: ItemPicker,
     reward: bool,
     drafts: BTreeMap<String, FieldDraft>,
@@ -18,11 +24,13 @@ pub(super) fn initial() -> Value {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_nanos() as u32;
-    json!({"wave_count":3,"quest_count":1,"mode":"fixed","min_count":1,"max_count":3,"seed":seed,"enemy_ids":[],"slots":[1,2,3,4,5,6,7,8,9],"attributes":[0,1,2,3],"ranges":{"hp":[100,200],"attack":[10,30],"defense":[5,20],"speed":[12,20],"gold":[0,20],"skill1":[0,0],"skill2":[0,0]},"objecttype":null,"animationeffect":0,"bosstype":0,"drop_rules":[],"drop_count":[0,0],"clear_rewards":[]})
+    json!({"wave_count":3,"quest_count":1,"mode":"fixed","min_count":1,"max_count":3,"seed":seed,"enemy_ids":[],"slots":[1,2,3,4,5,6,7,8,9],"attributes":[0,1,2,3],"steps":{"hp":1,"attack":1,"defense":1},"ranges":{"hp":[100,200],"attack":[10,30],"defense":[5,20],"speed":[12,20],"gold":[0,20]},"skill_choices":{"skill1":[0],"skill2":[0]},"objecttype":null,"animationeffect":0,"bosstype":0,"drop_rules":[],"drop_count":[0,0],"clear_rewards":[]})
 }
 
 pub(super) fn editable(value: &Value) -> bool {
     value.is_object()
+        && value.get("enemy_attributes").is_none_or(Value::is_object)
+        && value.get("steps").is_none_or(Value::is_object)
         && [
             "enemy_ids",
             "slots",
@@ -35,15 +43,18 @@ pub(super) fn editable(value: &Value) -> bool {
         && value["drop_count"]
             .as_array()
             .is_some_and(|rows| rows.len() == 2)
-        && [
-            "hp", "attack", "defense", "speed", "gold", "skill1", "skill2",
-        ]
-        .into_iter()
-        .all(|key| {
-            value["ranges"][key]
-                .as_array()
-                .is_some_and(|rows| rows.len() == 2)
+        && value.get("skill_choices").is_none_or(|choices| {
+            ["skill1", "skill2"]
+                .iter()
+                .all(|key| choices[*key].is_array())
         })
+        && ["hp", "attack", "defense", "speed", "gold"]
+            .into_iter()
+            .all(|key| {
+                value["ranges"][key]
+                    .as_array()
+                    .is_some_and(|rows| rows.len() == 2)
+            })
         && value["drop_rules"].as_array().is_some_and(|rows| {
             rows.iter().all(|row| {
                 row.is_object()
@@ -58,12 +69,18 @@ pub(super) fn editable(value: &Value) -> bool {
 }
 
 fn number(ui: &mut egui::Ui, value: &mut Value, min: u64, max: u64) -> bool {
+    stepped_number(ui, value, min, max, 1)
+}
+
+fn stepped_number(ui: &mut egui::Ui, value: &mut Value, min: u64, max: u64, step: u32) -> bool {
     let Some(mut number) = value.as_u64() else {
         ui.label("不正な値");
         return false;
     };
-    if crate::widgets::numeric_input::drag(ui, &mut number, |field| field.range(min..=max))
-        .changed()
+    if crate::widgets::numeric_input::drag(ui, &mut number, |field| {
+        field.range(min..=max).speed(f64::from(step))
+    })
+    .changed()
     {
         *value = json!(number);
         true
@@ -94,6 +111,52 @@ fn select(ui: &mut egui::Ui, id: &str, value: &mut Value, labels: &[&str]) -> bo
     }
 }
 
+const ATTRIBUTES: [&str; 4] = ["斬", "突", "打", "遠"];
+
+fn enemy_row(ui: &mut egui::Ui, config: &mut Value, id: u32, name: &str) -> bool {
+    let key = id.to_string();
+    let current = config["enemy_attributes"][&key].as_u64();
+    let mut attribute = current;
+    let mut changed = toggle(ui, &mut config["enemy_ids"], id, &key);
+    egui::ComboBox::from_id_salt(("enemy-attribute", id))
+        .width(90.0)
+        .selected_text(
+            current
+                .and_then(|n| ATTRIBUTES.get(n as usize))
+                .copied()
+                .unwrap_or("ランダム"),
+        )
+        .show_ui(ui, |ui| {
+            ui.selectable_value(&mut attribute, None, "ランダム");
+            for (index, label) in ATTRIBUTES.iter().enumerate() {
+                ui.selectable_value(&mut attribute, Some(index as u64), *label);
+            }
+        });
+    if attribute != current {
+        changed = true;
+        if let Some(value) = attribute {
+            if let Some(ids) = config["enemy_ids"].as_array_mut()
+                && !ids.contains(&json!(id))
+            {
+                ids.push(json!(id));
+            }
+            config["enemy_attributes"][&key] = json!(value);
+        }
+    }
+    if changed
+        && (attribute.is_none()
+            || !config["enemy_ids"]
+                .as_array()
+                .is_some_and(|ids| ids.contains(&json!(id))))
+        && let Some(map) = config["enemy_attributes"].as_object_mut()
+    {
+        map.remove(&key);
+    }
+    ui.add(egui::Label::new(name).truncate())
+        .on_hover_text(name);
+    changed
+}
+
 fn toggle(ui: &mut egui::Ui, values: &mut Value, number: u32, label: &str) -> bool {
     let Some(values) = values.as_array_mut() else {
         return false;
@@ -118,6 +181,7 @@ impl Form {
         root: &Path,
         config: &mut Value,
         status: &mut String,
+        preset: bool,
     ) -> bool {
         let mut changed = false;
         ui.heading("基本条件");
@@ -134,6 +198,9 @@ impl Form {
                 .into_iter()
                 .enumerate()
                 {
+                    if preset && matches!(key, "quest_count" | "seed") {
+                        continue;
+                    }
                     ui.label(label);
                     changed |= number(ui, &mut config[key], min, max);
                     if index % 2 == 1 {
@@ -163,7 +230,7 @@ impl Form {
                 ui,
                 "generation-boss",
                 &mut config["bosstype"],
-                &["通常 (0)", "通常 (1)", "人型ボス (2)", "大型ボス (3)"],
+                &crate::quests::BOSS_LABELS,
             );
             ui.label("攻撃演出番号");
             changed |= self
@@ -200,42 +267,71 @@ impl Form {
                 });
         }
         ui.horizontal(|ui| {
-            for (index, label) in ["斬", "突", "打", "遠"].into_iter().enumerate() {
+            ui.label("ランダム属性の抽選候補");
+            for (index, label) in ATTRIBUTES.into_iter().enumerate() {
                 changed |= toggle(ui, &mut config["attributes"], index as u32, label);
             }
         });
         ui.separator();
         ui.heading("ステータスの範囲");
         egui::Grid::new("generation-ranges").show(ui, |ui| {
-            ui.strong("項目");
-            ui.strong("最小");
-            ui.strong("最大");
+            for label in ["項目", "最小", "最大", "刻み幅"] {
+                ui.strong(label);
+            }
             ui.end_row();
-            for (key, label) in [
-                ("hp", "HP"),
-                ("attack", "攻撃"),
-                ("defense", "防御"),
-                ("speed", "速度"),
-                ("gold", "Gold"),
-                ("skill1", "Skill1 ID"),
-                ("skill2", "UF ID"),
-            ] {
+            for (key, label) in [("hp", "HP"), ("attack", "攻撃"), ("defense", "防御")] {
                 ui.label(label);
+                let step = config["steps"][key]
+                    .as_u64()
+                    .and_then(|n| u32::try_from(n).ok())
+                    .unwrap_or(1)
+                    .max(1);
                 for end in 0..2 {
-                    if key == "speed" {
-                        changed |= select(
-                            ui,
-                            &format!("speed-{end}"),
-                            &mut config["ranges"][key][end],
-                            &tools_core::quest::SPEED_LABELS,
-                        );
-                    } else {
-                        changed |= number(ui, &mut config["ranges"][key][end], 0, u32::MAX as u64);
-                    }
+                    changed |= stepped_number(
+                        ui,
+                        &mut config["ranges"][key][end],
+                        0,
+                        u32::MAX as u64,
+                        step,
+                    );
+                }
+                let mut next = step;
+                if crate::widgets::numeric_input::drag(ui, &mut next, |field| {
+                    field.range(1..=u32::MAX)
+                })
+                .changed()
+                {
+                    config["steps"][key] = json!(next);
+                    changed = true;
                 }
                 ui.end_row();
             }
+            ui.label("速度");
+            // 速度コードは小さいほど速いので、最小速度には上限コードを使う。
+            for end in [1, 0] {
+                changed |= select(
+                    ui,
+                    &format!("speed-{end}"),
+                    &mut config["ranges"]["speed"][end],
+                    &tools_core::quest::SPEED_LABELS,
+                );
+            }
+            ui.label("遅い → 速い");
+            ui.end_row();
+            ui.label("Gold");
+            for end in 0..2 {
+                changed |= number(ui, &mut config["ranges"]["gold"][end], 0, u32::MAX as u64);
+            }
+            ui.end_row();
         });
+        ui.weak("最小値から刻み幅ごとに、最大値を超えない値を抽選します。");
+        if config["ranges"]["speed"][0].as_u64() > config["ranges"]["speed"][1].as_u64() {
+            ui.colored_label(
+                ui.visuals().error_fg_color,
+                "最小速度は最大速度と同じか、より遅い速度にしてください。",
+            );
+        }
+        changed |= self.skills.show(ui, root, config);
         changed |= self.drop_rewards(ui, root, config);
         changed
     }
@@ -260,42 +356,142 @@ impl Form {
                             Some((
                                 u32::try_from(row["id"].as_u64()?).ok()?,
                                 row["name"].as_str().unwrap_or_default().to_owned(),
+                                row["path"].as_str()?.to_owned(),
                             ))
                         })
-                        .collect()
+                        .collect();
+                    self.index
+                        .refresh(self.enemies.iter().map(|(id, _, _)| u64::from(*id)));
                 }
                 Err(error) => *status = error,
             }
         }
         let mut changed = false;
-        ui.horizontal(|ui| {
-            ui.label("未選択なら全素材を使用");
-            if ui.button("選択解除").clicked() {
+        let selected: std::collections::BTreeSet<u64> = config["enemy_ids"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_u64)
+            .collect();
+        if selected.is_empty() {
+            self.selected_only = false;
+        }
+        let mut reset = false;
+        ui.horizontal_wrapped(|ui| {
+            if selected.is_empty() {
+                ui.label(format!(
+                    "全素材 {}件を抽選対象にしています",
+                    self.enemies.len()
+                ));
+            } else {
+                ui.label(format!("抽選対象 {}件", selected.len()));
+                reset = ui
+                    .checkbox(&mut self.selected_only, "選択済みのみ")
+                    .changed();
+            }
+            if ui
+                .add_enabled(!selected.is_empty(), egui::Button::new("全選択解除"))
+                .on_hover_text("属性の固定も解除し、全素材から抽選します")
+                .clicked()
+            {
+                self.selected_only = false;
                 config["enemy_ids"] = json!([]);
+                config["enemy_attributes"] = json!({});
                 changed = true;
             }
         });
-        ui.add(
-            egui::TextEdit::singleline(&mut self.query)
-                .hint_text("敵ID・名前で検索")
-                .desired_width(280.0),
+        let band_changed = self.index.show(ui, &mut self.enemy_band);
+        let search_changed = crate::list_ui::search(
+            ui,
+            "generation-enemy-search",
+            &mut self.query,
+            "敵ID・名前で検索",
+            false,
+            false,
+        )
+        .changed;
+        let matches = self.index.rows(
+            self.enemy_band,
+            &self.query,
+            self.enemies
+                .iter()
+                .map(|(id, name, _)| (u64::from(*id), name.as_str())),
         );
-        let query = self.query.to_lowercase();
-        let entries = self
-            .enemies
-            .iter()
-            .filter(|(id, name)| {
-                id.to_string().contains(&query) || name.to_lowercase().contains(&query)
-            })
-            .collect::<Vec<_>>();
-        egui::ScrollArea::vertical()
-            .id_salt("generation-enemy-list")
-            .max_height(160.0)
-            .show_rows(ui, 25.0, entries.len(), |ui, range| {
-                for (id, name) in &entries[range] {
-                    changed |= toggle(ui, &mut config["enemy_ids"], *id, &format!("{id} {name}"));
+        let selected_rows;
+        let entries = if self.selected_only {
+            selected_rows = matches
+                .iter()
+                .copied()
+                .filter(|&i| selected.contains(&u64::from(self.enemies[i].0)))
+                .collect::<Vec<_>>();
+            selected_rows.as_slice()
+        } else {
+            matches
+        };
+        ui.horizontal_wrapped(|ui| {
+            ui.label(format!("表示 {}件", entries.len()));
+            if ui
+                .add_enabled(
+                    !entries.is_empty() && !self.selected_only,
+                    egui::Button::new("表示中を選択に追加"),
+                )
+                .clicked()
+                && let Some(ids) = config["enemy_ids"].as_array_mut()
+            {
+                for &index in entries {
+                    let id = &self.enemies[index].0;
+                    if !selected.contains(&u64::from(*id)) {
+                        ids.push(json!(id));
+                        changed = true;
+                    }
                 }
-            });
+            }
+            if ui.small_button("絞り込み解除").clicked() {
+                self.query.clear();
+                self.enemy_band = None;
+                self.selected_only = false;
+                reset = true;
+            }
+        });
+        let mut preview_path = None;
+        if entries.is_empty() {
+            ui.weak("条件に一致する敵素材がありません。");
+        }
+        let mut list = egui::ScrollArea::vertical()
+            .id_salt("generation-enemy-list")
+            .max_height(160.0);
+        if reset || band_changed || search_changed {
+            list = list.vertical_scroll_offset(0.0);
+        }
+        list.show_rows(ui, 25.0, entries.len(), |ui, range| {
+            for &index in &entries[range] {
+                let (id, name, path) = &self.enemies[index];
+                ui.horizontal(|ui| {
+                    if ui.small_button("画像").clicked() {
+                        preview_path = Some(path.clone());
+                    }
+                    changed |= enemy_row(ui, config, *id, name);
+                });
+            }
+        });
+        if let Some(path) = preview_path {
+            let mut viewer = crate::atlas_view::AtlasView::default();
+            let result = viewer.open(root, &path).map(|()| viewer);
+            self.preview = Some((path, result));
+        }
+        if self.preview.is_some() && ui.small_button("画像を閉じる").clicked() {
+            self.preview = None;
+        }
+        if let Some((path, preview)) = &mut self.preview {
+            crate::list_ui::path_label(ui, path);
+            let error = match preview {
+                Ok(viewer) => viewer.show_first_frame(ui, root).err(),
+                Err(error) => Some(error.clone()),
+            };
+            if let Some(error) = error {
+                ui.label(error);
+            }
+        }
         changed
     }
 

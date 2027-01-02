@@ -3,13 +3,19 @@ use scene_logic::document::PreparedDocument;
 
 use scene_logic::document::{DocumentLoadError, DocumentPrepareError};
 
+pub(super) struct ParsedDraft {
+    pub(super) source: std::sync::Arc<str>,
+    pub(super) value: Value,
+    pub(super) scene: SceneDocument,
+}
+
 impl SceneEditor {
     pub(super) fn open_draft(
         &mut self,
         ui: &mut egui::Ui,
         document: &Document,
         status: &mut String,
-    ) -> Option<(Value, SceneDocument)> {
+    ) -> Option<std::sync::Arc<ParsedDraft>> {
         if self.entering_preview_scene {
             self.audio.begin_scene();
         }
@@ -19,6 +25,14 @@ impl SceneEditor {
             }
             self.editing.group_panel = Default::default();
         }
+        // A preview can render the same draft twice in one frame. Key the parse
+        // independently of the resource cache because toolbar edits can return early.
+        if let Some(parsed) = &self.parsed_draft
+            && parsed.source.as_ref() == document.text
+        {
+            return Some(parsed.clone());
+        }
+        self.parsed_draft = None;
         let parsed =
             tools_core::json::parse(document.text.as_bytes(), tools_platform::read::MAX_READ)
                 .and_then(|value| {
@@ -26,7 +40,19 @@ impl SceneEditor {
                         .map(|scene| (value, scene))
                 });
         match parsed {
-            Ok(pair) => Some(pair),
+            Ok((value, scene)) => {
+                let parsed = std::sync::Arc::new(ParsedDraft {
+                    source: if self.source.as_ref() == document.text {
+                        self.source.clone()
+                    } else {
+                        document.text.as_str().into()
+                    },
+                    value,
+                    scene,
+                });
+                self.parsed_draft = Some(parsed.clone());
+                Some(parsed)
+            }
             Err(error) => {
                 self.audio.stop();
                 ui.colored_label(egui::Color32::LIGHT_RED, &error);
@@ -85,6 +111,12 @@ impl SceneEditor {
             );
         }
     }
+    fn reset_cycle_choices(&mut self) -> bool {
+        let changed = !self.preview_cycles.is_empty();
+        self.preview_cycles.clear();
+        changed
+    }
+
     pub(super) fn prepare_view<'a>(
         &mut self,
         ui: &mut egui::Ui,
@@ -98,7 +130,11 @@ impl SceneEditor {
             refresh,
         } = update;
         let scene_changed = self.file != document.file || self.root != document.root();
-        let reload = self.source != document.text || scene_changed || refresh;
+        let reset_cycle =
+            (scene_changed || preview_changed || self.entering_preview_scene || refresh)
+                && self.reset_cycle_choices();
+        let reload =
+            self.source.as_ref() != document.text || scene_changed || refresh || reset_cycle;
         if refresh {
             tools_desktop::clear_asset_reference_cache();
             self.overlays = Default::default();
@@ -151,7 +187,7 @@ impl SceneEditor {
                 .layout
                 .nodes
                 .keys()
-                .filter(|reference| reference.parts().0 == Kind::Toggle)
+                .filter(|reference| matches!(reference.parts().0, Kind::Toggle | Kind::Cycle))
                 .map(|reference| reference.as_str().to_owned())
                 .collect::<std::collections::BTreeSet<_>>();
             if scene_changed || preview_changed || entering_scene || refresh {
@@ -211,6 +247,8 @@ impl SceneEditor {
     pub(super) fn preview_controls(
         &mut self,
         right: &mut egui::Ui,
+        document: &Document,
+        scene: &SceneDocument,
         prepared: &PreparedDocument<'_>,
         graph: Option<&scene_logic::visibility::Graph<'_>>,
     ) {
@@ -218,12 +256,16 @@ impl SceneEditor {
             ui.strong("プレビュー");
             self.playback.controls(ui, &mut self.pointer);
             if ui.button("初期状態").clicked() {
+                if self.reset_cycle_choices() {
+                    self.reload(ui.ctx(), document, scene, BTreeMap::new());
+                }
                 self.preview_on = prepared.initial_on.clone();
                 self.preview_groups.clear();
                 self.pointer.cancel();
                 self.preview_scroll = Default::default();
                 self.playback.restart(ui.input(|input| input.time));
                 self.overlays.reset();
+                ui.ctx().request_repaint();
             }
             if ui.button("表示状態を反映").clicked()
                 && let Some(graph) = graph

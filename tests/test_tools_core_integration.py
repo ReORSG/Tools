@@ -7,7 +7,6 @@ import io
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
 
 from server import master_effect_dictionary as dictionary
 from server import quest_random_presets as presets
@@ -15,61 +14,91 @@ from server import formation_csv
 from server import character_master, extra_masters, gacha_tables, quest_index, quest_routes, tools_core
 
 
-class EffectDictionaryIntegration(unittest.TestCase):
-    def test_save_load_extensions_and_conflict(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            rule = {
-                'phrase': '新規効果[{power}]',
-                'values': {'Effect': 'NEW_EFFECT', 'Condition': 'ALWAYS', 'EffectLevel': '{power}'},
-                'level_kind': 'strength',
-            }
-            self.assertEqual(dictionary.inspect(root, 'ability')['rules'], [])
-            saved = dictionary.save(root, 'ability', [rule], None)
-            original = (root / dictionary.FILE).read_bytes()
-            self.assertEqual(dictionary.inspect(root, 'ability')['rules'], [rule])
-            self.assertIn('NEW_EFFECT', dictionary.extensions(root, 'ability')['codes']['Effect'])
-            with self.assertRaisesRegex(ValueError, '更新'):
-                dictionary.save(root, 'ability', [], None)
-            with self.assertRaisesRegex(ValueError, '重複'):
-                dictionary.save(root, 'ability', [rule, rule], saved['sha256'])
-            self.assertEqual((root / dictionary.FILE).read_bytes(), original)
-            updated = dictionary.save(root, 'ability', [], saved['sha256'])
-            self.assertIsNone(updated['backup'])
-            self.assertEqual(dictionary.inspect(root, 'ability')['rules'], [])
-            self.assertEqual(json.loads(original)['rules']['ability'], [rule])
+FIXTURES = Path(__file__).resolve().parents[1] / 'rust_core/tests/fixtures'
 
 
-class QuestPresetIntegration(unittest.TestCase):
-    def test_add_update_delete_and_conflict(self):
-        fixture = Path(__file__).resolve().parents[1] / 'rust_core/tests/fixtures/phase2b_baseline.json'
-        request = json.loads(fixture.read_text(encoding='utf-8'))['presets']['request']
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            self.assertEqual(presets.load(root), {'presets': [], 'sha256': None})
-            saved = presets.change(root, request)
-            self.assertEqual(presets.load(root)['presets'], saved['presets'])
-            original = (root / presets.FILE).read_bytes()
-            with self.assertRaisesRegex(ValueError, '変更'):
-                presets.change(root, request)
-            invalid = {**request, 'name': 'invalid', 'expected_sha256': saved['sha256'],
-                       'conditions': {**request['conditions'], 'item_master_path': 'out/../outside.csv'}}
-            with self.assertRaises(ValueError):
-                presets.change(root, invalid)
-            self.assertEqual((root / presets.FILE).read_bytes(), original)
-            updated = presets.change(root, {**request, 'action': 'update', 'new_name': '更新',
-                                             'expected_sha256': saved['sha256']})
-            self.assertEqual(updated['presets'][0]['name'], '更新')
-            self.assertIsNone(updated['backup'])
-            removed = presets.change(root, {'action': 'delete', 'name': '更新',
-                                              'expected_sha256': updated['sha256']})
-            self.assertEqual(removed['presets'], [])
+def baseline_section(name, section):
+    return json.loads((FIXTURES / f'{name}_baseline.json').read_bytes())[section]
+
+
+def ability_rule():
+    return {
+        'phrase': '新規効果[{power}]',
+        'values': {'Effect': 'NEW_EFFECT', 'Condition': 'ALWAYS', 'EffectLevel': '{power}'},
+        'level_kind': 'strength',
+    }
+
+
+class TemporaryRootTestCase(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+
+
+class EffectDictionaryIntegration(TemporaryRootTestCase):
+    def test_saved_rules_extend_ability_codes_and_can_be_cleared(self):
+        rule = ability_rule()
+        self.assertEqual(dictionary.inspect(self.root, 'ability')['rules'], [])
+        saved = dictionary.save(self.root, 'ability', [rule], None)
+        self.assertEqual(dictionary.inspect(self.root, 'ability')['rules'], [rule])
+        self.assertIn('NEW_EFFECT', dictionary.extensions(self.root, 'ability')['codes']['Effect'])
+        self.assertEqual(json.loads((self.root / dictionary.FILE).read_bytes())['rules']['ability'], [rule])
+        updated = dictionary.save(self.root, 'ability', [], saved['sha256'])
+        self.assertIsNone(updated['backup'])
+        self.assertEqual(dictionary.inspect(self.root, 'ability')['rules'], [])
+
+    def test_conflict_and_duplicate_rules_preserve_saved_bytes(self):
+        rule = ability_rule()
+        saved = dictionary.save(self.root, 'ability', [rule], None)
+        path = self.root / dictionary.FILE
+        original = path.read_bytes()
+        with self.assertRaisesRegex(ValueError, '更新'):
+            dictionary.save(self.root, 'ability', [], None)
+        self.assertEqual(path.read_bytes(), original)
+        with self.assertRaisesRegex(ValueError, '重複'):
+            dictionary.save(self.root, 'ability', [rule, rule], saved['sha256'])
+        self.assertEqual(path.read_bytes(), original)
+
+
+class QuestPresetIntegration(TemporaryRootTestCase):
+    def setUp(self):
+        super().setUp()
+        self.request = baseline_section('phase2b', 'presets')['request']
+
+    def test_add_rename_and_delete(self):
+        self.assertEqual(presets.load(self.root), {'presets': [], 'sha256': None})
+        saved = presets.change(self.root, self.request)
+        self.assertEqual(presets.load(self.root)['presets'], saved['presets'])
+        updated = presets.change(self.root, {
+            **self.request, 'action': 'update', 'new_name': '更新', 'expected_sha256': saved['sha256'],
+        })
+        self.assertEqual(updated['presets'][0]['name'], '更新')
+        self.assertIsNone(updated['backup'])
+        removed = presets.change(self.root, {
+            'action': 'delete', 'name': '更新', 'expected_sha256': updated['sha256'],
+        })
+        self.assertEqual(removed['presets'], [])
+
+    def test_conflict_and_invalid_item_path_preserve_saved_bytes(self):
+        saved = presets.change(self.root, self.request)
+        path = self.root / presets.FILE
+        original = path.read_bytes()
+        with self.assertRaisesRegex(ValueError, '変更'):
+            presets.change(self.root, self.request)
+        self.assertEqual(path.read_bytes(), original)
+        invalid = {
+            **self.request, 'name': 'invalid', 'expected_sha256': saved['sha256'],
+            'conditions': {**self.request['conditions'], 'item_master_path': 'out/../outside.csv'},
+        }
+        with self.assertRaises(ValueError):
+            presets.change(self.root, invalid)
+        self.assertEqual(path.read_bytes(), original)
 
 
 class FormationIntegration(unittest.TestCase):
     def test_editor_and_public_csv_use_the_same_core(self):
-        fixture = Path(__file__).resolve().parents[1] / 'rust_core/tests/fixtures/python_baseline.json'
-        sample = json.loads(fixture.read_text(encoding='utf-8'))['formation']
+        sample = baseline_section('python', 'formation')
         self.assertEqual(formation_csv.normalize_studio_csv(sample['input']), sample['expected'].encode('utf-8'))
         rows = list(csv.reader(io.StringIO(sample['input'].lstrip('\ufeff'))))
         rows[1][0] = '42'
@@ -126,7 +155,7 @@ class GachaIntegration(unittest.TestCase):
     def test_master_validation_and_canonical_table_save(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            relative = 'out/assets/data/character/character_master.csv'
+            relative = 'out/data/character/character_master.csv'
             master_path = root / relative
             master_path.parent.mkdir(parents=True)
             with master_path.open('w', encoding='utf-8', newline='') as stream:
@@ -171,13 +200,8 @@ class SourceMasterIntegration(unittest.TestCase):
                 with self.subTest(kind=kind):
                     metadata = extra_masters.metadata(kind, root=root)
                     expected = io.StringIO(newline='')
-                    writer = csv.writer(expected, lineterminator='\r\n')
-                    writer.writerow(metadata['columns'])
-                    header = expected.getvalue()[:-2] + '\n'
-                    expected.seek(0)
-                    expected.truncate(0)
-                    writer.writerow(row)
-                    original = (header + expected.getvalue()[:-2] + '\n').encode('utf-8')
+                    csv.writer(expected, lineterminator='\n').writerows([metadata['columns'], row])
+                    original = expected.getvalue().encode('utf-8')
                     self.assertEqual(extra_masters.csv_bytes(kind, [row], root=root), original)
                     saved = extra_masters.save_master(root, kind, {'path': metadata['default_path'],
                                                                   'rows': [row], 'expected_sha256': None})
@@ -191,9 +215,7 @@ class SourceMasterIntegration(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             row = ['1', 'name', '新規効果[大]', '', 'ALWAYS', '0', '']
-            rule = {'phrase': '新規効果[{power}]', 'values': {
-                'Effect': 'NEW_EFFECT', 'Condition': 'ALWAYS', 'EffectLevel': '{power}'},
-                'level_kind': 'strength'}
+            rule = ability_rule()
             saved = dictionary.save(root, 'ability', [rule], None)
             results = extra_masters.analyze_descriptions(root, 'ability', [row, row], saved['sha256'])
             self.assertEqual(len(results), 2)
@@ -240,29 +262,29 @@ class QuestRoutesIntegration(unittest.TestCase):
                                          'assets': {'ui': {'button': {'route': {}}}}}), encoding='utf-8')
             folder = root / 'out/quest'
             folder.mkdir(parents=True)
-            quest = {'clear_rewards': [], 'enemy_status': {'5': {'objecttype': 0, 'animationeffect': 0,
+            quest = {'ap_cost': 10, 'clear_rewards': [], 'enemy_status': {'5': {'objecttype': 0, 'animationeffect': 0,
                      'attribute': 0, 'hp': 10, 'attack': 1, 'defense': 1, 'speed': 0, 'skill1': 0,
                      'skill2': 0, 'gold': 0}}, 'wave1': {'placement': {'mode': 'fixed', 'slots': {
                      '1': {'bosstype': 0, 'id': 5, 'multi': [], 'drop': {}}}}}}
-            (folder / '11101.json').write_text(json.dumps(quest), encoding='utf-8')
+            (folder / '1110102.json').write_text(json.dumps(quest), encoding='utf-8')
             catalog = quest_routes.open_editor(root)
-            self.assertEqual(catalog['quests'], [{'id': 11101, 'story': {'kind': 'オルタンシア伝', 'part': 1,
-                                                                      'incremental': '111', 'episode': 1}}])
-            rows = quest_routes.import_rows('button_key,quest_id\nroute,11101\n', 'csv')
+            self.assertEqual(catalog['quests'], [{'id': 1110102, 'story': {'kind': 'オルタンシア伝', 'part': 1,
+                                                                        'incremental': '111', 'episode': 1, 'section': 2}}])
+            rows = quest_routes.import_rows('button_key,quest_id\nroute,1110102\n', 'csv')
             request = {'rows': rows, 'expected_sha256': None, 'scene_sha256': catalog['scene_sha256'], 'confirmed': True}
             saved = quest_routes.save(root, request)
-            self.assertEqual((root / saved['path']).read_bytes(), b'{"route":11101}')
+            self.assertEqual((root / saved['path']).read_bytes(), b'{"route":1110102}')
             self.assertEqual(quest_routes.open_editor(root)['rows'], rows)
             with self.assertRaises(ValueError):
-                quest_routes.save(root, {**request, 'expected_sha256': saved['sha256'], 'rows': [['missing', 11101]]})
-            self.assertEqual((root / saved['path']).read_bytes(), b'{"route":11101}')
+                quest_routes.save(root, {**request, 'expected_sha256': saved['sha256'], 'rows': [['missing', 1110102]]})
+            self.assertEqual((root / saved['path']).read_bytes(), b'{"route":1110102}')
 
 
-class Phase3HostIntegration(unittest.TestCase):
+class QuestGenerationIntegration(unittest.TestCase):
     def test_quest_generation_and_draft_recovery(self):
         from server import quest_random, drafts
         from server.storage import StorageError
-        baseline = json.loads((Path(__file__).parents[1] / 'rust_core/tests/fixtures/python_baseline.json').read_text(encoding='utf-8'))['quest_random']
+        baseline = baseline_section('python', 'quest_random')
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             sprite = root / 'assets/image/character/sprite'
@@ -273,7 +295,7 @@ class Phase3HostIntegration(unittest.TestCase):
             item.parent.mkdir(parents=True)
             item.write_bytes(extra_masters.csv_bytes('offline_item', [[str(i), extra_masters.OFFLINE_ITEM_NAMES.get(i, f'Item {i}'), ''] for i in baseline['item_ids']]))
             if any(baseline['config']['ranges'][key] != [0, 0] for key in ('skill1', 'skill2')):
-                skill = root / 'out/assets/data/skill/skill_master.csv'
+                skill = root / 'out/data/skill/skill_master.csv'
                 skill.parent.mkdir(parents=True)
                 skill.write_bytes(extra_masters.csv_bytes('skill', [[str(i), '', '', 'ENEMY_ONE_ATTACK', '', '1', '0', '0'] for i in baseline['skill_ids'] if i]))
             config = baseline['config']
@@ -292,6 +314,8 @@ class Phase3HostIntegration(unittest.TestCase):
             drafts.delete_draft(root / 'out', 'quest', path)
             self.assertIsNone(drafts.load_draft(root / 'out', 'quest', path))
 
+
+class MotionLibraryIntegration(unittest.TestCase):
     def test_motion_library_edit_and_approval(self):
         from server import motion_authoring as motion
         project = motion.new_motion_project()
@@ -314,96 +338,121 @@ class Phase3HostIntegration(unittest.TestCase):
         self.assertEqual(exported['kind'], 'battle_motion_timing_preset_export')
         self.assertEqual(len(exported['source_evidence']['adoption_notes']), 3)
 
-    def test_dictionary_and_public_output(self):
-        from server import asset_dictionary, public_data
+
+class PublicDataIntegration(TemporaryRootTestCase):
+    def setUp(self):
+        super().setUp()
+        root = self.root
+        baseline = baseline_section('phase2b', 'public')
+        for relative, content in baseline['input_bytes'].items():
+            path = root / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(bytes(content))
+        for relative, data in [('assets/a/sample.png', b'one'), ('assets/b/sample.png', b'two'), ('assets/a/single.PNG', b'unique')]:
+            path = root / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        self.expected = baseline['outputs']
+
+    def test_dictionary_groups_duplicate_filenames_by_hash(self):
+        from server import asset_dictionary
         from server.storage import sha256
-        baseline = json.loads((Path(__file__).parents[1] / 'rust_core/tests/fixtures/phase2b_baseline.json').read_text(encoding='utf-8'))['public']
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            for relative, content in baseline['input_bytes'].items():
-                path = root / relative
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_bytes(bytes(content))
-            for relative, data in [('assets/a/sample.png', b'one'), ('assets/b/sample.png', b'two'), ('assets/a/single.PNG', b'unique')]:
-                path = root / relative
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_bytes(data)
-            records, summary = asset_dictionary.collect(root)
-            self.assertEqual(summary['files'], 3)
-            png = records['.png']
-            self.assertEqual(png['directories'], ['./assets/a', './assets/b'])
-            self.assertEqual(png['files'], {'sample.png': [0, 1], 'single.PNG': [0]})
-            self.assertEqual(png['hash_groups'], {
-                'sample.png': {sha256(b'one'): [0], sha256(b'two'): [1]},
-            })
-            from zipfile import ZipFile
-            destination = root / 'public.zip'
-            count = public_data.export(root, destination, include_quests=True, include_dictionaries=True)
-            with ZipFile(destination) as archive:
-                outputs = {name: archive.read(name) for name in archive.namelist()}
-            self.assertEqual(count, len(outputs))
-            self.assertEqual(outputs['quest/1.json'], bytes(baseline['outputs']['quest/1.json']))
-            for entry in json.loads(outputs[public_data.MANIFEST_NAME])['files']:
-                content = outputs[entry['path'].removeprefix('./assets/')]
-                self.assertEqual((len(content), sha256(content)), (entry['size_bytes'], entry['sha256']))
-            self.assertFalse((root / 'out/dict').exists())
+
+        records, summary = asset_dictionary.collect(self.root)
+        self.assertEqual(summary['files'], 3)
+        png = records['.png']
+        self.assertEqual(png['directories'], ['./assets/a', './assets/b'])
+        self.assertEqual(png['files'], {'sample.png': [0, 1], 'single.PNG': [0]})
+        self.assertEqual(png['hash_groups'], {
+            'sample.png': {sha256(b'one'): [0], sha256(b'two'): [1]},
+        })
+
+    def test_public_archive_matches_quest_bytes_and_manifest(self):
+        from server import public_data
+        from server.storage import sha256
+        from zipfile import ZipFile
+
+        root = self.root
+        destination = root / 'public.zip'
+        count = public_data.export(root, destination, include_quests=True, include_dictionaries=True)
+        with ZipFile(destination) as archive:
+            outputs = {name: archive.read(name) for name in archive.namelist()}
+        self.assertEqual(count, len(outputs))
+        self.assertEqual(outputs['quest/1.json'], bytes(self.expected['quest/1.json']))
+        for entry in json.loads(outputs[public_data.MANIFEST_NAME])['files']:
+            content = outputs[entry['path'].removeprefix('./assets/')]
+            self.assertEqual((len(content), sha256(content)), (entry['size_bytes'], entry['sha256']))
+        self.assertFalse((root / 'out/dict').exists())
 
 
-class StoragePlatformIntegration(unittest.TestCase):
+class StoragePlatformIntegration(TemporaryRootTestCase):
     def test_hash_requests_isolate_roots_and_recheck_changed_files_after_errors(self):
         from server.storage import StorageError, hash_file_at, hash_files_at, sha256
         from server.storage_bridge import close_hash_worker
 
-        with tempfile.TemporaryDirectory() as directory:
-            first = Path(directory)
-            second = first / 'another'
-            second.mkdir()
-            (first / 'sample').write_bytes(b'first')
-            (second / 'sample').write_bytes(b'other')
-            self.assertEqual(hash_file_at(first, 'sample'), sha256(b'first'))
-            with self.assertRaises(StorageError):
-                hash_files_at(second, ['sample', 'missing'])
-            self.assertEqual(hash_file_at(second, 'sample'), sha256(b'other'))
-            (first / 'sample').write_bytes(b'later')
-            self.assertEqual(hash_files_at(first, ['sample']), {'sample': sha256(b'later')})
-            close_hash_worker()
-            self.assertEqual(hash_file_at(first, 'sample'), sha256(b'later'))
+        self.addCleanup(close_hash_worker)
+        first = self.root
+        second = first / 'another'
+        second.mkdir()
+        (first / 'sample').write_bytes(b'first')
+        (second / 'sample').write_bytes(b'other')
+        self.assertEqual(hash_file_at(first, 'sample'), sha256(b'first'))
+        with self.assertRaises(StorageError):
+            hash_files_at(second, ['sample', 'missing'])
+        self.assertEqual(hash_file_at(second, 'sample'), sha256(b'other'))
+        (first / 'sample').write_bytes(b'later')
+        self.assertEqual(hash_files_at(first, ['sample']), {'sample': sha256(b'later')})
+        close_hash_worker()
+        self.assertEqual(hash_file_at(first, 'sample'), sha256(b'later'))
 
-    def test_native_conflict_backup_and_bounded_read(self):
+    def test_concurrent_writers_allow_only_one_update_per_revision(self):
         from concurrent.futures import ThreadPoolExecutor
-        from server.storage import StorageError, atomic_write, read_bytes, list_files, replace_recovery, delete_recovery
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            relative = 'out/data.json'
-            original = b'\x00\xff\noriginal'
-            revision = atomic_write(root, relative, original)['sha256']
+        from server.storage import StorageError, atomic_write, read_bytes
 
-            def save(content):
-                try:
-                    return atomic_write(root, relative, content, expected_hash=revision, overwrite=True)
-                except StorageError:
-                    return None
+        root = self.root
+        relative = 'out/data.json'
+        original = b'\x00\xff\noriginal'
+        revision = atomic_write(root, relative, original)['sha256']
 
-            with ThreadPoolExecutor(max_workers=2) as executor:
-                results = list(executor.map(save, [b'first', b'second']))
-            succeeded = [result for result in results if result is not None]
-            self.assertEqual(len(succeeded), 1)
-            self.assertIsNone(succeeded[0]['backup'])
-            self.assertIn(read_bytes(root, relative), (b'first', b'second'))
-            with self.assertRaises(StorageError):
-                read_bytes(root, relative, 1)
-            for invalid in ('../out/data.json', 'out/.git/config', 'out/.tools-storage.lock'):
-                with self.assertRaises(StorageError):
-                    read_bytes(root, invalid)
-            self.assertEqual(list_files(root, frozenset({'.json'})), [{'path': relative, 'size': len(read_bytes(root, relative))}])
-            recovery = 'out/.development_tool_suite/draft.json'
-            replace_recovery(root, recovery, b'one')
-            replace_recovery(root, recovery, b'two')
-            self.assertEqual(read_bytes(root, recovery), b'two')
-            self.assertEqual(list((root / recovery).parent.glob('*.bak')), [])
-            delete_recovery(root, recovery)
-            delete_recovery(root, recovery)
-            self.assertFalse((root / recovery).exists())
+        def save(content):
+            try:
+                return atomic_write(root, relative, content, expected_hash=revision, overwrite=True)
+            except StorageError:
+                return None
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            results = list(executor.map(save, [b'first', b'second']))
+        succeeded = [result for result in results if result is not None]
+        self.assertEqual(len(succeeded), 1)
+        self.assertIsNone(succeeded[0]['backup'])
+        self.assertIn(read_bytes(root, relative), (b'first', b'second'))
+
+    def test_reads_enforce_size_and_paths_and_list_only_output_files(self):
+        from server.storage import StorageError, atomic_write, list_files, read_bytes
+
+        root = self.root
+        relative = 'out/data.json'
+        payload = b'\x00\xff\noriginal'
+        atomic_write(root, relative, payload)
+        with self.assertRaises(StorageError):
+            read_bytes(root, relative, 1)
+        for invalid in ('../out/data.json', 'out/.git/config', 'out/.tools-storage.lock'):
+            with self.subTest(path=invalid), self.assertRaises(StorageError):
+                read_bytes(root, invalid)
+        self.assertEqual(list_files(root, frozenset({'.json'})), [{'path': relative, 'size': len(payload)}])
+
+    def test_recovery_replaces_without_backup_and_deletes_idempotently(self):
+        from server.storage import delete_recovery, read_bytes, replace_recovery
+
+        root = self.root
+        recovery = 'out/.development_tool_suite/draft.json'
+        replace_recovery(root, recovery, b'one')
+        replace_recovery(root, recovery, b'two')
+        self.assertEqual(read_bytes(root, recovery), b'two')
+        self.assertEqual(list((root / recovery).parent.glob('*.bak')), [])
+        delete_recovery(root, recovery)
+        delete_recovery(root, recovery)
+        self.assertFalse((root / recovery).exists())
 
 
 if __name__ == '__main__':

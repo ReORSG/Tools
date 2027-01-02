@@ -2,6 +2,17 @@ use eframe::egui;
 use serde_json::Value;
 use std::{collections::BTreeMap, path::Path};
 
+pub(super) fn invalid_row(ui: &mut egui::Ui, label: String, drop_row: bool) -> bool {
+    ui.label(label);
+    ui.colored_label(ui.visuals().error_fg_color, "行の形式が不正です");
+    if drop_row {
+        ui.label("");
+    }
+    let remove = ui.button("削除").clicked();
+    ui.end_row();
+    remove
+}
+
 #[derive(Default)]
 pub(crate) struct ItemPicker {
     loaded: bool,
@@ -159,6 +170,7 @@ impl FieldDraft {
             }
         }
         if !self.error.is_empty() {
+            crate::widgets::numeric_input::reject_save(ui, &self.error);
             edit.response.on_hover_text(&self.error);
             ui.colored_label(egui::Color32::LIGHT_RED, "入力値を確認");
         }

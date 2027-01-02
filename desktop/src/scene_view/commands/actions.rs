@@ -4,8 +4,8 @@ use crate::scene_view::{
     commands::{clipboard, conversion, creation, groups, layers, shortcuts},
     egui,
     properties::{
-        background_editor, event_editor, material_picker, source_editor, text_editor,
-        transition_editor, uv_editor, window_editor,
+        background_editor, effect_editor, event_editor, material_picker, source_editor,
+        text_editor, transition_editor, uv_editor, window_editor,
     },
     scene,
 };
@@ -23,10 +23,12 @@ pub(in crate::scene_view) struct Editing {
     pub(in crate::scene_view) transition_editor: transition_editor::TransitionEditor,
     pub(in crate::scene_view) text_editor: text_editor::TextEditor,
     pub(in crate::scene_view) event_editor: event_editor::EventEditor,
+    pub(in crate::scene_view) effect_editor: Option<effect_editor::EffectEditor>,
     pub(in crate::scene_view) background_editor: background_editor::BackgroundEditor,
     pub(in crate::scene_view) clipboard: Option<clipboard::Clipboard>,
     pub(in crate::scene_view) group_panel: groups::GroupPanel,
     pub(in crate::scene_view) create_name: String,
+    pub(in crate::scene_view) create_shape: Option<Value>,
     pub(in crate::scene_view) create_path: String,
     pub(in crate::scene_view) create_key: String,
     pub(in crate::scene_view) create_kind: usize,
@@ -52,7 +54,7 @@ pub(in crate::scene_view) struct Actions<'a, 'scene> {
     pub prepared: &'a PreparedDocument<'scene>,
     pub visible: &'a BTreeSet<String>,
     pub response: &'a egui::Response,
-    pub draft: &'a mut Draft,
+    pub draft: &'a mut Draft<'scene>,
     pub status: &'a mut String,
 }
 
@@ -81,7 +83,7 @@ impl Actions<'_, '_> {
             Ok((scene::edited_value(&self.draft.value, next)?, selection))
         }) {
             Ok((next, selection)) => {
-                self.draft.value = next;
+                self.draft.value = std::borrow::Cow::Owned(next);
                 self.editor.layers.selected = selection.last().cloned();
                 self.editor.layers.selected_roots = selection;
                 self.draft.changed = true;
@@ -115,7 +117,7 @@ impl Actions<'_, '_> {
             .and_then(|next| scene::edited_value(&self.draft.value, next))
         {
             Ok(next) => {
-                self.draft.value = next;
+                self.draft.value = std::borrow::Cow::Owned(next);
                 self.editor.layers.selected = None;
                 self.editor.layers.selected_roots.clear();
                 self.draft.changed = true;
@@ -151,7 +153,7 @@ impl Actions<'_, '_> {
                         .and_then(|next| scene::edited_value(&self.draft.value, next))
                     {
                         Ok(next) => {
-                            self.draft.value = next;
+                            self.draft.value = std::borrow::Cow::Owned(next);
                             self.draft.changed = true;
                             self.editor.layers.rename_open = false;
                             self.editor.layers.selected = None;
@@ -215,7 +217,7 @@ impl Actions<'_, '_> {
                     ui.input(|input| input.modifiers.shift),
                 ) {
                     Ok(next) => {
-                        self.draft.value = next;
+                        self.draft.value = std::borrow::Cow::Owned(next);
                         self.draft.changed = true;
                         self.response.request_focus();
                         shortcuts::lock_arrow_focus(ui.ctx(), self.response.id);
@@ -392,7 +394,7 @@ impl Actions<'_, '_> {
             if !repeat || continuing {
                 match result {
                     Ok(next) => {
-                        self.draft.value = next;
+                        self.draft.value = std::borrow::Cow::Owned(next);
                         self.draft.changed = true;
                         self.editor.nudge_repeat = repeat && continuing;
                         self.editor.nudge_session = focus.map(|id| (key, id, nudge_selection));

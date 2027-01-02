@@ -5,7 +5,7 @@ mod dictionary;
 mod editor;
 mod story;
 
-pub use coordinates::{classify, classify_batch, story_coordinate, StoryCoordinate};
+pub use coordinates::{classify, classify_batch, hall_label, story_coordinate, StoryCoordinate};
 pub use dictionary::{check_quest_ids, encode, import_rows, mapping, parse, story_sid};
 pub(crate) use editor::{editor_import_additions, editor_route_row, editor_route_status};
 pub use story::{parse_story_page, StoryChapter, StoryEpisode, StoryPage, STORY_PAGES};

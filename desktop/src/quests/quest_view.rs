@@ -14,6 +14,7 @@ pub struct WaveEditor {
     document: Option<(std::path::PathBuf, String)>,
     section: usize,
     reward_items: items::ItemPicker,
+    experience_draft: items::FieldDraft,
     reward_drafts: std::collections::BTreeMap<usize, items::FieldDraft>,
 }
 
@@ -27,11 +28,28 @@ impl WaveEditor {
             self.section = 0;
             self.reward_items = Default::default();
             self.reward_drafts.clear();
+            self.experience_draft = Default::default();
             self.document = Some(identity);
         }
-        let Ok(mut value) = quest::parse(document.text.as_bytes()) else {
-            return;
+        let mut value = match quest::parse(document.text.as_bytes()) {
+            Ok(value) => value,
+            Err(error) => {
+                ui.colored_label(
+                    ui.visuals().error_fg_color,
+                    format!(
+                        "クエストを読み込めません。ソース表示・編集で修正してください。{error}"
+                    ),
+                );
+                return;
+            }
         };
+        if !value.is_object() {
+            ui.colored_label(
+                ui.visuals().error_fg_color,
+                "クエストの形式が不正です。ソース表示・編集で修正してください。",
+            );
+            return;
+        }
         let waves = quest::editor_wave_keys(&value);
         if !waves.contains(&self.selected) {
             self.selected = waves.first().cloned().unwrap_or_default();
@@ -39,12 +57,27 @@ impl WaveEditor {
         let index = waves.iter().position(|wave| wave == &self.selected);
         ui.horizontal_wrapped(|ui| {
             for wave in &waves {
-                if ui.selectable_label(&self.selected == wave, wave).clicked() {
+                let placement = &value[wave]["placement"];
+                let detail = match quest::wave_mode(&value[wave]) {
+                    "fixed" => format!(
+                        "固定 {}体",
+                        placement["slots"].as_object().map_or(0, |rows| rows.len())
+                    ),
+                    "auto" => format!(
+                        "自動 {}候補",
+                        placement["candidates"].as_array().map_or(0, Vec::len)
+                    ),
+                    _ => "配置未設定".into(),
+                };
+                if ui
+                    .selectable_label(&self.selected == wave, format!("{wave}・{detail}"))
+                    .clicked()
+                {
                     self.selected.clone_from(wave);
                 }
             }
         });
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             for (label, action, enabled) in [
                 ("Wave追加", "add", true),
                 ("複製", "copy", index.is_some()),
@@ -55,8 +88,8 @@ impl WaveEditor {
                 if ui.add_enabled(enabled, egui::Button::new(label)).clicked() {
                     if action == "delete"
                         && rfd::MessageDialog::new()
-                            .set_title("Delete Wave")
-                            .set_description("Delete the selected Wave?")
+                            .set_title("ウェーブの削除")
+                            .set_description("選択中のウェーブを削除しますか？")
                             .set_buttons(rfd::MessageButtons::YesNo)
                             .show()
                             != rfd::MessageDialogResult::Yes
@@ -64,9 +97,10 @@ impl WaveEditor {
                         continue;
                     }
                     match quest::editor_wave_change(&value, &self.selected, action, None) {
-                        Ok(result) => match serde_json::to_string_pretty(&result["document"]) {
+                        Ok(mut result) => match serde_json::to_string_pretty(&result["document"]) {
                             Ok(text) => {
                                 document.text = text;
+                                value = result["document"].take();
                                 self.selected =
                                     result["selected"].as_str().unwrap_or_default().to_owned();
                                 status.clear();
@@ -78,11 +112,63 @@ impl WaveEditor {
                 }
             }
         });
-        if let Ok(current) = quest::parse(document.text.as_bytes()) {
-            value = current;
-        }
         let mut changed = false;
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
+            if let Some(cost) = value["ap_cost"]
+                .as_u64()
+                .filter(|cost| u32::try_from(*cost).is_ok())
+            {
+                ui.label(format!("消費AP {cost}"));
+            } else if ui
+                .button(format!("消費APを{}に設定", quest::DEFAULT_AP_COST))
+                .clicked()
+                && let Some(fields) = value.as_object_mut()
+            {
+                fields.insert("ap_cost".into(), serde_json::json!(quest::DEFAULT_AP_COST));
+                changed = true;
+            }
+        });
+        ui.horizontal_wrapped(|ui| {
+            let difficulty = quest::difficulty(&value);
+            ui.label(match &difficulty {
+                Ok(n) => format!("難易度 {n}"),
+                Err(_) => "難易度 未算出".into(),
+            });
+            ui.push_id("clear_exp", |ui| {
+                ui.label("クリア経験値");
+                let mut field = value["clear_exp"].clone();
+                if self.experience_draft.show_step(
+                    ui,
+                    &mut field,
+                    items::text,
+                    |raw| {
+                        let parsed = tools_core::json::parse(raw.trim().as_bytes(), 1024)?;
+                        if parsed.is_number() {
+                            Ok(parsed)
+                        } else {
+                            Err("JSON数値を入力してください。".into())
+                        }
+                    },
+                    crate::widgets::numeric_input::Step::Unit,
+                ) {
+                    value["clear_exp"] = field;
+                    changed = true;
+                }
+            });
+            if ui.button("経験値を自動計算").clicked() {
+                match quest::automatic_clear_exp(&value)
+                    .and_then(|exp| tools_core::json::parse(exp.to_string().as_bytes(), 64))
+                {
+                    Ok(exp) => {
+                        value["clear_exp"] = exp;
+                        self.experience_draft = Default::default();
+                        changed = true;
+                    }
+                    Err(error) => *status = error,
+                }
+            }
+        });
+        ui.horizontal_wrapped(|ui| {
             for (index, label) in ["敵配置・ステータス", "初回クリア報酬", "Drop一括編集"]
                 .into_iter()
                 .enumerate()
@@ -153,6 +239,12 @@ impl WaveEditor {
                     }
                     ui.end_row();
                     for (index, reward) in rewards.iter_mut().enumerate() {
+                        if !reward.is_object() {
+                            if items::invalid_row(ui, format!("報酬 #{}", index + 1), false) {
+                                remove = Some(index);
+                            }
+                            continue;
+                        }
                         let id = items::text(&reward["item_id"]);
                         ui.label(format!("{id} {}", self.reward_items.name(&id)));
                         changed |= self.reward_drafts.entry(index).or_default().show(

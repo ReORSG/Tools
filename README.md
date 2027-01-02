@@ -221,11 +221,11 @@ Scene プレビュー用 WASM のビルドには Rust の `wasm32-unknown-unknow
 
 ### キャラクターマスター編集
 
-「キャラクターマスター編集」では `out/assets/data/character/` 配下のCSVを選択して読み込みます。既定の新規保存先は `out/assets/data/character/character_master.csv` です。
+「キャラクターマスター編集」では `out/data/character/` 配下のCSVを選択して読み込みます。既定の新規保存先は `out/data/character/character_master.csv` です。
 ID・名前の検索、行の追加・削除、14個の数値フィールドの編集、属性（斬/突/打/遠）・速度（SS9～F-）の選択、指定された右向きExportJsonによるモーションプレビューに対応します。
 「新規CSV」では既定パスを利用するか、同フォルダー内の別CSV名を指定してから保存してください。
 保存形式は `ID,Attribute,BP,HP,Attack,Defence,Speed,Skill,UF,Tactics1,Tactics2,Characteristic,KnightSkill,SupportSkill` の14列・整数のみです。CSVには名前・肩書・レアリティを追加しません。IDは `BP違い識別 × 100000 + 種別フラグ × 10000 + 基礎ID`、各範囲は0～99、0～2、1000～9999です。非ゼロのBP違い識別はCSVのBPと一致させます。ID入力欄に構成を表示し、構成要素からの明示的な合成も可能です。重複判定は合成ID全体で行います。既存IDを自動変換しません。
-Skill/UFの参照照合には `out/assets/data/skill/skill_master.csv` を使用します。数値範囲・ID重複・Skill参照を保存時に確認し、元ファイルが更新されていた場合は保存を拒否します。Tactics1/2は0または1～65535とし、非ゼロの参照は `out/assets/data/tactics/tactics_master.csv` のIDへ照合します。
+Skill/UFの参照照合には `out/data/skill/skill_master.csv` を使用します。数値範囲・ID重複・Skill参照を保存時に確認し、元ファイルが更新されていた場合は保存を拒否します。Tactics1/2は0または1～65535とし、非ゼロの参照は `out/data/tactics/tactics_master.csv` のIDへ照合します。
 キャラクター名は合成IDの下位4桁に従って `assets/memorial/json/collection/CUT.json` / `STICK.json` / `HIT.json` / `SHOOT.json` の `unitList` から補助表示します。表示用素材が存在しなくてもCSV編集は可能です。キャラクターマスターのプレビューは `./assets/memorial/json/collection/<ID>.json` の `charaNo` を取得し、`./assets/image/character/sprite/mini_<charaNo>_r.ExportJson` のモーションの静止フレームを表示します。対応情報・素材が欠落または不正な場合はプレビュー欄に理由を表示し、CharacterIDの直接参照、plist単体、`_l.ExportJson` への自動フォールバックは行いません。
 
 「BP別統計を表示」では、現在編集中の全レコードをBP（0～99）ごとにまとめ、件数とHP・攻撃（Attack）・防御（Defence）・速度（Speed）の平均・中央値・最大・最小を表で確認できます。検索による一覧の絞り込みは統計母集団に影響しません。平均・中央値は小数第2位まで表示し、速度はCSV内の速度レベル0～32（0=SS9、32=F-）で算出します。最小値が最速で、最大値が最も遅いことに注意してください。対象の5列のいずれかが空欄・無効値である行は集計から除外して件数を表示します。統計表は読み取り専用で、表示・集計ではCSVを書き換えません。
@@ -240,9 +240,9 @@ CSVパスを入力するか一覧から選択して読み込み、ID・名前・
 
 | 種別 | 既定パス | CSVヘッダー | 検証範囲 |
 |---|---|---|---|
-| Skill | `out/assets/data/skill/skill_master.csv` | `ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel` | 92主効果、12追加効果（複数は`+`連結）、段階0～8（0=未検出、1～8=有効段階）・確率段階0～5、蘇生段階0～4、ID重複 |
-| Ability | `out/assets/data/ability/ability_master.csv` | `ID,Name,Description,Effect,Condition,EffectLevel,Attribute` | 39効果、15条件、段階0～7（0=未検出）、属性空欄（全属性）または0～3、ID重複 |
-| Tactics | `out/assets/data/tactics/tactics_master.csv`（編集用） | `ID,Name,Description,TP,Target,LimitType,Limit,Effect,EffectLevel,Talent` | 確定した編集用コード：Target・Effectの定義、`|`区切り、Level 0～7（確率0～5、0=未検出）、Time/Count、Talent 0/1、ID 1～65535 |
+| Skill | `out/data/skill/skill_master.csv` | `ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel` | 92主効果、12追加効果（複数は`+`連結）、段階0～8（0=未検出、1～8=有効段階）・確率段階0～5、蘇生段階0～4、ID重複 |
+| Ability | `out/data/ability/ability_master.csv` | `ID,Name,Description,Effect,Condition,EffectLevel,Attribute` | 39効果、15条件、段階0～7（0=未検出）、属性空欄（全属性）または0～3、ID重複 |
+| Tactics | `out/data/tactics/tactics_master.csv`（編集用） | `ID,Name,Description,TP,Target,LimitType,Limit,Effect,EffectLevel,Talent` | 確定した編集用コード：Target・Effectの定義、`|`区切り、Level 0～7（確率0～5、0=未検出）、Time/Count、Talent 0/1、ID 1～65535 |
 
 **注意：** Tacticsの編集用10列とコード表記は確定済みですが、戦闘用MasterDataへの変換は未確定であり、正式な戦闘マスターの妥当性を保証しません。複合効果は`Target`・`Effect`・`EffectLevel`を`|`で同じ順番に対応させ、未検出の段階も`0`として保持します。`SELF`は対象の推定値である可能性があるため手動照合が必要です。`UNKNOWN`は保存を拒否します。`Time`は分単位です。説明文からのコード生成はSkill・Ability・Tacticsに対応し、解析ボタンを明示的に操作した場合に限り実行します。Skill・Abilityもここで検証するのは原本CSVの構造と確定した分類コード・数値域だけです。必須段階、確率専用段階、戦闘不能時反撃の禁止を検証します。Abilityの `SELF_EVADE` / `SELF_COUNTER` / `SELF_EVADE_COUNTER` は `ON_ENEMY_ATTACK`・段階1～5のみ許容します。その他の効果・条件の全組合せやProto変換の戦闘実行可否を保証しません。`Name`・`Description` は編集用原本と公開用CSVの両方で保持します。公開前の検証・ZIP生成にはホームの「公開データ出力」を使用します。
 
@@ -276,7 +276,7 @@ Abilityマスター編集では「説明文から解析」「全行の説明文�
 
 **重要:** 辞書に新コードを登録すると「編集用CSVの入力・検証」に使えるようになりますが、ゲームの戦闘処理への効果の実装やProto変換を自動で追加するものではありません。標準GASの解析規則は変更していません。
 
-各マスターの編集対象は `out/assets/data/<種別>/` 配下のCSVです。
+各マスターの編集対象は `out/data/<種別>/` 配下のCSVです。
 
 ## 配布ファイルと文書の更新規則
 
@@ -296,7 +296,7 @@ CSVヘッダーは `ID,Name,IconFileName` の3列のみです。IDは1～4294967
 
 ### マスターCSVの保存先（アセット用リポジトリ）
 
-Character・Skill・Ability・Tacticsの各CSVは `./out/assets/data/<種別>/` に保存します。クエストのItem Masterは `out/data/item/offline_item_master.csv` に固定します。ItemID 0を含むプリセットでは生成できません。
+Character・Skill・Ability・Tacticsの各CSVは `./out/data/<種別>/` に保存します。クエストのItem Masterは `out/data/item/offline_item_master.csv` に固定します。ItemID 0を含むプリセットでは生成できません。
 
 ### 編成CSVの保存先
 

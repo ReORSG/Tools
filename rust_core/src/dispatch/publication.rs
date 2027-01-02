@@ -1,6 +1,6 @@
 use super::{as_json, boolean, text, typed};
-use crate::{gacha, quest, resource, Result};
-use serde_json::{json, Value};
+use crate::{Result, gacha, quest, resource};
+use serde_json::{Value, json};
 
 pub(super) fn handle(op: &str, v: &Value) -> Result<Value> {
     match op {
@@ -19,6 +19,7 @@ pub(super) fn handle(op: &str, v: &Value) -> Result<Value> {
         ),
         "public.gacha" => {
             let table = quest::parse(text(v, "content")?.as_bytes())?;
+            gacha::validate_schedule(&table, 0)?;
             gacha::validate_table(&table, &typed(&v["ids"])?)
         }
         "public.display" => {

@@ -475,42 +475,42 @@ pub fn create(root: &Path, request: &Value, mut input: impl Read) -> io::Result<
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    struct Fixture(std::path::PathBuf);
+    use crate::test_support::TestDir;
+
+    struct Fixture(TestDir);
+
     impl Fixture {
         fn new() -> Self {
-            let path = std::env::temp_dir().join(format!(
-                "tools-quest-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
-            fs::create_dir(&path).unwrap();
+            let path = TestDir::new();
             fs::create_dir_all(path.join(QUEST_FOLDER)).unwrap();
             fs::write(path.join("out/quest/10.json"), b"{\"first\":1}\n").unwrap();
             fs::write(path.join("out/quest/42.json"), b"{\"second\":2}\n").unwrap();
             Self(path)
         }
+
         fn read(&self, path: &str) -> Vec<u8> {
             fs::read(self.0.join(path)).unwrap()
         }
-        fn request(&self, backup: &str) -> Value {
-            json!({"ordered_paths":["out/quest/42.json","out/quest/10.json"],"revision":index(&self.0).unwrap()["revision"],"backup_id":backup})
+
+        fn revision(&self) -> Value {
+            index(&self.0).unwrap()["revision"].clone()
         }
-    }
-    impl Drop for Fixture {
-        fn drop(&mut self) {
-            fs::remove_dir_all(&self.0).unwrap();
+
+        fn request(&self, backup: &str) -> Value {
+            json!({
+                "ordered_paths": ["out/quest/42.json", "out/quest/10.json"],
+                "revision": self.revision(),
+                "backup_id": backup
+            })
         }
     }
 
     #[test]
     fn reorder_durable_backups_titles_and_drafts() {
         let root = Fixture::new();
-        let revision = index(&root.0).unwrap()["revision"].clone();
         title(
             &root.0,
-            &json!({"id":42,"title":"Second","revision":revision}),
+            &json!({"id":42,"title":"Second","revision":root.revision()}),
         )
         .unwrap();
         let draft = drafts::create(
@@ -563,7 +563,7 @@ mod tests {
             }
             install(root, change, false)
         });
-        assert!(failure.is_err());
+        assert_eq!(failure.unwrap_err().to_string(), "synthetic write failure");
         assert_eq!(root.read("out/quest/10.json"), b"{\"first\":1}\n");
         assert_eq!(root.read("out/quest/42.json"), b"{\"second\":2}\n");
         assert!(!root.0.join("out/quest/1.json").exists());
@@ -602,33 +602,39 @@ mod tests {
     }
 
     #[test]
-    fn stale_revision_and_registered_routes_block_reorder() {
+    fn stale_revision_blocks_reorder() {
         let root = Fixture::new();
         let stale = root.request("stale");
         fs::write(root.0.join("out/quest/10.json"), b"changed").unwrap();
-        assert!(reorder(&root.0, &stale).is_err());
+        let error = reorder(&root.0, &stale).unwrap_err();
+        assert_eq!(error.to_string(), CONFLICT);
+    }
+
+    #[test]
+    fn registered_routes_block_reorder_with_current_revision() {
+        let root = Fixture::new();
         fs::create_dir_all(root.0.join("out/data/quest")).unwrap();
         fs::write(root.0.join(ROUTE_FILE), b"{\"route\":42}").unwrap();
-        assert!(index(&root.0).unwrap()["reorder_locked"] == true);
+        assert_eq!(index(&root.0).unwrap()["reorder_locked"], true);
         assert!(reorder(&root.0, &root.request("locked")).is_err());
     }
 
     #[test]
     fn create_batch_checks_all_files_before_publishing() {
         let root = Fixture::new();
-        let revision = index(&root.0).unwrap()["revision"].clone();
-        let fixture =
+        let revision = root.revision();
+        let mut fixture =
             tools_core::quest::parse(include_bytes!("../../../tests/fixtures/quest/101.json"))
                 .unwrap();
+        fixture["ap_cost"] = json!(tools_core::quest::DEFAULT_AP_COST);
         let raw = tools_core::quest::serialize(&fixture).unwrap();
-        let first = raw.as_bytes();
-        let second = raw.as_bytes();
-        let duplicate = json!({"revision":revision,"files":[[1,first.len()],[10,second.len()]]});
-        assert!(create(&root.0, &duplicate, [first, second].concat().as_slice()).is_err());
+        let batch = raw.repeat(2);
+        let request = |second_id: u32| json!({"revision":revision,"files":[[1,raw.len()],[second_id,raw.len()]]});
+        let error = create(&root.0, &request(10), batch.as_bytes()).unwrap_err();
+        assert_eq!(error.to_string(), CONFLICT);
         assert!(!root.0.join("out/quest/1.json").exists());
-        let valid = json!({"revision":revision,"files":[[1,first.len()],[2,second.len()]]});
-        let result = create(&root.0, &valid, [first, second].concat().as_slice()).unwrap();
+        let result = create(&root.0, &request(2), batch.as_bytes()).unwrap();
         assert_eq!(result["count"], 2);
-        assert_eq!(root.read("out/quest/2.json"), second);
+        assert_eq!(root.read("out/quest/2.json"), raw.as_bytes());
     }
 }

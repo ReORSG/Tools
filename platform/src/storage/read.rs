@@ -79,13 +79,35 @@ fn hash_observed(
     path: &str,
     after_read: impl FnOnce() -> io::Result<()>,
 ) -> io::Result<String> {
+    hash_with_buffer(root, path, after_read, &mut vec![0; HASH_BUFFER_SIZE])
+}
+
+const HASH_BUFFER_SIZE: usize = 1024 * 1024;
+
+#[derive(Default)]
+pub struct HashReader {
+    buffer: Vec<u8>,
+}
+
+impl HashReader {
+    pub fn hash_at(&mut self, root: &Path, path: &str) -> io::Result<String> {
+        self.buffer.resize(HASH_BUFFER_SIZE, 0);
+        hash_with_buffer(root, path, || Ok(()), &mut self.buffer)
+    }
+}
+
+fn hash_with_buffer(
+    root: &Path,
+    path: &str,
+    after_read: impl FnOnce() -> io::Result<()>,
+    buffer: &mut [u8],
+) -> io::Result<String> {
     let target = resolve(root, path, true)?;
     let mut file = File::open(&target)?;
     let before = file.metadata()?;
     let mut hasher = Sha256::new();
-    let mut buffer = vec![0; 1024 * 1024];
     loop {
-        let length = file.read(&mut buffer)?;
+        let length = file.read(buffer)?;
         if length == 0 {
             break;
         }
@@ -197,16 +219,15 @@ fn visit(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::TestDir;
+
     #[test]
     fn rejects_content_changed_during_hash() {
-        let root = std::env::temp_dir().join(format!("tools-hash-test-{}", std::process::id()));
-        fs::create_dir(&root).unwrap();
+        let root = TestDir::new();
         let path = root.join("synthetic.bin");
         fs::write(&path, b"original contents").unwrap();
         let result = hash_observed(&root, "synthetic.bin", || fs::write(&path, b"changed"));
         assert!(result.is_err());
         assert_eq!(hash_at(&root, "synthetic.bin").unwrap(), digest(b"changed"));
-        fs::remove_file(path).unwrap();
-        fs::remove_dir(root).unwrap();
     }
 }

@@ -1,7 +1,8 @@
+use super::quest_routes::{QuestAction, quest_button};
 use eframe::egui;
 use serde_json::{Map, Value, json};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashSet},
     path::{Path, PathBuf},
 };
 use tools_core::quest_routes::StoryPage;
@@ -11,6 +12,7 @@ use tools_desktop::other_documents;
 pub(super) struct StoryEditor {
     root: PathBuf,
     catalogue: StoryCatalogue,
+    keys: Vec<String>,
     error: String,
     part: usize,
     chapter: usize,
@@ -23,10 +25,16 @@ impl StoryEditor {
         self.root = root.to_owned();
         match StoryCatalogue::load(root) {
             Ok(catalogue) => {
+                self.keys = catalogue
+                    .locations
+                    .keys()
+                    .map(|sid| format!("story/{sid}"))
+                    .collect();
                 self.catalogue = catalogue;
                 self.error.clear();
             }
             Err(error) => {
+                self.keys.clear();
                 self.catalogue = Default::default();
                 self.error = error;
             }
@@ -53,9 +61,9 @@ impl StoryEditor {
         &mut self,
         ui: &mut egui::Ui,
         root: &Path,
-        quests: &[u32],
+        quests: &HashSet<u32>,
         rows: &mut Map<String, Value>,
-    ) -> (bool, Option<u32>) {
+    ) -> (bool, Option<QuestAction>) {
         if self.root != root || ui.button("ストーリー一覧を更新").clicked() {
             self.refresh(root);
         }
@@ -68,14 +76,13 @@ impl StoryEditor {
             return (false, None);
         }
         let assigned = self
-            .catalogue
-            .locations
-            .keys()
-            .filter(|sid| rows.contains_key(&format!("story/{sid}")))
+            .keys
+            .iter()
+            .filter(|key| rows.contains_key(*key))
             .count();
         let count = self.catalogue.locations.len();
         ui.horizontal_wrapped(|ui| {
-            ui.label(format!("割当済み {assigned} / {count}話"));
+            ui.label(format!("割当済み {assigned} / {count}節"));
             ui.checkbox(&mut self.unassigned_only, "未割当のみ表示");
         });
         let focused_sid = self.focus.take();
@@ -102,10 +109,10 @@ impl StoryEditor {
     fn show_chapters(
         &mut self,
         ui: &mut egui::Ui,
-        quests: &[u32],
+        quests: &HashSet<u32>,
         rows: &mut Map<String, Value>,
         focused_sid: Option<u32>,
-    ) -> (bool, Option<u32>) {
+    ) -> (bool, Option<QuestAction>) {
         let chapters = &self.catalogue.parts[self.part].chapters;
         self.chapter = self.chapter.min(chapters.len().saturating_sub(1));
         let mut changed = false;
@@ -138,18 +145,28 @@ impl StoryEditor {
                 .id_salt(("story-episodes", &self.chapter))
                 .max_height(320.0)
                 .show(&mut columns[1], |ui| {
-                    for episode in &chapter.episodes {
-                        let sid = episode.sid;
+                    for (episode, &sid) in chapter
+                        .episodes
+                        .iter()
+                        .flat_map(|episode| episode.sections.iter().map(move |sid| (episode, sid)))
+                    {
                         let key = format!("story/{sid}");
                         if self.unassigned_only && rows.contains_key(&key) {
                             continue;
                         }
                         let exists = quests.contains(&sid);
+                        let target = rows
+                            .get(&key)
+                            .and_then(Value::as_u64)
+                            .and_then(|id| u32::try_from(id).ok())
+                            .unwrap_or(sid);
                         let row = ui.push_id(sid, |ui| {
                             ui.horizontal_wrapped(|ui| {
                                 ui.label(format!(
-                                    "第{}話 {} (SID {sid})",
-                                    episode.number, episode.title
+                                    "第{}話・第{}節 {} (SID {sid})",
+                                    episode.number,
+                                    sid % 100,
+                                    episode.title
                                 ));
                                 if let Some(id) = rows.get(&key) {
                                     ui.label(format!("Quest {id}"));
@@ -173,11 +190,8 @@ impl StoryEditor {
                                         changed = true;
                                     }
                                 }
-                                if ui
-                                    .add_enabled(exists, egui::Button::new("Questを編集"))
-                                    .clicked()
-                                {
-                                    open = Some(sid);
+                                if let Some(action) = quest_button(ui, quests, target) {
+                                    open = Some(action);
                                 }
                             })
                         });
@@ -208,7 +222,9 @@ impl StoryCatalogue {
         for (part_index, part) in parts.iter().enumerate() {
             for (chapter_index, chapter) in part.chapters.iter().enumerate() {
                 for (episode_index, episode) in chapter.episodes.iter().enumerate() {
-                    locations.insert(episode.sid, (part_index, chapter_index, episode_index));
+                    for &sid in &episode.sections {
+                        locations.insert(sid, (part_index, chapter_index, episode_index));
+                    }
                 }
             }
         }
@@ -221,11 +237,12 @@ impl StoryCatalogue {
         let chapter = &part.chapters[chapter];
         let episode = &chapter.episodes[episode];
         Some(format!(
-            "{} › {} › 第{}話 {}",
+            "{} › {} › 第{}話 {} › 第{}節",
             part_name(part.page),
             chapter.title,
             episode.number,
-            episode.title
+            episode.title,
+            sid % 100
         ))
     }
 }

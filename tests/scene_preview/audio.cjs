@@ -4,6 +4,40 @@ const {test}=require('node:test');
 const {sceneCommand}=require('../scene_artifacts.cjs');
 const {setup,toggle,ref,root}=require('./fixture.cjs');
 
+const audioData=()=>({uri:'data:audio/wav;base64,AA==',sha256:'a'.repeat(64)});
+
+function setupPlayback({withEffect=false,api=async()=>audioData(),onPlay=()=>{}}={}){
+ const doc=root({});
+ doc.assets.bgm={theme:{file:'./assets/theme.wav'}};
+ if(withEffect)doc.assets.se={click:{file:'./assets/click.wav'}};
+ const players=[],notices=[];
+ class Audio extends EventTarget {
+  constructor(uri){
+   super();
+   this.src=uri;
+   this.readyState=3;
+   this.paused=true;
+   players.push(this);
+  }
+  play(){onPlay(this);this.paused=false;}
+  pause(){this.paused=true;}
+ }
+ const {editor}=setup(doc,{
+  Audio,setTimeout,clearTimeout,api,notice:message=>notices.push(message),
+  document:{addEventListener(){},getElementById(){return null;}},
+  state:{route:'scene',doc:{data:doc}},
+ });
+ const open=scene=>editor.applyInteraction({group:'background',item:{transition:{mode:'normal',scene}}},true);
+ return {editor,open,players,notices};
+}
+
+function destinationWithBgm(name){
+ const data=root({},[name]);
+ data.scene=name;
+ data.assets.bgm={[name]:{file:`./assets/${name}.wav`}};
+ return {data,layers:data.asset_order};
+}
+
 test('preview button requests audio only for its exact registered effect',async()=>{
  const doc=root({});
  doc.assets.se={click:{file:'./assets/click.wav'}};
@@ -56,7 +90,7 @@ test('editing an effect source while playback starts discards the old player',as
  const {editor}=setup(doc,{
   Audio,notice(){},state:{route:'scene',doc:{data:doc}},
   document:{addEventListener(){},getElementById(){return null;}},
-  api:async()=>({uri:'data:audio/wav;base64,AA==',sha256:'a'.repeat(64)}),
+  api:async()=>audioData(),
  });
  const pending=editor.playSceneSound('click');
  const player=await starting;
@@ -68,20 +102,7 @@ test('editing an effect source while playback starts discards the old player',as
 });
 
 test('preview keeps music outside the effect limit and releases terminal players',async()=>{
- const doc=root({});
- doc.assets.bgm={theme:{file:'./assets/theme.wav'}};
- doc.assets.se={click:{file:'./assets/click.wav'}};
- const players=[];
- class Audio extends EventTarget {
-  constructor(uri){super();this.src=uri;this.readyState=3;this.paused=true;players.push(this);}
-  play(){this.paused=false;}
-  pause(){this.paused=true;}
- }
- const {editor}=setup(doc,{Audio,setTimeout,clearTimeout,notice(){},
-  document:{addEventListener(){},getElementById(){return null;}},
-  state:{route:'scene',doc:{data:doc}},
-  api:async()=>({uri:'data:audio/wav;base64,AA==',sha256:'a'.repeat(64)}),
- });
+ const {editor,players}=setupPlayback({withEffect:true});
  await editor.playSceneSound('theme','bgm');
  await Promise.all(Array.from({length:6},()=>editor.playSceneSound('click')));
  const [music,effect]=players;
@@ -98,27 +119,20 @@ test('preview keeps music outside the effect limit and releases terminal players
 });
 
 test('preview navigation with no selected BGM keeps music and stops effects',async()=>{
- const doc=root({});
- doc.assets.bgm={theme:{file:'./assets/theme.wav'}};
- doc.assets.se={click:{file:'./assets/click.wav'}};
- const players=[];
- class Audio extends EventTarget {
-  constructor(){super();this.readyState=3;this.paused=true;players.push(this);}
-  play(){this.paused=false;}
-  pause(){this.paused=true;}
- }
- const {editor}=setup(doc,{Audio,setTimeout,clearTimeout,notice(){},
-  document:{addEventListener(){},getElementById(){return null;}},
-  state:{route:'scene',doc:{data:doc}},
-  api:async (operation,request)=>operation==='/api/scene/preview-open'?{data:{...root({}),scene:request.name},layers:root({}).asset_order}:
-   {uri:'data:audio/wav;base64,AA==',sha256:'a'.repeat(64)},
+ const {editor,open,players}=setupPlayback({
+  withEffect:true,
+  async api(operation,request){
+   if(operation!=='/api/scene/preview-open')return audioData();
+   const data={...root({}),scene:request.name};
+   return {data,layers:data.asset_order};
+  },
  });
  await editor.playSceneSound('theme','bgm');
  await editor.playSceneSound('click');
  const [music,effect]=players;
  assert.equal(music.paused,false);
  assert.equal(effect.paused,false);
- await editor.applyInteraction({group:'background',item:{transition:{mode:'normal',scene:'next'}}},true);
+ await open('next');
  editor.pruneSceneAudio();
  assert.equal(music.paused,false);
  assert.equal(music.loop,true);
@@ -127,23 +141,11 @@ test('preview navigation with no selected BGM keeps music and stops effects',asy
  assert.equal(music.paused,true);
 });
 test('preview navigation adopts selected BGM only after preparation succeeds',async()=>{
- const doc=root({});
- doc.assets.bgm={theme:{file:'./assets/theme.wav'}};
- const players=[],attempts=[],notices=[],requests=[];
- class Audio extends EventTarget {
-  constructor(){super();this.readyState=3;this.paused=true;players.push(this);}
-  play(){attempts.push(this.muted);this.paused=false;}
-  pause(){this.paused=true;}
- }
- const {editor}=setup(doc,{Audio,setTimeout,clearTimeout,notice:message=>notices.push(message),
-  document:{addEventListener(){},getElementById(){return null;}},state:{route:'scene',doc:{data:doc}},
-  api:async (operation,request)=>{
-   if(operation==='/api/scene/preview-open'){
-    const result=root({},[request.name]);
-    result.scene=request.name;
-    result.assets.bgm={[request.name]:{file:`./assets/${request.name}.wav`}};
-    return {data:result,layers:result.asset_order};
-   }
+ const attempts=[],requests=[];
+ const {editor,open,players,notices}=setupPlayback({
+  onPlay:player=>attempts.push(player.muted),
+  async api(operation,request){
+   if(operation==='/api/scene/preview-open')return destinationWithBgm(request.name);
    if(request.name==='broken')throw Error('cannot decode');
    requests.push([request.name,request.playing]);
    const sha256=(['different','expired'].includes(request.name)?'b':'a').repeat(64);
@@ -154,7 +156,6 @@ test('preview navigation adopts selected BGM only after preparation succeeds',as
    return {uri:'data:audio/wav;base64,AA==',sha256};
   },
  });
- const open=name=>editor.applyInteraction({group:'background',item:{transition:{mode:'normal',scene:name}}},true);
  await editor.playSceneSound('theme','bgm');
  await open('same');
  assert.ok(editor.previewOrder().includes(ref('same')));
@@ -174,24 +175,15 @@ test('preview navigation adopts selected BGM only after preparation succeeds',as
  assert.equal(players.length,3);
 });
 test('an explicit play resumes only the current preview BGM after permission denial',async()=>{
- const doc=root({});
- doc.assets.bgm={theme:{file:'./assets/theme.wav'}};
  let allowPlayback=true,reads=0;
- const players=[];
- class Audio extends EventTarget {
-  constructor(){super();this.readyState=3;this.paused=true;players.push(this);}
-  play(){if(!allowPlayback)throw new DOMException('Blocked','NotAllowedError');this.paused=false;}
-  pause(){this.paused=true;}
- }
- const {editor}=setup(doc,{Audio,setTimeout,clearTimeout,notice(){},
-  document:{addEventListener(){},getElementById(){return null;}},state:{route:'scene',doc:{data:doc}},
-  api:async (operation,request)=>{
+ const {editor,open,players}=setupPlayback({
+  onPlay(){
+   if(!allowPlayback)throw new DOMException('Blocked','NotAllowedError');
+  },
+  async api(operation,request){
    if(operation==='/api/scene/preview-open'){
     if(request.name==='missing')throw Error('destination unavailable');
-    const result=root({},[request.name]);
-    result.scene=request.name;
-    result.assets.bgm={[request.name]:{file:`./assets/${request.name}.wav`}};
-    return {data:result,layers:result.asset_order};
+    return destinationWithBgm(request.name);
    }
    reads++;
    return {uri:'data:audio/wav;base64,AA==',sha256:(request.name==='theme'?'a':'b').repeat(64)};
@@ -199,11 +191,11 @@ test('an explicit play resumes only the current preview BGM after permission den
  });
  await editor.playSceneSound('theme','bgm');
  allowPlayback=false;
- await editor.applyInteraction({group:'background',item:{transition:{mode:'normal',scene:'next'}}},true);
+ await open('next');
  assert.ok(editor.previewOrder().includes(ref('next')));
  assert.equal(players[0].paused,false);
  assert.equal(players[1].paused,true);
- await editor.applyInteraction({group:'background',item:{transition:{mode:'normal',scene:'missing'}}},true);
+ await open('missing');
  assert.ok(editor.previewOrder().includes(ref('next')));
  allowPlayback=true;
  await editor.playSelectedPreviewBgm('next');

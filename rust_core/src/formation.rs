@@ -20,7 +20,7 @@ const MAX_POSITIONS: usize = 5;
 const GRID: std::ops::RangeInclusive<u8> = 1..=9;
 pub use game_logic::master_source::formation::normalize_effect;
 
-pub const NAME_SEPARATOR: &str = "★1";
+pub const NAME_SEPARATOR: &str = "★";
 
 pub fn validate_name(name: &str) -> Result<()> {
     let valid = name
@@ -31,7 +31,7 @@ pub fn validate_name(name: &str) -> Result<()> {
                 && number.bytes().all(|digit| digit.is_ascii_digit())
         });
     if !valid {
-        return Err("編成名には名前と、★1の後ろに続く半角数字が必要です。".into());
+        return Err("編成名は「名前★半角数字」の形式で入力してください。".into());
     }
     Ok(())
 }

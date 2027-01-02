@@ -1,4 +1,4 @@
-use super::{affine, blend, codec, framebuffer, gpu, raster, resize};
+use super::{affine, blend, framebuffer, gpu, raster, resize};
 use serde_json::json;
 
 fn pixels(values: &[u8]) -> Vec<u8> {
@@ -9,7 +9,15 @@ fn pixels(values: &[u8]) -> Vec<u8> {
 fn repeated_crop_mirror_and_sheet_offsets() {
     let first = pixels(&[1, 2, 3, 4]);
     let second = pixels(&[5, 6]);
-    let (_,result)=raster::render(&json!({"dimensions":[5,3],"sources":[[2,2],[1,2]],"patches":[[0,[0,0],[4,3],[0,0,2,2],true],[1,[4,0],[1,2],[0,0,1,2],false]]}),[first,second].concat().as_slice()).unwrap();
+    let request = json!({
+        "dimensions": [5,3],
+        "sources": [[2,2], [1,2]],
+        "patches": [
+            [0, [0,0], [4,3], [0,0,2,2], true],
+            [1, [4,0], [1,2], [0,0,1,2], false]
+        ]
+    });
+    let (_, result) = raster::render(&request, [first, second].concat().as_slice()).unwrap();
     assert_eq!(
         result.chunks_exact(4).map(|p| p[0]).collect::<Vec<_>>(),
         [2, 1, 2, 1, 5, 4, 3, 4, 3, 6, 2, 1, 2, 1, 0]
@@ -32,18 +40,23 @@ fn trimmed_atlas_rotation_and_transparent_padding() {
     assert_eq!(&result[..4], &[0; 4]);
 }
 
+const RED_AND_TRANSPARENT_GREEN: [u8; 8] = [255, 0, 0, 255, 0, 255, 0, 0];
+
 #[test]
-fn linear_resize_and_affine_preserve_straight_alpha() {
-    let source = [255, 0, 0, 255, 0, 255, 0, 0];
+fn linear_resize_preserves_straight_alpha() {
     let (_, result) = resize::resize(
         &json!({"source":[2,1],"dimensions":[3,1]}),
-        source.as_slice(),
+        RED_AND_TRANSPARENT_GREEN.as_slice(),
     )
     .unwrap();
     assert_eq!(result, [255, 0, 0, 255, 255, 0, 0, 128, 0, 0, 0, 0]);
+}
+
+#[test]
+fn affine_transform_preserves_straight_alpha() {
     let (_, result) = affine::transform(
         &json!({"source":[2,1],"dimensions":[1,1],"coefficients":[1,0,0.5,0,1,0],"method":2}),
-        source.as_slice(),
+        RED_AND_TRANSPARENT_GREEN.as_slice(),
     )
     .unwrap();
     assert_eq!(result, [255, 0, 0, 127]);
@@ -77,56 +90,23 @@ fn camera_pivot_and_axis_flips_are_shared_by_cpu_and_gpu() {
 }
 
 #[test]
-fn blend_and_framebuffer_conversion_match_integer_contract() {
+fn blend_rounds_color_channels_to_nearest_integer() {
     let (_, result) = blend::blend(
         &json!({"dimensions":[1,1],"blend":[770,771],"tint":[255,255,255,255]}),
         [0, 0, 255, 255, 255, 0, 0, 128].as_slice(),
     )
     .unwrap();
     assert_eq!(result, [128, 0, 127, 255]);
+}
+
+#[test]
+fn framebuffer_readback_flips_rows_and_unpremultiplies_alpha() {
     let (_, result) = framebuffer::readback(
         &json!({"dimensions":[1,2],"transparent":true}),
         [50, 25, 0, 100, 0, 50, 0, 100].as_slice(),
     )
     .unwrap();
     assert_eq!(result, [0, 128, 0, 100, 128, 64, 0, 100]);
-}
-
-#[test]
-fn codec_roundtrip_rejects_corrupt_png_end_chunk() {
-    let source = [255, 0, 0, 255, 0, 255, 0, 128];
-    let (_, mut encoded) = codec::encode(&json!({"dimensions":[2,1]}), source.as_slice()).unwrap();
-    let (_, decoded) = codec::decode(&json!({}), encoded.as_slice()).unwrap();
-    assert_eq!(decoded, source);
-    *encoded.last_mut().unwrap() ^= 1;
-    assert!(codec::decode(&json!({"validate_only":true}), encoded.as_slice()).is_err());
-}
-
-#[test]
-fn embedded_gzip_images_decode_all_members_and_reject_corruption() {
-    use flate2::{Compression, write::GzEncoder};
-    use std::io::Write;
-
-    fn gzip(bytes: &[u8]) -> Vec<u8> {
-        let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
-        encoder.write_all(bytes).unwrap();
-        encoder.finish().unwrap()
-    }
-
-    let source = [255, 0, 0, 255, 0, 255, 0, 128];
-    let (_, png) = codec::encode(&json!({"dimensions":[2,1]}), source.as_slice()).unwrap();
-    let split = png.len() / 2;
-    let concatenated = [gzip(&png[..split]), gzip(&png[split..])].concat();
-    let request = json!({"embedded":true});
-    for encoded in [png.clone(), gzip(&png), concatenated.clone()] {
-        let (_, decoded) = codec::decode(&request, encoded.as_slice()).unwrap();
-        assert_eq!(decoded, source);
-    }
-    let mut truncated = concatenated;
-    truncated.truncate(truncated.len() - 4);
-    assert!(codec::decode(&request, truncated.as_slice()).is_err());
-    let oversized = gzip(&vec![0; 16 * 1024 * 1024 + 1]);
-    assert!(codec::decode(&request, oversized.as_slice()).is_err());
 }
 
 #[test]

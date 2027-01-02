@@ -466,6 +466,30 @@ pub struct AssetImage {
     pub patches: Vec<DrawPatch>,
 }
 
+impl AssetImage {
+    pub fn preview_pixels(&self) -> Result<Pixels, String> {
+        let [patch] = self.patches.as_slice() else {
+            return Err("Expected a single preview image patch".into());
+        };
+        let [width, height] = self.pixels.size;
+        let texture = TextureSize::new(width, height).ok_or("Invalid preview texture")?;
+        let rect = patch.uv.pixels(texture).ok_or("Invalid preview UV")?;
+        if rect.origin() == [0, 0] && rect.size() == self.pixels.size {
+            return Ok(self.pixels.clone());
+        }
+        Ok(Pixels::new(
+            rect.size(),
+            crop_pixels(&self.pixels, rect.origin(), rect.size()),
+        ))
+    }
+}
+
+pub fn is_common_frame12(path: &str) -> bool {
+    path.rsplit('/')
+        .next()
+        .is_some_and(|name| name.eq_ignore_ascii_case("commonframe_bi12.png"))
+}
+
 pub fn resolve_visual(
     root: &Path,
     kind: Kind,
@@ -519,13 +543,36 @@ pub fn resolve_visual(
             sources.push(tile);
             data.extend(rgba);
         }
-        let (_,rgba)=invoke(&json!({"root":root,"operation":"raster","dimensions":output,"sources":sources,"patches":patches}),data.as_slice()).map_err(|e|e.to_string())?;
+        let (_,mut rgba)=invoke(&json!({"root":root,"operation":"raster","dimensions":output,"sources":sources,"patches":patches}),data.as_slice()).map_err(|e|e.to_string())?;
+        if let Some(background) = scene_logic::document::Shape::window_background(value, output)
+            .map_err(|error| format!("{error:?}"))?
+        {
+            background
+                .composite_under(output, &mut rgba)
+                .map_err(|error| format!("{error:?}"))?;
+        }
         return Ok(Some(full_image(Pixels::new(output, rgba), texture)));
     }
     if kind == Kind::Button {
         let appearance = scene_logic::document::button_appearance(value, PathUse::Runtime)
             .map_err(|e| format!("{e:?}"))?;
         return button_image(root, appearance.idle, texture).map(Some);
+    }
+    if kind == Kind::Image
+        && let Some(shape) =
+            scene_logic::document::Shape::from_image(value).map_err(|error| format!("{error:?}"))?
+    {
+        let size = shape
+            .raster_dimensions(8192)
+            .map_err(|error| format!("{error:?}"))?;
+        let rgba = shape
+            .raster_rgba(size)
+            .map_err(|error| format!("{error:?}"))?;
+        let mut image = full_image(Pixels::new(size, rgba), texture);
+        let (body, painted) = shape.local_bounds();
+        image.bounds = body;
+        image.patches[0].local = painted;
+        return Ok(Some(image));
     }
     let source = if kind == Kind::Background {
         scene_logic::document::image_source(value, PathUse::Runtime, false)
@@ -555,12 +602,9 @@ pub fn resolve_visual(
             scene_logic::geometry::SCENE_HEIGHT,
         ])
     } else {
-        centered(
-            uv.pixels(size)
-                .ok_or("Empty UV crop")?
-                .size()
-                .map(f64::from),
-        )
+        let crop = uv.pixels(size).ok_or("Empty UV crop")?;
+        uv = crop.normalized(size).ok_or("Invalid UV crop")?;
+        centered(crop.size().map(f64::from))
     };
     Ok(Some(AssetImage {
         pixels,
@@ -604,6 +648,23 @@ fn validate_resources(root: &Path, scene: &SceneDocument) -> Result<(), String> 
     let dependencies = scene_logic::document::asset_dependencies(&prepared.layout)
         .map_err(|e| format!("{e:?}"))?;
     for (reference, node) in &prepared.layout.nodes {
+        if reference.parts().0 == Kind::Image
+            && scene_logic::document::Shape::from_image(node.data)
+                .map_err(|error| format!("{}: {error:?}", reference.as_str()))?
+                .is_some()
+        {
+            continue;
+        }
+        if reference.parts().0 == Kind::Cycle {
+            for state in scene_logic::document::cycle_states(node.data, PathUse::Runtime)
+                .map_err(|error| format!("{}: {error:?}", reference.as_str()))?
+            {
+                let (pixels, uv) = image(root, state.image)?;
+                let size =
+                    TextureSize::new(pixels.size[0], pixels.size[1]).ok_or("Invalid texture")?;
+                uv.pixels(size).ok_or("Invalid cycle button UV")?;
+            }
+        }
         if reference.parts().0 == Kind::Button {
             let appearance = scene_logic::document::button_appearance(node.data, PathUse::Runtime)
                 .map_err(|e| format!("{e:?}"))?;
@@ -642,6 +703,7 @@ pub fn root_record<'a>(value: &'a mut Value, reference: &AssetRef) -> Option<&'a
         Kind::Image => assets.get_mut("ui")?.get_mut("image")?,
         Kind::Button => assets.get_mut("ui")?.get_mut("button")?,
         Kind::Toggle => assets.get_mut("ui")?.get_mut("toggle button")?,
+        Kind::Cycle => assets.get_mut("ui")?.get_mut("cycle button")?,
         Kind::Window => assets.get_mut("ui")?.get_mut("window")?,
         Kind::Animation => assets.get_mut("animation")?,
         Kind::Background => assets.get_mut("background")?,
@@ -758,12 +820,9 @@ fn button_image(
     }
     let (pixels, uv) = images.pop().ok_or("Missing button image")?;
     let size = TextureSize::new(pixels.size[0], pixels.size[1]).ok_or("Invalid button texture")?;
-    let bounds = centered(
-        uv.pixels(size)
-            .ok_or("Empty button UV")?
-            .size()
-            .map(f64::from),
-    );
+    let crop = uv.pixels(size).ok_or("Empty button UV")?;
+    let uv = crop.normalized(size).ok_or("Invalid button UV")?;
+    let bounds = centered(crop.size().map(f64::from));
     Ok(AssetImage {
         pixels,
         bounds,
@@ -810,14 +869,28 @@ pub fn record<'a>(
             Kind::Image => "image",
             Kind::Button => "button",
             Kind::Toggle => "toggle button",
+            Kind::Cycle => "cycle button",
             Kind::Window => "window",
             Kind::Animation => "animation",
             _ => return None,
         };
-        return parent
-            .get_mut("events")?
-            .as_array_mut()?
-            .iter_mut()
+        let events = if owner.parts().0 == Kind::Cycle {
+            parent
+                .get_mut("states")?
+                .as_array_mut()?
+                .iter_mut()
+                .filter_map(|state| state.get_mut("events")?.as_array_mut())
+                .flatten()
+                .collect::<Vec<_>>()
+        } else {
+            parent
+                .get_mut("events")?
+                .as_array_mut()?
+                .iter_mut()
+                .collect()
+        };
+        return events
+            .into_iter()
             .find(|event| {
                 event["type"] == "show"
                     && event["asset"]["group"] == group

@@ -2,13 +2,13 @@
 // Exercise the actual editor's private grouping/preview functions without a browser.
 const assert=require('node:assert/strict');
 const {test}=require('node:test');
-const vm=require('node:vm');
-const {wasm,sceneCommand}=require('./scene_artifacts.cjs');
-const source=require('./scene_runtime.cjs');
-const marker='return {render,reset,readEntries,';
-assert.ok(source.includes(marker));
-const instrumented=source.replace(marker,
- 'return {toggleChoices,uniqueAssetName,conversionLayers,configureToggleGroup,planToggleInitial,applyToggleGrouping,syncTogglePreviewConfig,switchPreviewToggle,toggleIsOn,normalized,render,reset,readEntries,');
+const {sceneCommand}=require('./scene_artifacts.cjs');
+const {editorFixture}=require('./scene_runtime.cjs');
+
+const createEditor=editorFixture(`
+ toggleChoices,uniqueAssetName,conversionLayers,configureToggleGroup,planToggleInitial,
+ applyToggleGrouping,syncTogglePreviewConfig,switchPreviewToggle,toggleIsOn,normalized
+`);
 const documentFor=()=>{
  const toggle=(defaultState,group)=>({default:defaultState,...(group?{group}:{}),
   px:12,py:25,state:{off:{file:'./assets/off.png'},on:{file:'./assets/on.png'}},
@@ -26,10 +26,7 @@ const setup=()=>{
   assert.ok(command);
   return sceneCommand(command,request);
  };
- const context=vm.createContext({state:{doc:{data:doc}},TextEncoder,TextDecoder,requestAnimationFrame:()=>{},atob,
-  window:{__SCENE_PREVIEW_WASM_B64__:wasm,addEventListener:()=>{}},document:{addEventListener:()=>{}},api});
- vm.runInContext(instrumented,context);
- const editor=vm.runInContext('SceneStudio',context);
+ const {context,editor}=createEditor(doc,{api});
  // Preview sound is irrelevant to group state; use silent test entries on click.
  const click=name=>{const e=editor.normalized().find(e=>e.name===name&&e.group==='toggle button');editor.switchPreviewToggle({...e,item:{...e.item,se:undefined}});};
  const isOn=name=>editor.toggleIsOn(editor.normalized().find(e=>e.name===name&&e.group==='toggle button'));

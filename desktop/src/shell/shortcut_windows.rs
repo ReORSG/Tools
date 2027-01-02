@@ -47,6 +47,10 @@ impl App {
                 self.scene.focus_search();
             } else if self.document.is_some() && self.editor == Editor::Gacha {
                 self.gacha.focus_search();
+            } else if self.document.is_some() && self.editor == Editor::QuestRoutes {
+                self.routes.focus_search();
+            } else if self.editor == Editor::ForbiddenWords {
+                self.forbidden_words.focus_search();
             } else if self.editor == Editor::Atlas {
                 self.files_visible = true;
                 self.atlas.focus_browser_search();
@@ -148,6 +152,9 @@ impl App {
                         tooltip: editor_description(*editor),
                     })
                     .collect::<Vec<_>>();
+                if entries.is_empty() {
+                    ui.weak("検索に一致するツールがありません。");
+                }
                 self.tool_list
                     .show(
                         ui,
@@ -157,7 +164,9 @@ impl App {
                         list_ui::Options {
                             id: "tool-finder-rows",
                             row_height: 32.0,
-                            max_height: Some(400.0),
+                            max_height: Some(
+                                (ui.ctx().screen_rect().height() - 160.0).clamp(36.0, 400.0),
+                            ),
                             select_on_move: false,
                             reveal: false,
                         },

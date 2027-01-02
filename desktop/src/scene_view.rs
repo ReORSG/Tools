@@ -29,8 +29,8 @@ use tools_desktop::{
     scene::{self, AssetImage},
 };
 
-struct Draft {
-    value: Value,
+struct Draft<'a> {
+    value: std::borrow::Cow<'a, Value>,
     changed: bool,
 }
 
@@ -46,6 +46,7 @@ fn kind_label(kind: scene_logic::edit::Kind) -> &'static str {
         Kind::Background => "背景",
         Kind::Bgm => "BGM",
         Kind::Se => "SE",
+        Kind::Cycle => "循環ボタン",
     }
 }
 struct Ready {
@@ -63,7 +64,8 @@ pub struct SceneEditor {
     editing: actions::Editing,
     workspace_id: Option<egui::Id>,
     audio: audio::AudioPanel,
-    source: String,
+    source: std::sync::Arc<str>,
+    parsed_draft: Option<std::sync::Arc<session::ParsedDraft>>,
     file: String,
     root: std::path::PathBuf,
     import_scene: import_scene::ImportScene,
@@ -86,6 +88,7 @@ pub struct SceneEditor {
     preview_condition: String,
     entering_preview_scene: bool,
     preview_on: std::collections::BTreeSet<String>,
+    preview_cycles: BTreeMap<String, String>,
     preview_groups: BTreeMap<String, bool>,
     preview_known: std::collections::BTreeSet<String>,
     pointer: scene_logic::input::Input<AssetRef>,
@@ -122,7 +125,8 @@ impl SceneEditor {
         self.editing.layers.clear_focus();
         self.audio.stop();
         self.visuals = Default::default();
-        self.source.clear();
+        self.source = Default::default();
+        self.parsed_draft = None;
         self.gpu = None;
         self.gpu_texture = Default::default();
         self.preview_gpu_texture = Default::default();
@@ -160,6 +164,7 @@ impl SceneEditor {
             || self.editing.transition_editor.active()
             || self.editing.text_editor.active()
             || self.editing.event_editor.active()
+            || self.editing.effect_editor.is_some()
             || self.import_scene.active()
             || self.editing.layers.rename_open
             || self.editing.create_picker.active()
@@ -188,6 +193,7 @@ impl SceneEditor {
             self.editing.transition_editor = Default::default();
             self.editing.text_editor = Default::default();
             self.editing.event_editor = Default::default();
+            self.editing.effect_editor = None;
             self.editing.create_picker.close();
             self.replace_picker.close();
             self.replace_target = None;
@@ -277,9 +283,11 @@ impl SceneEditor {
         destination: bool,
         embedded: bool,
     ) {
-        let Some((mut value, scene)) = self.open_draft(ui, document, status) else {
+        let Some(parsed) = self.open_draft(ui, document, status) else {
             return;
         };
+        let scene = &parsed.scene;
+        let mut value = std::borrow::Cow::Borrowed(&parsed.value);
         if !embedded
             && self.scene_history.current().is_none()
             && let Some(name) = scene_logic::transition::SceneName::new(&scene.scene)
@@ -290,17 +298,19 @@ impl SceneEditor {
         let update = if embedded {
             toolbar::ToolbarUpdate::default()
         } else {
-            let Some(update) = self.toolbar(ui, document, status, destination, &scene, &mut value)
+            let Some(update) = self.toolbar(ui, document, status, destination, scene, &mut value)
             else {
                 return;
             };
             update
         };
 
-        let Some(prepared) = self.prepare_view(ui, document, status, &scene, update) else {
+        let Some(mut prepared) = self.prepare_view(ui, document, status, scene, update) else {
             return;
         };
-        let graph = scene.visibility_graph(&prepared.layout).ok();
+        let graph = scene
+            .visibility_graph_with_cycles(&prepared.layout, &self.preview_cycles)
+            .ok();
         let active_on = if self.preview || self.sync_preview_visibility {
             self.preview_on.iter().map(String::as_str).collect()
         } else {
@@ -349,7 +359,8 @@ impl SceneEditor {
         if !self.preview {
             ui.horizontal_wrapped(|ui| {
                 ui.checkbox(&mut self.sync_preview_visibility, "プレビュー表示を同期");
-                ui.checkbox(&mut self.gestures.move_scroll_frames, "スクロール枠を移動");
+                ui.checkbox(&mut self.gestures.move_scroll_frames, "スクロール枠を移動")
+                    .on_hover_text("枠線または名前をドラッグして移動。Altで一時的に吸着を解除、Escで取り消し。");
             });
             self.gestures.camera.toolbar(ui);
         }
@@ -421,7 +432,7 @@ impl SceneEditor {
                 };
                 let hit = overlays::OverlayPass::hit(
                     ui,
-                    &scene,
+                    scene,
                     canvas,
                     &self.scroll.positions,
                     pressed.as_ref(),
@@ -470,6 +481,26 @@ impl SceneEditor {
         }
         if !input_allowed {
             self.scroll.cancel_drag();
+        }
+        // Apply the transient clip before drawing. Only a completed drag edits the document.
+        if self.preview || !self.gestures.move_scroll_frames {
+            self.gestures.frame_drag = Default::default();
+        } else if let Some((name, viewport)) = self.gestures.frame_drag.update(
+            ui,
+            &gestures::Canvas {
+                prepared: &prepared,
+                assets: &assets,
+                visible: &visible,
+                view,
+                response: &response,
+                painter: &painter,
+            },
+            &self.gestures.camera,
+            &self.scroll.positions,
+            &value,
+        ) && let Some(group) = prepared.scroll_groups.get_mut(name)
+        {
+            group.viewport = viewport;
         }
         let positions = self
             .scroll
@@ -521,7 +552,7 @@ impl SceneEditor {
                     .then(|| ui.input(|input| input.pointer.interact_pos()))
                     .flatten();
 
-                let hit = activation::PreviewHit::at(point, &response, &scene, &frame, view);
+                let hit = activation::PreviewHit::at(point, &response, scene, &frame, view);
                 let top = hit.top();
                 if input_allowed
                     && self.playback.interactive()
@@ -566,6 +597,13 @@ impl SceneEditor {
                         && release.activate
                     {
                         match release.press.target {
+                            scene_logic::input::Target::Toggle(reference)
+                                if reference.parts().0 == scene_logic::edit::Kind::Cycle =>
+                            {
+                                *status = self
+                                    .advance_cycle(ui, document, scene, &prepared, &reference)
+                                    .unwrap_or_else(|error| error);
+                            }
                             scene_logic::input::Target::Toggle(reference) => match graph
                                 .propose_toggle(reference.as_str(), true, &active_on, visibility)
                             {
@@ -663,11 +701,11 @@ impl SceneEditor {
         } = self
             .editing
             .layers
-            .show(ui, &prepared, &visible, &scene, &value);
+            .show(ui, &prepared, &visible, scene, &value);
         if let Some(result) = layer_edit {
             match result {
                 Ok(next) => {
-                    value = next;
+                    value = std::borrow::Cow::Owned(next);
                     changed = true;
                     ui.ctx().request_repaint();
                 }
@@ -680,9 +718,9 @@ impl SceneEditor {
             && let Some(to) = layer_target
             && from != to
         {
-            match groups::reorder_layer(&scene, &value, &from, &to) {
+            match groups::reorder_layer(scene, &value, &from, &to) {
                 Ok(next) => {
-                    value = next;
+                    value = std::borrow::Cow::Owned(next);
                     changed = true;
                     self.editing.layers.selected = Some(from.clone());
                     self.editing.layers.selected_roots = std::collections::BTreeSet::from([from]);
@@ -698,7 +736,7 @@ impl SceneEditor {
         let mut draft = Draft { value, changed };
         let mut actions = actions::Actions {
             editor: &mut self.editing,
-            scene: &scene,
+            scene,
             prepared: &prepared,
             visible: &visible,
             response: &response,
@@ -723,7 +761,7 @@ impl SceneEditor {
             captured,
         );
 
-        self.preview_controls(&mut right, &prepared, graph.as_ref());
-        self.details(&mut right, document, status, &scene, &prepared, draft);
+        self.preview_controls(&mut right, document, scene, &prepared, graph.as_ref());
+        self.details(&mut right, document, status, scene, &prepared, draft);
     }
 }

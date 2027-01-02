@@ -44,7 +44,7 @@ impl SourceEditor {
         let kind = reference.parts().0;
         if !matches!(
             kind,
-            Kind::Image | Kind::Button | Kind::Toggle | Kind::Window
+            Kind::Image | Kind::Button | Kind::Toggle | Kind::Cycle | Kind::Window
         ) {
             return false;
         }
@@ -87,6 +87,8 @@ impl SourceEditor {
                 ui.set_width(width);
                 ui.heading(if kind == Kind::Button {
                     "ボタンの画像設定"
+                } else if kind == Kind::Cycle {
+                    "循環ボタンの状態を編集"
                 } else {
                     "素材・UVを編集"
                 });
@@ -157,7 +159,11 @@ impl Draft {
         if kind == Kind::Button {
             self.show_button_configuration(ui, root, kind);
         }
-        self.select_slot(ui);
+        if kind == Kind::Cycle {
+            self.edit_cycle_states(ui);
+        } else {
+            self.select_slot(ui);
+        }
         if kind == Kind::Button
             && let Some(left) = self.slot.strip_suffix("/edge_layout/right")
             && ui.button("左端と同じ画像から選ぶ").clicked()
@@ -198,7 +204,9 @@ impl Draft {
             valid = uv.show_inline(ui, root, &self.slot, slot, kind == Kind::Button)
                 && picker.source_selection_matches(slot);
         }
-        if matches!(kind, Kind::Button | Kind::Toggle)
+        if kind == Kind::Cycle {
+            self.show_cycle_uv_copy(ui, valid);
+        } else if matches!(kind, Kind::Button | Kind::Toggle)
             && self.value.get("press_scale").is_none()
             && ui
                 .add_enabled(valid, egui::Button::new("現在のUV範囲を他の状態へコピー"))
@@ -219,7 +227,101 @@ impl Draft {
         if !self.error.is_empty() {
             ui.colored_label(egui::Color32::LIGHT_RED, &self.error);
         }
+        if kind == Kind::Cycle
+            && scene_logic::document::cycle_states(&self.value, PathUse::Runtime).is_err()
+        {
+            ui.colored_label(
+                ui.visuals().error_fg_color,
+                "状態名は空欄や重複を避け、各状態に画像を設定してください。",
+            );
+            return false;
+        }
         valid
+    }
+
+    fn cycle_index(&self) -> usize {
+        self.slot
+            .strip_prefix("/states/")
+            .and_then(|slot| slot.strip_suffix("/image"))
+            .and_then(|index| index.parse().ok())
+            .unwrap_or(0)
+    }
+
+    fn edit_cycle_states(&mut self, ui: &mut egui::Ui) {
+        let index = self.cycle_index();
+        let Some(states) = self.value["states"]
+            .as_array_mut()
+            .filter(|states| !states.is_empty())
+        else {
+            return;
+        };
+        let mut selected = index.min(states.len() - 1);
+        egui::ComboBox::from_id_salt("cycle-state")
+            .selected_text(states[selected]["name"].as_str().unwrap_or("状態"))
+            .show_ui(ui, |ui| {
+                for (index, state) in states.iter().enumerate() {
+                    ui.selectable_value(
+                        &mut selected,
+                        index,
+                        format!(
+                            "{}  {}",
+                            index + 1,
+                            state["name"].as_str().unwrap_or_default()
+                        ),
+                    );
+                }
+            });
+        ui.horizontal_wrapped(|ui| {
+            if ui.button("状態を追加").clicked() {
+                let name = (1..)
+                    .map(|n| format!("state{n}"))
+                    .find(|name| states.iter().all(|state| state["name"] != name.as_str()))
+                    .unwrap();
+                states.push(json!({"name":name,"image":states[selected]["image"].clone()}));
+                selected = states.len() - 1;
+            }
+            if ui
+                .add_enabled(selected > 0, egui::Button::new("前へ"))
+                .clicked()
+            {
+                states.swap(selected, selected - 1);
+                selected -= 1;
+            }
+            if ui
+                .add_enabled(selected + 1 < states.len(), egui::Button::new("後へ"))
+                .clicked()
+            {
+                states.swap(selected, selected + 1);
+                selected += 1;
+            }
+            if ui
+                .add_enabled(states.len() > 2, egui::Button::new("状態を削除"))
+                .clicked()
+            {
+                states.remove(selected);
+                selected = selected.min(states.len() - 1);
+            }
+        });
+        self.slot = format!("/states/{selected}/image");
+        let mut name = states[selected]["name"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
+        ui.horizontal(|ui| {
+            ui.label("状態名");
+            if ui.text_edit_singleline(&mut name).changed() {
+                states[selected]["name"] = json!(name);
+            }
+        });
+        ui.collapsing("状態の表示イベント", |ui| {
+            let mut events = states[selected]
+                .get("events")
+                .cloned()
+                .unwrap_or_else(|| json!([]));
+            if crate::json_editor::show(ui, &mut events, ui.id().with(("cycle-events", selected))) {
+                states[selected]["events"] = events;
+            }
+        });
     }
 
     fn show_button_configuration(&mut self, ui: &mut egui::Ui, root: &std::path::Path, kind: Kind) {
@@ -503,6 +605,36 @@ impl Draft {
         }
     }
 
+    fn show_cycle_uv_copy(&mut self, ui: &mut egui::Ui, valid: bool) {
+        let selected = self.cycle_index();
+        let Some(states) = self.value["states"].as_array_mut() else {
+            return;
+        };
+        let Some(source) = states.get(selected).map(|state| &state["image"]) else {
+            return;
+        };
+        let targets = states
+            .iter()
+            .enumerate()
+            .filter(|(index, state)| *index != selected && state["image"]["file"].is_string())
+            .count();
+        let enabled =
+            valid && source["file"].is_string() && source["uv"].is_object() && targets > 0;
+        if ui
+            .add_enabled(enabled, egui::Button::new("現在のUV範囲を他の状態へコピー"))
+            .on_hover_text(format!("他の画像ファイル指定の状態（{targets}件）に適用します。plistのフレームは変更しません。"))
+            .on_disabled_hover_text("コピー元と他の状態に画像ファイルを指定してください。plistのフレームは対象外です。")
+            .clicked()
+        {
+            let uv = source["uv"].clone();
+            for (index, state) in states.iter_mut().enumerate() {
+                if index != selected && state["image"]["file"].is_string() {
+                    state["image"]["uv"] = uv.clone();
+                }
+            }
+        }
+    }
+
     fn copy_uv(&mut self) {
         let counterpart = [
             ("/state/idle", "/state/on push"),
@@ -532,6 +664,12 @@ impl Draft {
 
     fn update_preview(&mut self, ctx: &egui::Context, root: &std::path::Path, kind: Kind) {
         let mut candidate = self.candidate(kind);
+        if kind == Kind::Cycle
+            && let Some(states) = candidate["states"].as_array_mut()
+            && self.cycle_index() < states.len()
+        {
+            states.swap(0, self.cycle_index());
+        }
         if kind == Kind::Toggle {
             candidate["default"] = json!("off");
         }
@@ -540,15 +678,18 @@ impl Draft {
         }
         self.rendered = Some(candidate.clone());
         let result = (|| {
-            let primary =
-                scene::resolve_visual(root, kind, &candidate, 0)?.ok_or("Missing image")?;
+            let primary = scene::resolve_visual(root, kind, &candidate, 0)?
+                .ok_or("画像が見つかりません。")?;
+            let primary = primary.preview_pixels()?;
             let alternate = if candidate.get("press_scale").is_some() && kind == Kind::Button {
-                Some(primary.pixels.clone())
+                Some(primary.clone())
             } else {
-                scene::alternate_visual(root, kind, &candidate, 0)?.map(|image| image.pixels)
+                scene::alternate_visual(root, kind, &candidate, 0)?
+                    .map(|image| image.preview_pixels())
+                    .transpose()?
             };
             Ok::<_, String>(
-                std::iter::once(primary.pixels)
+                std::iter::once(primary)
                     .chain(alternate)
                     .collect::<Vec<_>>(),
             )

@@ -27,17 +27,29 @@ impl MotionEditor {
             *self = Self::default();
             self.identity = Some(identity);
         }
-        let Ok(mut project) =
-            tools_core::json::parse(doc.text.as_bytes(), tools_platform::write::MAX_WRITE)
-        else {
-            return;
-        };
+        let mut project =
+            match tools_core::json::parse(doc.text.as_bytes(), tools_platform::write::MAX_WRITE) {
+                Ok(project) => project,
+                Err(error) => {
+                    self.playing = false;
+                    ui.colored_label(
+                        ui.visuals().error_fg_color,
+                        format!("モーションを読み込めません。{error}"),
+                    );
+                    return;
+                }
+            };
         ui.horizontal(|ui| {
             for (index, label) in ["タイムライン", "素材・アクター", "プリセット"]
                 .into_iter()
                 .enumerate()
             {
-                ui.selectable_value(&mut self.section, index, label);
+                if ui
+                    .selectable_value(&mut self.section, index, label)
+                    .changed()
+                {
+                    self.playing = false;
+                }
             }
         });
         ui.separator();

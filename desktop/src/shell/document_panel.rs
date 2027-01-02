@@ -1,4 +1,5 @@
 use super::*;
+use crate::widgets::numeric_input;
 impl App {
     pub(super) fn document_panel(&mut self, ctx: &egui::Context) {
         let mut refresh = false;
@@ -73,10 +74,12 @@ impl App {
                 let save = !modal_open
                     && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::S));
                 let mut save_requested = save;
+                let was_dirty = document.dirty();
+                let mut history_changed = false;
                 ui.horizontal_wrapped(|ui| {
                     save_requested |= ui
                         .add_enabled(
-                            document.writable() && document.dirty(),
+                            document.writable() && (document.dirty() || text_focused),
                             egui::Button::new("保存").fill(egui::Color32::from_rgb(40, 95, 148)),
                         )
                         .clicked();
@@ -92,6 +95,7 @@ impl App {
                         || undo && document.can_undo()
                     {
                         document.undo();
+                        history_changed = true;
                     }
                     if ui
                         .add_enabled(document.can_redo(), egui::Button::new("やり直す"))
@@ -99,6 +103,7 @@ impl App {
                         || redo && document.can_redo()
                     {
                         document.redo();
+                        history_changed = true;
                     }
                     if document.supports_draft() {
                         ui.menu_button("復旧", |ui| {
@@ -147,7 +152,16 @@ impl App {
                     }
                 });
                 ui.separator();
-                let previous = document.text.clone();
+                if save_requested {
+                    numeric_input::begin_save(ctx);
+                }
+                // Reuse the snapshot only if undo, recovery or a document switch left the exact same text.
+                let previous =
+                    if document.editor != Editor::Motion && self.before_edit == document.text {
+                        std::mem::take(&mut self.before_edit)
+                    } else {
+                        document.text.clone()
+                    };
                 if document.editor == Editor::Scene {
                     self.scene.show(ui, document, &mut self.status);
                 } else if tools_desktop::master::name(document.editor).is_some() {
@@ -184,7 +198,9 @@ impl App {
                             }
                         });
                 }
-                if save_requested && document.dirty() && document.writable() {
+                if save_requested && let Some(error) = numeric_input::finish_save(ctx) {
+                    self.status = format!("保存できませんでした。{error}");
+                } else if save_requested && document.dirty() && document.writable() {
                     match tools_desktop::backup_stamp().and_then(|stamp| document.save(&stamp)) {
                         Ok(()) => {
                             self.status = "保存しました".into();
@@ -249,18 +265,30 @@ impl App {
                             }
                         });
                 }
-                if previous != document.text && document.dirty() && document.supports_draft() {
-                    self.draft_due = Some((
-                        document.file.clone(),
-                        std::time::Instant::now() + std::time::Duration::from_millis(500),
-                    ));
+                if (history_changed || previous != document.text) && document.supports_draft() {
+                    if document.dirty() {
+                        self.draft_due = Some((
+                            document.file.clone(),
+                            std::time::Instant::now() + std::time::Duration::from_millis(500),
+                        ));
+                    } else {
+                        self.draft_due = None;
+                        if was_dirty && let Err(error) = document.clear_reverted_formation() {
+                            self.status = error;
+                        }
+                    }
                 }
-                if document.editor == Editor::Scene {
-                    if let Some(previous) = self.scene.history_previous(previous) {
+                let previous = if document.editor == Editor::Scene {
+                    self.scene.history_previous(previous)
+                } else {
+                    Some(previous)
+                };
+                if let Some(previous) = previous {
+                    if document.editor != Editor::Motion && previous == document.text {
+                        self.before_edit = previous;
+                    } else {
                         document.remember(previous);
                     }
-                } else {
-                    document.remember(previous);
                 }
             } else {
                 ui.heading("ファイルを選択してください");
@@ -277,18 +305,27 @@ impl App {
             if self.editor == Editor::QuestRoutes {
                 self.routes.focus_story(sid);
             }
-        } else if let Some(id) = open_quest {
-            self.change_editor(Editor::Quest);
-            if self.editor == Editor::Quest
-                && let Some(root) = &self.root
-            {
-                match Document::open(root, Editor::Quest, &format!("out/quest/{id}.json")) {
-                    Ok(document) => {
+        } else if let Some(action) = open_quest
+            && let Some(root) = &self.root
+        {
+            use crate::quests::quest_routes::QuestAction;
+            let result = match action {
+                QuestAction::Open(id) => {
+                    Document::open(root, Editor::Quest, &format!("out/quest/{id}.json"))
+                }
+                QuestAction::Create(id) => {
+                    Document::new_document(root, Editor::Quest, &id.to_string())
+                }
+            };
+            match result {
+                Ok(document) => {
+                    self.change_editor(Editor::Quest);
+                    if self.editor == Editor::Quest {
                         self.adopt_document(document);
                         self.reveal_file = true;
                     }
-                    Err(error) => self.status = error,
                 }
+                Err(error) => self.status = error,
             }
         }
     }

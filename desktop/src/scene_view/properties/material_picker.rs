@@ -5,14 +5,42 @@ use scene_logic::{
 };
 use std::path::Path;
 
+struct DirectoryResults {
+    rows: Vec<(usize, Option<String>)>,
+    folders: usize,
+}
+
+impl DirectoryResults {
+    fn new(entries: &[(String, bool)], search: &str) -> Self {
+        let query = crate::list_ui::SearchQuery::new(search);
+        let mut rows = Vec::with_capacity(entries.len());
+        let mut folders = 0;
+        for (index, (name, directory)) in entries.iter().enumerate() {
+            if query.matches(name) {
+                folders += usize::from(*directory);
+                rows.push((index, directory.then(|| format!("📁 {name}/"))));
+            }
+        }
+        // list_folder returns directories first. Search results show the files first
+        // and retain each group's sort order without re-sorting the entire list.
+        if !query.is_empty() {
+            rows.rotate_left(folders);
+        }
+        Self { rows, folders }
+    }
+}
+
 #[derive(Default)]
 pub(in crate::scene_view) struct MaterialPicker {
     open: bool,
     allowed: &'static [&'static str],
     folder: String,
     entries: Vec<(String, bool)>,
+    directory_results: Option<DirectoryResults>,
     search: String,
     file_list: crate::list_ui::ListState,
+    original: String,
+    reveal_file: bool,
     selected: String,
     variants: Vec<String>,
     variant_search: String,
@@ -23,6 +51,7 @@ pub(in crate::scene_view) struct MaterialPicker {
     preview_texture: Option<egui::TextureHandle>,
     preview_error: String,
     motion_preview: crate::asset_views::MotionPreview,
+    audio_preview: crate::scene_view::preview::audio::AudioPanel,
 }
 
 pub(in crate::scene_view) struct Choice {
@@ -32,10 +61,10 @@ pub(in crate::scene_view) struct Choice {
 
 fn extensions(kind: Kind) -> &'static [&'static str] {
     match kind {
-        Kind::Image | Kind::Button | Kind::Toggle => &["png", "jpg", "plist"],
+        Kind::Image | Kind::Button | Kind::Toggle | Kind::Cycle => &["png", "jpg", "plist"],
         Kind::Window | Kind::Background => &["png", "jpg"],
         Kind::Animation => &["exportjson"],
-        Kind::Bgm | Kind::Se => &["hca"],
+        Kind::Bgm | Kind::Se => &["hca", "wav", "mp3", "ogg"],
     }
 }
 
@@ -76,16 +105,16 @@ fn variants(root: &Path, file: &str) -> Result<Vec<String>, String> {
     let mut names = std::collections::BTreeSet::new();
     for animation in document.raw()["animation_data"]
         .as_array()
-        .ok_or("Missing animations")?
+        .ok_or("アニメーション一覧が見つかりません。")?
     {
         for movement in animation["mov_data"]
             .as_array()
-            .ok_or("Missing movements")?
+            .ok_or("モーション一覧が見つかりません。")?
         {
             names.insert(
                 movement["name"]
                     .as_str()
-                    .ok_or("Missing movement name")?
+                    .ok_or("モーション名が見つかりません。")?
                     .to_owned(),
             );
         }
@@ -100,6 +129,7 @@ impl MaterialPicker {
 
     pub(in crate::scene_view) fn close(&mut self) {
         self.open = false;
+        self.audio_preview.stop();
     }
 
     pub(in crate::scene_view) fn begin(&mut self, root: &Path, kind: Kind, current: &str) {
@@ -113,12 +143,16 @@ impl MaterialPicker {
         current: &str,
     ) {
         self.allowed = allowed;
+        self.original = current.to_owned();
+        self.reveal_file = !current.is_empty();
+        self.audio_preview.stop();
         self.open = true;
         self.search.clear();
         self.file_list = Default::default();
         self.error.clear();
         self.selected.clear();
         self.entries.clear();
+        self.directory_results = None;
         self.variants.clear();
         self.variant_search.clear();
         self.variant_list = Default::default();
@@ -148,8 +182,10 @@ impl MaterialPicker {
     fn navigate(&mut self, root: &Path, folder: String) {
         match list_folder(root, &folder, self.allowed) {
             Ok(entries) => {
+                self.audio_preview.stop();
                 self.folder = folder;
                 self.entries = entries;
+                self.directory_results = None;
                 self.error.clear();
                 self.search.clear();
                 self.file_list = Default::default();
@@ -243,6 +279,19 @@ impl MaterialPicker {
             if ui.button("更新").clicked() {
                 folder = Some(self.folder.clone());
             }
+            let current = if self.selected.is_empty() {
+                &self.original
+            } else {
+                &self.selected
+            };
+            if let Some((parent, _)) = current
+                .strip_prefix("./")
+                .and_then(|file| file.rsplit_once('/'))
+                && ui.button("素材の場所へ").on_hover_text(current).clicked()
+            {
+                folder = Some(parent.to_owned());
+                self.reveal_file = true;
+            }
         });
         if let Some(folder) = folder {
             self.navigate(root, folder);
@@ -266,43 +315,37 @@ impl MaterialPicker {
             ui,
             "material-file-search",
             &mut self.search,
-            "ファイル名を検索",
+            "フォルダー・素材名で検索",
             false,
             true,
         );
-        let query = crate::list_ui::SearchQuery::new(&self.search);
-        let mut entries = self
-            .entries
-            .iter()
-            .filter(|(name, directory)| *directory || query.matches(name))
-            .collect::<Vec<_>>();
-        if !query.is_empty() {
-            entries.sort_by_key(|(_, directory)| *directory);
+        if search.changed {
+            self.directory_results = None;
         }
-        let folders = entries.iter().filter(|(_, directory)| *directory).count();
+        let entries = &self.entries;
+        let results: &DirectoryResults = self
+            .directory_results
+            .get_or_insert_with(|| DirectoryResults::new(entries, &self.search));
         ui.label(format!(
-            "{folders}フォルダー / {}素材",
-            entries.len() - folders
+            "{}フォルダー / {}素材",
+            results.folders,
+            results.rows.len() - results.folders
         ));
-        let labels: Vec<_> = entries
-            .iter()
-            .map(|(name, directory)| {
-                if *directory {
-                    format!("📁 {name}/")
-                } else {
-                    name.clone()
-                }
-            })
-            .collect();
-        let selected = self.selected.strip_prefix(&format!("./{}/", self.folder));
+        let current = if self.selected.is_empty() {
+            &self.original
+        } else {
+            &self.selected
+        };
+        let selected = current.strip_prefix(&format!("./{}/", self.folder));
         let result = self.file_list.show_indexed(
             ui,
-            entries.len(),
+            results.rows.len(),
             |index| {
-                let (name, _) = entries[index];
+                let (row, label) = &results.rows[index];
+                let name = &entries[*row].0;
                 crate::list_ui::Item {
                     key: name,
-                    label: &labels[index],
+                    label: label.as_deref().unwrap_or(name),
                     tooltip: name,
                 }
             },
@@ -313,13 +356,10 @@ impl MaterialPicker {
                 row_height: 26.0,
                 max_height: Some(height),
                 select_on_move: false,
-                reveal: false,
+                reveal: std::mem::take(&mut self.reveal_file),
             },
         )?;
-        entries
-            .into_iter()
-            .find(|(name, _)| *name == result)
-            .cloned()
+        entries.iter().find(|(name, _)| *name == result).cloned()
     }
 
     fn source_browser_sprites(&mut self, ui: &mut egui::Ui) -> bool {
@@ -414,14 +454,14 @@ impl MaterialPicker {
             });
         let (apply, cancel) = response.inner;
         if apply {
-            self.open = false;
+            self.close();
             return Some(Choice {
                 path: self.selected.clone(),
                 variant: self.variant.clone(),
             });
         }
         if cancel || response.should_close() {
-            self.open = false;
+            self.close();
         }
         None
     }
@@ -432,6 +472,9 @@ impl MaterialPicker {
             if directory {
                 self.navigate(root, path);
             } else {
+                if self.selected.strip_prefix("./") != Some(path.as_str()) {
+                    self.audio_preview.stop();
+                }
                 self.selected = format!("./{path}");
                 self.variant.clear();
                 self.variants.clear();
@@ -474,6 +517,10 @@ impl MaterialPicker {
         let Ok(path) = AssetPath::new(&self.selected, PathUse::Runtime) else {
             return;
         };
+        if path.is_one_of(&["hca"]) {
+            self.audio_preview.audition(ui, root, path.relative());
+            return;
+        }
         if path.is_one_of(&["exportjson"]) {
             if !self.variant.is_empty()
                 && let Err(error) = self.motion_preview.show_asset(
@@ -532,6 +579,15 @@ pub(in crate::scene_view) fn source_slots(value: &Value, prefix: &str, output: &
     if value.get("file").is_some() || value.get("source").is_some() {
         output.push(prefix.to_owned());
     }
+    if let Some(states) = value["states"].as_array() {
+        for (index, state) in states.iter().enumerate() {
+            source_slots(
+                &state["image"],
+                &format!("{prefix}/states/{index}/image"),
+                output,
+            );
+        }
+    }
     for key in [
         "state",
         "idle",
@@ -559,7 +615,7 @@ pub(in crate::scene_view) fn replace_slot(
     choice: &Choice,
 ) -> Result<(), String> {
     if choice.path.to_ascii_lowercase().ends_with(".plist") {
-        let fields = source.as_object_mut().ok_or("Invalid source")?;
+        let fields = source.as_object_mut().ok_or("素材の参照形式が不正です。")?;
         fields.shift_remove("file");
         fields.shift_remove("uv");
         fields.insert(
@@ -567,10 +623,13 @@ pub(in crate::scene_view) fn replace_slot(
             serde_json::json!({"type":"plist_sprite","plist":choice.path,"sprite":choice.variant}),
         );
     } else {
-        let fields = source.as_object_mut().ok_or("Invalid source")?;
+        let fields = source.as_object_mut().ok_or("素材の参照形式が不正です。")?;
         fields.shift_remove("source");
         fields.insert("file".into(), serde_json::json!(choice.path));
-        if matches!(kind, Kind::Image | Kind::Button | Kind::Toggle) {
+        if matches!(
+            kind,
+            Kind::Image | Kind::Button | Kind::Toggle | Kind::Cycle
+        ) {
             fields.insert(
                 "uv".into(),
                 serde_json::json!({"u0":0,"v0":0,"u1":1,"v1":1}),
@@ -623,12 +682,16 @@ impl SceneEditor {
         };
         let result = (|| {
             let mut next = record.clone();
-            let source = next.pointer_mut(&target).ok_or("Missing material slot")?;
+            let source = next
+                .pointer_mut(&target)
+                .ok_or("素材の設定先が見つかりません。")?;
             replace_slot(source, kind, &choice)?;
             if kind == Kind::Animation {
                 crate::asset_views::animation_view::Animation::load(root, &next)?;
             } else if matches!(kind, Kind::Image | Kind::Button | Kind::Toggle) {
-                let source = next.pointer(&target).ok_or("Missing material slot")?;
+                let source = next
+                    .pointer(&target)
+                    .ok_or("素材の設定先が見つかりません。")?;
                 let image = scene_logic::document::image_source(source, PathUse::Runtime, true)
                     .map_err(|e| format!("{e:?}"))?;
                 scene::image(root, image)?;

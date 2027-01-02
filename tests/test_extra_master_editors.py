@@ -222,7 +222,7 @@ def test_symlink_paths_blocked(service):
 @pytest.mark.integration
 def test_open_malformed_values_allows_repair(service):
  bridge, root=service
- rel='out/assets/data/ability/ability_master.csv'
+ rel='out/data/ability/ability_master.csv'
  data=csv_bytes('ability',[VALID['ability']]).decode().replace('SELF_BUFF_ATK','BAD_VALUE')
  (root/rel).parent.mkdir(parents=True, exist_ok=True)
  (root/rel).write_text(data,encoding='utf-8')
@@ -296,7 +296,7 @@ def test_offline_item_is_fixed_path_and_independent_of_effect_dictionary(service
  source = root / OFFLINE_ITEM_PATH
  source.parent.mkdir(parents=True)
  other_paths = ('out/data/item/item.csv', 'assets/data/item/offline_item_master.csv',
-                'out/data/item/other.csv', 'out/assets/data/item/offline_item_master.csv')
+                'out/data/item/other.csv', 'out/data/item/offline_item_master.csv')
  for relative in other_paths:
   file = root / relative
   file.parent.mkdir(parents=True, exist_ok=True)

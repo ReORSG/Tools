@@ -54,6 +54,41 @@ impl Default for AudioPanel {
 }
 
 impl AudioPanel {
+    pub(in crate::scene_view) fn audition(&mut self, ui: &mut egui::Ui, root: &Path, path: &str) {
+        self.poll(ui);
+        if ui
+            .checkbox(&mut self.allow_hca, "外部デコーダーでのHCA試聴を許可")
+            .changed()
+            && !self.allow_hca
+        {
+            self.stop();
+        }
+        let preparing = !self.pending.is_empty();
+        let playing = !self.effects.is_empty();
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(self.allow_hca && !preparing, egui::Button::new("試聴"))
+                .clicked()
+            {
+                self.stop();
+                self.request(root, path, false);
+            }
+            if ui
+                .add_enabled(preparing || playing, egui::Button::new("停止"))
+                .clicked()
+            {
+                self.stop();
+            }
+        });
+        if !self.pending.is_empty() {
+            ui.label("音声を準備中…");
+        } else if !self.effects.is_empty() {
+            ui.label("試聴中");
+        } else if self.message.starts_with("Audio playback failed:") {
+            ui.label(format!("試聴に失敗しました。{}", self.message));
+        }
+    }
+
     pub(in crate::scene_view) fn stop(&mut self) {
         self.pending.clear();
         self.bgm = None;
@@ -227,15 +262,15 @@ impl AudioPanel {
             .default_open(true)
             .show(ui, |ui| {
                 if ui
-                    .checkbox(&mut self.allow_hca, "Allow HCA preview (external decoder)")
+                    .checkbox(&mut self.allow_hca, "外部デコーダーでのHCA試聴を許可")
                     .changed()
                     && !self.allow_hca
                 {
                     self.stop();
                 }
                 for (label, volume) in [
-                    ("BGM volume", &mut self.bgm_volume),
-                    ("SE volume", &mut self.se_volume),
+                    ("BGM音量", &mut self.bgm_volume),
+                    ("SE音量", &mut self.se_volume),
                 ] {
                     ui.horizontal(|ui| {
                         ui.add(egui::Slider::new(volume, 0..=100).show_value(false));
@@ -245,7 +280,7 @@ impl AudioPanel {
                         ui.label(label);
                     });
                 }
-                let (bindings, errors) = AudioBindings::inspect_layout(layout);
+                let (bindings, errors) = AudioBindings::inspect_authoring_layout(layout);
                 for error in errors {
                     ui.label(format!("{error:?}"));
                 }
@@ -257,17 +292,38 @@ impl AudioPanel {
                         _ => continue,
                     };
                     if let Some(registration) = registration
-                        && ui.button(format!("Play {}", reference.as_str())).clicked()
+                        && ui
+                            .add_enabled(
+                                self.allow_hca || !registration.path.is_one_of(&["hca"]),
+                                egui::Button::new(format!("{name} を再生")),
+                            )
+                            .on_disabled_hover_text(
+                                "HCAを試聴するには外部デコーダーの使用を許可してください。",
+                            )
+                            .clicked()
                     {
                         self.request(root, registration.path.relative(), kind == Kind::Bgm);
                     }
                 }
                 ui.horizontal(|ui| {
-                    if ui.button("Stop BGM").clicked() {
+                    if ui
+                        .add_enabled(
+                            self.bgm.is_some() || self.pending.iter().any(|request| request.bgm),
+                            egui::Button::new("BGMを停止"),
+                        )
+                        .clicked()
+                    {
                         self.bgm = None;
                         self.pending.retain(|request| !request.bgm);
                     }
-                    if ui.button("Stop SE").clicked() {
+                    if ui
+                        .add_enabled(
+                            !self.effects.is_empty()
+                                || self.pending.iter().any(|request| !request.bgm),
+                            egui::Button::new("SEを停止"),
+                        )
+                        .clicked()
+                    {
                         self.effects.clear();
                         self.pending.retain(|request| request.bgm);
                     }
@@ -291,7 +347,7 @@ impl AudioPanel {
         root: &Path,
         layout: &SceneLayout<'_, Value>,
     ) {
-        let (bindings, _) = AudioBindings::inspect_layout(layout);
+        let (bindings, _) = AudioBindings::inspect_authoring_layout(layout);
         if let Ok(AudioSelection::Play(track)) = bindings.select_bgm(BgmSelection::Automatic) {
             self.request(root, track.path.relative(), true);
         }
@@ -314,7 +370,7 @@ impl AudioPanel {
         layout: &SceneLayout<'_, Value>,
         record: &Value,
     ) {
-        let (bindings, _) = AudioBindings::inspect_layout(layout);
+        let (bindings, _) = AudioBindings::inspect_authoring_layout(layout);
         match bindings.attached_effect(record) {
             Ok(Some(track)) => self.request(root, track.path.relative(), false),
             Ok(None) => {}

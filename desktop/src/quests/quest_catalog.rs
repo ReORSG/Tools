@@ -14,6 +14,7 @@ pub struct QuestCatalog {
     selected: usize,
     title: String,
     labels: BTreeMap<String, String>,
+    pub(crate) label_revision: u64,
     search: String,
     list: crate::list_ui::ListState,
 }
@@ -36,7 +37,7 @@ impl QuestCatalog {
         self.index = index;
         self.order = self.index["items"]
             .as_array()
-            .ok_or("Invalid Quest index")?
+            .ok_or("クエスト一覧の形式が不正です。")?
             .iter()
             .filter_map(|row| row["path"].as_str().map(str::to_owned))
             .collect();
@@ -55,6 +56,7 @@ impl QuestCatalog {
                 ))
             })
             .collect();
+        self.label_revision = self.label_revision.wrapping_add(1);
         self.selected = previous
             .and_then(|file| self.order.iter().position(|item| item == &file))
             .unwrap_or_default();
@@ -72,7 +74,7 @@ impl QuestCatalog {
         editable: bool,
     ) -> bool {
         let mut refresh = false;
-        egui::CollapsingHeader::new("Quest一覧管理")
+        egui::CollapsingHeader::new("クエスト一覧管理")
             .default_open(true)
             .show(ui, |ui| {
                 if (self.root != root || self.index.is_null() || ui.button("一覧を更新").clicked())
@@ -101,6 +103,12 @@ impl QuestCatalog {
                 if !unfiltered {
                     ui.label("並び替えは検索を解除してから行えます。");
                 }
+                if self.index["reorder_locked"] == true {
+                    ui.weak("現在のクエスト一覧は再採番できません。");
+                }
+                if !editable {
+                    ui.weak("開いているクエストの編集内容を保存すると、タイトルや並び順を確定できます。");
+                }
                 let file = &self.order[self.selected];
                 crate::list_ui::path_label(ui, self.label(file).unwrap_or(file));
                 ui.horizontal(|ui| {
@@ -111,7 +119,7 @@ impl QuestCatalog {
                     }
                 });
                 if ui.add_enabled(editable && unfiltered && self.index["reorder_locked"] != true, egui::Button::new("並び順を確定")).clicked()
-                    && rfd::MessageDialog::new().set_title("クエストの並び替え").set_description("表示順でQuestファイルの番号を振り直しますか？ バックアップは保持されます。").set_buttons(rfd::MessageButtons::YesNo).show() == rfd::MessageDialogResult::Yes {
+                    && rfd::MessageDialog::new().set_title("クエストの並び替え").set_description("表示順にクエストファイルの番号を振り直しますか？ バックアップは保持されます。").set_buttons(rfd::MessageButtons::YesNo).show() == rfd::MessageDialogResult::Yes {
                     match self.save_order(root) {
                         Ok(()) => { refresh = true; *status = "並び順を保存しました。".into(); }
                         Err(error) => *status = error,

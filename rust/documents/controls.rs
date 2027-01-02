@@ -1,5 +1,5 @@
 use scene_logic::bindings::{BindingError, Control, Controls, InteractiveKind};
-use scene_logic::document::wire_control_index;
+use scene_logic::document::WireControls;
 use scene_logic::migration::CURRENT_SCENE_VERSION;
 use std::collections::BTreeSet;
 
@@ -20,18 +20,15 @@ pub fn quest_scene_buttons(input: &str, limit: usize) -> Result<String, String> 
     let ui = document["assets"]["ui"]
         .as_object_mut()
         .ok_or("quest_selectのボタン定義が不正です。")?;
-    let button = serde_json::from_value(
-        ui.remove("button")
-            .ok_or("quest_selectのボタン定義が不正です。")?,
-    )
-    .map_err(|error| error.to_string())?;
-    let toggle = ui
-        .remove("toggle button")
-        .map(serde_json::from_value)
-        .transpose()
-        .map_err(|error| error.to_string())?
-        .unwrap_or_default();
-    let controls = wire_control_index(&button, &toggle).map_err(|error| format!("{error:?}"))?;
+    if !ui.contains_key("button") {
+        return Err("quest_selectのボタン定義が不正です。".into());
+    }
+    let registry: WireControls =
+        serde_json::from_value(serde_json::Value::Object(std::mem::take(ui)))
+            .map_err(|error| error.to_string())?;
+    let controls = registry
+        .control_index()
+        .map_err(|error| format!("{error:?}"))?;
     let names = controls.button_names();
     serde_json::to_string(&[names.unique, names.ambiguous]).map_err(|error| error.to_string())
 }

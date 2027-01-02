@@ -137,14 +137,23 @@ fn place_above_sources(
     }
     scene.asset_order = roots;
     // Show events store absolute indices into the full order, including embedded assets.
-    for toggle in scene.assets.ui.toggle.values_mut() {
-        remap_embedded_layers(toggle, &new_positions);
+    let ui = &mut scene.assets.ui;
+    for control in ui.toggle.values_mut().chain(ui.cycle.values_mut()) {
+        remap_embedded_layers(control, &new_positions);
     }
     scene.layout().map_err(|error| format!("{error:?}"))?;
     Ok(())
 }
 
 fn remap_embedded_layers(value: &mut serde_json::Value, positions: &[usize]) {
+    if let Some(states) = value
+        .get_mut("states")
+        .and_then(serde_json::Value::as_array_mut)
+    {
+        for state in states {
+            remap_embedded_layers(state, positions);
+        }
+    }
     if let Some(events) = value
         .get_mut("events")
         .and_then(serde_json::Value::as_array_mut)

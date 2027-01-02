@@ -36,6 +36,7 @@ pub fn mapping(rows: &Value) -> Result<Value> {
             .as_u64()
             .and_then(|i| u32::try_from(i).ok())
             .ok_or("QuestID不正")?;
+        super::hall_label(id)?;
         if story_sid(key)?.is_some_and(|sid| sid != id) {
             return Err(format!("{key}: SIDとQuestID {id} が一致しません。"));
         }

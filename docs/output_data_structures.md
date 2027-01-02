@@ -19,10 +19,10 @@
 | モーション調整（Client向け） | `./out/battle_motion_timing.json`（既定） | JSON | 採用済みの共通Preset・個別Override |
 | アセット辞書 | `./out/dict/<extension>/assets_dict.json` | JSON ×13種類 | 同名素材のパス・SHA-256分類 |
 | plist / ExportJson素材ビューアー | `./out/viewer/<名前>.png`（明示的な書き出し） | PNG | Sprite・モーション静止画。ゲームデータの正式成果物ではない |
-| Characterマスター編集 | `out/assets/data/character/character_master.csv`（既定） | 14列CSV | キャラクターステータス |
-| Skillマスター編集 | `out/assets/data/skill/skill_master.csv`（既定） | 8列CSV | スキル編集用マスター |
-| Abilityマスター編集 | `out/assets/data/ability/ability_master.csv`（既定） | 7列CSV | Ability編集用マスター |
-| Tacticsマスター編集 | `out/assets/data/tactics/tactics_master.csv`（既定） | 10列CSV | Tactics編集用マスター |
+| Characterマスター編集 | `out/data/character/character_master.csv`（既定） | 14列CSV | キャラクターステータス |
+| Skillマスター編集 | `out/data/skill/skill_master.csv`（既定） | 8列CSV | スキル編集用マスター |
+| Abilityマスター編集 | `out/data/ability/ability_master.csv`（既定） | 7列CSV | Ability編集用マスター |
+| Tacticsマスター編集 | `out/data/tactics/tactics_master.csv`（既定） | 10列CSV | Tactics編集用マスター |
 | オフラインアイテムマスター編集 | `out/data/item/offline_item_master.csv`（固定） | 3列CSV | ID・Name・IconFileName |
 | ガチャ排出編集 | `assets/gacha/gacha_rare_0.json` / `assets/gacha/gacha_normal_0.json` | JSON | レアリティ別候補ID |
 | 効果コード辞書 | `out/config/master_effect_dictionary.json` | JSON | 説明文と編集用コードの対応 |

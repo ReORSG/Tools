@@ -9,7 +9,16 @@ pub struct FormationEditor {
     search: String,
     focus_search: bool,
     copied_effect: Option<serde_json::Value>,
-    draft: Option<(std::path::PathBuf, String, String, serde_json::Value)>,
+    draft: Option<Draft>,
+    filtered: Vec<usize>,
+    filter_dirty: bool,
+}
+
+struct Draft {
+    root: std::path::PathBuf,
+    file: String,
+    text: String,
+    rows: serde_json::Value,
 }
 
 impl FormationEditor {
@@ -18,25 +27,33 @@ impl FormationEditor {
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui, document: &mut Document, status: &mut String) {
-        let key = (
-            document.root().to_owned(),
-            document.file.clone(),
-            document.text.clone(),
-        );
-        let mut rows = match self.draft.take() {
-            Some((root, file, text, rows)) if (&root, &file, &text) == (&key.0, &key.1, &key.2) => {
-                rows
+        let mut draft = match self.draft.take() {
+            Some(draft)
+                if draft.root == document.root()
+                    && draft.file == document.file
+                    && draft.text == document.text =>
+            {
+                draft
             }
             _ => match formation::editor_import_draft(&document.text)
                 .and_then(|rows| serde_json::to_value(rows).map_err(|error| error.to_string()))
             {
-                Ok(rows) => rows,
+                Ok(rows) => {
+                    self.filter_dirty = true;
+                    Draft {
+                        root: document.root().to_owned(),
+                        file: document.file.clone(),
+                        text: document.text.clone(),
+                        rows,
+                    }
+                }
                 Err(error) => {
                     ui.label(error);
                     return;
                 }
             },
         };
+        let rows = &mut draft.rows;
         self.selected = self.selected.min(rows.as_array().unwrap().len() - 1);
         let (rect, _) = ui.allocate_exact_size(ui.available_size(), egui::Sense::hover());
         let list_width = (rect.width() * 0.33).max(340.0).min(rect.width() * 0.45);
@@ -57,24 +74,42 @@ impl FormationEditor {
                 .layout(egui::Layout::top_down(egui::Align::Min)),
         );
         right.set_clip_rect(right_rect.intersect(ui.clip_rect()));
-        let (mut changed, selected_visible) = self.list(&mut left, &mut rows, status);
+        let (mut changed, selected_visible) = self.list(&mut left, rows, status);
         if selected_visible {
             changed |= egui::ScrollArea::vertical()
                 .id_salt("formation-detail-scroll")
-                .show(&mut right, |ui| self.detail(ui, &mut rows, status))
+                .show(&mut right, |ui| self.detail(ui, rows, status))
                 .inner;
         } else {
             right.label("検索条件に一致する編成がありません。");
         }
-        if changed && !apply_rows(document, rows.clone(), status) {
+        if changed {
+            if !apply_rows(document, rows.clone(), status) {
+                return;
+            }
+            draft.text.clone_from(&document.text);
+        }
+        self.draft = Some(draft);
+    }
+
+    fn update_filter(&mut self, formations: &[serde_json::Value]) {
+        self.filtered.clear();
+        self.filter_dirty = false;
+        let query = crate::list_ui::SearchQuery::new(&self.search);
+        if query.is_empty() {
+            self.filtered.extend(0..formations.len());
             return;
         }
-        self.draft = Some((
-            document.root().to_owned(),
-            document.file.clone(),
-            document.text.clone(),
-            rows,
-        ));
+        for (index, row) in formations.iter().enumerate() {
+            if query.matches(&format!(
+                "{} {} {}",
+                index + 1,
+                row["name"].as_str().unwrap_or_default(),
+                row["description"].as_str().unwrap_or_default()
+            )) {
+                self.filtered.push(index);
+            }
+        }
     }
 
     fn list(
@@ -90,24 +125,16 @@ impl FormationEditor {
             ui,
             "formation-search",
             &mut self.search,
-            "編成名・IDを検索",
+            "編成名・ID・説明を検索",
             std::mem::take(&mut self.focus_search),
             true,
         );
-        let query = crate::list_ui::SearchQuery::new(&self.search);
-        let matches = |index: usize, row: &serde_json::Value| {
-            query.matches(&format!(
-                "{} {}",
-                index + 1,
-                row["name"].as_str().unwrap_or_default()
-            ))
-        };
-        let mut selected_visible = matches(self.selected, &formations[self.selected]);
+        if self.filter_dirty || search.changed {
+            self.update_filter(formations);
+        }
+        let mut selected_visible = self.filtered.binary_search(&self.selected).is_ok();
         if (search.enter || !selected_visible)
-            && let Some((index, _)) = formations
-                .iter()
-                .enumerate()
-                .find(|(index, row)| matches(*index, row))
+            && let Some(&index) = self.filtered.first()
         {
             self.selected = index;
             self.source = None;
@@ -130,16 +157,21 @@ impl FormationEditor {
             }
             if ui.add_enabled(selected_visible && formations.len()>1,egui::Button::new("削除")).clicked()&&rfd::MessageDialog::new().set_title("編成削除").set_description("選択中の編成を削除しますか？").set_buttons(rfd::MessageButtons::YesNo).show()==rfd::MessageDialogResult::Yes{formations.remove(self.selected);self.selected=self.selected.min(formations.len()-1);self.source=None;changed=true;}
         });
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             for (label, target) in [
-                ("前へ", self.selected.checked_sub(1)),
+                ("上に移動", self.selected.checked_sub(1)),
                 (
-                    "後へ",
+                    "下に移動",
                     (self.selected + 1 < formations.len()).then_some(self.selected + 1),
                 ),
             ] {
                 if ui
                     .add_enabled(unfiltered && target.is_some(), egui::Button::new(label))
+                    .on_disabled_hover_text(if unfiltered {
+                        "これ以上移動できません"
+                    } else {
+                        "検索を解除すると並べ替えられます"
+                    })
                     .clicked()
                     && let Some(target) = target
                 {
@@ -185,38 +217,40 @@ impl FormationEditor {
                 .map_err(|error| error.to_string())
                 .and_then(|rows| formation::renumbered_csv(rows, false));
                 match result {
-                    Ok(csv) => ui.ctx().copy_text(csv),
+                    Ok(csv) => {
+                        ui.ctx().copy_text(csv);
+                        *status = format!("編成{}件をCSVでコピーしました。", formations.len());
+                    }
                     Err(error) => *status = error,
                 }
             }
         });
-        let query = crate::list_ui::SearchQuery::new(&self.search);
-        let filtered = formations
-            .iter()
-            .enumerate()
-            .filter(|(index, row)| {
-                query.matches(&format!(
-                    "{} {}",
-                    index + 1,
-                    row["name"].as_str().unwrap_or_default()
-                ))
-            })
-            .collect::<Vec<_>>();
-        if !filtered.iter().any(|(index, _)| *index == self.selected)
-            && let Some((index, _)) = filtered.first()
-        {
-            self.selected = *index;
-            self.source = None;
+        if changed {
+            self.update_filter(formations);
+            if self.filtered.binary_search(&self.selected).is_err()
+                && let Some(&index) = self.filtered.first()
+            {
+                self.selected = index;
+                self.source = None;
+            }
         }
+        let filtered = &self.filtered;
         selected_visible = !filtered.is_empty();
         ui.label(format!("表示 {} / {}件", filtered.len(), formations.len()));
         let mut reorder = None;
         let mut scroll = egui::ScrollArea::vertical().id_salt("formation-rows");
-        if search.changed {
+        if changed || search.enter {
+            if let Ok(index) = filtered.binary_search(&self.selected) {
+                // Scroll offset = selected row index × row pitch.
+                scroll = scroll
+                    .vertical_scroll_offset(index as f32 * (48.0 + ui.spacing().item_spacing.y));
+            }
+        } else if search.changed {
             scroll = scroll.vertical_scroll_offset(0.0);
         }
         scroll.show_rows(ui, 48.0, filtered.len(), |ui, range| {
-            for &(index, row) in &filtered[range] {
+            for &index in &filtered[range] {
+                let row = &formations[index];
                 let label = format!("{} {}", index + 1, row["name"].as_str().unwrap_or_default());
                 let response = ui
                     .horizontal(|ui| {
@@ -260,6 +294,7 @@ impl FormationEditor {
             let moved = formations.remove(source);
             formations.insert(target, moved);
             self.selected = target;
+            self.filter_dirty = true;
             changed = true;
         }
         (changed, selected_visible)
@@ -274,7 +309,10 @@ impl FormationEditor {
         let row = &mut rows[self.selected];
         let mut changed = false;
         ui.strong(format!("編成 {}", self.selected + 1));
-        changed |= edit_metadata(ui, row);
+        if edit_metadata(ui, row) {
+            self.filter_dirty = !self.search.trim().is_empty();
+            changed = true;
+        }
         ui.separator();
         let slots = row["positions"].as_array().unwrap().clone();
         let count = slots.len();
@@ -288,6 +326,7 @@ impl FormationEditor {
                 .and_then(|position| position["grid"].as_u64())
                 .map(|grid| grid as u8);
         }
+        let mut paste = None;
         let mut add = None;
         let mut movement = None;
         let mut remove = self.source.is_some()
@@ -296,6 +335,7 @@ impl FormationEditor {
         ui.columns(2, |panels| {
             panels[0].vertical(|ui| {
                 ui.strong(format!("配置 {count} / 5"));
+                ui.weak("空きマスをクリックで追加・ドラッグで移動・右クリックで効果を編集");
                 let size = ((ui.available_width() - 16.0) / 3.0).clamp(35.0, 100.0);
                 egui::Grid::new("formation-board").show(ui, |ui| {
                     for row in [[9, 8, 7], [6, 5, 4], [3, 2, 1]] {
@@ -317,6 +357,8 @@ impl FormationEditor {
                                     })
                                     .sense(egui::Sense::click_and_drag()),
                             );
+                            let response =
+                                response.on_hover_text(format!("マス {grid}  {summary}"));
                             if occupied {
                                 response.dnd_set_drag_payload(grid);
                             }
@@ -334,15 +376,39 @@ impl FormationEditor {
                                     *status = "配置できるのは5マスまでです。".into();
                                 }
                             }
-                            if occupied {
-                                response.context_menu(|ui| {
-                                    if ui.button("配置解除").clicked() {
-                                        self.source = Some(grid);
-                                        remove = true;
-                                        ui.close_menu();
-                                    }
-                                });
-                            }
+                            response.context_menu(|ui| {
+                                if let Some(position) = position
+                                    && ui.button("効果をコピー").clicked()
+                                {
+                                    self.copied_effect = Some(position.clone());
+                                    *status = format!("マス {grid} の効果をコピーしました。");
+                                    ui.close_menu();
+                                }
+                                let can_paste =
+                                    self.copied_effect.is_some() && (occupied || count < 5);
+                                let label = if occupied {
+                                    "効果を貼り付け"
+                                } else {
+                                    "効果を貼り付けて配置"
+                                };
+                                if ui
+                                    .add_enabled(can_paste, egui::Button::new(label))
+                                    .on_disabled_hover_text(if self.copied_effect.is_none() {
+                                        "先に配置済みマスの効果をコピーしてください"
+                                    } else {
+                                        "配置できるのは5マスまでです"
+                                    })
+                                    .clicked()
+                                {
+                                    paste = Some(grid);
+                                    ui.close_menu();
+                                }
+                                if occupied && ui.button("配置解除").clicked() {
+                                    self.source = Some(grid);
+                                    remove = true;
+                                    ui.close_menu();
+                                }
+                            });
                         }
                         ui.end_row();
                     }
@@ -394,6 +460,7 @@ impl FormationEditor {
                         ui.horizontal_wrapped(|ui| {
                             if ui.button("効果をコピー").clicked() {
                                 self.copied_effect = Some(position.clone());
+                                *status = format!("マス {source} の効果をコピーしました。");
                             }
                             if ui
                                 .add_enabled(
@@ -421,6 +488,23 @@ impl FormationEditor {
                 }
             });
         });
+        if let Some(grid) = paste
+            && let Some(mut effect) = self.copied_effect.clone()
+            && let Some(positions) = row["positions"].as_array_mut()
+        {
+            effect["grid"] = grid.into();
+            if let Some(existing) = positions
+                .iter_mut()
+                .find(|position| position["grid"] == grid)
+            {
+                *existing = effect;
+            } else {
+                positions.push(effect);
+            }
+            self.source = Some(grid);
+            *status = format!("マス {grid} に効果を貼り付けました。");
+            changed = true;
+        }
         if let Some(grid) = add {
             row["positions"]
                 .as_array_mut()

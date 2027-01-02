@@ -33,7 +33,76 @@ pub(in crate::scene_view) struct Interaction<'a> {
 const ROW_HEIGHT: f32 = 26.0;
 const DRAG_SCROLL_ROWS_PER_SECOND: f32 = 8.0;
 
+pub(in crate::scene_view) fn matches_layer(
+    query: &crate::list_ui::SearchQuery,
+    reference: &AssetRef,
+) -> bool {
+    query.is_empty()
+        || query.matches(&format!(
+            "{} {}",
+            kind_label(reference.parts().0),
+            reference.as_str()
+        ))
+}
+
 impl Layers {
+    fn selection_menu(&mut self, ui: &mut egui::Ui) {
+        ui.menu_button("一括操作", |ui| {
+            ui.weak("編集画面だけに反映");
+            ui.add_enabled_ui(!self.selected_roots.is_empty(), |ui| {
+                ui.label(format!(
+                    "選択した{}件（検索外も含む）",
+                    self.selected_roots.len()
+                ));
+                for (label, shown) in [("表示する", true), ("非表示にする", false)] {
+                    if ui.button(label).clicked() {
+                        for reference in &self.selected_roots {
+                            self.editor_visibility
+                                .insert(reference.as_str().to_owned(), shown);
+                        }
+                        ui.close_menu();
+                    }
+                }
+                for (label, locked) in [("位置・変形を固定", true), ("固定を解除", false)]
+                {
+                    if ui.button(label).clicked() {
+                        for reference in &self.selected_roots {
+                            if locked {
+                                self.locked.insert(reference.clone());
+                                self.drag_origins.remove(reference);
+                            } else {
+                                self.locked.remove(reference);
+                            }
+                        }
+                        self.layer_drag = None;
+                        ui.close_menu();
+                    }
+                }
+            });
+            ui.separator();
+            if ui
+                .add_enabled(
+                    !self.editor_visibility.is_empty(),
+                    egui::Button::new("全レイヤーの表示設定を戻す"),
+                )
+                .clicked()
+            {
+                self.editor_visibility.clear();
+                ui.close_menu();
+            }
+            if ui
+                .add_enabled(
+                    !self.locked.is_empty(),
+                    egui::Button::new("全レイヤーの固定を解除"),
+                )
+                .clicked()
+            {
+                self.locked.clear();
+                ui.close_menu();
+            }
+        });
+    }
+
     pub(in crate::scene_view) fn clear_focus(&mut self) {
         self.layer_focus = None;
         self.layer_anchor = None;
@@ -53,25 +122,37 @@ impl Layers {
             .retain(|reference| prepared.layout.nodes.contains_key(reference));
         self.locked
             .retain(|reference| prepared.layout.nodes.contains_key(reference));
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.strong("レイヤー");
-            ui.label(format!("{}件選択", self.selected_roots.len()));
+            ui.label(format!("{}件選択", self.selected_roots.len()))
+                .on_hover_text("Ctrl＋クリックで複数選択、Shift＋クリックで範囲選択");
+            if ui
+                .add_enabled(self.selected.is_some(), egui::Button::new("選択位置へ"))
+                .on_hover_text("検索を解除し、選択中のレイヤーを一覧に表示")
+                .clicked()
+            {
+                self.layer_search.clear();
+                self.reveal_layer = self.selected.clone();
+                self.visible_range = 0..0;
+            }
+            self.selection_menu(ui);
         });
-        crate::list_ui::search(
+        let search_changed = crate::list_ui::search(
             ui,
             "scene-layer-search",
             &mut self.layer_search,
-            "レイヤー名を検索",
+            "種類・レイヤー名で検索",
             std::mem::take(&mut self.focus_layer_search),
             false,
-        );
+        )
+        .changed;
         let search = crate::list_ui::SearchQuery::new(&self.layer_search);
         if !search.is_empty() {
             self.layer_drag = None;
         }
         let selected = self.selected_roots.first().filter(|reference| {
             self.selected_roots.len() == 1
-                && search.matches(reference.as_str())
+                && matches_layer(&search, reference)
                 && !self.locked.contains(*reference)
         });
         let layer_edit = groups::layer_list_controls(ui, scene, value, selected);
@@ -93,7 +174,7 @@ impl Layers {
                     .keys()
                     .filter(|reference| !layers.contains(reference)),
             )
-            .filter(|reference| search.matches(reference.as_str()))
+            .filter(|reference| matches_layer(&search, reference))
             .collect::<Vec<_>>();
         let mut layer_menu = None;
         let mut layer_target = None;
@@ -101,7 +182,12 @@ impl Layers {
             .id_salt("scene-layers")
             .drag_to_scroll(false)
             .max_height((ui.available_height() - 66.0).max(32.0));
-        if let Some(reference) = self.reveal_layer.take()
+        if references.is_empty() && !search.is_empty() {
+            ui.weak("一致するレイヤーがありません。");
+        }
+        if search_changed {
+            scroll = scroll.vertical_scroll_offset(0.0);
+        } else if let Some(reference) = self.reveal_layer.take()
             && let Some(index) = references.iter().position(|entry| **entry == reference)
             && !self.visible_range.contains(&index)
         {
@@ -231,9 +317,10 @@ impl Layers {
         let row = ui.horizontal(|ui| {
             if ui
                 .add_sized(
-                    [36.0, ROW_HEIGHT],
+                    [52.0, ROW_HEIGHT],
                     egui::Button::new(if shown { "表示" } else { "非表示" }),
                 )
+                .on_hover_text("編集画面の表示だけを切り替えます")
                 .clicked()
             {
                 self.editor_visibility

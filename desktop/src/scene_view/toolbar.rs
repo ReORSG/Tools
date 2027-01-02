@@ -12,7 +12,7 @@ impl SceneEditor {
         status: &mut String,
         destination: bool,
         scene: &SceneDocument,
-        value: &mut Value,
+        value: &mut std::borrow::Cow<'_, Value>,
     ) -> Option<ToolbarUpdate> {
         let mut preview_changed = false;
         let mut refresh = false;
@@ -99,7 +99,12 @@ impl SceneEditor {
             let mut inserted = None;
             if !destination && self.editing.add_open {
                 let mut open = self.editing.add_open;
+                let shape = matches!(
+                    self.editing.create_mode,
+                    creation::Mode::Rectangle | creation::Mode::Ellipse
+                );
                 egui::Window::new("要素を追加")
+                    .vscroll(shape)
                     .open(&mut open)
                     .default_width(420.0)
                     .show(ui.ctx(), |ui| {
@@ -116,10 +121,14 @@ impl SceneEditor {
                 return None;
             }
             if !destination
-                && self
-                    .editing
-                    .background_editor
-                    .show(ui, document.root(), scene, value, status)
+                && self.editing.background_editor.active()
+                && self.editing.background_editor.show(
+                    ui,
+                    document.root(),
+                    scene,
+                    value.to_mut(),
+                    status,
+                )
             {
                 match serde_json::to_string_pretty(value) {
                     Ok(text) => document.text = text,

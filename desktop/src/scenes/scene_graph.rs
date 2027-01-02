@@ -43,6 +43,11 @@ fn visit_asset(value: &mut Value, button: bool, visit: &mut impl FnMut(&mut Valu
         }
         return;
     }
+    if let Some(states) = value.get_mut("states").and_then(Value::as_array_mut) {
+        for state in states {
+            visit_asset(state, false, visit);
+        }
+    }
     if let Some(events) = value.get_mut("events").and_then(Value::as_array_mut) {
         for event in events {
             if event["type"] != "show" {
@@ -52,7 +57,11 @@ fn visit_asset(value: &mut Value, button: bool, visit: &mut impl FnMut(&mut Valu
                 continue;
             };
             let button = asset["group"] == "button";
-            if (button || asset["group"] == "toggle button")
+            if (button
+                || matches!(
+                    asset["group"].as_str(),
+                    Some("toggle button" | "cycle button")
+                ))
                 && let Some(child) = asset.get_mut("data")
             {
                 visit_asset(child, button, visit);
@@ -71,7 +80,11 @@ fn visit_references(document: &mut Value, mut visit: impl FnMut(&mut Value)) {
         visit_transition(transition, &mut visit);
     }
     if let Some(ui) = document.pointer_mut("/assets/ui") {
-        for (group, button) in [("button", true), ("toggle button", false)] {
+        for (group, button) in [
+            ("button", true),
+            ("toggle button", false),
+            ("cycle button", false),
+        ] {
             if let Some(assets) = ui.get_mut(group).and_then(Value::as_object_mut) {
                 for asset in assets.values_mut() {
                     visit_asset(asset, button, &mut visit);

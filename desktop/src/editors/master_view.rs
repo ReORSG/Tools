@@ -20,6 +20,7 @@ pub struct MasterEditor {
     character_preview: crate::atlas_view::AtlasView,
     preview_identity: Option<(std::path::PathBuf, String)>,
     preview_error: String,
+    refresh_character_labels: bool,
     icon_previews: std::collections::VecDeque<MasterIcon>,
     statistics: Option<Result<Value, String>>,
     sub_effect: String,
@@ -67,23 +68,42 @@ impl MasterRows {
     }
 
     fn refresh_labels(&mut self, document: &Document, collections: &mut Value) {
-        let editor = document.editor;
-        let ids = if editor == Editor::Character {
-            self.rows
+        self.keys = (0..self.rows.len())
+            .map(|index| index.to_string())
+            .collect();
+        self.labels.resize(self.rows.len(), String::new());
+        self.search_text.resize(self.rows.len(), String::new());
+        self.filtered = None;
+        self.refresh_range(document, collections, 0..self.rows.len());
+    }
+
+    fn refresh_range(
+        &mut self,
+        document: &Document,
+        collections: &mut Value,
+        range: std::ops::Range<usize>,
+    ) {
+        let character = document.editor == Editor::Character;
+        let names = if character {
+            let ids = self.rows[range.clone()]
                 .iter()
                 .filter_map(|row| character_name_id(&row[0]))
-                .collect::<Vec<_>>()
+                .collect::<Vec<_>>();
+            master::load_character_records(document.root(), &ids, collections);
+            tools_core::character::display_names(&ids, collections)
         } else {
-            Vec::new()
+            Value::Null
         };
-        master::load_character_records(document.root(), &ids, collections);
-        let names = tools_core::character::display_names(&ids, collections);
-        self.keys.clear();
-        self.labels.clear();
-        self.search_text.clear();
-        self.filtered = None;
-        for (index, row) in self.rows.iter().enumerate() {
-            let name = if editor == Editor::Character {
+        if self
+            .filtered
+            .as_ref()
+            .is_some_and(|(query, _)| !query.trim().is_empty())
+        {
+            self.filtered = None;
+        }
+        for index in range {
+            let row = &self.rows[index];
+            let name = if character {
                 character_name_id(&row[0])
                     .and_then(|id| names[id.to_string()].as_str())
                     .unwrap_or_default()
@@ -95,10 +115,8 @@ impl MasterRows {
             } else {
                 &row[0]
             };
-            self.keys.push(index.to_string());
-            self.labels.push(format!("{id} {name}"));
-            self.search_text
-                .push(format!("{} {name}", row.join(" ")).to_lowercase());
+            self.labels[index] = format!("{id} {name}");
+            self.search_text[index] = format!("{} {name}", row.join(" ")).to_lowercase();
         }
     }
     fn filtered(&mut self, query: &str) -> std::sync::Arc<[usize]> {
@@ -108,13 +126,22 @@ impl MasterRows {
             return indices.clone();
         }
         let query_words = crate::list_ui::SearchQuery::new(query);
-        let indices: std::sync::Arc<[usize]> = self
+        let mut indices: Vec<usize> = self
             .search_text
             .iter()
             .enumerate()
             .filter(|(_, text)| query_words.matches_normalized(text))
             .map(|(index, _)| index)
             .collect();
+        // Keep the source order for other matches, including IDs embedded in effects.
+        let id = query.trim();
+        if !id.is_empty()
+            && id.bytes().all(|c| c.is_ascii_digit())
+            && let Some(position) = indices.iter().position(|&index| self.rows[index][0] == id)
+        {
+            indices[..=position].rotate_right(1);
+        }
+        let indices: std::sync::Arc<[usize]> = indices.into();
         self.filtered = Some((query.to_owned(), indices.clone()));
         indices
     }
@@ -145,9 +172,11 @@ impl MasterEditor {
         };
         self.selected = self.selected.min(cache.rows.len().saturating_sub(1));
         let previous_view = self.table_view;
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.selectable_value(&mut self.table_view, false, "一覧・詳細");
-            ui.selectable_value(&mut self.table_view, true, "表編集");
+            ui.selectable_value(&mut self.table_view, true, "表編集")
+                .on_hover_text("行番号をダブルクリックすると詳細編集に戻ります");
+            self.row_navigation(ui, &mut cache, status);
         });
         self.reveal_selection |= previous_view != self.table_view;
         let changed = if self.table_view {
@@ -167,15 +196,60 @@ impl MasterEditor {
                 Ok(text) => {
                     document.text = text;
                     cache.source.clone_from(&document.text);
-                    cache.refresh_labels(document, &mut self.collections);
                 }
                 Err(error) => {
+                    crate::widgets::numeric_input::reject_save(ui, &error);
                     *status = error;
                     return;
                 }
             }
         }
         self.cache = Some(cache);
+    }
+
+    fn row_navigation(&mut self, ui: &mut egui::Ui, cache: &mut MasterRows, status: &mut String) {
+        let filtered = cache.filtered(&self.search);
+        let position = if filtered.get(self.selected) == Some(&self.selected) {
+            Some(self.selected)
+        } else {
+            filtered.iter().position(|&index| index == self.selected)
+        };
+        let Some(position) = position else {
+            if !self.search.is_empty() && ui.button("絞り込みを解除して選択行へ").clicked()
+            {
+                self.search.clear();
+                self.reveal_selection = true;
+            }
+            return;
+        };
+        ui.separator();
+        ui.label(format!("{} / {}件", position + 1, filtered.len()));
+        let targets = [
+            ("先頭", 0),
+            ("前の行", position.saturating_sub(1)),
+            ("次の行", (position + 1).min(filtered.len() - 1)),
+            ("末尾", filtered.len() - 1),
+        ];
+        for (label, target) in targets {
+            if ui
+                .add_enabled(target != position, egui::Button::new(label))
+                .clicked()
+            {
+                self.selected = filtered[target];
+                self.id_draft = None;
+                self.reveal_selection = true;
+            }
+        }
+        let id = &cache.rows[self.selected][0];
+        if ui
+            .add_enabled(!id.is_empty(), egui::Button::new("IDをコピー"))
+            .clicked()
+        {
+            ui.ctx().copy_text(id.clone());
+            *status = format!("ID {id} をコピーしました。");
+        }
+        ui.add(egui::Label::new(&cache.labels[self.selected]).truncate())
+            .on_hover_text(&cache.labels[self.selected]);
     }
 
     fn list_and_detail(
@@ -213,7 +287,18 @@ impl MasterEditor {
         changed |= egui::ScrollArea::vertical()
             .id_salt("master-detail-scroll")
             .show(&mut right, |ui| {
-                self.detail(ui, document, columns, &mut cache.rows, status)
+                let edited = self.detail(ui, document, columns, &mut cache.rows, status);
+                if std::mem::take(&mut self.refresh_character_labels) {
+                    // All variants of the same base ID share the reloaded collection record.
+                    cache.refresh_labels(document, &mut self.collections);
+                } else if edited {
+                    cache.refresh_range(
+                        document,
+                        &mut self.collections,
+                        self.selected..self.selected + 1,
+                    );
+                }
+                edited
             })
             .inner;
         changed
@@ -265,9 +350,6 @@ impl MasterEditor {
         let rows = &mut cache.rows;
         ui.horizontal_wrapped(|ui| {
             ui.strong(format!("{}件", rows.len()));
-            if selected_visible && let Some(row) = rows.get(self.selected) {
-                ui.label(format!("選択: ID {}", row[0]));
-            }
             if ui
                 .add_enabled(document.writable(), egui::Button::new("行を追加"))
                 .clicked()
@@ -356,12 +438,14 @@ impl MasterEditor {
             true,
         );
         let filtered = cache.filtered(&self.search);
-        if search.changed
+        if (search.changed || changed)
             && !filtered.contains(&self.selected)
             && let Some(&index) = filtered.first()
         {
             self.selected = index;
             self.row_list = Default::default();
+            // Revealing the list row requests keyboard focus, interrupting an active search.
+            reveal = !search.changed;
         }
         ui.label(format!("表示 {} / {}件", filtered.len(), cache.rows.len()));
         if let Some(key) = self.row_list.show_indexed(
@@ -437,7 +521,7 @@ impl MasterEditor {
             ui.label("一覧から行を選択するか、新しい行を追加してください。");
             return false;
         };
-        ui.heading(format!("ID: {}", row[0]));
+        ui.heading(format!("{} {}", row[0], row.get(1).map_or("", String::as_str)).trim_end());
         let mut changed = false;
         self.show_row_icon(ui, document, columns, row);
         let choices = &self.selections["choices"];

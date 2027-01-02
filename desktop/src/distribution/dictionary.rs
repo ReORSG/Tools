@@ -70,26 +70,27 @@ fn scan(root: &Path) -> Result<Vec<String>, String> {
 
 pub(crate) fn metadata(root: &Path) -> Result<Vec<resource::AssetMetadata>, String> {
     let files = scan(root)?;
-    let mut counts = BTreeMap::new();
-    for file in &files {
-        *counts
-            .entry(
-                file.rsplit('/')
-                    .next()
-                    .unwrap_or_default()
-                    .to_ascii_lowercase(),
-            )
-            .or_insert(0usize) += 1;
-    }
-    let mut records = Vec::new();
-    for file in files {
+    let mut last_index = std::collections::HashMap::with_capacity(files.len());
+    let mut duplicates = vec![false; files.len()];
+    for (index, file) in files.iter().enumerate() {
         let name = file
             .rsplit('/')
             .next()
             .unwrap_or_default()
             .to_ascii_lowercase();
-        let digest = if counts[&name] > 1 {
-            read::hash_at(root, &format!("assets/{file}")).map_err(|e| e.to_string())?
+        if let Some(previous) = last_index.insert(name, index) {
+            duplicates[previous] = true;
+            duplicates[index] = true;
+        }
+    }
+    drop(last_index);
+    let mut reader = read::HashReader::default();
+    let mut records = Vec::with_capacity(files.len());
+    for (file, duplicate) in files.into_iter().zip(duplicates) {
+        let digest = if duplicate {
+            reader
+                .hash_at(root, &format!("assets/{file}"))
+                .map_err(|e| e.to_string())?
         } else {
             // Unique filenames do not require a content hash in the dictionary contract.
             "0".repeat(64)
@@ -145,6 +146,7 @@ pub fn initialize(root: &Path) -> Result<(), String> {
 pub fn preview(root: &Path) -> Result<Preview, String> {
     let assets = metadata(root)?;
     let result = resource::compile_dictionary(&assets)?;
+    let mut summary = result["summary"].clone();
     let mut outputs = BTreeMap::new();
     let mut expected = BTreeMap::new();
     for (file, value) in result["outputs"]
@@ -158,8 +160,24 @@ pub fn preview(root: &Path) -> Result<Preview, String> {
         outputs.insert(file.clone(), bytes);
         expected.insert(file.clone(), dictionary_hash(root, file)?);
     }
+    for row in summary["extensions"]
+        .as_array_mut()
+        .ok_or("辞書の集計情報がありません。")?
+    {
+        let path = row["relative_path"]
+            .as_str()
+            .ok_or("辞書の出力先がありません。")?;
+        let bytes = outputs.get(path).ok_or("辞書の出力データがありません。")?;
+        let state = match expected.get(path).and_then(Option::as_ref) {
+            None => "新規",
+            Some(hash) if hash == &read::digest(bytes) => "変更なし",
+            Some(_) => "更新",
+        };
+        row["state"] = state.into();
+        row["bytes"] = bytes.len().into();
+    }
     Ok(Preview {
-        summary: result["summary"].clone(),
+        summary,
         assets,
         outputs,
         expected,

@@ -111,19 +111,24 @@ fn native_editor_panels_render_without_mutating_open_documents() {
             }
         };
         app.refresh();
+        if editor == Editor::Quest {
+            app.files_visible = false;
+            app.generator_open = true;
+        }
         let previous = app.document.as_ref().map(|document| document.text.clone());
         let context = egui::Context::default();
         let output = context.run(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
-                    egui::vec2(1280.0, 900.0),
+                    egui::vec2(960.0, 640.0),
                 )),
                 ..Default::default()
             },
             |ctx| {
                 app.menu(ctx);
                 app.files_panel(ctx);
+                app.quest_windows(ctx);
                 app.document_panel(ctx);
             },
         );

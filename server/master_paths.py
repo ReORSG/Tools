@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from pathlib import PurePosixPath
 
-MASTER_ROOT = 'out/assets/data'
+MASTER_ROOT = 'out/data'
 OFFLINE_ITEM_KIND = 'offline_item'
 OFFLINE_ITEM_PATH = 'out/data/item/offline_item_master.csv'
 MASTER_KINDS = frozenset({'character', 'skill', 'ability', 'tactics', OFFLINE_ITEM_KIND})

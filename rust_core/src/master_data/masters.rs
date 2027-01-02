@@ -203,10 +203,14 @@ pub fn validate_rows(kind: Kind, rows: &[Vec<String>], ext: &Extensions) -> Resu
                 if ability_strength(effect) && level == 0 {
                     return Err("数値効果は有効段階が必要".into());
                 }
+                let valid_trigger = condition == "ON_ENEMY_ATTACK"
+                    || (effect == "SELF_COUNTER" && condition == "ON_SELF_KO");
                 if ["SELF_EVADE", "SELF_COUNTER", "SELF_EVADE_COUNTER"].contains(&effect)
-                    && (condition != "ON_ENEMY_ATTACK" || !(1..=5).contains(&level))
+                    && (!valid_trigger || !(1..=5).contains(&level))
                 {
-                    return Err("被攻撃時Condition/EffectLevel不正".into());
+                    return Err(format!(
+                        "{line}行目の{effect}は被攻撃時（反撃のみ戦闘不能時も可）、効果レベル1～5を指定してください。"
+                    ));
                 }
                 if ability_chance(effect) && condition != "ALWAYS" && !(1..=5).contains(&level) {
                     return Err("確率専用効果は1～5が必要".into());

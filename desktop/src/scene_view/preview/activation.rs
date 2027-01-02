@@ -146,6 +146,71 @@ pub(in crate::scene_view) fn activate_button<'a>(
     })
 }
 impl SceneEditor {
+    pub(in crate::scene_view) fn advance_cycle(
+        &mut self,
+        ui: &egui::Ui,
+        document: &Document,
+        scene: &SceneDocument,
+        prepared: &PreparedDocument<'_>,
+        reference: &AssetRef,
+    ) -> Result<String, String> {
+        let data = prepared
+            .layout
+            .nodes
+            .get(reference)
+            .ok_or("循環ボタンがありません。")?
+            .data;
+        let states =
+            scene_logic::document::cycle_states(data, scene_logic::asset::PathUse::Runtime)
+                .map_err(|error| format!("循環ボタン: {error:?}"))?;
+        let current = self
+            .preview_cycles
+            .get(reference.as_str())
+            .and_then(|name| states.iter().position(|state| state.name == name))
+            .unwrap_or(0);
+        // The next state is (current index + 1) modulo the number of states.
+        let next = states[(current + 1) % states.len()];
+        let (pixels, uv) = super::super::scene::image(document.root(), next.image)?;
+        let size = scene_logic::uv::TextureSize::new(pixels.size[0], pixels.size[1])
+            .ok_or("循環ボタンの画像サイズが不正です。")?;
+        uv.pixels(size).ok_or("循環ボタンの画像範囲が不正です。")?;
+        let mut choices = self.preview_cycles.clone();
+        choices.insert(reference.as_str().to_owned(), next.name.to_owned());
+        let graph = scene
+            .visibility_graph_with_cycles(&prepared.layout, &choices)
+            .map_err(|error| format!("循環ボタン: {error:?}"))?;
+        let on = self.preview_on.iter().map(String::as_str).collect();
+        let overrides = self
+            .preview_groups
+            .iter()
+            .map(|(key, value)| (key.as_str(), *value))
+            .collect();
+        let next_visible = graph.visibility(&on, &overrides);
+        for (asset, node) in &prepared.layout.nodes {
+            if node.loading.critical
+                && next_visible.nodes.contains(asset.as_str())
+                && (self
+                    .visuals
+                    .assets
+                    .get(asset)
+                    .is_some_and(|ready| ready.failed)
+                    || (asset.parts().0 == scene_logic::edit::Kind::Animation
+                        && !self.visuals.animations.contains_key(asset)))
+            {
+                return Err(format!(
+                    "{}: 切替先の必須素材を準備できません。",
+                    asset.as_str()
+                ));
+            }
+        }
+        self.preview_cycles = choices;
+        self.reload(ui.ctx(), document, scene, BTreeMap::new());
+        self.audio
+            .effect(document.root(), &prepared.layout, reference);
+        ui.ctx().request_repaint();
+        Ok(format!("{} → {}", reference.parts().1, next.name))
+    }
+
     pub(in crate::scene_view) fn activate_background(
         &mut self,
         ui: &egui::Ui,

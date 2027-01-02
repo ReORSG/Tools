@@ -1,8 +1,7 @@
 use super::*;
 use serde_json::json;
-use std::fs;
 
-use crate::scene_view::tests::SceneHarness;
+use crate::scene_view::tests::{SceneHarness, scene_workspace, write_png, write_scene};
 
 fn preview(root: PathBuf) -> SceneHarness {
     let mut h = SceneHarness::from_root(root, "out/scene/base.json");
@@ -17,15 +16,8 @@ fn hover_and_click(h: &mut SceneHarness, point: egui::Pos2) {
 }
 
 fn modal_scene() -> SceneHarness {
-    let root = std::env::temp_dir().join(format!("tools-overlay-modal-{}", std::process::id()));
-    fs::create_dir_all(root.join("assets/ui")).unwrap();
-    fs::create_dir_all(root.join("out/scene")).unwrap();
-    let (_, png) = tools_platform::invoke(
-        &json!({"root":root,"operation":"image_encode","dimensions":[32,32]}),
-        &[255u8; 32 * 32 * 4][..],
-    )
-    .unwrap();
-    fs::write(root.join("assets/ui/button.png"), png).unwrap();
+    let root = scene_workspace("overlay-modal");
+    write_png(&root, "assets/ui/button.png", 32, [255; 4]);
     let make = |name: &str, event: Value| {
         json!({
             "version":2,"scene":name,"assets":{"bgm":{},"se":{},"background":{},"animation":{},
@@ -41,18 +33,8 @@ fn modal_scene() -> SceneHarness {
     let mut child = make("child", json!({"type":"close_overlay"}));
     child["overlay_options"] = json!({"close_on_outside_tap":true,"dim_below":true,
         "window_bounds":{"px":0,"py":0,"width":100,"height":100}});
-    for value in [&base, &child] {
-        fs::write(
-            root.join(format!(
-                "out/scene/{}.json",
-                value["scene"].as_str().unwrap()
-            )),
-            tools_desktop::encode_wire_scene(&root, value.clone())
-                .unwrap()
-                .to_string(),
-        )
-        .unwrap();
-    }
+    write_scene(&root, base);
+    write_scene(&root, child);
     preview(root)
 }
 
@@ -118,48 +100,23 @@ fn overlay_button_and_outside_tap_open_and_close_modal_layer() {
 }
 
 fn stacked_overlays(label: &str) -> (SceneHarness, Value) {
-    let root = std::env::temp_dir().join(format!("tools-overlay-{label}-{}", std::process::id()));
-    fs::create_dir_all(root.join("assets/ui")).unwrap();
-    fs::create_dir_all(root.join("out/scene")).unwrap();
-    let empty = |name: &str| json!({"version":2,"scene":name,"assets":{"bgm":{},"se":{},"background":{},"animation":{},"ui":{"image":{},"button":{},"toggle button":{},"window":{}}},"asset_order":[],"critical":[],"prefetch":[]});
-    for (name, color) in [("hud", [255, 0, 0, 255]), ("picker", [0, 255, 0, 255])] {
-        let (_, png) = tools_platform::invoke(
-            &json!({"root":root,"operation":"image_encode","dimensions":[32,32]}),
-            color.repeat(32 * 32).as_slice(),
-        )
-        .unwrap();
-        fs::write(root.join(format!("assets/ui/{name}.png")), png).unwrap();
-        let mut layer = empty(name);
+    let root = scene_workspace(label);
+    let layer = |name: &str, color| {
+        write_png(&root, &format!("assets/ui/{name}.png"), 32, color);
         let image =
             json!({"file":format!("./assets/ui/{name}.png"),"uv":{"u0":0,"v0":0,"u1":1,"v1":1}});
-        layer["assets"]["ui"]["toggle button"]["switch"] = json!({"px":0,"py":0,"sx":10,"sy":10,"rotate":0,"default":"off","state":{"off":image,"on":image}});
-        layer["asset_order"] = json!(["ui.toggle button.switch"]);
-        fs::write(
-            root.join(format!("out/scene/{name}.json")),
-            tools_desktop::encode_wire_scene(&root, layer)
-                .unwrap()
-                .to_string(),
-        )
-        .unwrap();
-    }
-    let mut base = empty("base");
+        let switch = json!({"px":0,"py":0,"sx":10,"sy":10,"rotate":0,"default":"off","state":{"off":image,"on":image}});
+        json!({
+            "version":2,"scene":name,"assets":{"bgm":{},"se":{},"background":{},"animation":{},
+                "ui":{"image":{},"button":{},"toggle button":{"switch":switch},"window":{}}},
+            "asset_order":["ui.toggle button.switch"],"critical":[],"prefetch":[]
+        })
+    };
+    write_scene(&root, layer("hud", [255, 0, 0, 255]));
+    write_scene(&root, layer("picker", [0, 255, 0, 255]));
+    let mut base = layer("base", [0, 0, 255, 255]);
     base["overlays"] = json!(["hud", "picker"]);
-    let (_, png) = tools_platform::invoke(
-        &json!({"root":root,"operation":"image_encode","dimensions":[32,32]}),
-        [0u8, 0, 255, 255].repeat(32 * 32).as_slice(),
-    )
-    .unwrap();
-    fs::write(root.join("assets/ui/base.png"), png).unwrap();
-    let image = json!({"file":"./assets/ui/base.png","uv":{"u0":0,"v0":0,"u1":1,"v1":1}});
-    base["assets"]["ui"]["toggle button"]["switch"] = json!({"px":0,"py":0,"sx":10,"sy":10,"rotate":0,"default":"off","state":{"off":image,"on":image}});
-    base["asset_order"] = json!(["ui.toggle button.switch"]);
-    fs::write(
-        root.join("out/scene/base.json"),
-        tools_desktop::encode_wire_scene(&root, base.clone())
-            .unwrap()
-            .to_string(),
-    )
-    .unwrap();
+    write_scene(&root, base.clone());
     (preview(root), base)
 }
 
@@ -257,8 +214,8 @@ fn preview_order_and_input_follow_saved_overlay_order() {
 }
 
 #[test]
-fn overlay_validation_reports_missing_children_and_rename_updates_parent() {
-    let (mut h, mut base) = stacked_overlays("rename");
+fn overlay_validation_reports_missing_children() {
+    let (mut h, mut base) = stacked_overlays("missing");
     base["overlays"] = json!(["missing"]);
     h.document.text = base.to_string();
     assert!(
@@ -267,6 +224,11 @@ fn overlay_validation_reports_missing_children_and_rename_updates_parent() {
             .unwrap_err()
             .contains("base -> missing")
     );
+}
+
+#[test]
+fn renaming_an_overlay_updates_parent_order() {
+    let (h, _) = stacked_overlays("rename");
     let mut child =
         Document::open(&h.root, tools_desktop::Editor::Scene, "out/scene/hud.json").unwrap();
     let mut renamed: Value = serde_json::from_str(&child.text).unwrap();

@@ -74,7 +74,7 @@ impl PresetPanel {
                     if ui.button("プリセットを承認").clicked()
                         && rfd::MessageDialog::new()
                             .set_title("プリセットを承認")
-                            .set_description("Confirm adoption of the current motion settings?")
+                            .set_description("現在のモーション設定をプリセットとして承認しますか？")
                             .set_buttons(rfd::MessageButtons::YesNo)
                             .show()
                             == rfd::MessageDialogResult::Yes

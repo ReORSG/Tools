@@ -61,6 +61,15 @@ fn inputs(root: &Path, options: &Options) -> Result<BTreeMap<String, Vec<u8>>, S
         )?;
     }
     if options.include_gacha {
+        use tools_core::gacha;
+        load(
+            root,
+            &mut input,
+            gacha::COLLECTION_DICTIONARY,
+            read::MAX_READ,
+            false,
+        )?;
+        let dictionary = quest::parse(&input[gacha::COLLECTION_DICTIONARY])?;
         for kind in ["rare", "normal"] {
             let logical = tool_catalog::gacha_path(kind, 0)?;
             let output = logical.replacen("assets/", "out/", 1);
@@ -74,6 +83,13 @@ fn inputs(root: &Path, options: &Options) -> Result<BTreeMap<String, Vec<u8>>, S
             };
             let bytes = read::read_at(root, source, tools_core::gacha::MAX_TABLE_BYTES)
                 .map_err(|e| format!("{source}: {e}"))?;
+            let table = tools_core::json::parse(&bytes, gacha::MAX_TABLE_BYTES)?;
+            for (_, id) in gacha::ranked_candidates(&table) {
+                let file = gacha::collection_rank_path(id, &dictionary)?;
+                if !input.contains_key(&file) {
+                    load(root, &mut input, &file, quest::MAX_BYTES, false)?;
+                }
+            }
             input.insert(logical, bytes);
         }
     }
@@ -132,13 +148,16 @@ pub fn plan(root: &Path, options: &Options) -> Result<Plan, String> {
         Vec::new()
     };
     let plan = public_data::collect(&input, options, &assets, true)?;
+    let mut reader = read::HashReader::default();
     let current = plan
         .sources
         .keys()
         .map(|file| {
             Ok((
                 file.clone(),
-                read::hash_at(root, file).map_err(|e| format!("{file}: {e}"))?,
+                reader
+                    .hash_at(root, file)
+                    .map_err(|e| format!("{file}: {e}"))?,
             ))
         })
         .collect::<Result<BTreeMap<_, _>, String>>()?;
@@ -221,13 +240,14 @@ pub fn export_scenes(root: &Path, destination: &Path) -> Result<usize, String> {
             content.into_bytes(),
         );
     }
+    let mut reader = read::HashReader::default();
     let current = plan
         .sources
         .keys()
         .map(|file| {
             Ok((
                 file.clone(),
-                read::hash_at(root, file).map_err(|e| e.to_string())?,
+                reader.hash_at(root, file).map_err(|e| e.to_string())?,
             ))
         })
         .collect::<Result<BTreeMap<_, _>, String>>()?;

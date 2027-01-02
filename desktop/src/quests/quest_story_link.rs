@@ -38,7 +38,6 @@ impl QuestStoryLink {
             return None;
         }
         let Some(episode_label) = &self.episode_label else {
-            ui.label("対応するストーリーの話がありません。");
             return None;
         };
         let route = self.route.as_mut()?;
@@ -69,7 +68,7 @@ impl QuestStoryLink {
                     egui::Button::new(if assigned {
                         "割当解除"
                     } else {
-                        "この話を割当"
+                        "この節を割当"
                     }),
                 )
                 .clicked()

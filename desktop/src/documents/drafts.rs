@@ -58,7 +58,7 @@ impl Document {
         .map_err(|e| e.to_string())?;
         Ok(())
     }
-    pub fn restore_draft(&mut self) -> Result<(), String> {
+    fn read_current_draft(&self) -> Result<serde_json::Value, String> {
         let tool = self.draft_tool().ok_or("Drafts not supported")?;
         let bytes = read::read_at(
             &self.root,
@@ -70,6 +70,19 @@ impl Document {
         if value["source_sha256"].as_str() != self.hash.as_deref() {
             return Err("Draft source changed; reload and verify the original file".into());
         }
+        Ok(value)
+    }
+
+    pub fn clear_reverted_formation(&self) -> Result<(), String> {
+        if self.editor == Editor::Formation && !self.dirty() && self.has_draft()? {
+            self.read_current_draft()?;
+            self.discard_draft()?;
+        }
+        Ok(())
+    }
+
+    pub fn restore_draft(&mut self) -> Result<(), String> {
+        let value = self.read_current_draft()?;
         let text = if self.editor == Editor::Formation {
             let rows = serde_json::from_value(value["data"]["formations"].clone())
                 .map_err(|e| e.to_string())?;
